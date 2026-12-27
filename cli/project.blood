@@ -51,8 +51,10 @@ pub fn git(dir: str, args: Vec<str>) -> Ran needs { std.sys.Process } {
 }
 
 /// Adds one event. Each is a single short write in append mode, so readers never see half a line.
-pub fn log(dir: str, kind: str, text: str, ok: bool) needs { std.sys.Fs, std.sys.Clock } {
-    let line = std.json.encode(studio.Event { kind: kind.clone(), text: text.clone(), ok, at: now_ms() })
+pub fn log(dir: str, kind: str, text: str, ok: bool) needs { std.sys.Fs, std.sys.Clock } { log_with(dir, kind, text, ok, []) }
+
+pub fn log_with(dir: str, kind: str, text: str, ok: bool, files: Vec<str>) needs { std.sys.Fs, std.sys.Clock } {
+    let line = std.json.encode(studio.Event { kind: kind.clone(), text: text.clone(), ok, at: now_ms(), files: files.clone() })
     append(own(dir, "events.jsonl"), "$line\n")
 }
 

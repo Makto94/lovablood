@@ -50,6 +50,7 @@ No AI set up yet? Press **Duel example**. Its code is bundled, and everything af
 - **It asks without stopping.** When an answer would change the app, you get a question with options. Work goes on with the best guess until you pick.
 - **See everything it did.** Each request has a timeline of steps and checks, and the exact changes.
 - **Point at it.** Select anything in the preview and say what should change, or edit its text directly without a model.
+- **Show it what you mean.** Pick, paste or drop screenshots, sketches, PDFs and text files into the box.
 - **One app, written once.** The same Blood code draws the page on the server and runs in the browser as WebAssembly. The only JavaScript is one [small file](vein/host.js) that never changes.
 - **Publish to your own cloud.** One button puts the app on Google Cloud Run in your account, through your `gcloud` sign-in. Another takes it offline.
 - **You own it.** Every project is an ordinary git repository. Export it and build it with `./build.sh`. It doesn't need Lovablood.

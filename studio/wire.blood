@@ -13,7 +13,7 @@ pub struct Home { pub projects: Vec<Card> = [], pub sources: Vec<Source> = [], p
 /// One line of a project's record. `kind`: `user`, `say`, `plan`, `step`, `check`, `fail`,
 /// `version`, `live`, `stop`, `usage`, `ask` (a `Question`) or `answer` (an `Answer`).
 @derive(std.Json)
-pub struct Event { pub kind: str, pub text: str, pub ok: bool = true, pub at: u64 = 0 }
+pub struct Event { pub kind: str, pub text: str, pub ok: bool = true, pub at: u64 = 0, pub files: Vec<str> = [] }
 
 @derive(std.Json)
 pub struct Version { pub sha: str, pub title: str }
@@ -50,6 +50,14 @@ pub struct Ask {
     pub pick: str = ""
     pub old: str = ""
     pub new: str = ""
+    /// Attachments, by the names that the upload answered with.
+    pub files: Vec<str> = []
+}
+
+/// Whether an attachment is a picture. The server gives every file an ending that fits its content.
+pub fn is_picture(name: str) -> bool {
+    let n = name.lower()
+    n.ends_with(".png") || n.ends_with(".jpg") || n.ends_with(".jpeg") || n.ends_with(".gif") || n.ends_with(".webp")
 }
 
 @derive(std.Json)

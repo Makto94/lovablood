@@ -6,6 +6,11 @@ pub struct Reply { pub status: u64 = 0, pub body: str = "" }
 
 pub fn Reply.ok(r: Reply) -> bool { r.status >= 200 && r.status < 300 }
 
+/// One file on its way to the server. It arrives once with status 0 and no body when it starts, and
+/// once more with the server's answer.
+@derive(std.Json)
+pub struct Upload { pub id: u64, pub name: str, pub status: u64 = 0, pub body: str = "", pub done: bool = false }
+
 /// Work that `on` asks the host to do, and the answer to the command that caused this message.
 pub struct Cmds<Msg> {
     pub reply: Reply

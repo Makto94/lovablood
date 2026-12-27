@@ -194,6 +194,21 @@ pub fn View.select<Msg>(mut v: View<Msg>, key: str, class: str, label: str, valu
     v.close("select")
 }
 
+/// Lets people choose files, or paste or drop them into the form around it. The host sends each file
+/// to `url` as a POST with `?name=`, and `send` gets an `Upload` as JSON when it starts and when it ends.
+/// `accept` is an HTML list of kinds such as `image/*`; empty means any file.
+pub fn View.files<Msg>(mut v: View<Msg>, key: str, class: str, label: str, url: str, accept: str, send: (move str) -> Msg) {
+    v.open("label", key, class)
+    v.attr("data-files", if safe_url(url) { url.clone() } else { "" })
+    v.attr("title", label)
+    v.input_attr(send)
+    v.out.push("><input type=\"file\" multiple")
+    v.attr("aria-label", label)
+    if accept.len() > 0 { v.attr("accept", accept) }
+    v.out.push(">")
+    v.close("label")
+}
+
 /// Groups fields so that Enter sends `msg`. In a text area, Enter sends and Shift+Enter adds a line.
 pub fn View.form<Msg>(mut v: View<Msg>, key: str, class: str, move msg: Msg, body: (mut View<Msg>) -> ()) {
     v.open("form", key, class)

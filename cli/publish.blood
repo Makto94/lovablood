@@ -52,6 +52,8 @@ pub fn publish(dir: str, project: str, zone: str) needs { std.sys.Fs, std.sys.Pr
         for b in std.sys.Random.bytes(6) catch { _ => return } { tail.push_byte(97u8 + b % 26u8) }
         place.service = "app-${short_name(name_of_dir(dir))}-$tail"
     }
+    // Another project has none of this app's secrets yet.
+    if place.project != project { place.secret_sha = "" }
     place.project = project.clone()
     place.zone = zone.clone()
     let sha = git(dir, ["rev-parse", "HEAD"]).out.trim()

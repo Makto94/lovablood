@@ -30,7 +30,7 @@ pub fn read_result(out: str) -> Said {
 }
 
 /// One run of `claude -p` that goes on with `session`, or starts a conversation when it is empty.
-priv fn claude(dir: str, model: str, session: str, text: str) -> Said needs { std.sys.Process, std.sys.Fs, std.sys.Env } {
+priv fn claude(dir: str, model: str, session: str, message: str) -> Said needs { std.sys.Process, std.sys.Fs, std.sys.Env } {
     let me = std.sys.Process.self_path() ?? "lovablood"
     // An API key in the environment would silently be billed instead of the person's own plan.
     let argv: Vec<str> = [
@@ -53,7 +53,7 @@ priv fn claude(dir: str, model: str, session: str, text: str) -> Said needs { st
         std.sys.timeout(mut cmd, 3_600_000_000_000)
         let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
         // `client_composed` keeps "@name" and "/name" in the person's words as plain text.
-        let line = "{\"type\":\"user\",\"message\":${user_message(text)},\"parent_tool_use_id\":null,\"client_composed\":true}\n"
+        let line = "{\"type\":\"user\",\"message\":$message,\"parent_tool_use_id\":null,\"client_composed\":true}\n"
         try { c.write_all(line)? } catch { std.sys.IoError { .. } => () }
         let o = std.sys.IoChild.close(move c)?
         let s = read_result(o.stdout)
@@ -70,12 +70,12 @@ pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Proc
     let writes = t.mode == "build"
     std.sys.write_text(own(dir, "system.md"), system_prompt(dir)) ?? ()
     let session = read_or(own(dir, "claude-session"), "").trim()
-    let text = request_text(dir, t)
+    let message = message_with(dir, .Anthropic, request_text(dir, t), t.files) catch { ProviderError { message } => { log(dir, "fail", message, false); return } }
     let repairs: u64 = 0
     let spent_in: u64 = 0
     let spent_out: u64 = 0
     loop {
-        let s = claude(dir, model, session, text)
+        let s = claude(dir, model, session, message)
         if !s.ok && session.len() > 0 && s.text.contains("No conversation found") {
             session = ""
             continue
@@ -93,7 +93,7 @@ pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Proc
         }
         let news = new_answers(dir)
         if news.len() > 0 {
-            text = "$news\n\nIf that differs from your pick, change the work to match. Then finish."
+            message = user_message("$news\n\nIf that differs from your pick, change the work to match. Then finish.")
             continue
         }
         if !writes { log(dir, if t.mode == "plan" { "plan" } else { "say" }, s.text.trim(), true); break }
@@ -105,7 +105,7 @@ pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Proc
         }
         repairs += 1
         log(dir, "step", "Fixing what the checks found ($repairs of $MAX_REPAIRS)", true)
-        text = "The project does not pass yet. Fix it.\n\n${p.report}"
+        message = user_message("The project does not pass yet. Fix it.\n\n${p.report}")
     }
     if spent_in + spent_out > 0 { log(dir, "usage", "$spent_in tokens in, $spent_out out, $model through Claude Code", true) }
 }

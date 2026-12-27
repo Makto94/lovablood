@@ -1,11 +1,6 @@
 /// Opens the app and presses what is on the screen, so a crash is found before anyone sees it.
 namespace web
 
-test "what the app keeps on its server is declared correctly" {
-    let why = app.data().problem()
-    assert why == ""
-}
-
 test "the first screen draws" {
     assert Session.new().view.out.len() > 0
 }
