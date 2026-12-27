@@ -39,6 +39,8 @@ Plan and Chat use the same conversation, and writing is refused by the tool, not
 
 An ordinary git repository. `app/` is the app, `vein/` its own copy of the view layer, `web/` the browser build, `heart/` what the server keeps, `server/` the standalone server. `.lovablood/` is ignored by git and holds `events.jsonl` (what the conversation shows), the transcripts, the compiler's cache and the last build.
 
+A copy of a project is a `git clone` with a fresh `.lovablood/`, so it can't have the original's address, secrets or data. Deleting (`cli/remove.blood`) first moves the folder out of the way under another name, checks once more that nothing runs in it and that the app is offline, and then takes the automations, the secrets and the folder.
+
 ## An app's data
 
 `app.data()` declares tables with a rule each, accounts, uploads and outside services (`vein/data.blood`). `starter/heart` enforces it. The same code answers for the preview, for an exported app and for a published one; only the place underneath differs, behind the four functions of `Bucket`.

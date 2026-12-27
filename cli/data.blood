@@ -49,6 +49,28 @@ priv fn keep_secrets(dir: str, home: str, k: heart.Kept) -> bool needs { std.sys
     } catch { _ => false }
 }
 
+/// The number that `secrets_path` gave a project, or nothing when it has none.
+priv fn secrets_id(dir: str) -> str needs { std.sys.Fs } {
+    let id = read_or(own(dir, "secrets-id"), "").trim()
+    let b = std.bytes.of_str(id)
+    if b.len() != 32 { return "" }
+    for i in 0..32u64 { if !std.text.is_ascii_hexdigit(b[i]) { return "" } }
+    id
+}
+
+/// Deletes a project's secrets on this computer.
+pub fn drop_secrets(dir: str, home: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let id = secrets_id(dir)
+    if id.len() == 0 { return true }
+    // Someone who copied a project's folder by hand has two projects with one number.
+    for x in std.sys.Fs.list(projects_dir()) catch { _ => return false } {
+        let other = std.path.join(projects_dir(), x.name)
+        if other != dir && secrets_id(other) == id { return true }
+    }
+    // It is fine if there was nothing to delete.
+    try { std.sys.Fs.remove_tree(std.path.join(home, id))?; true } catch { std.sys.IoError { .. } => false }
+}
+
 // The studio's panels
 
 @derive(std.Json)

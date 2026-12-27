@@ -122,6 +122,14 @@ pub fn automation_panel(text: str) -> http.Response needs { std.sys.Fs, std.sys.
     http.Response.json(200, list)
 }
 
+/// Takes a deleted project's automations off the list. Its id can belong to a new project later.
+pub fn drop_automations(project: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let list = automations()
+    if !list.any({ a => a.project == project }) { return true }
+    list.retain({ a => a.project != project })
+    try { std.sys.write_text(plan_path(), std.json.encode(list))?; true } catch { std.sys.IoError { .. } => false }
+}
+
 /// Starts what is due and works out when it is due again.
 priv fn tick() needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
     let now = now_ms()

@@ -129,3 +129,33 @@ test "nothing is sent again while something is running, or before the sign-in" {
     draw(m, mut v2)
     assert v2.out.contains("Send it again")
 }
+
+test "deleting asks first, names the project, and is not offered while the app is live or busy" {
+    let m = ready()
+    let c = vein.Cmds.new<Msg>()
+    m.at = Project { id: "a", name: "<b>Mine", stays: "The bucket stays." }
+    on(mut m, .AskDelete(true), mut c)
+    assert c.wire.len() == 0
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains("Delete &lt;b&gt;Mine?") && !v.out.contains("<b>Mine") && v.out.contains("The bucket stays.") && v.out.contains("delete-project")
+    for at in [Project { id: "a", name: "A", live: "https://a.example" }, Project { id: "a", name: "A", running: true }] {
+        m.at = at.clone()
+        let w = vein.View.new<Msg>()
+        draw(m, mut w)
+        assert !w.out.contains("delete-project")
+        on(mut m, .Delete, mut c)
+        assert c.wire.len() == 0
+    }
+}
+
+test "a deletion that ends late doesn't close another project" {
+    let m = ready()
+    let c = vein.Cmds.new<Msg>()
+    m.at = Project { id: "two", name: "Two" }
+    c.reply = vein.Reply { status: 200, body: "" }
+    on(mut m, .Deleted("one"), mut c)
+    assert m.at.id == "two"
+    on(mut m, .Deleted("two"), mut c)
+    assert m.at.id == ""
+}

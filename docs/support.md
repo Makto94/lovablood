@@ -30,6 +30,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Emails, password codes, codes that confirm a new person's address, Stripe checkout for one payment or a subscription, refunds in full and in part, a table that opens only to people who paid, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
+| Duplicating a project, and deleting one: what a copy has, what goes, what stays, and when it is refused | `tests/remove.mjs`, in Chromium. The published app is only its record there |
 | Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
 | The published container | Built from its `Dockerfile` and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once |
 | Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
@@ -57,7 +58,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - An app holds up to 30 pictures, 8 MB together: PNG, JPEG, GIF or WebP. SVG files stay out, because they can hold scripts.
 - Only projects begun with this version or later can hold pictures, because a project keeps the server it began with. To move an older one, download it with Share and open that file.
 - Connectors take a token or nothing. Signing in to one through a browser isn't supported, and tools that need their input copied into headers are left out.
-- Outside agents reach Lovablood on the same computer only. They can't attach pictures, open a project file, or manage connectors, keys and secrets.
+- Outside agents reach Lovablood on the same computer only. They can't attach pictures, open a project file, copy or delete an app, or manage connectors, keys and secrets.
 - Automations run only while Lovablood is open. A time belongs to the time zone of the browser that chose it, and stays there when you travel. A time that the clock skips when daylight saving starts, such as 2:30, runs an hour later that day. One that comes twice when it ends runs the first time. Automations from before there were times keep counting from when you made them.
 - An app's data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.
 - What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.
@@ -71,7 +72,8 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - Analytics covers 30 days, in UTC. Visitors are an estimate within a few percent, and a server that stops can lose up to a minute of visits. Someone determined can send false visits.
 - Pages below an address such as `/recipes/*` are not in the sitemap. Search engines find them through links.
 - Taking an app offline leaves its bucket, secrets and service account in your Google Cloud, where storage costs a little.
-- Each project uses about 200 MB for the compiler's cache.
+- Each project uses about 200 MB for the compiler's cache, a copy too. Deleting the project frees it.
+- Deleting a project can't be undone, and leaves in your Google Cloud what publishing made there. Lovablood keeps no record of it afterwards.
 
 ## What Blood gives us
 

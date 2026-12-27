@@ -189,10 +189,8 @@ pub fn events(dir: str) -> Vec<studio.Event> needs { std.sys.Fs } {
     out
 }
 
-/// Makes a project from the starter and records its first version.
-/// `auto` says that the name is only a guess from the request.
-pub fn create(name: str, auto: bool) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
-    std.sys.Fs.make_dir_all(projects_dir())?
+/// An id that no folder has, from a project's name.
+priv fn free_id(name: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
     let base = slug(name)
     let id = base.clone()
     let n: u64 = 2
@@ -200,19 +198,59 @@ pub fn create(name: str, auto: bool) -> str needs { std.sys.Fs, std.sys.Process,
         id = "$base-$n"
         n += 1
     }
+    id
+}
+
+/// Makes a project from the starter and records its first version.
+/// `auto` says that the name is only a guess from the request.
+pub fn create(name: str, auto: bool) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(projects_dir())?
+    let id = free_id(name)?
     let dir = dir_of(id)
     let share = share_dir()
     let copied = run(["cp", "-R", std.path.join(share, "starter"), dir.clone()], "", 60)
     if !copied.ok { fail std.sys.io(.NotFound, std.path.join(share, "starter")) }
     let _ = run(["cp", "-R", std.path.join(share, "vein"), std.path.join(dir, "vein")], "", 60)
-    prepare(dir)?
-    // A warmed compiler cache makes the first build take about a second. It is only a cache.
-    let seed = std.path.join(share, "seed-db")
-    if std.sys.Fs.exists(seed)? { let _ = run(["cp", "-R", "$seed/.", own(dir, "db")], "", 120) }
+    prepare_new(dir)?
     std.sys.write_text(own(dir, "info.json"), std.json.encode(Info { name: free_name(short(name, 48), id), auto }))?
     let _ = git(dir, ["init", "-q", "-b", "main"])
     let _ = commit(dir, "A blank page")
     id
+}
+
+/// Makes a second project from the latest version of `from`, with all versions before it.
+///
+/// Only what git recorded is copied. The published address, secrets, preview data, conversation and
+/// attachments are outside git, so the copy has none of them and can't replace the original online.
+pub fn duplicate(from: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, ProviderError } {
+    let old = dir_of(from)
+    let name = name_of(old, from)
+    let id = free_id(name)?
+    let dir = dir_of(id)
+    // `--no-local` packs the history anew. Otherwise git would link the same files into both projects.
+    if !git(projects_dir(), ["clone", "-q", "--no-local", "--", old.clone(), dir.clone()]).ok { fail ProviderError { message: "The project could not be copied." } }
+    try {
+        let _ = git(dir, ["remote", "remove", "origin"])
+        // Git ignores this folder, unless someone changed that by hand.
+        std.sys.Fs.remove_tree(std.path.join(dir, ".lovablood"))?
+        prepare_new(dir)?
+        let info = info_of(old)
+        std.sys.write_text(own(dir, "info.json"), std.json.encode(Info { name: free_name(name, id), demo: info.demo, auto: info.auto }))?
+    } catch { std.sys.IoError { .. } => {
+        std.sys.Fs.remove_tree(dir) ?? ()
+        fail ProviderError { message: "The project could not be copied." }
+    } }
+    log(dir, "say", "This is a copy of $name, with all its versions. It has no conversation, data, keys or public address yet, and nothing you do here changes the original.", true)
+    let _ = start(dir, studio.Ask { mode: "rebuild" })
+    id
+}
+
+/// Makes a new project's private folders, with a warmed compiler cache in them.
+priv fn prepare_new(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
+    prepare(dir)?
+    // With it the first build takes about a second. It is only a cache.
+    let seed = std.path.join(share_dir(), "seed-db")
+    if std.sys.Fs.exists(seed)? { let _ = run(["cp", "-R", "$seed/.", own(dir, "db")], "", 120) }
 }
 
 /// Makes the private folders that a build writes to.
