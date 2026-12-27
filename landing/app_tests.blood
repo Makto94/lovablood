@@ -1,0 +1,58 @@
+namespace app
+
+test "every cent of the bill is paid by someone" {
+    let t = Tips { bill: "100.01", percent: 18, shares: [1, 1, 1] }
+    let owed = t.owed()
+    assert owed[0] + owed[1] + owed[2] == 11801
+    assert owed[2] - owed[0] <= 1
+}
+
+test "a bigger share pays more, and no shares pay nothing" {
+    let t = Tips {}
+    assert t.owed()[1] > t.owed()[0]
+    t.shares = [0, 0, 0]
+    assert t.owed()[2] == 0
+}
+
+test "amounts are read and written as dollars and cents" {
+    assert cents("86.40") == .Some(8640)
+    assert cents("12") == .Some(1200)
+    assert cents("0.5") == .Some(50)
+    for bad in ["", ".", "1.234", "12a", "-3", "1.2.3", "12345678"] { assert cents(bad) is .None }
+    assert money(1205) == "$12.05"
+}
+
+test "the pour ends with all the water after three minutes" {
+    let p = Pour {}
+    let run = p.toggle() ?? 0
+    assert p.step().1 == 60
+    for _i in 0..179 { assert p.tick(run) }
+    assert p.step().1 == 320
+    assert !p.tick(run)
+}
+
+test "a tick from a stopped run changes nothing" {
+    let p = Pour {}
+    let first = p.toggle() ?? 0
+    let _ = p.toggle()
+    let _ = p.toggle()
+    assert !p.tick(first) && p.at == 0
+}
+
+test "the food that keeps winning is dinner" {
+    let d = Dinner {}
+    d.pick(true)
+    for _i in 0..4 { d.pick(false) }
+    assert d.winner() == .Some("Ramen")
+}
+
+test "a prompt of your own is not faked" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Draft("A game about bees"), mut c)
+    on(mut m, .Send, mut c)
+    assert m.show == .Own("A game about bees")
+    on(mut m, .Pick(.Pour), mut c)
+    on(mut m, .Send, mut c)
+    assert m.show == .Pour
+}
