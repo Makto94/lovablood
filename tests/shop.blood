@@ -8,6 +8,7 @@ pub fn data() -> vein.Data {
     vein.Data {
         accounts: .Open
         resets: true
+        confirms: true
         tables: [vein.Table { name: "bookings", rule: .Inbox }, vein.Table { name: "waitlist", rule: .Private }, vein.Table { name: "lessons", rule: .Site, paid: ["member"] }]
         emails: [
             vein.Email { name: "booked", table: "bookings", subject: "{name} booked a class", text: "{name} is coming on {day}." }
@@ -24,7 +25,7 @@ pub fn data() -> vein.Data {
 pub struct Booking { pub id: str = "", pub name: str = "", pub day: str = "" }
 
 @derive(Eq)
-pub enum Msg { Moved, Name(str), Email(str), Password(str), Code(str), Book, Wait, SignUp, Forgot, Reset, Sent, Signed, Class, Member, Buying, Bought, Lessons }
+pub enum Msg { Moved, Name(str), Email(str), Password(str), Code(str), Book, Wait, SignUp, Forgot, Reset, Confirm, Again, Sent, Signed, Class, Member, Buying, Bought, Lessons }
 
 pub struct Model { page: str = "/", name: str = "", email: str = "", password: str = "", code: str = "", me: vein.User = vein.User {}, said: str = "", bought: Vec<vein.Order> = [], lessons: str = "" }
 
@@ -47,6 +48,11 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
         v.button("reset", "", "Set password", .Reset)
         if m.me.id.len() > 0 {
             v.text("p", "me", "", "Signed in as ${m.me.email}")
+            if m.me.unconfirmed {
+                v.text("p", "ask", "", "We sent a code to ${m.me.email}.")
+                v.button("confirm", "", "Confirm", .Confirm)
+                v.button("again", "", "Send a new code", .Again)
+            }
             v.button("wait", "", "Join the list", .Wait)
             v.button("member", "", "Become a member", .Member)
         }
@@ -68,6 +74,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .SignUp => cmds.sign_up(m.email, m.password, .Signed)
         .Forgot => cmds.forgot_password(m.email, .Sent)
         .Reset => cmds.reset_password(m.email, m.code, m.password, .Signed)
+        .Confirm => cmds.confirm_email(m.code, .Signed)
+        .Again => cmds.new_code(.Sent)
         .Sent => m.said = if cmds.reply.ok() { "Done" } else { cmds.reply.body.clone() }
         .Signed => if cmds.reply.ok() {
             m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}

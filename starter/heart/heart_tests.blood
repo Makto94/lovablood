@@ -14,7 +14,13 @@ struct Browser { session: str = "", from: str = "1.1.1.1" }
 priv fn Browser.ask(mut b: Browser, db: std.sync.Shared<std.sync.Mutex<State>>, op: str, text: str) -> Reply
     needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
 {
-    let r = answer(db, rules(), Ask { op: op.clone(), text: text.clone(), session: b.session.clone(), from: b.from.clone() }, [])
+    b.ask_of(db, rules(), op, text)
+}
+
+priv fn Browser.ask_of(mut b: Browser, db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, op: str, text: str) -> Reply
+    needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
+{
+    let r = answer(db, rules, Ask { op: op.clone(), text: text.clone(), session: b.session.clone(), from: b.from.clone() }, [])
     if r.session is .Some(s) { b.session = s.clone() }
     r
 }
@@ -139,6 +145,118 @@ test "two servers on one bucket never lose a change, and a new one starts from i
         defer std.sync.Shared.release_mutex(move three)
         assert look(three, { s => s.count("wall") })? == 60
         assert look(three, { s => s.seq })? == 60
+        }
+    }
+}
+
+/// The code in the newest email of a preview.
+priv fn last_code(db: std.sync.Shared<std.sync.Mutex<State>>) -> str needs { Bucket, std.sys.Clock } fails { Down } {
+    let all = look(db, { s => s.rows("_mail") })?
+    if all.len() == 0 { return "" }
+    let x = std.json.decode<Letter>(all[all.len() - 1].body) catch { _ => return "" }
+    let at = x.text.find("code is ") ?? return ""
+    x.text[at + 8..at + 16].clone()
+}
+
+priv fn code_ask(code: str) -> str { std.json.encode(vein.PersonAsk { password: code.clone() }) }
+
+priv fn wrong(code: str) -> str { if code == "00000000" { "00000001" } else { "00000000" } }
+
+test "someone who signed up can only look until a code shows that the address is theirs" {
+    provide { std.sys.Host } {
+        let dir = "/tmp/heart-test-${random_hex(6)?}"
+        defer std.sys.Fs.remove_tree(dir) ?? ()
+        provide { Folder(dir) } {
+        let db = new_store()
+        defer std.sync.Shared.release_mutex(move db)
+        let on = rules()
+        on.data.confirms = true
+        on.data.resets = true
+        on.data.emails = [vein.Email { name: "thanks", table: "notes", to: .Member, subject: "Thanks", text: "" }]
+        on.data.prices = [vein.Price { name: "class", label: "One class", cents: 100 }]
+        on.data.services = [vein.Service { name: "weather", url: "https://weather.example.com/", who: .Everyone }]
+        let (old, ann, bob, cat, added) = (Browser {}, Browser {}, Browser {}, Browser {}, Browser {})
+
+        // An account from before, and one that the owner adds, aren't asked.
+        assert old.ask(db, "sign-up", person("old@example.com")).status == 200
+        assert !said(old.ask_of(db, on, "me", "")).contains("\"unconfirmed\":true")
+        assert old.ask_of(db, on, "insert", insert("notes")).status == 200
+        let password = text_at(std.json.decode<std.json.Value>(said(manage(db, on, "{\"op\":\"add-user\",\"email\":\"added@example.com\"}")))?, "password")
+        assert added.ask_of(db, on, "sign-in", "{\"email\":\"added@example.com\",\"password\":\"$password\"}").status == 200
+        assert added.ask_of(db, on, "insert", insert("notes")).status == 200
+
+        let before = look(db, { s => s.count("_mail") })?
+        let made = ann.ask_of(db, on, "sign-up", person("ann@example.com"))
+        assert made.status == 200 && said(made).contains("\"unconfirmed\":true")
+        let code = last_code(db)?
+        assert code.len() == 8
+        let kept = look(db, { s => std.json.encode(s.rows("_confirms")) })?
+        assert kept.len() > 2 && !kept.contains(code)
+        for t in ["notes", "tasks", "posts", "wall", "inbox", "site"] {
+            let r = ann.ask_of(db, on, "insert", insert(t))
+            assert r.status == 403 && said(r).contains("enter the code we sent to ann@example.com")
+        }
+        for op in ["update", "delete", "buy", "call", "upload"] {
+            let r = ann.ask_of(db, on, op, "{\"table\":\"tasks\",\"price\":\"class\",\"service\":\"weather\"}")
+            assert "$op ${r.status}" == "$op 403" && said(r).contains("Confirm your email")
+        }
+        assert ann.ask_of(db, on, "list", "{\"table\":\"posts\"}").status == 200
+        assert look(db, { s => s.count("_mail") })? == before + 1
+
+        // A wrong code, someone else's, and one that is too old.
+        assert ann.ask_of(db, on, "confirm", code_ask(wrong(code))).status == 400
+        assert bob.ask_of(db, on, "confirm", code_ask(code)).status == 401
+        assert bob.ask_of(db, on, "sign-up", person("bob@example.com")).status == 200
+        assert bob.ask_of(db, on, "confirm", code_ask(code)).status == 400
+        let row = look(db, { s => s.rows("_confirms")[0].clone() })?
+        let x = std.json.decode<Code>(row.body)?
+        assert x.until > now_ms() && x.until <= now_ms() + 900_000
+        let late = Row { id: row.id.clone(), owner: "", at: row.at, body: std.json.encode(Code { code: x.code, until: now_ms() - 1 }) }
+        assert change(db, { _s => Plan { changes: [Change { table: "_confirms", row: late.clone() }], reply: answer_json("{}") } })?.status == 200
+        assert ann.ask_of(db, on, "confirm", code_ask(code)).status == 400
+        assert ann.ask_of(db, on, "insert", insert("notes")).status == 403
+
+        // A new one works once, and a changed password doesn't confirm anything.
+        assert ann.ask_of(db, on, "password", "{\"password\":\"correct horse\",\"next\":\"correct horse\"}").status == 200
+        assert ann.ask_of(db, on, "insert", insert("notes")).status == 403
+        assert ann.ask_of(db, on, "new-code", "").status == 200
+        let users = "{\"op\":\"users\"}"
+        assert said(manage(db, on, users)).split("\"unconfirmed\":true").len() == 3
+        let done = ann.ask_of(db, on, "confirm", code_ask(" ${last_code(db)?} "))
+        assert done.status == 200 && !said(done).contains("\"unconfirmed\":true")
+        assert ann.ask_of(db, on, "insert", insert("notes")).status == 200
+        assert said(manage(db, on, users)).split("\"unconfirmed\":true").len() == 2
+
+        // Guesses run out, and so do codes, even for the right one.
+        for _i in 0..12u64 { let _ = bob.ask_of(db, on, "confirm", code_ask("x")) }
+        for _i in 0..4u64 { assert bob.ask_of(db, on, "new-code", "").status == 200 }
+        assert bob.ask_of(db, on, "new-code", "").status == 429
+        assert bob.ask_of(db, on, "confirm", code_ask(last_code(db)?)).status == 429
+
+        // A new password by email shows the same thing.
+        assert cat.ask_of(db, on, "sign-up", person("cat@example.com")).status == 200
+        assert cat.ask_of(db, on, "forgot", person("cat@example.com")).status == 200
+        assert cat.ask_of(db, on, "reset", std.json.encode(vein.PersonAsk { email: "cat@example.com", password: last_code(db)?, next: "battery staple" })).status == 200
+        assert cat.ask_of(db, on, "insert", insert("notes")).status == 200
+        }
+    }
+}
+
+test "a published app without email says why nobody can confirm" {
+    provide { std.sys.Host } {
+        let dir = "/tmp/heart-test-${random_hex(6)?}"
+        defer std.sys.Fs.remove_tree(dir) ?? ()
+        provide { Folder(dir) } {
+        let db = new_store()
+        defer std.sync.Shared.release_mutex(move db)
+        let on = rules()
+        on.data.confirms = true
+        on.public = true
+        let ann = Browser {}
+        assert ann.ask_of(db, on, "sign-up", person("ann@example.com")).status == 200
+        assert said(ann.ask_of(db, on, "insert", insert("notes"))).contains("ask its owner")
+        assert ann.ask_of(db, on, "new-code", "").status == 503
+        assert said(manage(db, on, "{\"op\":\"mail\"}")).contains("not set up")
         }
     }
 }

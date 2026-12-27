@@ -167,6 +167,7 @@ pub struct Finding { pub level: str, pub title: str, pub about: str, pub ask: st
 @derive(std.Json)
 pub struct Setup {
     pub resets: bool = false
+    pub confirms: bool = false
     pub accounts: bool = false
     pub mail: bool = false
     pub from: str = ""

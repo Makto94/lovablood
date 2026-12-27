@@ -60,6 +60,9 @@ pub struct Data {
     pub emails: Vec<Email> = []
     /// Whether people who forgot their password can get a code by email.
     pub resets: bool = false
+    /// Whether people who sign up show with a code by email that the address is theirs. Until then they
+    /// can look, but not add, change, upload, buy or use a service. Nobody who had an account before is asked.
+    pub confirms: bool = false
     pub prices: Vec<Price> = []
 }
 
@@ -137,6 +140,7 @@ pub fn Data.problem(d: Data) -> str {
         if e.to == .Member && d.accounts == .Off { return "The email ${e.name} is for people who signed in, so set accounts to .Open or .Closed." }
     }
     if d.resets && d.accounts == .Off { return "resets is for people with accounts, so set accounts to .Open or .Closed." }
+    if d.confirms && d.accounts == .Off { return "confirms is for people who sign up, so set accounts to .Open." }
     let prices: Vec<str> = []
     for p in d.prices {
         if !plain_name(p.name) || prices.contains(p.name) { return "The price name \"${p.name}\" must be unique, in lowercase letters, digits and _." }
@@ -149,9 +153,10 @@ pub fn Data.problem(d: Data) -> str {
     d.paid_problem()
 }
 
-/// Someone who signed in, as `cmds.me`, `cmds.sign_in` and `cmds.sign_up` answer.
+/// Someone who signed in, as `cmds.me`, `cmds.sign_in` and `cmds.sign_up` answer. `unconfirmed` means that
+/// the app has `confirms` and still waits for the code it emailed them.
 @derive(std.Json, Eq)
-pub struct User { pub id: str = "", pub email: str = "", pub admin: bool = false }
+pub struct User { pub id: str = "", pub email: str = "", pub admin: bool = false, pub unconfirmed: bool = false }
 
 /// An uploaded file, as the server answers `v.files` with the url `_files`. `url` works in `v.image` and `v.link`.
 @derive(std.Json, Eq)
@@ -240,6 +245,14 @@ pub fn Cmds.forgot_password<Msg>(mut c: Cmds<Msg>, email: str, move then: Msg) {
 pub fn Cmds.reset_password<Msg>(mut c: Cmds<Msg>, email: str, code: str, next: str, move then: Msg) {
     c.queue("data", "reset", std.json.encode(PersonAsk { email: email.clone(), password: code.clone(), next: next.clone() }), "", .Some(move then))
 }
+
+/// Confirms the signed-in person's address with the code they got by email. The answer is a [[User]].
+pub fn Cmds.confirm_email<Msg>(mut c: Cmds<Msg>, code: str, move then: Msg) {
+    c.queue("data", "confirm", std.json.encode(PersonAsk { password: code.clone() }), "", .Some(move then))
+}
+
+/// Emails the signed-in person another code, which replaces the one before.
+pub fn Cmds.new_code<Msg>(mut c: Cmds<Msg>, move then: Msg) { c.queue("data", "new-code", "", "", .Some(move then)) }
 
 /// Opens Stripe's checkout for `quantity` of a price declared in `app.data()`. `note` is kept with the
 /// order, such as the id of a booking. After paying, the browser comes back to the page `back`.

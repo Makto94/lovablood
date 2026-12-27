@@ -149,7 +149,9 @@ priv fn route(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask, 
 {
     if a.op == "sign-up" || a.op == "sign-in" || a.op == "password" || a.op == "sign-out" || a.op == "forgot" || a.op == "reset" { return account(db, rules, a)? }
     if a.op == "visit" { return visit(db, rules, a)? }
-    let who = person_of(db, a.session)?
+    let who = person_of(db, rules, a.session)?
+    // Every other request waits for the address, so a new one is refused until someone lists it here.
+    if who.unconfirmed && !(a.op == "me" || a.op == "list" || a.op == "file" || a.op == "orders" || a.op == "paid" || a.op == "confirm" || a.op == "new-code") { return refuse(403, unconfirmed_words(rules, who)) }
     match a.op {
         "me" => if who.id.len() > 0 { answer_json(std.json.encode(who)) } else { refuse(401, "Nobody is signed in.") }
         "list" => list_rows(db, rules, who, a)?
@@ -160,6 +162,8 @@ priv fn route(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask, 
         "buy" => buy(db, rules, who, a)?
         "orders" => if who.id.len() > 0 { answer_json(orders_json(orders(db, rules, who.id)?, false)) } else { refuse(401, "Sign in first.") }
         "paid" => came_back(db, rules, a)?
+        "confirm" => confirm(db, rules, who, a)?
+        "new-code" => send_again(db, rules, who, a)?
         _ => refuse(404, "There is no such request.")
     }
 }

@@ -9,7 +9,7 @@ pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64, pub paid: Ve
 pub struct Overview { pub accounts: str = "Off", pub tables: Vec<TableInfo> = [], pub users: u64 = 0, pub files: u64 = 0, pub bytes: u64 = 0, pub max_bytes: u64 = 0, pub visits: bool = false, pub hidden: bool = false }
 
 @derive(std.Json)
-pub struct UserInfo { pub id: str, pub email: str, pub admin: bool, pub at: u64 }
+pub struct UserInfo { pub id: str, pub email: str, pub admin: bool, pub at: u64, pub unconfirmed: bool = false }
 
 @derive(std.Json)
 pub struct FileInfo { pub id: str, pub name: str, pub kind: str, pub size: u64, pub at: u64, pub owner: str, pub url: str }
@@ -427,7 +427,10 @@ pub fn people(m: Model, mut v: vein.View<Msg>) {
     v.el("ul", "people", "file-list") { mut v =>
         for u in d.users {
             v.el("li", u.id, "") { mut v =>
-                v.text("span", "email", "open", u.email)
+                v.el("span", "who", "open") { mut v =>
+                    v.text("span", "email", "", u.email)
+                    if u.unconfirmed { v.text("span", "unconfirmed", "hint block", "Hasn't confirmed this address yet") }
+                }
                 v.toggle("admin", "pill small", "Admin", u.admin, .Data(.Admin(u.id.clone(), !u.admin)))
                 v.button("new-password", "quiet", "New password", .Data(.NewPassword(u.id.clone(), u.email.clone())))
                 delete_button(m, u.id, u.email, .DeleteUser(u.id.clone()), mut v)

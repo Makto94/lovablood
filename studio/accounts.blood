@@ -56,7 +56,7 @@ pub fn emails(m: Model, mut v: vein.View<Msg>) {
     head(m, "Emails", mut v)
     let d = m.vault
     if !d.loaded { v.text("p", "loading", "hint", "Loading..."); return }
-    if d.setup.emails.len() == 0 && !d.setup.resets {
+    if d.setup.emails.len() == 0 && !d.setup.resets && !d.setup.confirms {
         if d.note.len() == 0 { suggest("This app sends no email yet. It can tell you when someone writes, thank the person who signed up for something, or help someone who forgot a password.", "Email me when someone sends the form.", mut v) }
         return
     }
@@ -67,10 +67,12 @@ pub fn emails(m: Model, mut v: vein.View<Msg>) {
             }
         }
         if d.setup.resets { v.el("li", "resets", "") { mut v => v.el("span", "about", "open") { mut v => v.text("strong", "subject", "", "A code for a new password"); v.text("span", "when", "hint block", "To someone who forgot theirs") } } }
+        if d.setup.confirms { v.el("li", "confirms", "") { mut v => v.el("span", "about", "open") { mut v => v.text("strong", "subject", "", "A code that confirms an address"); v.text("span", "when", "hint block", "To someone who signs up. Until they enter it they can look, but not add or buy anything") } } }
     }
     v.el("ul", "account", "file-list") { mut v =>
         setup_row("mail", "Resend", if d.setup.mail { "From ${d.setup.from}. You read mail at ${d.setup.owner}." } else { "Sends the app's email from your own Resend account." }, d.setup.mail, d.secret == "mail", "no-mail", m, mut v)
     }
+    if d.setup.confirms && !d.setup.mail { v.text("p", "stuck", "note", "Connect Resend before you publish. Without it, people who sign up in the published app get no code, so they can't add or buy anything there.") }
     if d.secret == "mail" {
         v.form("mail-form", "row-form", .Data(.SaveSetup)) { mut v =>
             v.el("p", "where", "hint") { mut v => v.text("span", "t", "", "Make a key with sending access at "); v.link("keys", "", "https://resend.com/api-keys", "resend.com/api-keys"); v.text("span", "u", "", ". To write to anyone but yourself, verify your domain there first.") }

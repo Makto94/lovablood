@@ -27,7 +27,7 @@ priv fn setup(dir: str, home: str, text: str) -> heart.Reply needs { std.sys.Fs,
     match q.op {
         "look" => {
             let d = plan_of(dir)
-            let s = studio.Setup { resets: d.resets, accounts: d.accounts != .Off, mail: kept.mail.key.len() > 0, from: kept.mail.from.clone(), owner: kept.mail.owner.clone(), trial: kept.pay.trial.len() > 0, real: kept.pay.live.len() > 0, emails: d.emails.clone(), prices: d.prices.clone() }
+            let s = studio.Setup { resets: d.resets, confirms: d.confirms, accounts: d.accounts != .Off, mail: kept.mail.key.len() > 0, from: kept.mail.from.clone(), owner: kept.mail.owner.clone(), trial: kept.pay.trial.len() > 0, real: kept.pay.live.len() > 0, emails: d.emails.clone(), prices: d.prices.clone() }
             return heart.answer_json(std.json.encode(s))
         }
         "mail" => {
