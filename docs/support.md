@@ -12,6 +12,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | The interface, the preview, selecting, phone width | `tests/browser.mjs`, in Chromium |
 | Questions that don't stop the work, and the timeline | `tests/question.mjs`, with a scripted model |
 | Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. An attached picture shows the model what you want; it can't be placed inside the app yet |
+| The Files screen, speech, Share, and opening someone's project file | `tests/share.mjs`. Speech uses the browser's own recognition, played by a stand-in there; Firefox has none, so the button is hidden |
 | Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
 | An exported project builds and runs without Lovablood, and keeps data in SQLite | `tests/harness.mjs` |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
@@ -32,7 +33,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 
 - Web apps only. No accounts, server-side functions or shared databases in generated apps yet.
 - Saved data in the preview lasts until a reload. An app you run yourself has one set of data and no sign-in. A published app keeps what a visitor saves in that visitor's browser.
-- No images, file uploads or import of existing projects yet.
+- Only projects made with Lovablood can be opened from a file. Other code can't be imported yet.
 - Each project uses about 200 MB for the compiler's cache.
 
 ## What Blood gives us

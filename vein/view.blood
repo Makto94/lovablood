@@ -196,17 +196,32 @@ pub fn View.select<Msg>(mut v: View<Msg>, key: str, class: str, label: str, valu
 
 /// Lets people choose files, or paste or drop them into the form around it. The host sends each file
 /// to `url` as a POST with `?name=`, and `send` gets an `Upload` as JSON when it starts and when it ends.
-/// `accept` is an HTML list of kinds such as `image/*`; empty means any file.
+/// `accept` is an HTML list of kinds such as `image/*`; empty means any file. `label` is shown; a class can hide its `span`.
 pub fn View.files<Msg>(mut v: View<Msg>, key: str, class: str, label: str, url: str, accept: str, send: (move str) -> Msg) {
     v.open("label", key, class)
     v.attr("data-files", if safe_url(url) { url.clone() } else { "" })
     v.attr("title", label)
     v.input_attr(send)
-    v.out.push("><input type=\"file\" multiple")
+    v.out.push("><span aria-hidden=\"true\">")
+    escape_into(mut v.out, label)
+    v.out.push("</span><input type=\"file\" multiple")
     v.attr("aria-label", label)
     if accept.len() > 0 { v.attr("accept", accept) }
     v.out.push(">")
     v.close("label")
+}
+
+/// A button that turns speech into text with the browser's own recognition, which may use an online
+/// service. `send` gets a `Speech` as JSON. Browsers that can't do it get `no-voice` on the page's root.
+pub fn View.voice<Msg>(mut v: View<Msg>, key: str, class: str, label: str, send: (move str) -> Msg) {
+    v.open("button", key, class)
+    v.attr("type", "button")
+    v.attr("aria-label", label)
+    v.attr("title", label)
+    v.out.push(" data-voice")
+    v.input_attr(send)
+    v.out.push(">")
+    v.close("button")
 }
 
 /// Groups fields so that Enter sends `msg`. In a text area, Enter sends and Shift+Enter adds a line.

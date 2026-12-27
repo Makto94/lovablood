@@ -103,6 +103,7 @@ async function run(c) {
     }
   } else if (c.op === 'post') root.querySelector(`iframe[data-key="${CSS.escape(c.a)}"]`)?.contentWindow?.postMessage(c.b, '*')
   else if (c.op === 'open') location.assign(new URL(c.a, location.href))
+  else if (c.op === 'copy') navigator.clipboard?.writeText(c.a).catch(() => {})
   else if (c.op === 'scroll') { const n = byKey(c.a); if (n) n.scrollTop = n.scrollHeight }
 }
 
@@ -148,6 +149,21 @@ async function lighter(file) {
     return same.size < 3e6 ? same : await as('image/jpeg', 0.85)
   } catch { return file }
 }
+// Speech: the browser listens and this passes on the words.
+const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition
+if (!Recognition) document.documentElement.classList.add('no-voice')
+let listening = null
+function listen(key) {
+  if (listening) { listening.stop(); return }
+  const tell = more => { const b = byKey(key); if (b) send(1, b.dataset.input, 0, JSON.stringify({ on: listening !== null, text: '', problem: '', ...more })) }
+  const ear = listening = new Recognition()
+  ear.continuous = true
+  ear.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) tell({ text: e.results[i][0].transcript.trim() }) }
+  ear.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') tell({ problem: e.error }) }
+  ear.onend = () => { listening = null; tell({}) }
+  try { ear.start(); tell({}) } catch { listening = null; tell({ problem: 'start' }) }
+}
+root.addEventListener('click', e => { const b = !picking && e.target.closest('[data-voice]'); if (b) listen(b.dataset.key) })
 root.addEventListener('change', e => {
   const to = e.target.type === 'file' && e.target.closest('[data-files]')
   if (to) { upload(to, [...e.target.files]); e.target.value = '' }

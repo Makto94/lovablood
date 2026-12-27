@@ -11,6 +11,10 @@ pub fn Reply.ok(r: Reply) -> bool { r.status >= 200 && r.status < 300 }
 @derive(std.Json)
 pub struct Upload { pub id: u64, pub name: str, pub status: u64 = 0, pub body: str = "", pub done: bool = false }
 
+/// Whether the microphone is on, and what was just said, if anything.
+@derive(std.Json)
+pub struct Speech { pub on: bool = false, pub text: str = "", pub problem: str = "" }
+
 /// Work that `on` asks the host to do, and the answer to the command that caused this message.
 pub struct Cmds<Msg> {
     pub reply: Reply
@@ -51,6 +55,9 @@ pub fn Cmds.post<Msg>(mut c: Cmds<Msg>, key: str, text: str) { c.add("post", key
 
 /// Opens `url`: a download, or another page.
 pub fn Cmds.open<Msg>(mut c: Cmds<Msg>, url: str) { c.add("open", url, "", "", .None) }
+
+/// Puts `text` on the clipboard.
+pub fn Cmds.to_clipboard<Msg>(mut c: Cmds<Msg>, text: str) { c.add("copy", text, "", "", .None) }
 
 /// Scrolls the element drawn with `key` to its end.
 pub fn Cmds.scroll_end<Msg>(mut c: Cmds<Msg>, key: str) { c.add("scroll", key, "", "", .None) }

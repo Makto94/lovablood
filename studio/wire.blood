@@ -27,6 +27,8 @@ pub struct Project {
     pub events: Vec<Event> = []
     pub versions: Vec<Version> = []
     pub files: Vec<str> = []
+    /// Everything people attached, newest first.
+    pub attached: Vec<str> = []
     /// The public address, once the app is published.
     pub live: str = ""
     /// Whether the published version is the latest one.
@@ -52,6 +54,12 @@ pub struct Ask {
     pub new: str = ""
     /// Attachments, by the names that the upload answered with.
     pub files: Vec<str> = []
+}
+
+/// An attachment's name without the number that keeps it unique.
+pub fn shown_name(f: str) -> str {
+    let p = f.splitn("-", 2)
+    if p.len() == 2 { p[1].clone() } else { f.clone() }
 }
 
 /// Whether an attachment is a picture. The server gives every file an ending that fits its content.

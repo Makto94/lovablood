@@ -23,6 +23,14 @@ pub enum Msg {
     Draft(str)
     Attached(str)
     Detach(u64)
+    Heard(str)
+    Added(str)
+    AskAbout(str)
+    RemoveFile(str)
+    FileRemoved
+    ShowShare(bool)
+    CopyLink
+    Opened(str)
     Send
     Example(str)
     TryDemo
@@ -107,6 +115,9 @@ pub struct Model {
     pub file_saved: str = ""
     pub changes_of: str = ""
     pub publish_open: bool = false
+    pub share_open: bool = false
+    pub copied: bool = false
+    pub listening: bool = false
     pub cloud_loaded: bool = false
     pub cloud: Cloud = Cloud {}
     pub changes: str = ""
@@ -203,6 +214,7 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.path = ""
     m.changes_of = ""
     m.publish_open = false
+    m.share_open = false
     m.menu = ""
     m.choice = ""
     m.own_answer = ""
@@ -335,6 +347,40 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             for f in m.files { if f.id != id { left.push(f.clone()) } }
             m.files = left
         }
+        .Heard(line) => {
+            let s = std.json.decode<vein.Speech>(line) catch { _ => return }
+            m.listening = s.on
+            if s.text.len() > 0 { m.draft = if m.draft.trim().len() == 0 { s.text.clone() } else { "${m.draft.trim()} ${s.text}" } }
+            if s.problem.len() > 0 { m.note = if s.problem == "not-allowed" { "Allow the microphone for this page in your browser, then try again." } else { "Your browser couldn't turn that into text." } }
+        }
+        .Added(line) => {
+            let u = std.json.decode<vein.Upload>(line) catch { _ => return }
+            if !u.done { m.note = ""; return }
+            if u.status == 200 { m.visit += 1; refresh(m, mut cmds) } else { m.note = why(vein.Reply { status: u.status, body: u.body.clone() }) }
+        }
+        .AskAbout(name) => {
+            for f in m.files { if f.body == name { return } }
+            if m.files.len() >= 5 { m.note = "Attach up to 5 files at a time."; return }
+            // Uploads count up from 1, so numbers from the top never meet them.
+            m.files.push(vein.Upload { id: 1_000_000 + m.files.len(), name: shown_name(name), status: 200, body: name.clone(), done: true })
+            m.talk_hidden = false
+        }
+        .RemoveFile(name) => {
+            let left: Vec<vein.Upload> = []
+            for f in m.files { if f.body != name { left.push(f.clone()) } }
+            m.files = left
+            cmds.fetch("POST", "/api/p/${m.at.id}/files/$name/remove", "", .FileRemoved)
+        }
+        .FileRemoved => { m.visit += 1; refresh(m, mut cmds) }
+        .ShowShare(open) => { m.share_open = open; m.copied = false }
+        .CopyLink => { cmds.to_clipboard(m.at.live); m.copied = true }
+        .Opened(line) => {
+            let u = std.json.decode<vein.Upload>(line) catch { _ => return }
+            m.busy = !u.done
+            if !u.done { m.note = ""; m.menu = ""; return }
+            if u.status == 200 { let id = u.body.clone(); open_project(mut m, id, mut cmds); cmds.fetch("GET", "/api/home", "", .HomeLoaded) }
+            else { m.note = why(vein.Reply { status: u.status, body: u.body.clone() }) }
+        }
         .Send => send_draft(mut m, mut cmds)
         .Example(text) => { m.draft = text; send_draft(mut m, mut cmds) }
         .TryDemo => {
@@ -426,6 +472,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Export => { m.menu = ""; cmds.open("/api/p/${m.at.id}/export") }
         .ShowPublish(open) => {
             m.publish_open = open
+            m.share_open = false
             m.cloud_loaded = false
             if open { cmds.fetch("GET", "/api/cloud", "", .CloudLoaded) }
         }

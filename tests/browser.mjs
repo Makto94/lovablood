@@ -87,8 +87,10 @@ try {
   await page.getByRole('button', { name: /switch to phone/ }).click()
   await shot('phone-preview')
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export' }).click()
+  await page.getByRole('button', { name: 'Share' }).click()
+  await page.getByRole('button', { name: 'Download the project' }).click()
   assert.equal((await download).suggestedFilename(), 'duel.tar.gz')
+  await page.getByRole('button', { name: 'Done' }).click()
   ok('history, code and export')
 
   await page.reload()
