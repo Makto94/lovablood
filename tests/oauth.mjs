@@ -29,6 +29,11 @@ const reads = async req => { let raw = ''; for await (const c of req) raw += c; 
 
 // The authorization server.
 const clients = new Map(), codes = new Map(), access = new Map(), refreshes = new Map(), asked = []
+// The document as the website has it, once somebody has published it. No request leaves this computer.
+const DOCUMENT = 'https://lovablood.dev/oauth/client.json', document = JSON.parse(readFileSync(join(root, 'landing/public/oauth/client.json'), 'utf8'))
+let published = false, anyPort = true
+// What a strict server does with an address that the browser brings: the same text, or another port at 127.0.0.1.
+const known = (c, back) => c.redirect_uris.includes(back) || (anyPort && c.redirect_uris.includes(back.replace(/^(http:\/\/127\.0\.0\.1):\d+\//, '$1/')))
 let span = 3600, revoked = false, reused = 0, how = 'none', slow = 0, redirected = 0
 const signin = createServer(async (req, res) => {
   const url = new URL(req.url, sign), raw = await reads(req)
@@ -40,6 +45,10 @@ const signin = createServer(async (req, res) => {
   if (url.pathname === '/.well-known/oauth-authorization-server/nopkce') return json(200, about(`${sign}/nopkce`, { code_challenge_methods_supported: undefined }))
   if (url.pathname === '/.well-known/oauth-authorization-server/clear') return json(200, about(`${sign}/clear`, { token_endpoint: 'http://tokens.example/token' }))
   if (url.pathname === '/.well-known/oauth-authorization-server/closed') return json(200, about(`${sign}/closed`, { registration_endpoint: undefined }))
+  // Good ones: `both` reads the document and lets apps register, `reads` only reads it, `hand` wants an app that it knows.
+  for (const [name, more] of Object.entries({ both: { client_id_metadata_document_supported: true }, reads: { client_id_metadata_document_supported: true, registration_endpoint: undefined }, hand: { registration_endpoint: undefined, token_endpoint_auth_methods_supported: ['client_secret_basic', 'client_secret_post'] } })) {
+    if (url.pathname === `/.well-known/oauth-authorization-server/${name}`) return json(200, about(`${sign}/${name}`, { authorization_endpoint: `${sign}/authorize?tenant=${name}`, ...more }))
+  }
   if (url.pathname === '/.well-known/oauth-authorization-server/moved') { redirected++; res.writeHead(302, { location: `${sign}/t1/.well-known/openid-configuration` }).end(); return }
   if (url.pathname === '/register') {
     const m = JSON.parse(raw), id = 'client-' + clients.size
@@ -50,23 +59,28 @@ const signin = createServer(async (req, res) => {
     return json(201, c)
   }
   if (url.pathname === '/authorize') {
-    const q = Object.fromEntries(url.searchParams), c = clients.get(q.client_id)
+    const q = Object.fromEntries(url.searchParams), read = q.client_id === DOCUMENT && ['both', 'reads'].includes(q.tenant)
     asked.push(q)
-    if (!c?.redirect_uris.includes(q.redirect_uri) || q.response_type !== 'code' || q.code_challenge_method !== 'S256' || q.code_challenge?.length !== 43 || q.resource !== tools || q.tenant !== '1') return json(400, { error: 'invalid_request' })
+    // Without the document there is no app, and nobody is sent back to an address that isn't known.
+    if (read && (!published || document.client_id !== q.client_id || !known(document, q.redirect_uri))) return res.writeHead(400, { 'content-type': 'text/html' }).end('<h1>Stand-in: unknown app</h1>')
+    const c = read ? document : clients.get(q.client_id)
+    if (read) clients.set(DOCUMENT, { redirect_uris: [q.redirect_uri], token_endpoint_auth_method: 'none' })
+    if (!c || !(read || c.redirect_uris.includes(q.redirect_uri)) || q.response_type !== 'code' || q.code_challenge_method !== 'S256' || q.code_challenge?.length !== 43 || q.resource !== tools || !['1', 'both', 'reads', 'hand'].includes(q.tenant)) return json(400, { error: 'invalid_request' })
     const code = secret('code')
     codes.set(code, q)
-    const back = more => `${q.redirect_uri}?${new URLSearchParams({ state: q.state, iss: `${sign}/t1`, ...more })}`
+    const back = more => `${q.redirect_uri}?${new URLSearchParams({ state: q.state, iss: `${sign}/${q.tenant === '1' ? 't1' : q.tenant}`, ...more })}`
     res.writeHead(200, { 'content-type': 'text/html' }).end(`<h1>Stand-in sign-in</h1><a href="${back({ code }).replaceAll('&', '&amp;')}">Allow</a> <a href="${back({ error: 'access_denied', error_description: secret('words') }).replaceAll('&', '&amp;')}">Refuse</a>`)
     return
   }
   if (url.pathname === '/token') {
     const f = Object.fromEntries(new URLSearchParams(raw))
     let id = f.client_id, given = f.client_secret
-    if (how === 'client_secret_basic') {
+    if (req.headers.authorization) {
       assert.equal(given, undefined);
       [id, given] = Buffer.from(req.headers.authorization.slice(6), 'base64').toString().split(':').map(decodeURIComponent)
     }
     const c = clients.get(id)
+    if (how === 'client_secret_basic' && id.startsWith('client-')) assert.ok(req.headers.authorization)
     if (!c || c.client_secret !== given) return json(401, { error: 'invalid_client' })
     if (f.resource !== tools) return json(400, { error: 'invalid_target' })
     let family
@@ -106,6 +120,9 @@ const wrong = {
   '/bad/pkce': { about: { authorization_servers: [`${sign}/nopkce`] } },
   '/bad/clear': { about: { authorization_servers: [`${sign}/clear`] } },
   '/bad/closed': { about: { authorization_servers: [`${sign}/closed`] } },
+  '/both': { about: { authorization_servers: [`${sign}/both`] } },
+  '/reads': { about: { authorization_servers: [`${sign}/reads`] } },
+  '/hand': { about: { authorization_servers: [`${sign}/hand`] } },
   '/bad/moved': { about: { authorization_servers: [`${sign}/moved`] } },
 }
 const calls = []
@@ -247,6 +264,89 @@ try {
   assert.equal((await (await post('/api/connectors', { op: 'add', name: 'Second', url: tools + '/mcp2' }, other)).json()).length, 2)
   assert.equal((await come({ code: 'x', state: new URL(second.page).searchParams.get('state') })).status, 400)
   console.log('ok  the way back is the address that the person uses')
+
+  how = 'none'
+  const form = page.locator('.row-form'), connector = name => row.filter({ hasText: name })
+  const fill = async (path, name) => { await page.goto(at); await press('Connectors'); await page.getByLabel('https://example.com/mcp').fill(tools + path); await page.getByLabel('What to call it').fill(name) }
+  const connect = () => form.getByRole('button', { name: 'Connect' }).click()
+  const inUse = name => connector(name).getByText('1 of 2 tools in use', { exact: false }).waitFor()
+  const by = name => kept().find(c => c.name === name)
+  const registered = clients.size
+
+  // Published, the document is all it takes. The way back is 127.0.0.1, where a server has to allow any port.
+  published = true
+  await fill('/both', 'Both'); await connect()
+  await page.getByRole('link', { name: 'Allow' }).click()
+  await inUse('Both')
+  assert.equal(page.url(), at + '/', 'the person ended up at another name for this computer')
+  assert.equal(asked.at(-1).client_id, DOCUMENT)
+  assert.equal(asked.at(-1).redirect_uri, `http://127.0.0.1:${port}/connectors/back`)
+  assert.equal(clients.size, registered + 1, 'it registered where the document was enough')
+  expire()
+  model.script.push({ tool: 'both__search', input: { q: 'colors' } }, { text: 'Red.' })
+  await answered(await chat())
+  assert.equal(calls.filter(c => c.method === 'tools/call').length, 5, 'the document could not renew')
+  console.log('ok  a server that reads the document gets it, and nothing is registered there')
+
+  // Not published yet: the server shows its own error page, and the next try registers.
+  published = false
+  await fill('/both', 'Unread'); await connect()
+  await page.getByText('unknown app').waitFor()
+  await page.goto(at); await press('Connectors')
+  await connector('Unread').getByText('registers itself there instead', { exact: false }).waitFor()
+  await shot('connector-document-unread')
+  await connector('Unread').getByRole('button', { name: 'Sign in' }).click()
+  await page.getByRole('link', { name: 'Allow' }).click()
+  await inUse('Unread')
+  assert.match(asked.at(-1).client_id, /^client-/)
+  assert.equal(by('Unread').pending.way, '')
+  // One that only reads it, and wants the exact address, leaves the person's own app.
+  published = true; anyPort = false
+  await fill('/reads', 'Reads'); await connect()
+  await page.getByText('unknown app').waitFor()
+  await page.goto(at); await press('Connectors')
+  await connector('Reads').getByText("take only Lovablood's usual port, 4600", { exact: false }).waitFor()
+  assert.ok(known(document, 'http://127.0.0.1:4600/connectors/back'), 'the usual port is not in the document')
+  console.log('ok  a server that can\'t read the document, or wants another port, leaves the person with something to do')
+
+  // A client ID that the person entered goes before everything else.
+  const before2 = clients.size, hush = secret('own/+ secret'), _ = secrets.add(hush.split('-')[1]), back = `${at}/connectors/back`
+  clients.set('my app', { client_id: 'my app', client_secret: hush, redirect_uris: [back] })
+  clients.set('open-app', { client_id: 'open-app', redirect_uris: [back] })
+  await fill('/hand', 'Hand'); await connect()
+  await page.getByText(`with the redirect address ${back}`, { exact: false }).waitFor()
+  await press('I have a client ID')
+  await form.getByText(back, { exact: true }).waitFor()
+  await page.getByLabel("The app's client ID").fill('my app')
+  await page.getByLabel("The app's client secret").fill('wrong')
+  await shot('connector-client-id')
+  await connect()
+  await page.getByRole('link', { name: 'Allow' }).click()
+  await connector('Hand').getByText('Check the client ID and the secret', { exact: false }).waitFor()
+  await connector('Hand').getByRole('button', { name: 'Remove' }).click()
+  await connector('Hand').waitFor({ state: 'detached' })
+  await fill('/hand', 'Hand')
+  await press('I have a client ID')
+  await page.getByLabel("The app's client ID").fill(' my app ')
+  await page.getByLabel("The app's client secret").fill(hush)
+  await connect()
+  await page.getByRole('link', { name: 'Allow' }).click()
+  await inUse('Hand')
+  assert.equal(by('Hand').app.issuer, `${sign}/hand`)
+  expire()
+  model.script.push({ tool: 'hand__search', input: { q: 'colors' } }, { text: 'Red.' })
+  await answered(await chat())
+  assert.equal(calls.filter(c => c.method === 'tools/call').length, 6, 'the entered app could not renew')
+  const [own] = (await (await post('/api/connectors', { op: 'add', name: 'Open', url: tools + '/both', client: 'open-app' })).json()).slice(-1)
+  assert.equal(new URL(own.page).searchParams.get('client_id'), 'open-app')
+  assert.equal(clients.size, before2 + 2)
+  // The app belongs to one authorization server. When the connector names another, it stays here.
+  wrong['/both'].about.authorization_servers = [`${sign}/reads`]
+  const moved = await post('/api/connectors', { op: 'signin', id: own.id })
+  assert.equal(moved.status, 409)
+  assert.match(await moved.text(), /another sign-in now/)
+  for (const bad of [{ secret: hush }, { client: 'a', token: 'b' }, { client: 'a\nb' }]) assert.equal((await post('/api/connectors', { op: 'add', url: tools + '/hand', ...bad })).status, 400)
+  console.log('ok  an app that the person registered signs in with its client ID, and only where it belongs')
 
   const shown = await (await post('/api/connectors', { op: 'list' })).text()
   const records = execFileSync('sh', ['-c', 'cat "$0"/*/.lovablood/*.json*', join(home, 'projects')], { encoding: 'utf8', maxBuffer: 1 << 26 })

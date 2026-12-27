@@ -12,6 +12,8 @@ pub struct Home {
     pub projects: Vec<Card> = [], pub sources: Vec<Source> = [], pub problem: str = ""
     /// Why Lovablood's own source can't be opened here, or nothing.
     pub lab: str = ""
+    /// Where a connector's sign-in comes back to, for someone who registers an app by hand.
+    pub back: str = ""
 }
 
 /// One line of a project's record. `kind`: `user`, `say`, `plan`, `step`, `check`, `fail`,

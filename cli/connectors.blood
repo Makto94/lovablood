@@ -16,6 +16,8 @@ pub struct Connector {
     pub id: str, pub name: str, pub url: str, pub token: str = "", pub changes: bool = false, pub old: bool = false, pub tools: Vec<Remote> = []
     /// Only for a connector with a sign-in: what keeps it signed in, one that is under way, and why the last one failed.
     pub grant: Grant = Grant {}, pub pending: Pending = Pending {}, pub note: str = ""
+    /// The app that the person registered at its authorization server, if they had to.
+    pub app: OwnApp = OwnApp {}
 }
 
 /// `home` is the private folder that also holds the apps' secrets.
@@ -232,9 +234,16 @@ pub fn result_text(r: std.json.Value) -> (str, bool) {
 }
 
 @derive(std.Json)
-struct ConnectorAsk { op: str = "list", id: str = "", name: str = "", url: str = "", token: str = "", changes: bool = false }
+struct ConnectorAsk { op: str = "list", id: str = "", name: str = "", url: str = "", token: str = "", client: str = "", secret: str = "", changes: bool = false }
 
-/// What the Connectors screen asks. Tokens never come back. `origin` is Lovablood's own address as the
+/// Whether a client ID or its secret has only the characters that OAuth allows in one.
+pub fn plain_client(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    for i in 0..b.len() { if b[i] < 32 || b[i] >= 127 { return false } }
+    b.len() <= 4000
+}
+
+/// What the Connectors screen asks. Tokens and secrets never come back. `origin` is Lovablood's own address as the
 /// browser knows it, and a sign-in comes back there.
 pub fn connector_panel(home: str, origin: str, text: str) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
     let q = std.json.decode<ConnectorAsk>(text) catch { _ => return heart.refuse(400, "That request isn't valid.") }
@@ -245,9 +254,14 @@ pub fn connector_panel(home: str, origin: str, text: str) -> heart.Reply needs {
     if q.op == "add" {
         let url = q.url.trim()
         if !safe_address(url) { return heart.refuse(400, "Enter the address of an MCP server. It starts with https://") }
+        let app = OwnApp { client: q.client.trim(), secret: q.secret.trim() }
+        if app.client.len() == 0 && app.secret.len() > 0 { return heart.refuse(400, "Enter the client ID that belongs to the secret.") }
+        if app.client.len() > 0 && q.token.trim().len() > 0 { return heart.refuse(400, "Enter a token or a client ID, not both.") }
+        if !plain_client(app.client) || !plain_client(app.secret) { return heart.refuse(400, "That client ID or secret has characters that can't be in one. Copy it again.") }
         let name = if q.name.trim().len() > 0 { short(q.name, 40) } else { host_name(url) }
-        made = Connector { id: free_id(connectors(home), name), name, url, token: q.token.trim() }
-        try { discover(mut made)? } catch {
+        made = Connector { id: free_id(connectors(home), name), name, url, token: q.token.trim(), app }
+        // Without a sign-in there is nothing to use the app for, so its secret isn't kept.
+        try { discover(mut made)?; made.app = OwnApp {} } catch {
             ProviderError { message } => return heart.refuse(409, message)
             Refused { challenge, .. } => {
                 if made.token.len() > 0 { return heart.refuse(409, "${made.name} refused the token.") }
@@ -278,7 +292,7 @@ pub fn connector_panel(home: str, origin: str, text: str) -> heart.Reply needs {
         let i = find(list, q.id) ?? return heart.refuse(404, "That connector is gone.")
         if q.op == "remove" { list.retain({ x => x.id != q.id }) }
         else if q.op == "changes" { list[i].changes = q.changes }
-        else { list[i].pending = made.pending.clone(); list[i].note = "" }
+        else { list[i].pending = made.pending.clone(); list[i].app = made.app.clone(); list[i].note = "" }
     }
     if !save_connectors(home, list) { return heart.refuse(500, "The connector could not be saved.") }
     listed_connectors(list, made.id, page)
@@ -301,7 +315,7 @@ priv fn listed_connectors(list: Vec<Connector>, id: str, page: str) -> heart.Rep
     for c in list {
         let reads: u64 = 0
         for t in c.tools { if t.reads { reads += 1 } }
-        out.push(studio.ConnectorInfo { id: c.id.clone(), name: c.name.clone(), url: c.url.clone(), changes: c.changes, tools: c.tools.len(), reads, signin: signin_of(c), note: c.note.clone(), page: if c.id == id { page.clone() } else { "" } })
+        out.push(studio.ConnectorInfo { id: c.id.clone(), name: c.name.clone(), url: c.url.clone(), changes: c.changes, tools: c.tools.len(), reads, signin: signin_of(c), note: if c.note.len() > 0 || signin_of(c).len() == 0 { c.note.clone() } else { not_back(c.pending) }, page: if c.id == id { page.clone() } else { "" } })
     }
     heart.answer_json(std.json.encode(out))
 }

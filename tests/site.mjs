@@ -87,6 +87,15 @@ try {
   }
   const set = JSON.parse(read('.well-known/api-catalog')).linkset[0]
   for (const l of [...set.item, ...set['service-desc'], ...set['service-doc']]) assert.ok(find(new URL(l.href).pathname), l.href)
+  // Who Lovablood is, for a connector's sign-in. Servers compare these texts exactly.
+  const at = readFileSync(new URL('../cli/oauth.blood', import.meta.url), 'utf8').match(/const DOCUMENT: str = "(.*)"/)[1]
+  const known = JSON.parse(read(new URL(at).pathname))
+  assert.equal(known.client_id, at)
+  assert.equal(new URL(at).origin, SITE)
+  assert.equal(known.client_name, 'Lovablood')
+  assert.deepEqual(known.redirect_uris, ['http://127.0.0.1/connectors/back', 'http://127.0.0.1:4600/connectors/back'])
+  assert.deepEqual([known.token_endpoint_auth_method, known.token_endpoint_auth_methods_supported], ['none', ['none']])
+  assert.ok(!Object.keys(known).some((k) => k.startsWith('client_secret')))
 
   // The tools for agents in the browser, with each of the three names the API has had.
   const wrong = []

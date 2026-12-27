@@ -58,3 +58,23 @@ test "a connector that needs a sign-in offers one, and only then" {
         assert v.out.contains(s.1)
     }
 }
+
+test "the form asks for a client ID on request, and forgets a secret once the sign-in opens" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    on_page(mut m, .Open("connectors"), mut c)
+    m.pages.loaded = true
+    m.home.back = "http://localhost:4600/connectors/back"
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert !v.out.contains("Client secret")
+    on_page(mut m, .OwnApp, mut c)
+    let open = vein.View.new<Msg>()
+    draw(m, mut open)
+    assert open.out.contains("Client secret") && open.out.contains(m.home.back)
+    m.pages.secret = "hush"
+    let sent: Vec<ConnectorInfo> = [ConnectorInfo { id: "a", name: "A", url: "https://a", changes: false, tools: 0, reads: 0, signin: "first", page: "https://a/in" }]
+    c.reply = vein.Reply { status: 200, body: std.json.encode(sent) }
+    on_page(mut m, .Connectors, mut c)
+    assert m.pages.secret == "" && !m.pages.own_app
+}

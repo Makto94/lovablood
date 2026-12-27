@@ -221,7 +221,11 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if route == 2 { return preview(req, gate) }
         if route == 26 { return latest_preview(req, gate) }
         if route == 25 { return preview_picture(req, gate) }
-        if route == 3 { return http.Response.json(200, home(gate.token)) }
+        if route == 3 {
+            let h = home(gate.token)
+            h.back = "http://$host$BACK"
+            return http.Response.json(200, h)
+        }
         if route == 13 { return http.Response.json(200, cloud()) }
         if route == 22 { return http.Response.json(200, signin()) }
         if route == 23 {
