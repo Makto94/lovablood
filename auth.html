@@ -10,13 +10,15 @@
 <li><strong>A yes.</strong> Publishing, taking an app offline, changing a published app&#39;s data and adding an automation wait until the person allows them in the studio, at <a href="http://localhost:4600">http://localhost:4600</a>. Ask with the tool, tell the person where to answer, and go on with other work. An unanswered request expires after a day.</li>
 <li><strong>Keys of other companies.</strong> An AI provider&#39;s key, Resend, Stripe and an app&#39;s own secrets are typed by the person in the studio. Never ask for one in your conversation. You can see the names of secrets, not their values.</li>
 <li><strong>Sign-ins.</strong> <code>lob claude</code> signs in to Claude Code and <code>lob gcloud</code> to Google Cloud, in the person&#39;s own terminal and browser.</li>
+<li><strong>Steps without a tool.</strong> Sending a project to GitHub, adding a connector and connecting a domain happen only in the studio.</li>
 </ul>
+<p>Reading a published app&#39;s data doesn&#39;t wait for a yes. What you read goes to your own AI provider, so take care when it is about other people.</p>
 <h2 id="if-something-is-refused">If something is refused</h2>
 <div class="table"><table>
 <tr><th>What you see</th><th>What it means</th></tr>
 <tr><td>Nothing answers at <code>http://localhost:4600</code></td><td>Lovablood isn&#39;t running. Start it with <code>lob</code></td></tr>
 <tr><td>A tool says it waits for the person</td><td>Ask them to open the app in the studio and answer there</td></tr>
-<tr><td>&quot;No model is connected yet.&quot;</td><td>Only Lovablood&#39;s own AI needs a model. Write the app yourself with <code>change_app</code></td></tr>
+<tr><td>&quot;No AI provider is ready.&quot;</td><td>Only <code>ask_lovablood</code> needs one. Write the app yourself with <code>change_app</code>, or ask the person to choose one in the studio</td></tr>
 </table></div>
 <p>Apps that people make with Lovablood can have accounts of their own. Those belong to the app and its owner, not to us.</p>
 </main></div><footer data-key="foot" class="foot"><p data-key="legal">An open-source AI app builder, MIT licensed. Not affiliated with Lovable, Blood or Anthropic.</p><nav data-key="links" class="links"><a data-key="developers" href="/developers">Developers</a><a data-key="mcp" href="/mcp">MCP server</a><a data-key="cli" href="/cli">CLI</a><a data-key="pricing" href="/pricing">Pricing</a><a data-key="about" href="/about">About</a><a data-key="privacy" href="/privacy">Privacy</a><a data-key="source" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">Read the source</a><a data-key="maker" href="https://abagraph.com/contact" target="_blank" rel="noopener noreferrer">Made by Ash</a></nav></footer><script type="module" src="/tools.js"></script></body></html>
