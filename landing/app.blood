@@ -271,9 +271,13 @@ priv fn install(m: Model, mut v: vein.View<Msg>) {
         v.link("script", "read", "$REPO/blob/gh-pages/install.sh", "Read the install script")
         v.el("div", "agents", "agents") { mut v =>
             v.text("h3", "agents-title", "", "Already work with an agent?")
-            v.text("p", "agents-text", "", "Once Lovablood is installed, Claude Code can build apps with it too.")
+            v.text("p", "agents-text", "", "Tell it this. It installs Lovablood with you, connects itself and builds your first app.")
             v.trusted("<pre tabindex=\"0\">")
-            v.text("code", "connect", "", "claude mcp add lovablood -- ~/.local/bin/lovablood mcp")
+            v.text("code", "say", "", "Set up lovablood.dev for me")
+            v.trusted("</pre>")
+            v.text("p", "agents-self", "self", "Is Lovablood installed already? Then this connects Claude Code to it.")
+            v.trusted("<pre tabindex=\"0\">")
+            v.text("code", "connect", "", "claude mcp add --scope user lovablood -- ~/.local/bin/lovablood mcp")
             v.trusted("</pre>")
             v.link("agents-more", "read", "$REPO/blob/HEAD/docs/agents.md", "Connect Claude Code, Cursor or Codex")
         }
