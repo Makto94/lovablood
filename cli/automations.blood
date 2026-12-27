@@ -28,11 +28,77 @@ pub fn period(every: str) -> Option<u64> {
 /// The first time after `now` that keeps the rhythm of `at`.
 pub fn after(at: u64, step: u64, now: u64) -> u64 { if at > now { at } else { at + ((now - at) / step + 1) * step } }
 
+/// Whether `zone` can be a time zone's name. It becomes part of a path and of a process's environment.
+pub fn valid_zone(zone: str) -> bool {
+    if zone.len() > 64 { return false }
+    for part in zone.split("/") {
+        let b = std.bytes.of_str(part)
+        if b.len() == 0 || !std.text.is_ascii_alpha(b[0]) { return false }
+        for i in 0..b.len() { if !std.text.is_ascii_alnum(b[i]) && b[i] != '_' && b[i] != '-' && b[i] != '+' { return false } }
+    }
+    true
+}
+
+/// Whether this computer has the rules of `zone`. Without them `date` would silently use UTC.
+priv fn knows_zone(zone: str) -> bool needs { std.sys.Fs } {
+    if !valid_zone(zone) { return false }
+    let b = std.sys.Fs.read("/usr/share/zoneinfo/$zone") catch { _ => return false }
+    b.len() > 4 && b[0] == 'T' && b[1] == 'Z' && b[2] == 'i' && b[3] == 'f'
+}
+
+/// What is wrong with the time that `a` asks for, or an empty text.
+pub fn time_problem(a: studio.Automation) -> str needs { std.sys.Fs } {
+    if a.at.len() == 0 { return if a.day.len() > 0 { "Choose a time for that weekday." } else { "" } }
+    if a.every != "day" && a.every != "week" { return "Only a daily or weekly automation has a time." }
+    if studio.minutes_of(a.at) is .None { return "Give the time as hours and minutes, such as 09:00." }
+    if a.every == "week" && !studio.WEEKDAYS.contains(a.day) { return "Choose a weekday." }
+    if a.every == "day" && a.day.len() > 0 { return "Only a weekly automation has a weekday." }
+    if !valid_zone(a.zone) { return "Give the time zone by its name, such as America/New_York." }
+    if !knows_zone(a.zone) { return "This computer doesn't know the time zone ${a.zone}. On Ubuntu, the packages tzdata and tzdata-legacy have them all." }
+    ""
+}
+
+/// How many seconds `zone` is ahead of UTC at `at`, in seconds since 1970. Blood has no time zones,
+/// so `date` answers, first as Linux spells the question and then as macOS does.
+priv fn offset(zone: str, at: i64) -> Option<i64> needs { std.sys.Process } {
+    let r = run(["sh", "-c", "TZ=\"$$1\" date -d \"@$$2\" +%z 2>/dev/null || TZ=\"$$1\" date -r \"$$2\" +%z", "sh", zone.clone(), "$at"], "", 5)
+    let z = r.out.trim()
+    if !r.ok || z.len() != 5 { return .None }
+    let ahead = (std.num.parse_i64(z[1..3]) ?? return .None) * 3600 + (std.num.parse_i64(z[3..5]) ?? return .None) * 60
+    .Some(if z.starts_with("-") { 0 - ahead } else { ahead })
+}
+
+/// When a clock in `zone` shows `local`, which is counted as if the clock were in UTC. A time that
+/// happens twice, as clocks go back, means the first. One that is skipped, as they go forward, means as
+/// much later as was skipped: 2:30 becomes 3:30.
+priv fn moment(zone: str, local: i64) -> Option<i64> needs { std.sys.Process } {
+    let before = offset(zone, local - 86_400)?
+    let later = offset(zone, local + 86_400)?
+    if before != later && offset(zone, local - before)? != before && offset(zone, local - later)? == later { return .Some(local - later) }
+    .Some(local - before)
+}
+
+/// The first time after `now` that a clock in the automation's zone shows its time, on its weekday.
+pub fn next_time(a: studio.Automation, now: u64) -> Option<u64> needs { std.sys.Process } {
+    let minutes = studio.minutes_of(a.at)?
+    let seconds = (now / 1000).to_i64()
+    let today = (seconds + offset(a.zone, seconds)?) / 86_400
+    // Eight days, because today's time may be over.
+    for i in 0..8i64 {
+        let day = today + i
+        // 1970 began on a Thursday.
+        if a.every == "week" && studio.WEEKDAYS[((day + 3) % 7).to_u64()] != a.day { continue }
+        let at = moment(a.zone, day * 86_400 + minutes.to_i64() * 60)?.to_u64() * 1000
+        if at > now { return .Some(at) }
+    }
+    .None
+}
+
 @derive(std.Json)
 struct AutomationAsk { op: str = "list", id: str = "", on: bool = true, new: studio.Automation = studio.Automation {} }
 
 /// What the Automations screen asks.
-pub fn automation_panel(text: str) -> http.Response needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+pub fn automation_panel(text: str) -> http.Response needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
     let q = std.json.decode<AutomationAsk>(text) catch { _ => return http.Response.text(400, "That request isn't valid.") }
     let list = automations()
     if q.op == "add" {
@@ -41,9 +107,11 @@ pub fn automation_panel(text: str) -> http.Response needs { std.sys.Fs, std.sys.
         if a.text.trim().len() == 0 { return http.Response.text(400, "Say what it should do.") }
         if a.mode != "build" && a.mode != "chat" && a.mode != "plan" { return http.Response.text(400, "Unknown mode.") }
         if !valid_id(a.project) || !(std.sys.Fs.exists(own(dir_of(a.project), "info.json")) ?? false) { return http.Response.text(400, "Choose a project.") }
+        let wrong = time_problem(a)
+        if wrong.len() > 0 { return http.Response.text(400, wrong) }
         a.id = "${now_ms()}"
         a.on = true
-        a.next = now_ms() + step
+        a.next = if a.at.len() == 0 { now_ms() + step } else { next_time(a, now_ms()) ?? return http.Response.text(500, "The next run could not be worked out.") }
         list.push(a)
     } else if q.op == "remove" { list.retain({ x => x.id != q.id }) }
     else if q.op == "on" { for i in 0..list.len() { if list[i].id == q.id { list[i].on = q.on } } }
@@ -70,7 +138,8 @@ priv fn tick() needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock }
                 log(dir, "user", "${a.text}\n\nSent by an automation", true)
                 let _ = start(dir, studio.Ask { mode: a.mode.clone(), text: a.text.clone(), provider: a.provider.clone(), model: a.model.clone() })
             }
-            at = after(at, step, now)
+            // If the zone's rules are gone, the old rhythm goes on.
+            at = next_time(a, now) ?? after(at, step, now)
         }
         next.push(Next { id: a.id.clone(), at })
     }

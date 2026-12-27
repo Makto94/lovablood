@@ -17,6 +17,9 @@ const shots = process.argv[2]
 if (shots) mkdirSync(shots, { recursive: true })
 const home = mkdtempSync(join(tmpdir(), 'lovablood-pages-'))
 const TOKEN = 'tok-very-private'
+// Where the browser is. The server's own clock is in UTC, as in Docker.
+const ZONE = 'America/Los_Angeles'
+const clockThere = ms => new Intl.DateTimeFormat('en-US', { timeZone: ZONE, weekday: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(ms)
 
 const calls = []
 const TOOLS = [
@@ -48,17 +51,18 @@ const model = await fakeModel([
   { tool: 'notes__erase' },
   { text: 'Your notes say red.' },
   { text: 'Everything still looks right.' },
+  { text: 'The colors are fine.' },
 ])
 const port = await freePort()
 const at = `http://localhost:${port}`
 const env = { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home, LOVABLOOD_LOCAL_URL: model.url }
-const start = () => spawn(join(root, 'dist/lovablood'), [String(port)], { env, stdio: ['ignore', 'ignore', 'inherit'] })
+const start = () => spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...env, TZ: 'UTC' }, stdio: ['ignore', 'ignore', 'inherit'] })
 let server = start()
 const post = (path, body, headers = { 'x-lovablood': '1' }) => fetch(at + path, { method: 'POST', headers, body: JSON.stringify(body) })
 const up = async () => { for (let i = 0; i < 80; i++) { try { await fetch(at + '/api/home'); return } catch { await new Promise(r => setTimeout(r, 100)) } } }
 const until = async (what, test) => { for (let i = 0; i < 200; i++) { if (await test()) return; await new Promise(r => setTimeout(r, 100)) } assert.fail('waited too long: ' + what) }
 const browser = await chromium.launch()
-const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 })
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1, timezoneId: ZONE })
 page.setDefaultTimeout(15000)
 const shot = async name => shots && page.screenshot({ path: join(shots, name + '.png') })
 const press = name => page.getByRole('button', { name, exact: true }).click()
@@ -107,6 +111,25 @@ try {
   await post('/api/automations', { op: 'remove', id: shown.id })
   // The same one again, with the stand-in instead of the AI this computer has.
   const [a] = await (await post('/api/automations', { op: 'add', new: { ...shown, provider: 'local', model: 'scripted' } })).json()
+  await page.getByLabel('Look for anything confusing', { exact: false }).fill('Look at the colors')
+  await page.getByLabel('How often').selectOption('week')
+  await page.getByLabel('Weekday').selectOption('friday')
+  await page.getByLabel('Time', { exact: true }).fill('')
+  await press('Schedule')
+  await page.getByText('Choose a time.').waitFor()
+  await page.getByLabel('Time', { exact: true }).fill('09:15')
+  await page.getByText('In your time zone, America/Los Angeles.').waitFor()
+  await press('Schedule')
+  await page.getByText('Every Friday at 9:15 AM (America/Los Angeles)', { exact: false }).waitFor()
+  await shot('automations-times')
+  const weekly = (await (await post('/api/automations', { op: 'list' })).json()).find(x => x.every === 'week')
+  assert.match(clockThere(weekly.next), /^Friday,? (at )?09:15$/)
+  assert.ok(weekly.next > Date.now() && weekly.next < Date.now() + 7.1 * 86400000)
+  await post('/api/automations', { op: 'remove', id: weekly.id })
+  for (const wrong of [{ zone: '../../etc/passwd' }, { zone: 'America' }, { zone: 'Mars/Olympus' }, { zone: '' }, { at: '9' }, { day: 'someday' }, { every: 'hour' }])
+    assert.equal((await post('/api/automations', { op: 'add', new: { ...weekly, ...wrong } })).status, 400, JSON.stringify(wrong))
+  const timed = (await (await post('/api/automations', { op: 'add', new: { ...weekly, provider: 'local', model: 'scripted' } })).json()).find(x => x.at)
+  console.log("ok  a weekday and a time are kept in the browser's time zone, whatever the server's is")
   const nextFile = join(home, 'projects/.automations-next.json')
   await until('the clock', () => { try { return readFileSync(nextFile, 'utf8').includes(a.id) } catch { return false } })
   assert.equal(model.seen.length, 3, 'it ran before its time')
@@ -114,16 +137,19 @@ try {
   const gone = new Promise(r => server.once('exit', r))
   server.kill(); await gone
   await new Promise(r => setTimeout(r, 6000))
-  writeFileSync(nextFile, JSON.stringify([{ id: a.id, at: Date.now() - 5 * 86400000 }]))
+  writeFileSync(nextFile, JSON.stringify([a, timed].map(x => ({ id: x.id, at: Date.now() - 15 * 86400000 }))))
   await new Promise(r => setTimeout(r, 6000))
   assert.equal(model.seen.length, 3, 'the clock went on after the server ended')
   server = start(); await up()
-  await until('the planned request', () => model.seen.length === 4)
+  await until('both planned requests', () => model.seen.length === 5)
   assert.ok(JSON.stringify(model.seen[3].body).includes('Check that the page still makes sense'))
+  assert.ok(JSON.stringify(model.seen[4].body).includes('Look at the colors'))
   await new Promise(r => setTimeout(r, 11000))
-  assert.equal(model.seen.length, 4, 'a missed request ran more than once')
-  const [b] = await (await post('/api/automations', { op: 'list' })).json()
+  assert.equal(model.seen.length, 5, 'a missed request ran more than once')
+  const [b, late] = await (await post('/api/automations', { op: 'list' })).json()
   assert.ok(b.next > Date.now() && b.next <= Date.now() + 3600000)
+  assert.equal(late.next, timed.next, 'a missed run moved the ones after it')
+  await post('/api/automations', { op: 'remove', id: timed.id })
   const [off] = await (await post('/api/automations', { op: 'on', id: a.id, on: false })).json()
   assert.equal(off.on, false)
   assert.deepEqual(await (await post('/api/automations', { op: 'remove', id: a.id })).json(), [])

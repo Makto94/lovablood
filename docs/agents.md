@@ -65,7 +65,7 @@ A site can have several pages with their own addresses, and descriptions for sea
 | `app_data` | Tables, people and files of the preview or the published app, its daily visits, and names of secrets |
 | `publish_app` | Asks you to put the app online in your own Google Cloud |
 | `unpublish_app` | Asks you to take it offline |
-| `automations` | Requests that go to Lovablood's AI on a schedule |
+| `automations` | Requests that go to Lovablood's AI on a schedule: every hour, day or week, and also at a time such as every Monday at 9:00 in your time zone |
 
 A call answers within about 45 seconds. When work takes longer, it says so, and `app_status` waits for the rest.
 

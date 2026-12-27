@@ -16,3 +16,30 @@ test "both pages draw, and time reads like a person says it" {
     assert wait_words(86_390_000) == "in 24 hours"
     assert wait_words(604_790_000) == "in 7 days"
 }
+
+test "an automation says when it runs, and in which time zone" {
+    let a = Automation { every: "week", day: "monday", at: "09:05", zone: "America/New_York" }
+    assert rhythm(a) == "Monday at 9:05 AM (America/New York)"
+    a.every = "day"
+    a.at = "00:30"
+    assert rhythm(a) == "day at 12:30 AM (America/New York)"
+    a.at = "12:00"
+    assert rhythm(a) == "day at 12:00 PM (America/New York)"
+    assert rhythm(Automation { every: "hour" }) == "hour"
+}
+
+test "the form asks for a weekday and a time only where they mean something" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    on_page(mut m, .Open("automations"), mut c)
+    m.pages.loaded = true
+    m.home.projects = [Card { id: "p", name: "P" }]
+    let shown: Vec<(str, bool, bool)> = [("hour", false, false), ("day", false, true), ("week", true, true)]
+    for s in shown {
+        m.pages.new.every = s.0.clone()
+        let v = vein.View.new<Msg>()
+        draw(m, mut v)
+        assert v.out.contains("aria-label=\"Weekday\"") == s.1
+        assert v.out.contains("type=\"time\"") == s.2
+    }
+}
