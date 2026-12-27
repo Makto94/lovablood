@@ -1,0 +1,101 @@
+/// Flat type. White on black, one thought at a time.
+namespace bloodshot.launch
+
+priv const HEAVY: u8 = 16u8
+priv const MID: u8 = 17u8
+priv const PAPER: ui.Color = ui.Color.srgb(250u8, 246u8, 243u8, 1.0)
+priv const CRIMSON: ui.Color = ui.Color.srgb(200u8, 16u8, 46u8, 1.0) // the logo's own red
+
+pub const PROMPT: str = "set up lovablood.dev for me"
+priv const PT: f32 = 40.0
+
+/// Widths measured once with the real font: Ask your agent, Lovablood, lovablood.dev,
+/// then the prompt's caret position after every character.
+pub fn measure() -> Vec<f32> needs { bloodshot.TextHost } {
+    let w: Vec<f32> = [
+        bloodshot.exact_advance("Ask your agent", 84.0, HEAVY), bloodshot.exact_advance("Lovablood", 62.0, HEAVY)
+        bloodshot.exact_advance("lovablood.dev", 34.0, MID)
+    ]
+    for i in 0..(PROMPT.len + 1) { let head = PROMPT[0..i].clone(); w.push(bloodshot.exact_advance(head, PT, MID)) }
+    w
+}
+
+/// Every coordinate in this file is written for a 960x540 canvas. This is the size of one of its units.
+priv fn unit_px(stage: bloodshot.Stage) -> f32 { stage.output.logical_w() / 960.0 }
+
+/// A rounded panel, in 960x540 units.
+priv fn panel(mut v: ui.View<bloodshot.PreviewMsg>, k: f32, key: str, x: f32, y: f32, w: f32, h: f32, spec: bloodshot.PanelSpec) {
+    let _ = bloodshot.draw_panel_spec(mut v, key, ui.Rect.new(x * k, y * k, w * k, h * k), bloodshot.PanelSpec { radius: spec.radius * k, border_w: spec.border_w * k, ..spec })
+}
+
+priv fn line(mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage, key: str, text: str, x: f32, base: f32, pt: f32, face: u8, ink: ui.Color) {
+    // Hanken's baseline sits 0.98 em under the top of its line box.
+    let k = unit_px(stage)
+    stage.type_line(mut v, key, text, x * k, (base - 0.98 * pt) * k, bloodshot.TypeStyle.new(pt * k, face, ink))
+}
+
+/// Arrives oversized, lands on the beat, then never quite stops.
+priv fn slam(t: f32, at: f32, drift: f32) -> f32 { 1.0 + 0.16 * std.f32.exp(-16.0 * (t - at)) + drift * (t - at) }
+
+pub fn titles(w: Vec<f32>, t: f32, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let u = unit_px(stage)
+    if t >= ASK && t < END { ask(w, t, mut v, mut stage) }
+    if t >= END + 0.22 {
+        let a = out_expo(unit(t, END + 0.22, END + 1.0)); let b = out_expo(unit(t, END + 0.5, END + 1.3))
+        // The lines slide as layers: a layer moves by fractions of a pixel, a text run does not.
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: u * 14.0 * (1.0 - a), opacity: a })
+        line(mut v, mut stage, "name", "Lovablood", 480.0 - 0.5 * w[1], 412.0, 62.0, HEAVY, PAPER)
+        stage.layer_end(v)
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { ty: u * 10.0 * (1.0 - b), opacity: b })
+        line(mut v, mut stage, "site", "lovablood.dev", 480.0 - 0.5 * w[2], 464.0, 34.0, MID, PAPER)
+        stage.layer_end(v)
+    }
+}
+
+priv fn ask(w: Vec<f32>, t: f32, mut v: ui.View<bloodshot.PreviewMsg>, mut stage: bloodshot.Stage) {
+    let u = unit_px(stage)
+    // The headline makes room, then the prompt box opens under it.
+    let up = out_expo(unit(t, BOX - 0.06, BOX + 0.7))
+    let leave = unit(t, SEND + 0.06, SEND + 0.3)
+    let stay = 1.0 - leave
+    let k = mix(slam(t, ASK, 0.0), 0.62, up)
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: 480.0 * u, anchor_y: 270.0 * u, sx: k, sy: k, ty: u * mix(0.0, -78.0, up), opacity: stay })
+    line(mut v, mut stage, "ask", "Ask your agent", 480.0 - 0.5 * w[0], 299.0, 84.0, HEAVY, PAPER)
+    stage.layer_end(v)
+    let open = out_expo(unit(t, BOX, BOX + 0.6))
+    if open <= 0.0 { return }
+    let bw: f32 = 760.0; let bh: f32 = 104.0; let top: f32 = 262.0; let left = 480.0 - 0.5 * bw
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: 480.0 * u, anchor_y: u * (top + 0.5 * bh), sx: mix(0.94, 1.0, open), sy: mix(0.94, 1.0, open), opacity: open * stay })
+    panel(mut v, u, "box", left, top, bw, bh, bloodshot.PanelSpec {
+        radius: 32.0, fill: ui.Color.srgb(24u8, 21u8, 21u8, 1.0), border: ui.Color.srgb(62u8, 54u8, 54u8, 1.0), border_w: 1.0
+    })
+    let n = typed(t)
+    let tx = left + 36.0
+    if n > 0 { line(mut v, mut stage, "prompt", PROMPT[0..n], tx, top + 65.5, PT, MID, PAPER) }
+    let quiet = n == 0 || n == PROMPT.len
+    if t < SEND {
+        // The caret breathes instead of blinking, and stays lit while the words arrive.
+        let glow = if quiet { 0.5 + 0.5 * std.f32.cos(std.f32.TAU * 2.0 * t) } else { 1.0 }
+        let cx = tx + w[3 + n] + 3.0
+        panel(mut v, u, "caret", cx, top + 30.0, 3.5, 44.0, bloodshot.PanelSpec { radius: 1.5, fill: ui.Color { a: 0.25 + 0.75 * glow, ..CRIMSON } })
+    }
+    stage.layer_end(v)
+    // The send button outlives the box: it is the drop the mark grows from.
+    let press = std.f32.exp(-14.0 * std.f32.abs(t - SEND - 0.05))
+    let ready = if n == PROMPT.len { 1.0 } else { 0.32 }
+    let bx = mix(left + bw - 54.0, 480.0, soft(t, SEND + 0.08, SEND + 0.34)); let by = mix(top + 0.5 * bh, 235.0, soft(t, SEND + 0.08, SEND + 0.34))
+    let r = 30.0 * (1.0 - 0.16 * press)
+    let a = open * ready
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: a })
+    panel(mut v, u, "send", bx - r, by - r, 2.0 * r, 2.0 * r, bloodshot.PanelSpec { radius: r, fill: CRIMSON })
+    stage.layer_end(v)
+    // An up arrow from three strokes.
+    stage.layer_begin(v, bloodshot.gpu.LayerTransform { opacity: a * stay })
+    panel(mut v, u, "stem", bx - 1.5, by - 9.0, 3.0, 19.0, bloodshot.PanelSpec { radius: 1.5, fill: PAPER })
+    stage.layer_end(v)
+    for (key, turn) in [("la", 45.0f32), ("ra", -45.0f32)] {
+        stage.layer_begin(v, bloodshot.gpu.LayerTransform { anchor_x: bx * u, anchor_y: u * (by - 8.5), rotate_deg: turn, opacity: a * stay })
+        panel(mut v, u, key, bx - 1.5, by - 10.0, 3.0, 12.5, bloodshot.PanelSpec { radius: 1.5, fill: PAPER })
+        stage.layer_end(v)
+    }
+}

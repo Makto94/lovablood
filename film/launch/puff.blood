@@ -1,0 +1,182 @@
+/// Inflated shapes. A flat silhouette is filled with the solution of a Poisson equation,
+/// the same shape a soap film takes over that outline, so type and logo swell like liquid.
+namespace bloodshot.launch
+
+/// `cov` is silhouette coverage, `u` the membrane height squared. Row 0 is the top.
+pub struct Puff {
+    pub w: u64
+    pub h: u64
+    pub px: f32 // scene units per pixel
+    pub cov: Vec<f32>
+    pub u: Vec<f32>
+}
+
+pub fn relax(mut u: Vec<f32>, cov: Vec<f32>, w: u64, h: u64, rounds: u64) {
+    let omega: f32 = 1.88
+    for _ in 0..rounds {
+        for y in 1..(h - 1) {
+            let row = y * w
+            for x in 1..(w - 1) {
+                let i = row + x
+                if cov[i] > 0.5 {
+                    let r = 0.25 * (u[i - 1] + u[i + 1] + u[i - w] + u[i + w] + 1.0)
+                    u[i] = u[i] + omega * (r - u[i])
+                } else { u[i] = 0.0 }
+            }
+        }
+    }
+}
+
+pub fn blur(src: Vec<f32>, w: u64, h: u64, sigma: f32) -> Vec<f32> {
+    let f = bloodshot.Field2D { w: w.to_u32(), h: h.to_u32(), data: src.clone() }
+    let g = f.blur_gaussian(sigma, bloodshot.Wrap2D.Clamp)
+    move g.data
+}
+
+pub fn Puff.make(move cov: Vec<f32>, w: u64, h: u64, px: f32, sigma: f32, rounds: u64) -> Puff {
+    let c = blur(cov, w, h, sigma)
+    let u = Vec.filled<f32>(w * h, 0.0)
+    relax(mut u, c, w, h, rounds)
+    let s = blur(u, w, h, 1.6)
+    Puff { w, h, px, cov: move c, u: move s }
+}
+
+/// One line of type, centred in its grid.
+pub fn ink(text: str, w: u64, h: u64, size: f32, face: u8, cx: f32, top: f32) -> Vec<f32> needs { bloodshot.TextHost } fails { bloodshot.Error } {
+    let img = bloodshot.rasterize_text(w.to_u32(), h.to_u32(), text, bloodshot.TextRasterOptions {
+        size_px: size, face, align: ui.TextAlign.Center, tracking_em: -0.028, x_px: cx, y_px: top
+    })?
+    move img.a
+}
+
+priv fn cubic(mut out: Vec<bloodshot.Point2>, a: bloodshot.Point2, b: bloodshot.Point2, c: bloodshot.Point2, d: bloodshot.Point2) {
+    for i in 1..49 {
+        let t = i.to_f32() / 48.0
+        let s = 1.0 - t
+        let k0 = s * s * s; let k1 = 3.0 * s * s * t; let k2 = 3.0 * s * t * t; let k3 = t * t * t
+        out.push(bloodshot.pt2(k0 * a.x + k1 * b.x + k2 * c.x + k3 * d.x, k0 * a.y + k1 * b.y + k2 * c.y + k3 * d.y))
+    }
+}
+
+priv fn q(x: f32, y: f32) -> bloodshot.Point2 { bloodshot.pt2(x, y) }
+
+/// The Lovablood mark, from the logo's own path in a 32 unit box.
+pub fn mark_outline() -> Vec<bloodshot.Point2> {
+    let v: Vec<bloodshot.Point2> = [q(16.0, 30.0)]
+    cubic(mut v, q(16.0, 30.0), q(8.6, 30.0), q(3.0, 24.9), q(3.0, 18.3))
+    cubic(mut v, q(3.0, 18.3), q(3.0, 12.0), q(8.6, 8.4), q(11.0, 2.0))
+    cubic(mut v, q(11.0, 2.0), q(13.3, 4.2), q(15.0, 6.6), q(16.0, 9.2))
+    cubic(mut v, q(16.0, 9.2), q(17.0, 6.6), q(18.7, 4.2), q(21.0, 2.0))
+    cubic(mut v, q(21.0, 2.0), q(23.4, 8.4), q(29.0, 12.0), q(29.0, 18.3))
+    cubic(mut v, q(29.0, 18.3), q(29.0, 24.9), q(23.4, 30.0), q(16.0, 30.0))
+    v
+}
+
+/// Even-odd coverage of a closed outline, 4 rows per pixel with exact horizontal spans.
+pub fn fill(path: Vec<bloodshot.Point2>, w: u64, h: u64, scale: f32) -> Vec<f32> {
+    let out = Vec.filled<f32>(w * h, 0.0)
+    for sy in 0..(h * 4) {
+        let y = (sy.to_f32() + 0.5) * 0.25 / scale
+        let xs: Vec<f32> = []
+        for i in 0..path.len() {
+            let a = path[i]
+            let b = path[(i + 1) % path.len()]
+            if (a.y <= y && b.y > y) || (b.y <= y && a.y > y) {
+                xs.push((a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y)) * scale)
+            }
+        }
+        // Insertion sort; a row crosses this outline at most four times.
+        for i in 1..xs.len() {
+            let j = i
+            while j > 0 && xs[j - 1] > xs[j] {
+                let t = xs[j]; xs[j] = xs[j - 1]; xs[j - 1] = t
+                j -= 1
+            }
+        }
+        let k: u64 = 0
+        while k + 1 < xs.len() {
+            let x0 = xs[k]; let x1 = xs[k + 1]
+            for x in 0..w {
+                let l = std.f32.max(x0, x.to_f32()); let r = std.f32.min(x1, x.to_f32() + 1.0)
+                if r > l { let at = (sy / 4) * w + x; out[at] = out[at] + 0.25 * (r - l) }
+            }
+            k += 2
+        }
+    }
+    out
+}
+
+/// Bilinear read in pixel coordinates.
+pub fn tap(f: Vec<f32>, w: u64, h: u64, x: f32, y: f32) -> f32 {
+    let cx = std.f32.clamp(x, 0.0, (w - 2).to_f32() + 0.999); let cy = std.f32.clamp(y, 0.0, (h - 2).to_f32() + 0.999)
+    let ix = cx.to_u64(); let iy = cy.to_u64()
+    let fx = cx - ix.to_f32(); let fy = cy - iy.to_f32()
+    let i = iy * w + ix
+    (f[i] * (1.0 - fx) + f[i + 1] * fx) * (1.0 - fy) + (f[i + w] * (1.0 - fx) + f[i + w + 1] * fx) * fy
+}
+
+/// Triangles of a puff: a shared contour at z = 0 with a dome on each side.
+/// `depth` scales the dome. x runs right and y up from the grid's centre.
+pub fn Puff.mesh(p: Puff, depth: f32) -> bloodshot.Mesh3D {
+    let m = bloodshot.Mesh3D {}
+    let w = p.w; let h = p.h
+    let none = 0xFFFF_FFFFu32
+    let front = Vec.filled<u32>(w * h, none)
+    let back = Vec.filled<u32>(w * h, none)
+    let right = Vec.filled<u32>(w * h, none)
+    let down = Vec.filled<u32>(w * h, none)
+    let ox = 0.5 * (w - 1).to_f32(); let oy = 0.5 * (h - 1).to_f32()
+    let k = depth * depth * p.px * p.px
+    for y in 1..(h - 2) {
+        for x in 1..(w - 2) {
+            let c: [u64; 4] = [y * w + x, (y + 1) * w + x, (y + 1) * w + x + 1, y * w + x + 1]
+            let live: u64 = 0
+            for j in 0..4 { if p.cov[c[j]] > 0.5 { live += 1 } }
+            if live == 0 { continue }
+            let ring_f: [u32; 8] = [none; 8]
+            let ring_b: [u32; 8] = [none; 8]
+            let n: u64 = 0
+            for j in 0..4 {
+                let a = c[j]; let b = c[(j + 1) % 4]
+                let ca = p.cov[a]; let cb = p.cov[b]
+                if ca > 0.5 {
+                    if front[a] == none {
+                        let ax = a % w; let ay = a / w
+                        let gx = 0.5 * (p.u[a + 1] - p.u[a - 1]); let gy = 0.5 * (p.u[a - w] - p.u[a + w])
+                        let z = std.f32.sqrt(std.f32.max(k * p.u[a], 1.0e-9))
+                        let nx = -0.5 * k * gx / p.px; let ny = -0.5 * k * gy / p.px
+                        let px = (ax.to_f32() - ox) * p.px; let py = (oy - ay.to_f32()) * p.px
+                        front[a] = m.positions.len().to_u32()
+                        m.vertex(p3(px, py, z), p3(nx, ny, z).unit(), 0.0, 0.0)
+                        back[a] = m.positions.len().to_u32()
+                        m.vertex(p3(px, py, -z), p3(nx, ny, -z).unit(), 0.0, 0.0)
+                    }
+                    ring_f[n] = front[a]; ring_b[n] = back[a]; n += 1
+                }
+                if (ca > 0.5) != (cb > 0.5) {
+                    let lo = if a < b { a } else { b }
+                    let flat = a / w == b / w
+                    let id = if flat { right[lo] } else { down[lo] }
+                    if id == none {
+                        let hi = if a < b { b } else { a }
+                        let s = (0.5 - p.cov[lo]) / (p.cov[hi] - p.cov[lo])
+                        let lx = (lo % w).to_f32() + (if flat { s } else { 0.0 })
+                        let ly = (lo / w).to_f32() + (if flat { 0.0 } else { s })
+                        let gx = tap(p.cov, w, h, lx + 1.0, ly) - tap(p.cov, w, h, lx - 1.0, ly)
+                        let gy = tap(p.cov, w, h, lx, ly - 1.0) - tap(p.cov, w, h, lx, ly + 1.0)
+                        id = m.positions.len().to_u32()
+                        m.vertex(p3((lx - ox) * p.px, (oy - ly) * p.px, 0.0), p3(-gx, -gy, 0.0001).unit(), 0.0, 0.0)
+                        if flat { right[lo] = id } else { down[lo] = id }
+                    }
+                    ring_f[n] = id; ring_b[n] = id; n += 1
+                }
+            }
+            if n < 3 { continue }
+            for j in 1..(n - 1) {
+                m.triangle(ring_f[0].to_u64(), ring_f[j].to_u64(), ring_f[j + 1].to_u64())
+                m.triangle(ring_b[0].to_u64(), ring_b[j + 1].to_u64(), ring_b[j].to_u64())
+            }
+        }
+    }
+    m
+}

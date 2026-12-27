@@ -1,0 +1,45 @@
+/// One clock for picture and sound. 120 BPM: a beat is half a second, 30 frames.
+namespace bloodshot.launch
+
+pub const LAND: f32 = 0.5
+pub const IF_AT: f32 = 1.5
+pub const HUSH: f32 = 2.5
+pub const LOVABLE: f32 = 3.0
+pub const BLOOD: f32 = 4.0
+pub const CRASH: f32 = 5.0
+pub const MELTED: f32 = 5.9
+pub const BLACK: f32 = 6.5
+pub const DROPS: f32 = 7.0
+pub const TOUCH: f32 = 9.5
+pub const MARK: f32 = 12.0
+pub const DIVE: f32 = 12.5
+pub const OPEN: f32 = 13.0
+pub const SOURCE: f32 = 14.0
+pub const QUIET: f32 = 16.0
+pub const ASK: f32 = 16.5
+pub const BOX: f32 = 17.5
+pub const SEND: f32 = 20.0
+pub const END: f32 = 20.5
+pub const LENGTH: f32 = 24.0
+
+/// The prompt, and the beat each word is typed on.
+pub const WORDS: [str; 5] = ["set", "up", "lovablood.dev", "for", "me"]
+pub const WORD_AT: [f32; 5] = [18.0, 18.25, 18.5, 19.0, 19.25]
+
+pub fn unit(t: f32, from: f32, to: f32) -> f32 { ui.clamp01((t - from) / (to - from)) }
+pub fn soft(t: f32, from: f32, to: f32) -> f32 { let u = unit(t, from, to); u * u * u * (u * (u * 6.0 - 15.0) + 10.0) }
+pub fn out_expo(u: f32) -> f32 { if u >= 1.0 { 1.0 } else if u <= 0.0 { 0.0 } else { 1.0 - std.f32.exp(-7.0 * u) } }
+pub fn mix(a: f32, b: f32, u: f32) -> f32 { a + (b - a) * u }
+pub fn p3(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+/// Seconds between two keystrokes.
+pub const KEY: f32 = 0.032
+
+/// Characters typed so far.
+pub fn typed(t: f32) -> u64 {
+    let n: u64 = 0
+    for w in 0..WORDS.len {
+        if w > 0 && t >= WORD_AT[w] { n += 1 }
+        for k in 0..WORDS[w].len { if t >= WORD_AT[w] + KEY * k.to_f32() { n += 1 } }
+    }
+    n
+}

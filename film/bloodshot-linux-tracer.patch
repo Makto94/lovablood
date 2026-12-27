@@ -1,0 +1,13 @@
+diff --git a/src/linux/trace/scene.c b/src/linux/trace/scene.c
+index be7214e..7b9692d 100644
+--- a/src/linux/trace/scene.c
++++ b/src/linux/trace/scene.c
+@@ -41,7 +41,7 @@ static const char *geometry(Bank *b,Input in,const Patch *pose) {
+   const float *tail=pose ? pose->data : in.v+cut;
+   bool disjoint=8ull*bank_vertices(s[ns-3])==nv-cut;
+   if (pose && ((s[ns-3]&(MotionBit|PaintBit|GroomBit)) || !tail || last!=pose->mesh ||
+-               pose->n!=nv-cut || pose->n>256*8 || s[ns-1]>512*3))
++               pose->n!=nv-cut || pose->n>2097152ull*8 || s[ns-1]>4194304u*3))
+     return "sampled pose must replace the entire final mesh";
+   bool same=b->nv==nv && b->ni==ni && b->ns==ns && !memcmp(b->spans,s,4ull*ns) &&
+             !memcmp(b->indices,in.i,4ull*ni) && !memcmp(b->vertices,in.v,4*cut);

@@ -1,0 +1,178 @@
+/// The score, written against the same clock as the picture. D minor until the last chord.
+/// Every sound is synthesised here: no samples, no stock.
+namespace bloodshot.launch
+
+priv fn at(t: f32) -> u64 { bloodshot.ms((t * 1000.0 + 0.5).to_u64()) }
+priv fn sw(a: f32, c: f32, e: f32, hz: f64, db: f32, pan: f32) -> bloodshot.Swell {
+    bloodshot.Swell { start_s: a.to_f64(), crest_s: c.to_f64(), end_s: e.to_f64(), hz, level_db: db, pan }
+}
+
+/// One beat of a heart: the valve, then its echo.
+priv fn heart(mut e: bloodshot.Ensemble, t: f32, gain: f64) {
+    e.track.sub_lock(at(t), 74.0, 40.0, 170.0, gain)
+    e.track.sub_lock(at(t + 0.17), 60.0, 36.0, 140.0, gain * 0.62)
+}
+
+/// A blow: skin, sub and a short breath of air.
+priv fn blow(mut e: bloodshot.Ensemble, t: f32, root: f32, decay: f32, db: f32) {
+    e.drum(t.to_f64(), root, decay, db)
+    e.track.sub_lock(at(t), 105.0, root.to_f64() * 0.86, 620.0, bloodshot.db_to_linear(db + 3.0).to_f64())
+    e.track.sweep(at(t), 260.0, 5200.0, 240.0, 0.8, 0.0, 0.0, bloodshot.db_to_linear(db - 11.0).to_f64())
+}
+
+priv fn chord(mut e: bloodshot.Ensemble, notes: [f64], a: f32, c: f32, z: f32, bow_db: f32, brass_db: f32, grit: f32) {
+    for i in 0..notes.len {
+        let pan = -0.6 + 1.2 * i.to_f32() / (notes.len - 1).to_f32()
+        if bow_db > -70.0 { e.bow(sw(a, c, z, notes[i], bow_db, pan)) }
+        if brass_db > -70.0 && notes[i] < 330.0 { e.brass(sw(a, c, z, notes[i], brass_db, -pan * 0.6), 0.09, grit) }
+    }
+}
+
+/// Silences the hall as well as the players, so a rest is a real rest.
+priv fn rest(mut tr: audio.sfx.Track, from: f32, to: f32, fade: f32) {
+    let sr = tr.sample_rate.to_f32()
+    let n = tr.frames()
+    let a = (from * sr).to_u64(); let b = std.num.min<u64>((to * sr).to_u64(), n)
+    for i in a..b {
+        let s = (i - a).to_f32() / sr
+        let k = ui.clamp01(1.0 - s / fade)
+        let g = k * k
+        tr.samples[2 * i] = tr.samples[2 * i] * g
+        tr.samples[2 * i + 1] = tr.samples[2 * i + 1] * g
+    }
+}
+
+/// Rebalances for small speakers. Subs are centred and lose level, their harmonics take over
+/// the job, and everything above the drums comes forward.
+priv fn voice(mut tr: audio.sfx.Track) {
+    let sr = tr.sample_rate.to_f32()
+    let kl = 1.0 - std.f32.exp(-std.f32.TAU * 135.0 / sr); let ka = 1.0 - std.f32.exp(-std.f32.TAU * 2400.0 / sr)
+    let l1: f32 = 0.0; let l2: f32 = 0.0; let h1: f32 = 0.0; let h2: f32 = 0.0; let al: f32 = 0.0; let ar: f32 = 0.0
+    let ks = 1.0 - std.f32.exp(-std.f32.TAU * 320.0 / sr); let s1: f32 = 0.0; let s2: f32 = 0.0
+    let sl: [f32; 4] = [0.0; 4]
+    for i in 0..tr.frames() {
+        // Width only above the bass: the sides go through two high-passes.
+        let mid = 0.5 * (tr.samples[2 * i] + tr.samples[2 * i + 1]); let side = 0.5 * (tr.samples[2 * i] - tr.samples[2 * i + 1])
+        s1 += ks * (side - s1); s2 += ks * (side - s1 - s2)
+        let wide = side - s1 - s2
+        let l = mid + wide; let r = mid - wide
+        l1 += kl * (0.5 * (l + r) - l1); l2 += kl * (l1 - l2)
+        sl[0] = sl[0] + kl * (l - sl[0]); sl[1] = sl[1] + kl * (sl[0] - sl[1])
+        sl[2] = sl[2] + kl * (r - sl[2]); sl[3] = sl[3] + kl * (sl[2] - sl[3])
+        let grit = std.f32.tanh(l2 * 5.0) + 0.35 * std.f32.tanh(l2 * 5.0) * std.f32.tanh(l2 * 5.0)
+        h1 += kl * (grit - h1); h2 += kl * (h1 - h2)
+        let body = 0.36 * l2 + 0.24 * (grit - h2)
+        let ul = l - sl[1]; let ur = r - sl[3]
+        al += ka * (ul - al); ar += ka * (ur - ar)
+        tr.samples[2 * i] = body + 1.8 * ul + 1.5 * (ul - al)
+        tr.samples[2 * i + 1] = body + 1.8 * ur + 1.5 * (ur - ar)
+    }
+}
+
+pub fn score() -> audio.Buffer {
+    let e = bloodshot.Ensemble.new(bloodshot.ms(24000))
+    let d1: f64 = 36.71; let d2: f64 = 73.42; let a2: f64 = 110.0; let d3: f64 = 146.83
+    let f3: f64 = 174.61; let fs3: f64 = 185.0; let a3: f64 = 220.0; let d4: f64 = 293.66; let f4: f64 = 349.23
+    let fs4: f64 = 369.99; let a4: f64 = 440.0; let d5: f64 = 587.33; let eb5: f64 = 622.25
+
+    // One drop falls. What. If.
+    e.track.sweep(at(0.0), 500.0, 5400.0, 420.0, 1.6, -0.2, 0.1, 0.10)
+    blow(mut e, LAND, 46.0, 1.5, -5.0)
+    e.track.glide_tone(at(LAND), 70.0, 420.0, 1150.0, 0.0, 0.0, 0.16)
+    e.bow(sw(LAND, 2.35, 2.62, d2, -19.0, -0.3)); e.bow(sw(LAND, 2.35, 2.62, d1 * 2.0 * 1.5, -21.0, 0.3))
+    blow(mut e, IF_AT, 39.0, 1.9, -2.0)
+    e.brass(sw(IF_AT, IF_AT + 0.09, 2.6, d2, -13.0, 0.0), 0.10, 0.55)
+    e.bronze(sw(IF_AT, 2.4, 2.62, d3, -25.0, 0.0))
+
+    // Lovable is light. Blood is heavy. The gap closes.
+    blow(mut e, LOVABLE, 55.0, 0.9, -10.0)
+    chord(mut e, [d4, f4, a4], LOVABLE, LOVABLE + 0.25, 5.0, -21.0, -90.0, 0.0)
+    e.track.strike(at(LOVABLE), audio.sfx.ModalMaterial.Bell, d5, 900.0, 0.7, -0.35, 0.16)
+    blow(mut e, BLOOD, 41.0, 1.2, -3.5)
+    e.brass(sw(BLOOD, BLOOD + 0.08, 4.95, d2, -11.0, 0.35), 0.10, 0.7)
+    for i in 0..8 {
+        let t = LOVABLE + 0.25 * i.to_f32()
+        e.drum(t.to_f64(), 62.0, 0.24, -19.0 + 0.8 * i.to_f32())
+    }
+    for i in 0..4 { e.drum((4.5 + 0.125 * i.to_f32()).to_f64(), 74.0, 0.2, -15.0 + 1.5 * i.to_f32()) }
+    e.track.sweep(at(4.45), 550.0, 300.0, 6800.0, 1.1, -0.7, 0.0, 0.13)
+    e.track.sweep(at(4.45), 550.0, 260.0, 6100.0, 1.1, 0.7, 0.0, 0.13)
+
+    blow(mut e, CRASH, 36.0, 2.4, 0.0)
+    e.drum(CRASH.to_f64(), 58.0, 1.1, -4.0)
+    chord(mut e, [d2, a2, d3, f3], CRASH, CRASH + 0.06, 6.62, -17.0, -13.0, 0.8)
+    e.bronze(sw(CRASH, CRASH + 0.05, 6.6, d3 * 1.5, -21.0, 0.2))
+    for i in 0..9 {
+        // Beads thrown off by the crash.
+        let k = i.to_f32()
+        e.track.glide_tone(at(CRASH + 0.05 + 0.062 * k + 0.02 * std.f32.sin(9.0 * k)), 46.0, 520.0 + 130.0 * (k * 3.7 % 5.0).to_f64(), 1250.0 + 210.0 * (k * 2.3 % 4.0).to_f64(), -0.8 + 0.2 * k, -0.8 + 0.2 * k, 0.05)
+    }
+
+    // Two drops. A heart. A wire of strings that will not resolve.
+    heart(mut e, DROPS, 0.55); heart(mut e, 7.75, 0.6); heart(mut e, 8.35, 0.68); heart(mut e, 8.8, 0.78)
+    e.bow(sw(DROPS, 8.95, 9.06, d5, -23.0, -0.4)); e.bow(sw(7.4, 8.95, 9.06, eb5, -26.0, 0.4))
+    e.bow(sw(DROPS, 8.95, 9.06, d2, -18.0, 0.0)); e.bow(sw(7.6, 8.95, 9.06, a2 * 1.0595, -23.0, 0.2))
+    e.track.add_anticipation_riser(9.0, 1.5, -21.0)
+
+    // Contact. Low first, then the wet click of the surfaces letting go.
+    e.track.sub_lock(at(TOUCH), 96.0, 27.0, 1500.0, 0.95)
+    e.drum(TOUCH.to_f64(), 33.0, 2.6, -3.0)
+    e.drum(TOUCH.to_f64(), 82.0, 1.5, -5.0)
+    e.track.glide_tone(at(TOUCH), 120.0, 210.0, 640.0, 0.0, 0.0, 0.6)
+    e.track.glide_tone(at(TOUCH + 0.10), 90.0, 330.0, 980.0, -0.15, 0.15, 0.3)
+    // It breathes with the wobble, and opens into major.
+    for (hz, pan) in [(d3, -0.5f32), (a3, 0.5f32), (d4, -0.2f32), (fs4, 0.3f32)] {
+        e.sing(sw(TOUCH + 0.05, 11.9, 13.05, hz, -19.0, pan), audio.Vowel.O, audio.Vowel.A)
+    }
+    chord(mut e, [d2, a2, d3, fs3, a3], TOUCH + 0.4, 11.95, 13.05, -22.0, -90.0, 0.0)
+    e.track.strike(at(MARK), audio.sfx.ModalMaterial.Bell, d5 * 2.0, 1600.0, 0.8, 0.1, 0.24)
+    e.track.strike(at(MARK), audio.sfx.ModalMaterial.Glass, a4 * 2.0, 1100.0, 0.7, -0.1, 0.14)
+    blow(mut e, MARK, 49.0, 1.0, -8.0)
+    // Dive.
+    for i in 0..8 { e.drum((MARK + 0.25 + 0.75 * (i + 1).to_f32() / 9.0).to_f64(), 55.0 + 2.0 * i.to_f32(), 0.22, -15.0 + 1.2 * i.to_f32()) }
+    e.track.add_anticipation_riser(OPEN.to_f64(), 0.9, -15.0)
+
+    // OPEN SOURCE!
+    blow(mut e, OPEN, 37.0, 2.0, 0.0)
+    e.drum(OPEN.to_f64(), 61.0, 0.9, -4.0)
+    chord(mut e, [58.27, 116.54, d3, f3, 233.08, d4], OPEN, OPEN + 0.05, 14.02, -17.0, -10.0, 0.75)
+    blow(mut e, SOURCE, 36.0, 2.8, 1.5)
+    e.drum(SOURCE.to_f64(), 65.0, 1.0, -2.5)
+    chord(mut e, [d2, a2, d3, fs3, a3, d4], SOURCE, SOURCE + 0.05, 16.15, -15.0, -8.5, 0.8)
+    for (hz, pan) in [(d4, -0.4f32), (fs4, 0.4f32), (a4, 0.0f32)] {
+        e.sing(sw(SOURCE, SOURCE + 0.12, 16.15, hz, -16.0, pan), audio.Vowel.A, audio.Vowel.A)
+    }
+    e.bronze(sw(SOURCE, SOURCE + 0.06, 16.1, d4, -19.0, 0.0))
+    for (t, db) in [(13.5f32, -7.0f32), (13.625, -11.0), (13.75, -6.0), (13.875, -5.0), (14.5, -7.0), (14.75, -10.0), (14.875, -9.0), (15.0, -4.5), (15.25, -10.0), (15.375, -10.0), (15.5, -6.0), (15.625, -8.0), (15.75, -5.0), (15.875, -4.0)] {
+        e.drum(t.to_f64(), 58.0, 0.42, db)
+    }
+
+    // The room empties. Someone types.
+    e.track.strike(at(ASK), audio.sfx.ModalMaterial.Felt, d3, 700.0, 0.4, 0.0, 0.30)
+    e.bow(sw(ASK, 19.6, 20.6, d3, -24.0, -0.3)); e.bow(sw(ASK + 0.4, 19.6, 20.6, a3, -26.0, 0.3))
+    for w in 0..WORDS.len {
+        for k in 0..WORDS[w].len {
+            e.track.key_tick(at(WORD_AT[w] + KEY * k.to_f32()), -0.12 + 0.24 * (k % 3).to_f32() * 0.5, 0.46 + 0.10 * ((k * 7 + w) % 3).to_f64())
+        }
+    }
+    e.track.mouse_click(at(SEND), 0.1, 0.8)
+    e.track.sweep(at(SEND + 0.08), 420.0, 380.0, 4200.0, 1.3, 0.2, 0.0, 0.07)
+
+    // Home.
+    blow(mut e, END, 49.0, 1.6, -6.0)
+    chord(mut e, [d2, a2, fs3, a3, d4], END, END + 0.35, 23.9, -21.0, -90.0, 0.0)
+    for (hz, pan) in [(d4, -0.3f32), (fs4, 0.3f32)] { e.sing(sw(END, END + 0.6, 23.8, hz, -25.0, pan), audio.Vowel.O, audio.Vowel.O) }
+    e.track.strike(at(END), audio.sfx.ModalMaterial.Bell, d5, 1800.0, 0.6, 0.0, 0.18)
+    heart(mut e, 21.5, 0.5); heart(mut e, 22.5, 0.42)
+
+    let tr = move e.hall(3.0, -8.0)
+    voice(mut tr)
+    // The first drop falls out of silence.
+    for i in 0..4800 { let g = i.to_f32() / 4800.0; tr.samples[2 * i] = tr.samples[2 * i] * g; tr.samples[2 * i + 1] = tr.samples[2 * i + 1] * g }
+    rest(mut tr, HUSH, LOVABLE, 0.13)
+    rest(mut tr, BLACK, DROPS, 0.16)
+    rest(mut tr, 9.0, TOUCH, 0.09)
+    rest(mut tr, QUIET, ASK, 0.22)
+    rest(mut tr, 23.4, LENGTH, 0.6)
+    tr.master_clean(-14.0, -1.3)
+}

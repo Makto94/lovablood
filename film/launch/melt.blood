@@ -1,0 +1,66 @@
+/// The crash of "Lovable" and "Blood". Both silhouettes and the joined word are poured into one
+/// field, blurred while it is hot, and cut again at half height, so letters flow into letters.
+namespace bloodshot.launch
+
+priv const EM_PX: f32 = 176.0
+priv const EM: f32 = 1.75
+
+priv const WHITE: bloodshot.V3 = bloodshot.V3 { x: 0.86, y: 0.84, z: 0.82 }
+priv const RED: bloodshot.V3 = bloodshot.V3 { x: 0.42, y: 0.003, z: 0.012 }
+
+/// A puff painted white up to `edge` and red after it.
+pub fn dyed(mut g: bloodshot.Geometry3D, p: Puff, edge: f32, depth: f32) -> bloodshot.MeshId fails { bloodshot.Error } {
+    let m = p.mesh(depth)
+    let paint = Vec.with_capacity<bloodshot.Paint3D>(m.positions.len())
+    for q in m.positions { paint.push(bloodshot.Paint3D { tint: if q.x > edge { RED } else { WHITE }, source: q }) }
+    g.painted_mesh(move m, paint)?
+}
+
+/// Coverage of a word's puff, resampled into the shared grid with its centre at x.
+priv fn stamp(p: Puff, w: u64, h: u64, px: f32, x: f32, y: f32) -> Vec<f32> {
+    let out = Vec.with_capacity<f32>(w * h)
+    for j in 0..h { for i in 0..w {
+        let sx = ((i.to_f32() - 0.5 * (w - 1).to_f32()) * px - x) / p.px + 0.5 * (p.w - 1).to_f32()
+        let sy = ((j.to_f32() - 0.5 * (h - 1).to_f32()) * px + y) / p.px + 0.5 * (p.h - 1).to_f32()
+        let inside = sx > 0.0 && sy > 0.0 && sx < (p.w - 1).to_f32() && sy < (p.h - 1).to_f32()
+        out.push(if inside { tap(p.cov, p.w, p.h, sx, sy) } else { 0.0 })
+    } }
+    out
+}
+
+pub fn melted(mut g: bloodshot.Geometry3D, wide: f32, joined: Puff, lovable: Word, blood: Word, from: u64, to: u64) -> Vec<bloodshot.MeshId> fails { bloodshot.Error } {
+    let ids: Vec<bloodshot.MeshId> = []
+    if from >= to { return ids }
+    let px = EM / EM_PX
+    let w = ((wide + 0.9) / px).to_u64(); let h = (1.9 / px).to_u64()
+    let lx = -0.5 * wide + 0.5 * lovable.w; let bx = 0.5 * wide - 0.5 * blood.w
+    let white = stamp(lovable.puff, w, h, px, lx, 0.0)
+    let red = stamp(blood.puff, w, h, px, bx, 0.0)
+    let goal = stamp(joined, w, h, px, 0.0, 0.0)
+    let edge = 0.5 * wide - blood.w
+    for k in from..to {
+        let s = k.to_f32() / 60.0
+        let m = soft(s, 0.03, 0.62)
+        let heat = std.f32.sin(std.f32.PI * std.f32.pow(ui.clamp01(s / 0.88), 0.6))
+        let mixd = Vec.with_capacity<f32>(w * h)
+        for i in 0..(w * h) {
+            let x = ((i % w).to_f32() - 0.5 * (w - 1).to_f32()) * px
+            // Melt hardest where the words met, and let the wave run out to both ends.
+            let near = std.f32.exp(-std.f32.abs(x - edge) * 0.55)
+            let local = ui.clamp01(m * (1.0 + near))
+            mixd.push(mix(std.f32.max(white[i], red[i]), goal[i], local) * (1.0 + 0.34 * heat * near))
+        }
+        let puff = Puff.make(move mixd, w, h, px, 1.0 + 7.5 * heat, 110)
+        let mesh = puff.mesh(1.05)
+        // Blood takes the seam first; the front settles between the a and the b.
+        let front = edge - 0.9 * std.f32.exp(-9.0 * s) * std.f32.min(s * 14.0, 1.0)
+        let soften = 0.02 + 0.5 * heat
+        let paint = Vec.with_capacity<bloodshot.Paint3D>(mesh.positions.len())
+        for q in mesh.positions {
+            let r = soft(q.x + 0.12 * heat * std.f32.sin(5.0 * q.y + 9.0 * s), front - soften * 0.5, front + soften * 0.5)
+            paint.push(bloodshot.Paint3D { tint: WHITE.lerp(RED, r), source: q })
+        }
+        ids.push(g.painted_mesh(move mesh, paint)?)
+    }
+    ids
+}

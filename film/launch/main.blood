@@ -1,0 +1,344 @@
+/// The Lovablood launch film. Two drops meet and become the mark.
+/// Picture, simulation, type and score are all Blood. 24 seconds at 120 BPM.
+namespace bloodshot.launch
+
+priv const FACE: u8 = 16u8
+priv const FACE_MID: u8 = 17u8
+priv const FONTS: str = "src/examples/studies/launch/fonts"
+
+pub struct Word { pub puff: Puff, pub id: bloodshot.MeshId, pub w: f32, pub h: f32 }
+
+pub struct Film {
+    priv smooth: u32 // the tracer's own filter; 0 leaves the grain for an outside denoiser
+    priv card: bloodshot.MeshId
+    priv bead: bloodshot.MeshId
+    priv what: Word
+    priv iff: Word
+    priv lovable: Word
+    priv blood: Word
+    priv open: Word
+    priv source: Word
+    priv mark: Vec<f32>
+    priv logo: bloodshot.MeshId
+    priv melt: Vec<bloodshot.MeshId>
+    priv melt_first: u64
+    priv joined: bloodshot.MeshId
+    priv joined_w: f32
+    priv type: Vec<f32> // measured widths, see `measure`
+    priv flow: bloodshot.Patch3D
+    priv shore_a: Vec<f32>
+    priv shore_b: Vec<f32>
+}
+
+/// A word cropped to its ink, `px` scene units per pixel.
+priv fn word(mut g: bloodshot.Geometry3D, text: str, size: f32, em: f32, depth: f32) -> Word needs { bloodshot.TextHost } fails { bloodshot.Error } {
+    let w = (size * text.len.to_f32() * 0.86).to_u64() + 80
+    let h = (size * 1.5).to_u64()
+    let raw = ink(text, w, h, size, FACE, 0.5 * w.to_f32(), 0.1 * size)?
+    let (x0, x1, y0, y1) = (w, 0u64, h, 0u64)
+    for i in 0..raw.len() {
+        if raw[i] > 0.5 {
+            let x = i % w; let y = i / w
+            x0 = std.num.min<u64>(x0, x); x1 = std.num.max<u64>(x1, x)
+            y0 = std.num.min<u64>(y0, y); y1 = std.num.max<u64>(y1, y)
+        }
+    }
+    let pad: u64 = 12
+    let cw = x1 - x0 + 1 + 2 * pad; let ch = y1 - y0 + 1 + 2 * pad
+    let cov = Vec.with_capacity<f32>(cw * ch)
+    for y in 0..ch { for x in 0..cw {
+        let sx = x + x0; let sy = y + y0
+        cov.push(if sx < pad || sy < pad || sx - pad >= w || sy - pad >= h { 0.0 } else { raw[(sy - pad) * w + sx - pad] })
+    } }
+    let px = em / size
+    let puff = Puff.make(move cov, cw, ch, px, 1.0, 160)
+    let id = g.add(puff.mesh(depth))
+    Word { puff: move puff, id, w: (x1 - x0 + 1).to_f32() * px, h: (y1 - y0 + 1).to_f32() * px }
+}
+
+pub fn blood_red() -> bloodshot.Material3D {
+    bloodshot.Material3D {
+        albedo: p3(0.42, 0.003, 0.012), roughness: 0.30, base_ior: 1.40
+        clearcoat: 1.0, coat_roughness: 0.035, coat_ior: 1.45
+    }
+}
+/// Dense crimson with a wet skin: a dark body that the reflections do the drawing on.
+pub fn ruby() -> bloodshot.Material3D {
+    bloodshot.Material3D {
+        albedo: p3(0.30, 0.0012, 0.006), roughness: 0.5, base_ior: 1.33
+        clearcoat: 1.0, coat_roughness: 0.02, coat_ior: 1.5
+    }
+}
+pub fn porcelain() -> bloodshot.Material3D {
+    bloodshot.Material3D { albedo: p3(0.86, 0.84, 0.82), roughness: 0.32, base_ior: 1.5, clearcoat: 1.0, coat_roughness: 0.05, coat_ior: 1.5 }
+}
+
+priv fn look(f: Film, spp: u32) -> bloodshot.Trace3D {
+    bloodshot.Trace3D { spp, bounces: 8u32, denoise_passes: f.smooth, coverage_filter: 0.62, firefly_limit: 8.0 }
+}
+
+/// Camera on the z axis side, looking at `aim`. 32 degrees tall.
+priv fn eye(x: f32, y: f32, dist: f32, aim: bloodshot.V3, lens: f32) -> bloodshot.Camera3D {
+    let e = p3(x, y, aim.z + dist)
+    bloodshot.Camera3D { eye: e, target: aim, fov_y_deg: 32.0, focus_distance: aim.sub(e).length(), lens_radius: lens }
+}
+
+impl bloodshot.Painter for Film {
+    fn draw(f: Film, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v: ui.View<bloodshot.PreviewMsg>) {
+        let t = bloodshot.secs(sample.t_ns)
+        let solid = t < HUSH || t >= END || (t >= LOVABLE && t < BLACK) || (t >= DROPS && t < QUIET)
+        // Type floats over the traced plate, so the ground is painted only between 3D shots.
+        let ground = v.style(ui.Style { bg: if solid { .None } else { .Some(ui.Color.srgb(0u8, 0u8, 0u8, 1.0)) } })
+        v.stack("root", ui.Box { style: ground, w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut v =>
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade { bloom_threshold: 1.4, bloom_intensity: 0.05, bloom_radius_px: 26.0 * stage.output.logical_w() / 960.0, star_intensity: 0.0, vignette: 0.12 })
+            if t < LAND { fall_shot(f, t, stage.shutter_s, mut stage.scene3d) }
+            if t >= LAND && t < HUSH { word_shot(f, t, stage.shutter_s, mut stage.scene3d) }
+            if t >= LOVABLE && t < BLACK { type_shot(f, t, stage.shutter_s, mut stage.scene3d) }
+            if t >= DROPS && t < OPEN { drop_shot(f, t, mut stage.scene3d) }
+            if t >= OPEN && t < QUIET { pool_shot(f, t, mut stage.scene3d) }
+            if t >= END { end_shot(f, t, mut stage.scene3d) }
+            titles(f.type, t, mut v, mut stage)
+        }
+    }
+}
+
+priv fn pour(f: Film, mut s: bloodshot.Scene3D, flow: Flow, mat: bloodshot.Material3D, depth: f32 = 0.0) {
+    s.sampled_instance(f.flow, flow, 0, bloodshot.Transform3D.at(p3(0.0, 0.0, depth)), mat)
+}
+
+priv fn drop_lights(f: Film, mut s: bloodshot.Scene3D, _t: f32) {
+    // Feathered sources, so every reflection melts into the liquid instead of ending in a corner.
+    s.silk(f.card, p3(-0.8, 6.2, 2.4), p3(12.0, 0.0, 0.0), p3(0.0, 1.6, 4.6), p3(26.0, 25.0, 24.0))
+    s.silk(f.card, p3(-7.0, 0.4, -1.6), p3(1.0, 0.0, 2.6), p3(0.0, 11.0, 0.0), p3(34.0, 32.0, 32.0))
+    s.silk(f.card, p3(7.0, 0.4, -1.6), p3(-1.0, 0.0, 2.6), p3(0.0, 11.0, 0.0), p3(34.0, 32.0, 32.0))
+    // Red from below and a ruby edge from behind.
+    s.silk(f.card, p3(1.5, -6.0, 1.0), p3(9.0, 0.0, 0.0), p3(0.0, 0.0, 5.0), p3(9.0, 0.6, 0.8))
+    s.silk(f.card, p3(0.0, 4.6, -6.0), p3(14.0, 0.0, 0.0), p3(0.0, 3.0, 2.0), p3(30.0, 9.0, 8.0))
+}
+
+priv fn drop_shot(f: Film, t: f32, mut s: bloodshot.Scene3D) {
+    let push = soft(t, DROPS, TOUCH)
+    let after = t - TOUCH
+    let dive = unit(t, DIVE, OPEN)
+    let dist = mix(7.8, 5.5, push) + 2.1 * soft(t, TOUCH + 0.3, MARK) - 6.55 * dive * dive * dive
+    let cam = eye(0.55 * std.f32.sin(0.35 * (t - TOUCH)), 0.25, dist, p3(0.0, 0.0, 0.0), 0.05)
+    s.begin(cam, look(f, 24u32))
+    drop_lights(f, mut s, t)
+    if after < 0.0 {
+        // They drift, hesitate, then the last of the gap goes at once.
+        let u = unit(t, DROPS, TOUCH)
+        let gap = 2.3 * std.f32.pow(1.0 - u, 1.7)
+        let pull = 0.16 * std.f32.exp(-gap * 5.0)
+        let wob = 0.035 * std.f32.sin(5.2 * t) * (1.0 - 0.6 * u)
+        let reach = R0 * (1.0 + wob + pull * 0.834)
+        let bob = 0.05 * std.f32.sin(2.1 * t) * (1.0 - u)
+        let far = R0 * (1.0 - wob + pull * 0.834)
+        pour(f, mut s, Flow {
+            a: .Some(lone(pull, wob, 1.0)), b: .Some(lone(pull, -wob, -1.0)), pool: .None
+            ax: p3(reach + 0.5 * gap, bob, 0.0), bx: p3(-far - 0.5 * gap, -bob, 0.0)
+        }, ruby())
+    } else {
+        let m = soft(t, TOUCH + 1.55, MARK) 
+        let ring = if t > MARK { 0.05 * std.f32.exp(-6.0 * (t - MARK)) * std.f32.sin(21.0 * (t - MARK)) } else { 0.0 }
+        pour(f, mut s, Flow { a: .Some(joined(after, m + ring, f.mark)), b: .None, pool: .None, ax: p3(0.0, 0.0, 0.0), bx: p3(0.0, 0.0, 0.0) }, ruby())
+    }
+}
+
+/// The first thing on screen: one bead of blood, already falling.
+priv fn fall_shot(f: Film, t: f32, shutter: f32, mut s: bloodshot.Scene3D) {
+    let cam = eye(0.0, 0.0, 8.0, p3(0.0, 0.0, 0.0), 0.0)
+    s.begin_shutter(cam, cam, look(f, 32u32))
+    drop_lights(f, mut s, t)
+    let a = fall_pose(t); let b = fall_pose(t + shutter)
+    s.moving_instance(f.bead, a, b, ruby())
+}
+priv fn fall_pose(t: f32) -> bloodshot.Transform3D {
+    let y = 1.75 - 1.2 * t - 12.0 * t * t
+    let k = 1.0 + 0.55 * t
+    bloodshot.Transform3D { x: p3(0.30 / std.f32.sqrt(k), 0.0, 0.0), y: p3(0.0, 0.30 * k, 0.0), z: p3(0.0, 0.0, 0.30 / std.f32.sqrt(k)), origin: p3(0.0, y, 0.0) }
+}
+
+/// What. If. Each lands from in front of the lens and keeps creeping back towards it.
+priv fn word_shot(f: Film, t: f32, shutter: f32, mut s: bloodshot.Scene3D) {
+    let first = t < IF_AT
+    let at = if first { LAND } else { IF_AT }
+    let cam = eye(0.0, 0.0, 8.0, p3(0.0, 0.0, 0.0), 0.0)
+    s.begin_shutter(cam, cam, look(f, 24u32))
+    studio(f, mut s, -5.0 + 7.0 * (t - at))
+    let id = if first { f.what.id } else { f.iff.id }
+    s.moving_instance(id, word_pose(t - at), word_pose(t + shutter - at), porcelain())
+}
+priv fn word_pose(u: f32) -> bloodshot.Transform3D {
+    let turn = bloodshot.Transform3D {}.yaw(-0.10 + 0.13 * u - 0.10 * std.f32.exp(-12.0 * u))
+    bloodshot.Transform3D { origin: p3(0.0, 0.0, 1.9 * std.f32.exp(-15.0 * u) + 0.32 * u), ..turn }
+}
+
+/// Feathered studio for the big type. `slide` moves the overhead box across.
+priv fn studio(f: Film, mut s: bloodshot.Scene3D, slide: f32) {
+    s.silk(f.card, p3(slide, 6.0, 4.6), p3(17.0, 0.0, 0.0), p3(0.0, 2.6, -3.6), p3(30.0, 29.0, 28.0))
+    s.silk(f.card, p3(-9.5, 0.0, 2.5), p3(1.6, 0.0, 2.6), p3(0.0, 9.0, 0.0), p3(30.0, 28.0, 28.0))
+    s.silk(f.card, p3(9.5, 0.0, 2.5), p3(-1.6, 0.0, 2.6), p3(0.0, 9.0, 0.0), p3(30.0, 28.0, 28.0))
+    s.silk(f.card, p3(0.0, -5.5, 4.0), p3(14.0, 0.0, 0.0), p3(0.0, 2.0, 3.0), p3(5.0, 1.2, 1.2))
+    s.silk(f.card, p3(1.0, 1.0, 13.0), p3(16.0, 0.0, 0.0), p3(0.0, 7.0, 0.0), p3(5.0, 5.0, 5.0))
+}
+
+/// Where the red word starts inside the joined one.
+priv fn seam(f: Film) -> f32 { 0.5 * f.joined_w - f.blood.w }
+
+/// Distance each word still has to travel, 1 at rest and 0 at the crash.
+priv fn gap_left(t: f32) -> f32 {
+    let u = unit(t, 4.62, CRASH)
+    1.0 + 0.20 * soft(t, 4.3, 4.64) - 1.20 * u * u * u
+}
+priv fn enter(t: f32, at: f32) -> f32 { std.f32.exp(-13.0 * std.f32.max(t - at, 0.0)) }
+
+priv fn word_x(f: Film, t: f32) -> (f32, f32) {
+    let total = f.lovable.w + f.blood.w + 0.55
+    let l0 = -0.5 * total + 0.5 * f.lovable.w; let l1 = -0.5 * f.joined_w + 0.5 * f.lovable.w
+    let b0 = 0.5 * total - 0.5 * f.blood.w; let b1 = 0.5 * f.joined_w - 0.5 * f.blood.w
+    let g = gap_left(t)
+    (l1 + (l0 - l1) * g - 9.0 * enter(t, LOVABLE), b1 + (b0 - b1) * g + 9.0 * enter(t, BLOOD))
+}
+
+priv fn type_cam(t: f32) -> bloodshot.Camera3D {
+    let hit = std.f32.max(t - CRASH, 0.0)
+    let shake = if t < CRASH { 0.0 } else { 0.10 * std.f32.exp(-9.0 * hit) }
+    let dist = if t < CRASH { 12.1 - 0.25 * (t - LOVABLE) } else { 9.2 + 1.5 * std.f32.exp(-8.0 * hit) - 0.22 * hit }
+    let aim = p3(shake * std.f32.sin(71.0 * hit), shake * std.f32.cos(57.0 * hit), 0.0)
+    eye(aim.x + 0.4 * (t - 4.75), aim.y + 0.1, dist, aim, 0.0)
+}
+
+priv fn type_shot(f: Film, t: f32, shutter: f32, mut s: bloodshot.Scene3D) {
+    let end = if t < CRASH { std.f32.min(t + shutter, CRASH - 0.0001) } else { t + shutter }
+    s.begin_shutter(type_cam(t), type_cam(end), look(f, 24u32))
+    // The overhead box slides across as the word settles, one slow pass of light.
+    studio(f, mut s, -2.0 + 1.5 * (t - 4.0))
+    if t < CRASH {
+        let (l, b) = word_x(f, t); let (l2, b2) = word_x(f, end)
+        s.moving_instance(f.lovable.id, bloodshot.Transform3D.at(p3(l, 0.0, 0.0)), bloodshot.Transform3D.at(p3(l2, 0.0, 0.0)), porcelain())
+        if t >= BLOOD { s.moving_instance(f.blood.id, bloodshot.Transform3D.at(p3(b, 0.0, 0.0)), bloodshot.Transform3D.at(p3(b2, 0.0, 0.0)), blood_red()) }
+        return
+    }
+    let k = ((t - CRASH) * 60.0 + 0.01).to_u64()
+    let id = if k >= f.melt_first && k - f.melt_first < f.melt.len() { f.melt[k - f.melt_first] } else { f.joined }
+    let hit = t - CRASH
+    let squash = 1.0 + 0.10 * std.f32.exp(-7.0 * hit) * std.f32.cos(24.0 * hit)
+    s.instance(id, bloodshot.Transform3D { x: p3(2.0 - squash, 0.0, 0.0), y: p3(0.0, squash, 0.0), z: p3(0.0, 0.0, squash) }, bloodshot.Material3D { albedo: p3(1.0, 1.0, 1.0), ..porcelain() })
+    // Beads thrown off by the blow.
+    let from = seam(f) - 0.2
+    for i in 0..46 {
+        let n = i.to_f32()
+        let a = std.f32.TAU * chance(n, 1.0)
+        let v = 1.6 + 7.0 * chance(n, 2.0)
+        let r = 0.018 + 0.10 * std.f32.pow(chance(n, 3.0), 3.2)
+        let vx = v * std.f32.cos(a) * 1.25; let vy = v * std.f32.sin(a) * 0.8 + 1.0; let vz = 4.4 * chance(n, 4.0) - 0.6
+        let q0 = bead_at(from, vx, vy, vz, hit); let q1 = bead_at(from, vx, vy, vz, hit + shutter)
+        s.moving_instance(f.bead, bloodshot.Transform3D.at(q0).scaled(r, r, r), bloodshot.Transform3D.at(q1).scaled(r, r, r), ruby())
+    }
+}
+priv fn chance(n: f32, k: f32) -> f32 { bloodshot.fract01(std.f32.sin(n * 12.9898 + k * 78.233) * 43758.547) }
+priv fn bead_at(x: f32, vx: f32, vy: f32, vz: f32, s: f32) -> bloodshot.V3 {
+    let d = (1.0 - std.f32.exp(-1.1 * s)) / 1.1
+    p3(x + vx * d, vy * d - 4.2 * s * s, vz * d)
+}
+
+/// The mark alone, turning a little, beating with the last two heartbeats.
+priv fn end_shot(f: Film, t: f32, mut s: bloodshot.Scene3D) {
+    let u = t - END
+    let beat = pulse(t, 21.5) + pulse(t, 22.5)
+    let size = 0.19 + 0.31 * (1.0 - std.f32.exp(-9.0 * u) * std.f32.cos(15.0 * u)) + 0.022 * beat // starts as big as the send button
+    s.begin(eye(0.0, 0.0, 7.4, p3(0.0, -0.62, 0.0), 0.0), look(f, 24u32))
+    drop_lights(f, mut s, t)
+    let turn = 0.34 * std.f32.sin(0.8 * (u - 1.4))
+    s.instance(f.logo, bloodshot.Transform3D {}.yaw(turn).scaled(size, size, size), ruby())
+}
+priv fn pulse(t: f32, at: f32) -> f32 { let s = t - at; if s < 0.0 { 0.0 } else { std.f32.exp(-8.0 * s) * std.f32.min(s * 25.0, 1.0) + 0.6 * (if s > 0.17 { std.f32.exp(-9.0 * (s - 0.17)) } else { 0.0 }) } }
+
+priv const OPEN_Y: f32 = 0.92
+priv const SOURCE_Y: f32 = -1.42
+
+priv fn rise(s: f32) -> f32 {
+    if s <= 0.0 { return -0.9 }
+    0.06 - 0.96 * std.f32.exp(-9.0 * s) * std.f32.cos(13.0 * s)
+}
+
+/// The pool lies away from z = 0: there the tracer's step off a surface is finer than its rounding,
+/// and the liquid would shadow itself.
+priv const POOL_Z: f32 = 4.0
+
+priv fn pool_shot(f: Film, t: f32, mut s: bloodshot.Scene3D) {
+    let wide = 1.0 - std.f32.exp(-6.0 * std.f32.max(t - SOURCE, 0.0))
+    let creep = 0.25 * (t - OPEN)
+    let aim = p3(0.0, mix(OPEN_Y, 0.0, wide), POOL_Z)
+    s.begin(eye(0.0, aim.y - 1.1, mix(8.0, 10.6, wide) - creep, aim, 0.0), look(f, 24u32))
+    s.silk(f.card, p3(-1.0, 7.4, POOL_Z + 6.0), p3(19.0, 0.0, 0.0), p3(0.0, 3.0, -4.2), p3(40.0, 39.0, 38.0))
+    s.silk(f.card, p3(-10.0, 0.5, POOL_Z + 5.0), p3(2.0, 0.0, 3.0), p3(0.0, 11.0, 0.0), p3(34.0, 32.0, 32.0))
+    s.silk(f.card, p3(10.0, -0.5, POOL_Z + 5.0), p3(-2.0, 0.0, 3.0), p3(0.0, 11.0, 0.0), p3(34.0, 32.0, 32.0))
+    pour(f, mut s, Flow { a: .None, b: .None, pool: .Some(pool_pose(f.shore_a, f.shore_b, t)), ax: p3(0.0, 0.0, 0.0), bx: p3(0.0, 0.0, 0.0) }, blood_red(), POOL_Z)
+    s.instance(f.open.id, bloodshot.Transform3D.at(p3(0.0, OPEN_Y, POOL_Z + rise(t - OPEN))), porcelain())
+    if t >= SOURCE { s.instance(f.source.id, bloodshot.Transform3D.at(p3(0.0, SOURCE_Y, POOL_Z + rise(t - SOURCE))), porcelain()) }
+}
+
+priv fn build(from: u64, to: u64, smooth: u32, wav: str) -> bloodshot.Scene<Film> needs { std.sys.Fs, bloodshot.TextHost } fails { bloodshot.Error } {
+    if !bloodshot.register_font_file("$FONTS/HankenGrotesk-900.ttf", FACE) || !bloodshot.register_font_file("$FONTS/HankenGrotesk-500.ttf", FACE_MID) {
+        fail bloodshot.err(bloodshot.ErrorKind.Verify, "run from the Bloodshot root: the film's fonts were not found")
+    }
+    let g = bloodshot.Geometry3D {}
+    let card = g.add(bloodshot.Mesh3D.panel())
+    let bead = g.add(bloodshot.Mesh3D.sphere(1.0, 3))
+    let what = word(mut g, "What", 380.0, 2.75, 1.0)?
+    let iff = word(mut g, "IF", 460.0, 5.3, 0.8)?
+    let lovable = word(mut g, "Lovable", 220.0, 1.75, 1.05)?
+    let blood = word(mut g, "Blood", 220.0, 1.75, 1.05)?
+    let open = word(mut g, "OPEN", 330.0, 3.25, 0.95)?
+    let source = word(mut g, "SOURCE!", 300.0, 2.05, 0.95)?
+    let logo = Puff.make(fill(mark_outline(), 640, 640, 20.0), 640, 640, 3.7 / 640.0, 1.6, 900)
+    let mark = mark_radii(logo, 1.15)
+    let logo_id = g.add(logo.mesh(1.15))
+    let pair = word(mut g, "Lovablood", 260.0, 1.75, 1.05)?
+    let edge = 0.5 * pair.w - blood.w
+    let joined = dyed(mut g, pair.puff, edge, 1.05)?
+    let melt = melted(mut g, pair.w, pair.puff, lovable, blood, from, to)?
+    let shore_a = shore(open.puff, 0.0, OPEN_Y)
+    let shore_b = shore(source.puff, 0.0, SOURCE_Y)
+    // The deforming mesh goes last: the tracer rebuilds only the final mesh per frame.
+    let still = bloodshot.Transform3D {}
+    let all = ball()
+    all.push_mesh(ball(), still)
+    all.push_mesh(pool_rest(), still)
+    let flow = g.add_patch(move all)?
+    bloodshot.write_wav_i16(wav, score())?
+    let seq = bloodshot.Seq.new()
+    for (name, at) in [("Fall", 0.0f32), ("What", LAND), ("If", IF_AT), ("Lovable", LOVABLE), ("Blood", BLOOD), ("Crash", CRASH), ("Drops", DROPS), ("Touch", TOUCH), ("Mark", MARK), ("Open", OPEN), ("Source", SOURCE), ("Ask", ASK), ("Prompt", BOX), ("Send", SEND), ("End", END)] {
+        seq.seek(bloodshot.ms((at * 1000.0).to_u64()))
+        let _ = seq.beat(name)
+    }
+    seq.seek(bloodshot.ms(24000))
+    // Hard cuts between shots. The words inside a shot arrive on their own.
+    let cuts: Vec<u64> = []
+    for at in [LAND, IF_AT, HUSH, LOVABLE, BLACK, DROPS, OPEN, QUIET, ASK, END] { cuts.push(bloodshot.ms((at * 1000.0).to_u64())) }
+    bloodshot.Scene<Film> {
+        cuts: move cuts
+        // Typing: the caret steps from letter to letter, and goes out when the prompt is sent.
+        whips: [bloodshot.Span { start_ns: bloodshot.ms(17900), end_ns: bloodshot.ms(20050) }]
+        title: "Lovablood", duration_ns: bloodshot.ms(24000), tl: seq.compile_timeline()?
+        spec: bloodshot.CanvasSpec.hd1080p60(), geometry: move g, audio: [bloodshot.AudioClip.single(wav)]
+        fonts: [bloodshot.FontSpec { slot: FACE, spec: "$FONTS/HankenGrotesk-900.ttf" }, bloodshot.FontSpec { slot: FACE_MID, spec: "$FONTS/HankenGrotesk-500.ttf" }]
+        rig: Film { smooth, what: move what, iff: move iff, card, bead, lovable: move lovable, blood: move blood, open: move open, source: move source, mark: move mark, logo: logo_id, melt: move melt, melt_first: from, joined, joined_w: pair.w, type: measure(), flow, shore_a: move shore_a, shore_b: move shore_b }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        let args = std.os.args()
+        try {
+            let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+            params.apply_cli_overrides()?
+            // Crash frames whose melted word gets modelled. Rendering in chunks needs only its own.
+            let from = params.integer(bloodshot.IntParam { name: "melt_from", initial: 0, min: 0, max: 54, help: "First crash frame to model" })?
+            let to = params.integer(bloodshot.IntParam { name: "melt_to", initial: 54, min: 0, max: 54, help: "One past the last crash frame to model" })?
+            let smooth = params.integer(bloodshot.IntParam { name: "smooth", initial: 3, min: 0, max: 5, help: "Built-in filter passes; 0 when an outside denoiser follows" })?
+            match params.finish()? { .Some(o) => bloodshot.run_scene_cli(build(from.to_u64(), to.to_u64(), smooth.to_u32(), "target/launch.${from}.${to}.wav")?, o), .None => 0u8 }
+        } catch { e => { std.sys.Stdio.eprintln("Lovablood film: ${e.detail}"); 1u8 } }
+    }
+}
