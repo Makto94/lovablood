@@ -181,3 +181,45 @@ test "a deletion that ends late doesn't close another project" {
     on(mut m, .Deleted("two"), mut c)
     assert m.at.id == ""
 }
+
+priv fn opened(path: str, status: u64, body: str) -> Model {
+    let m = ready()
+    m.at = Project { id: "a", name: "A", files: [path.clone()], versions: [Version { sha: "1", title: "x" }] }
+    m.pane = .Code
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .OpenFile(path.clone()), mut c)
+    c.reply = vein.Reply { status, body: body.clone() }
+    on(mut m, .FileLoaded(path.clone()), mut c)
+    m
+}
+
+priv fn page_of(m: Model) -> str {
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    v.out
+}
+
+test "a file without text has no editor, whatever the reason" {
+    let shown = page_of(opened("app/pictures/logo.png", 409, std.json.encode(NotText { size: 2400, at: "/preview/t/a/pictures/logo.png?v=1", wide: 90, high: 60 })))
+    assert shown.contains("<img") && shown.contains("logo.png?v=1") && shown.contains("90 × 60, 2 KB")
+    let other = page_of(opened("docs/font.woff2", 409, std.json.encode(NotText { size: 12, why: "Not text." })))
+    assert other.contains("Not text.") && other.contains("12 bytes")
+    let gone = page_of(opened("app/app.blood", 404, "It is gone."))
+    assert gone.contains("It is gone.")
+    // An editor that is empty by mistake could be saved over the file.
+    for p in [shown, other, gone] { assert !p.contains("<textarea data-key=\"source\"") && !p.contains("numbers") }
+    assert page_of(opened("app/app.blood", 200, "namespace app")).contains("numbers")
+}
+
+test "a new version looks at an open picture again, and leaves text alone" {
+    let next = std.json.encode(Project { id: "a", versions: [Version { sha: "2", title: "x" }] })
+    for t in [(409u64, true), (200u64, false)] {
+        let m = opened("app/pictures/logo.png", t.0, "x")
+        let c = vein.Cmds.new<Msg>()
+        c.reply = vein.Reply { status: 200, body: next.clone() }
+        on(mut m, .ProjectLoaded(m.visit), mut c)
+        let asked = false
+        for w in c.wire { if w.b.contains("/file?path=app/pictures/logo.png") { asked = true } }
+        assert asked == t.1
+    }
+}

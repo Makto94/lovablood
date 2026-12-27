@@ -15,6 +15,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Sending a failed or stopped request again, with its files and the model chosen now | `tests/files.mjs`, with a scripted model |
 | Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. |
 | An attached picture inside the app: in the preview, its versions, the exported server at every address, and a shared project | `tests/pictures.mjs`, in Chromium with a scripted model, and through the real Claude Code in `tests/claude_code.mjs`. The published server is the same program, run here with `--public`; its container has not been built with a picture yet |
+| A picture in the Code view, with its size, and a word when it is gone or a file has no text | `tests/pictures.mjs` and `tests/lab.mjs`, in Chromium |
 | The Files screen, speech, Share, and opening someone's project file | `tests/share.mjs`. Speech uses the browser's own recognition, played by a stand-in there; Firefox has none, so the button is hidden |
 | Opening a project from a git address, and refusing one that moved, asks for a sign-in, is over 50 MB or isn't a Lovablood project | `tests/git.mjs`, in Chromium, against a git server on the same computer without HTTPS. By hand over HTTPS with GitHub: a public repository was fetched and refused, because it holds no app |
 | Database, Users, Storage and Secrets screens | `tests/panels.mjs` on a preview; the server behind them in `tests/data.mjs`, with stand-ins for `gcloud` and the bucket |

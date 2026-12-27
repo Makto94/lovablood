@@ -583,6 +583,9 @@ priv fn file_row(m: Model, f: str, name: str, class: str, mut v: vein.View<Msg>)
     v.toggle("file-$f", if f.ends_with(".blood") { "$class i i-drop" } else { "$class i i-file" }, name, f == m.path, .OpenFile(f.clone()))
 }
 
+/// A file's name without its folders.
+priv fn shown_file(path: str) -> str { let p = path.split("/"); p[p.len() - 1].clone() }
+
 priv fn code(m: Model, mut v: vein.View<Msg>) {
     v.el("div", "code", "code") { mut v =>
         v.el("nav", "files", "files") { mut v =>
@@ -605,10 +608,19 @@ priv fn code(m: Model, mut v: vein.View<Msg>) {
             if m.path.len() == 0 { v.text("p", "choose", "empty", if m.at.lab.on { "Every file of Lovablood's source is here. Choose one to read or change it." } else { "Every file of your app is here. Choose one to read or change it." }); return }
             v.el("div", "open-file", "open-file") { mut v =>
                 v.text("strong", "path", "", m.path)
+                if !m.file_known { return }
+                if m.not_text is .Some(f) { if f.size > 0 { v.text("span", "size", "size", if f.wide > 0 { "${f.wide} × ${f.high}, ${size_words(f.size)}" } else { size_words(f.size) }) }; return }
                 if m.path.starts_with("app/") || m.at.lab.on {
                     v.text("span", "save-hint", "hint", if m.at.lab.on { "Saving checks, tests and rebuilds the copy" } else { "Saving checks, tests and rebuilds the app" })
                     if m.file != m.file_saved && !m.at.running { v.button("save-file", "pill dark", "Save", .SaveFile) }
                 }
+            }
+            if !m.file_known { return }
+            if m.not_text is .Some(f) {
+                // Only ever an image element: whoever made the project chose what is in the file.
+                if f.at.len() > 0 { v.el("div", "picture-view", "picture-view") { mut v => v.image("picture", "", f.at, shown_file(m.path)) } }
+                else { v.text("p", "not-text", "empty", f.why) }
+                return
             }
             // The colors are drawn under a transparent text field of exactly the same size.
             v.el("div", "sheet", "sheet") { mut v =>

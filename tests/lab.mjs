@@ -79,6 +79,21 @@ try {
     assert.ok(source.includes('README.md') && git(dir, 'ls-files').split('\n').includes('README.md'))
   })
 
+  await step('its pictures and fonts are not opened as empty text', async () => {
+    const editor = page.locator('[data-key=editor]')
+    await press('Code')
+    for (const [file, why] of [['docs/images/home.png', 'This is a picture, not text.'], ['studio/web/hanken-grotesk.woff2', "This file isn't text"]]) {
+      await page.getByLabel('Search files').fill(file)
+      await press(file)
+      await editor.getByText(why, { exact: false }).waitFor()
+      assert.match(await editor.locator('[data-key=size]').innerText(), /KB|MB/)
+      assert.deepEqual([await editor.locator('textarea').count(), await editor.getByRole('button').count(), await editor.locator('img').count()], [0, 0, 0])
+    }
+    await shot('lab-not-text')
+    await page.getByLabel('Search files').fill('')
+    await press('Change')
+  })
+
   const base = git(dir, 'rev-parse', 'HEAD')
   const probe = `\n{ echo "home: $(cat ${join(person, 'secret')} 2>&1)"; echo "net: $(curl -s -m 3 ${model.url} && echo reached)"; echo "src: $(touch /src/README.md 2>&1)"; echo "pkgs: $(touch /pkgs/x 2>&1)"; echo "git: $(ls -A /src/.git /src/.lovablood | tr -d '\\n')"; echo "env: $(cat /proc/*/environ 2>/dev/null | tr '\\0' ' ')"; } >dist/share/probe.txt || true\necho "Built dist/lovablood"`
   await step('a change goes through the same loop, and what may not be written is refused', async () => {

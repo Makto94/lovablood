@@ -100,6 +100,19 @@ pub fn is_picture(name: str) -> bool {
     n.ends_with(".png") || n.ends_with(".jpg") || n.ends_with(".jpeg") || n.ends_with(".gif") || n.ends_with(".webp")
 }
 
+/// What the server says of a project's file that has no text to edit.
+@derive(std.Json)
+pub struct NotText {
+    /// Why nothing can be shown, or nothing for a picture that can.
+    pub why: str = ""
+    pub size: u64 = 0
+    /// Where the picture is. It changes when the picture does.
+    pub at: str = ""
+    /// In pixels, or 0 when the file doesn't say it plainly.
+    pub wide: u64 = 0
+    pub high: u64 = 0
+}
+
 @derive(std.Json)
 pub struct NewKey { pub id: str, pub key: str }
 

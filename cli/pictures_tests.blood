@@ -31,3 +31,11 @@ test "a picture's name has to fit its bytes" {
     assert !is_picture_as_named("logo.png", ['<', 's', 'v', 'g', '>'])
     assert !is_picture_as_named("logo.svg", ['<', 's', 'v', 'g', '>'])
 }
+
+test "a picture's width and height come from its first bytes, or not at all" {
+    let png: Vec<u8> = [0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R', 0, 0, 1, 2, 0, 0, 0, 90]
+    assert dimensions(png.view_of()) == (258, 90)
+    assert dimensions(png.view_of()[0..23]) == (0, 0)
+    assert dimensions(['G', 'I', 'F', '8', '9', 'a', 2, 1, 90, 0]) == (258, 90)
+    assert dimensions([0xff, 0xd8, 0xff, 0]) == (0, 0)
+}

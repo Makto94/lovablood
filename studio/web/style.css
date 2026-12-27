@@ -269,6 +269,10 @@ button.option:hover { background: var(--chrome); }
 .editor { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .open-file { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 14px; border-bottom: 1px solid var(--line); }
 .open-file strong { font-weight: 500; } .open-file .hint { margin-left: auto; font-size: 14px; }
+.open-file strong { min-width: 0; overflow-wrap: anywhere; } .open-file .size { margin-left: auto; flex: none; font-size: 14px; color: var(--soft); }
+.picture-view { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: 16px; }
+/* The same squares in light and dark, so that a transparent logo shows whatever its color. */
+.picture-view img { place-self: center; max-width: 100%; max-height: 100%; background: repeating-conic-gradient(#b4b4b4 0 25%, #cbcbcb 0 50%) 0 0 / 16px 16px; }
 .sheet { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: auto minmax(max-content, 1fr); align-items: start; padding: 10px 0; }
 .sheet pre, .source { margin: 0; font: 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; tab-size: 4; }
 .numbers { position: sticky; left: 0; z-index: 1; padding: 0 12px 0 16px; text-align: right; color: var(--off); background: var(--stage); user-select: none; }
