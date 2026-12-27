@@ -2,7 +2,7 @@
 namespace studio
 
 @derive(std.Json)
-pub struct Card { pub id: str, pub name: str }
+pub struct Card { pub id: str, pub name: str, pub preview: str = "" }
 
 @derive(std.Json)
 pub struct Source { pub id: str, pub label: str, pub model: str, pub ready: bool, pub needs_key: bool, pub key_env: str }
@@ -11,7 +11,7 @@ pub struct Source { pub id: str, pub label: str, pub model: str, pub ready: bool
 pub struct Home { pub projects: Vec<Card> = [], pub sources: Vec<Source> = [], pub problem: str = "" }
 
 /// One line of a project's record. `kind`: `user`, `say`, `plan`, `step`, `check`, `fail`,
-/// `version`, `live`, `stop` or `usage`.
+/// `version`, `live`, `stop`, `usage`, `ask` (a `Question`) or `answer` (an `Answer`).
 @derive(std.Json)
 pub struct Event { pub kind: str, pub text: str, pub ok: bool = true, pub at: u64 = 0 }
 
@@ -58,3 +58,14 @@ pub struct NewKey { pub id: str, pub key: str }
 /// What the preview posts when someone picks an element or the app crashes.
 @derive(std.Json)
 pub struct Note { pub vein: str = "", pub keys: Vec<str> = [], pub tag: str = "", pub text: str = "" }
+
+/// A question from the model, which goes on with `pick` until someone answers.
+@derive(std.Json)
+pub struct Question { pub id: str = "", pub question: str, pub options: Vec<Choice>, pub pick: str }
+
+@derive(std.Json)
+pub struct Choice { pub label: str, pub about: str = "" }
+
+/// An empty `text` means that the person skipped the question.
+@derive(std.Json)
+pub struct Answer { pub id: str, pub question: str, pub text: str, pub provider: str = "", pub model: str = "" }

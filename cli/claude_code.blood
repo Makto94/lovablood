@@ -91,6 +91,11 @@ pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Proc
             if writes && files_changed(dir) { settle(dir, t.text, prove(dir), "$model through Claude Code") }
             break
         }
+        let news = new_answers(dir)
+        if news.len() > 0 {
+            text = "$news\n\nIf that differs from your pick, change the work to match. Then finish."
+            continue
+        }
         if !writes { log(dir, if t.mode == "plan" { "plan" } else { "say" }, s.text.trim(), true); break }
         let p = prove(dir)
         if p.ok || repairs >= MAX_REPAIRS {

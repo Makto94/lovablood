@@ -25,18 +25,23 @@ priv fn shell(title: str, base: str, body: str) -> str {
 
 priv fn file(path: str) -> http.Response needs { std.sys.Fs } {
     let bytes = std.sys.Fs.read(path) catch { _ => return http.Response.text(404, "Not found.") }
-    let kind = if path.ends_with(".wasm") { "application/wasm" } else if path.ends_with(".js") { "text/javascript" } else if path.ends_with(".css") { "text/css" } else if path.ends_with(".woff2") { "font/woff2" } else { "text/plain; charset=utf-8" }
+    let kind = if path.ends_with(".wasm") { "application/wasm" } else if path.ends_with(".js") { "text/javascript" } else if path.ends_with(".css") { "text/css" } else if path.ends_with(".woff2") { "font/woff2" } else if path.ends_with(".png") { "image/png" } else { "text/plain; charset=utf-8" }
     http.Response.bytes(200, move bytes).with_content_type(kind).with_header("cache-control", "no-cache")
 }
 
 priv fn refuse(why: str) -> http.Response { http.Response.text(409, why.clone()) }
 
-priv fn home() -> studio.Home needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+priv fn preview_of(dir: str, id: str, token: str) -> str needs { std.sys.Fs } {
+    let stamp = read_or(own(dir, "out/stamp"), "")
+    if stamp.len() > 0 { "/preview/$token/$id/index.html?v=$stamp" } else { "" }
+}
+
+priv fn home(token: str) -> studio.Home needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let h = studio.Home { problem: problem() }
     // The most recently changed projects come first.
     for id in run(["ls", "-1t", projects_dir()], "", 10).out.lines() {
         if !valid_id(id) || !(std.sys.Fs.exists(own(dir_of(id), "info.json")) ?? false) { continue }
-        h.projects.push(studio.Card { id: id.clone(), name: name_of(dir_of(id), id) })
+        h.projects.push(studio.Card { id: id.clone(), name: name_of(dir_of(id), id), preview: preview_of(dir_of(id), id, token) })
     }
     h.sources.push(studio.Source { id: CLAUDE_CODE, label: "Claude Code", model: "opus", ready: has_claude_code(), needs_key: false, key_env: "" })
     for p in providers() {
@@ -54,8 +59,7 @@ priv fn name_of(dir: str, id: str) -> str needs { std.sys.Fs } {
 priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let dir = dir_of(id)
     let p = studio.Project { id: id.clone(), name: name_of(dir, id), running: running(dir) is .Some(_) }
-    let stamp = read_or(own(dir, "out/stamp"), "")
-    if stamp.len() > 0 { p.preview = "/preview/$token/$id/index.html?v=$stamp" }
+    p.preview = preview_of(dir, id, token)
     let all = events(dir)
     // Long records keep their latest part on screen; the file keeps everything.
     for i in (if all.len() > 300 { all.len() - 300 } else { 0 })..all.len() { p.events.push(all[i].clone()) }
@@ -96,6 +100,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/p/{id}/stop", 10)?
         b.add(.Post, "/api/p/{id}/restore/{sha}", 11)?
         b.add(.Post, "/api/key", 12)?
+        b.add(.Post, "/api/p/{id}/answer", 14)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -108,12 +113,12 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())) }
         if route == 1 {
             let name = req.param(0) ?? ""
-            if name != "app.wasm" && name != "host.js" && name != "style.css" && name != "hanken-grotesk.woff2" { return http.Response.text(404, "Not found.") }
+            if name != "app.wasm" && name != "host.js" && name != "style.css" && name != "hanken-grotesk.woff2" && name != "duel.png" { return http.Response.text(404, "Not found.") }
             let dir = if name == "host.js" { "vein" } else { "studio" }
             return file(std.path.join(share_dir(), "$dir/$name"))
         }
         if route == 2 { return preview(req, gate) }
-        if route == 3 { return http.Response.json(200, home()) }
+        if route == 3 { return http.Response.json(200, home(gate.token)) }
         if route == 13 { return http.Response.json(200, cloud()) }
         if route == 8 {
             let a = std.json.decode<studio.Ask>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
@@ -152,6 +157,16 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             9 => {
                 let a = std.json.decode<studio.Ask>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
                 accept(dir, a)
+            }
+            14 => {
+                let a = std.json.decode<studio.Answer>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+                log(dir, "answer", std.json.encode(studio.Answer { id: a.id.clone(), question: a.question.clone(), text: a.text.clone() }), true)
+                // Work in progress picks the answer up by itself. Without any, a new turn takes it in.
+                if a.text.len() > 0 && running(dir) is .None {
+                    let t = studio.Ask { text: "Change the app to match my answer, if it differs from what you built.", provider: a.provider.clone(), model: a.model.clone() }
+                    if !start(dir, t) { return refuse("The worker could not start.") }
+                }
+                http.Response.text(200, "")
             }
             10 => { stop(dir); http.Response.text(200, "") }
             11 => {

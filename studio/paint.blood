@@ -1,0 +1,48 @@
+/// Colors Blood and CSS source for the code view, as safe HTML.
+namespace studio
+
+const WORDS: Vec<str> = ["as", "break", "catch", "const", "continue", "defer", "else", "enum", "fail", "fails", "false", "fn", "for", "if", "in", "is", "layer", "let", "loop", "match", "move", "mut", "namespace", "needs", "priv", "provide", "pub", "return", "service", "struct", "test", "true", "try", "while", "with"]
+
+priv fn put(mut out: str, class: str, s: str) {
+    if s.len() == 0 { return }
+    out.push("<i class=\"$class\">")
+    vein.escape_into(mut out, s)
+    out.push("</i>")
+}
+
+pub fn paint(path: str, text: str) -> str {
+    let blood = path.ends_with(".blood")
+    let out = ""
+    if !blood { vein.escape_into(mut out, text); return out }
+    let b = std.bytes.of_str(text)
+    let n = b.len()
+    let i: u64 = 0
+    let plain: u64 = 0
+    while i < n {
+        let from = i
+        let class = ""
+        if b[i] == '/' && i + 1 < n && b[i + 1] == '/' {
+            while i < n && b[i] != '\n' { i += 1 }
+            class = "c"
+        } else if b[i] == '"' {
+            i += 1
+            while i < n && b[i] != '"' && b[i] != '\n' { i += if b[i] == '\\' { 2 } else { 1 } }
+            i = std.num.min(i + 1, n)
+            class = "s"
+        } else if std.text.is_ascii_alpha(b[i]) || b[i] == '_' {
+            while i < n && (std.text.is_ascii_alnum(b[i]) || b[i] == '_') { i += 1 }
+            let word = text[from..i]
+            if WORDS.contains(word) { class = "k" } else if b[from] >= 'A' && b[from] <= 'Z' { class = "t" }
+        } else if std.text.is_ascii_digit(b[i]) {
+            while i < n && (std.text.is_ascii_alnum(b[i]) || b[i] == '_') { i += 1 }
+            class = "n"
+        } else { i += 1 }
+        if class.len() > 0 {
+            vein.escape_into(mut out, text[plain..from])
+            put(mut out, class, text[from..i])
+            plain = i
+        }
+    }
+    vein.escape_into(mut out, text[plain..n])
+    out
+}

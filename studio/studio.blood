@@ -4,7 +4,7 @@ namespace studio
 pub const TITLE: str = "Lovablood"
 
 @derive(Copy, Eq)
-pub enum Pane { Preview, Code, History }
+pub enum Pane { Preview, Code, More, Details }
 
 @derive(Copy, Eq)
 pub enum Width { Desktop, Tablet, Phone }
@@ -56,7 +56,24 @@ pub enum Msg {
     Publish
     Unpublish
     FixCrash
-    ShowSteps(str)
+    ShowDetails(u64)
+    ShowDiff(bool)
+    /// Opens one of the small menus by name, or closes them all with an empty name.
+    Menu(str)
+    ShowShelf
+    ShowTalk
+    Browse(bool)
+    Tab(str)
+    Find(str)
+    FindFile(str)
+    Fold(str)
+    Section(str)
+    Turn
+    Reload
+    Pick(str)
+    OwnAnswer(str)
+    Answer(bool)
+    Answered
 }
 
 pub struct Model {
@@ -89,8 +106,22 @@ pub struct Model {
     pub cloud_loaded: bool = false
     pub cloud: Cloud = Cloud {}
     pub changes: str = ""
-    /// The key of the group of steps that is open in the conversation.
-    pub steps: str = ""
+    /// The time of the first event of the turn whose steps are on screen.
+    pub turn: u64 = 0
+    pub diff: bool = false
+    pub menu: str = ""
+    pub shelf: bool = false
+    pub talk_hidden: bool = false
+    pub browse: bool = false
+    pub tab: str = ""
+    pub find: str = ""
+    pub find_file: str = ""
+    pub folded: Vec<str> = ["server", "vein", "web"]
+    pub section: str = "versions"
+    pub reloads: u64 = 0
+    /// The option chosen for the open question; empty means the model's own pick.
+    pub choice: str = ""
+    pub own_answer: str = ""
 }
 
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
@@ -110,6 +141,49 @@ pub fn Model.can_build(m: Model) -> bool {
     if m.chosen() is .Some(s) { s.ready && m.model.trim().len() > 0 } else { false }
 }
 
+/// The oldest question that nobody has answered or skipped.
+pub fn Model.open_question(m: Model) -> Option<Question> {
+    for e in m.at.events {
+        if e.kind != "ask" { continue }
+        let q = std.json.decode<Question>(e.text) catch { _ => continue }
+        let done = false
+        for a in m.at.events {
+            if a.kind == "answer" && (std.json.decode<Answer>(a.text) catch { _ => continue }).id == q.id { done = true }
+        }
+        if !done { return .Some(q) }
+    }
+    .None
+}
+
+/// Where the turn on screen begins and ends in the record.
+pub fn Model.turn_range(m: Model) -> (u64, u64) {
+    let from: u64 = 0
+    for i in 0..m.at.events.len() { if m.at.events[i].at == m.turn { from = i; break } }
+    let to = from + 1
+    while to < m.at.events.len() && m.at.events[to].kind != "user" { to += 1 }
+    (from, std.num.min(to, m.at.events.len()))
+}
+
+/// The version that the turn on screen made. Versions are listed newest first, so it is found by
+/// counting the ones after it.
+pub fn Model.turn_sha(m: Model) -> Option<str> {
+    let r = m.turn_range()
+    let made = false
+    let later: u64 = 0
+    for i in r.0..m.at.events.len() {
+        if m.at.events[i].kind != "version" { continue }
+        if i < r.1 { made = true } else { later += 1 }
+    }
+    if made && later < m.at.versions.len() { .Some(m.at.versions[later].sha.clone()) } else { .None }
+}
+
+/// The first version is not on its way yet, so the conversation has the whole window.
+pub fn Model.only_talk(m: Model) -> bool {
+    if m.at.preview.len() > 0 || m.pane != .Preview { return false }
+    for e in m.at.events { if e.kind == "check" || (e.kind == "step" && e.text.starts_with("Wrote")) { return false } }
+    true
+}
+
 priv fn refresh(m: Model, mut cmds: vein.Cmds<Msg>) {
     cmds.fetch("GET", "/api/p/${m.at.id}", "", .ProjectLoaded(m.visit))
 }
@@ -117,6 +191,7 @@ priv fn refresh(m: Model, mut cmds: vein.Cmds<Msg>) {
 priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.visit += 1
     m.at = Project { id: id.clone() }
+    for p in m.home.projects { if p.id == id { m.at.name = p.name.clone(); m.at.preview = p.preview.clone() } }
     m.pane = .Preview
     m.pick = Note {}
     m.picking = false
@@ -124,6 +199,10 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.path = ""
     m.changes_of = ""
     m.publish_open = false
+    m.menu = ""
+    m.choice = ""
+    m.own_answer = ""
+    m.reloads = 0
     m.draft = ""
     m.note = ""
     m.busy = false
@@ -187,6 +266,9 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.note = ""
             m.busy = false
             m.mode = "build"
+            m.menu = ""
+            m.shelf = false
+            m.browse = false
             cmds.save("place", "")
             cmds.fetch("GET", "/api/home", "", .HomeLoaded)
         }
@@ -207,7 +289,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .Created => {
             m.busy = false
-            if cmds.reply.ok() { let id = cmds.reply.body.clone(); open_project(mut m, id, mut cmds) } else { m.note = why(cmds.reply) }
+            if cmds.reply.ok() { let id = cmds.reply.body.clone(); open_project(mut m, id, mut cmds); cmds.fetch("GET", "/api/home", "", .HomeLoaded) } else { m.note = why(cmds.reply) }
         }
         .Asked => {
             m.busy = false
@@ -228,7 +310,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.busy = true
             cmds.fetch("POST", "/api/projects", std.json.encode(Ask { text: "Duel", provider: "demo" }), .Created)
         }
-        .Mode(mode) => m.mode = mode
+        .Mode(mode) => { m.mode = mode; m.menu = "" }
         .BuildPlan => {
             m.mode = "build"
             m.draft = "Build the plan you just proposed."
@@ -236,7 +318,9 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .Stop => cmds.fetch("POST", "/api/p/${m.at.id}/stop", "", .StopDone)
         .StopDone => { m.visit += 1; refresh(m, mut cmds) }
-        .ShowModels(open) => { m.models_open = open; m.key = ""; m.key_note = "" }
+        .ShowModels(open) => {
+            m.menu = ""
+            m.models_open = open; m.key = ""; m.key_note = "" }
         .ChooseSource(id) => {
             m.source = id
             m.key = ""
@@ -262,6 +346,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Picking(on_now) => {
             m.pane = .Preview
             m.picking = on_now
+            m.menu = ""
             cmds.post("preview", if on_now { "pick:on" } else { "pick:off" })
         }
         .FromPreview(text) => {
@@ -306,7 +391,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.busy = true
             cmds.fetch("POST", "/api/p/${m.at.id}/restore/$sha", "", .Asked)
         }
-        .Export => cmds.open("/api/p/${m.at.id}/export")
+        .Export => { m.menu = ""; cmds.open("/api/p/${m.at.id}/export") }
         .ShowPublish(open) => {
             m.publish_open = open
             m.cloud_loaded = false
@@ -327,7 +412,48 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.publish_open = false
             ask(mut m, Ask { mode: "unpublish" }, mut cmds)
         }
-        .ShowSteps(key) => m.steps = if m.steps == key { "" } else { key }
+        .ShowDetails(turn) => {
+            m.turn = turn
+            m.diff = false
+            m.pane = .Details
+        }
+        .ShowDiff(diff) => {
+            m.diff = diff
+            if diff && m.turn_sha() is .Some(sha) {
+                m.changes = ""
+                m.changes_of = sha.clone()
+                cmds.fetch("GET", "/api/p/${m.at.id}/changes/$sha", "", .ChangesLoaded(sha))
+            }
+        }
+        .Menu(name) => m.menu = if m.menu == name { "" } else { name }
+        .ShowShelf => m.shelf = !m.shelf
+        .ShowTalk => m.talk_hidden = !m.talk_hidden
+        .Browse(open) => { m.browse = open; m.find = "" }
+        .Tab(name) => m.tab = name
+        .Find(text) => m.find = text
+        .FindFile(text) => m.find_file = text
+        .Fold(name) => {
+            let left: Vec<str> = []
+            for x in m.folded { if x != name { left.push(x.clone()) } }
+            if left.len() == m.folded.len() { left.push(name) }
+            m.folded = left
+        }
+        .Section(name) => { m.section = name; m.pane = .More }
+        .Turn => m.width = match m.width { .Desktop => .Tablet, .Tablet => .Phone, .Phone => .Desktop }
+        .Reload => { m.reloads += 1; m.crash = "" }
+        .Pick(label) => { m.choice = label; m.own_answer = "" }
+        .OwnAnswer(text) => m.own_answer = text
+        .Answer(give) => if m.open_question() is .Some(q) {
+            let own = m.own_answer.trim()
+            let text = if !give { "" } else if own.len() > 0 { own } else if m.choice.len() > 0 { m.choice.clone() } else { q.pick.clone() }
+            let a = Answer { id: q.id.clone(), question: q.question.clone(), text, provider: m.source.clone(), model: m.model.trim() }
+            // Shown at once; the server's record replaces it at the next refresh.
+            m.at.events.push(Event { kind: "answer", text: std.json.encode(a) })
+            m.choice = ""
+            m.own_answer = ""
+            cmds.fetch("POST", "/api/p/${m.at.id}/answer", std.json.encode(a), .Answered)
+        }
+        .Answered => if cmds.reply.ok() { m.visit += 1; refresh(m, mut cmds) } else { m.note = why(cmds.reply) }
         .FixCrash => {
             m.mode = "build"
             m.draft = "The app crashed in the preview: ${m.crash}. Find out why, add a test that catches it, and fix it."

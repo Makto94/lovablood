@@ -47,6 +47,8 @@ No AI set up yet? Press **Duel example**. Its code is bundled, and everything af
 ## What makes it different
 
 - **A change counts only when it is proven.** Every change must pass Blood's type and ownership checker, the app's tests, a test that presses every control on the first screen, and a build. If it doesn't, the model gets the errors. If it never does, you are back at the last working version.
+- **It asks without stopping.** When an answer would change the app, you get a question with options. Work goes on with the best guess until you pick.
+- **See everything it did.** Each request has a timeline of steps and checks, and the exact changes.
 - **Point at it.** Select anything in the preview and say what should change, or edit its text directly without a model.
 - **One app, written once.** The same Blood code draws the page on the server and runs in the browser as WebAssembly. The only JavaScript is one [small file](vein/host.js) that never changes.
 - **Publish to your own cloud.** One button puts the app on Google Cloud Run in your account, through your `gcloud` sign-in. Another takes it offline.

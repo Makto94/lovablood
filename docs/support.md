@@ -10,6 +10,8 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Anthropic and OpenAI-compatible request formats | The same, against a stand-in server |
 | Claude Code through `claude -p` | `tests/claude_code.mjs`: the real program 2.1.358, against a stand-in API |
 | The interface, the preview, selecting, phone width | `tests/browser.mjs`, in Chromium |
+| Questions that don't stop the work, and the timeline | `tests/question.mjs`, with a scripted model |
+| Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
 | An exported project builds and runs without Lovablood, and keeps data in SQLite | `tests/harness.mjs` |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
 | The published container | Built from its `Dockerfile` and run by hand with a read-only disk and 256 MB of memory |

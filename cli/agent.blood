@@ -16,6 +16,7 @@ pub fn tools() -> Vec<Tool> {
         Tool { name: "write_file", about: "Create or replace a file under app/ (.blood, .css or .md).", schema: r#"{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}"# }
         Tool { name: "edit_file", about: "Replace one exact piece of a file under app/. The old text must appear exactly once.", schema: r#"{"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"}},"required":["path","old","new"]}"# }
         Tool { name: "check", about: "Type-check the project and run its tests, including one that presses every control on the first screen.", schema: r#"{"type":"object","properties":{}}"# }
+        Tool { name: "ask_person", about: "Ask the person one question whose answer changes what you build. It returns at once and you keep working on your own pick; the answer arrives later, with the result of another tool. Ask early, at most three times for a new app, and only what you can't sensibly decide yourself. Give two to four options.", schema: r#"{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"about":{"type":"string"}},"required":["label","about"]}},"pick":{"type":"string","description":"The label of the option you go on with"}},"required":["question","options","pick"]}"# }
     ]
 }
 
@@ -38,24 +39,64 @@ priv fn clip(s: str, max: u64) -> str {
     "${s[0..end]}\n[cut: ${s.len() - end} more bytes]"
 }
 
+/// Runs one tool. What the person answered in the meantime comes along with the result.
 pub fn use_tool(dir: str, c: Call, writes: bool) -> (str, bool)
     needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock }
 {
+    let r = run_tool(dir, c, writes)
+    let news = new_answers(dir)
+    if news.len() == 0 { r } else { ("${r.0}\n\n$news", r.1) }
+}
+
+/// Answers that the model hasn't seen yet, in words for the model. Each is returned once.
+pub fn new_answers(dir: str) -> str needs { std.sys.Fs } {
+    let told = std.num.parse_u64(read_or(own(dir, "answers-told"), "0").trim()) ?? 0
+    let n: u64 = 0
+    let out = ""
+    for e in events(dir) {
+        if e.kind != "answer" { continue }
+        n += 1
+        if n <= told { continue }
+        let a = std.json.decode<studio.Answer>(e.text) catch { _ => continue }
+        if a.text.len() > 0 { out.push("The person answered \"${a.question}\": ${a.text}\n") }
+    }
+    if n > told { std.sys.write_text(own(dir, "answers-told"), "$n") ?? () }
+    out.trim()
+}
+
+/// Puts a question in front of the person. Nothing waits for it.
+priv fn ask_person(dir: str, input: std.json.Value) -> (str, bool) needs { std.sys.Fs, std.sys.Clock } {
+    let q = std.json.decode<studio.Question>(input.encode()) catch { _ => return ("Give a question, options with a label and an about text, and your pick.", false) }
+    let known = false
+    for o in q.options { if o.label == q.pick { known = true } }
+    if q.question.trim().len() == 0 || q.options.len() < 2 || q.options.len() > 4 || !known { return ("Give a question, two to four options, and a pick that is one of their labels.", false) }
+    q.id = "${now_ms()}"
+    log(dir, "ask", std.json.encode(q), true)
+    ("Asked. Go on with \"${q.pick}\" for now.", true)
+}
+
+priv fn run_tool(dir: str, c: Call, writes: bool) -> (str, bool)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock }
+{
+    if c.name == "ask_person" { return ask_person(dir, c.input) }
     let path = at_str(c.input, "path")
     if c.name == "read_file" {
         let all = files(dir)
         if path.len() == 0 { return (std.text.join(all, "\n"), true) }
         if !all.contains(path) { return ("There is no file $path.", false) }
+        log(dir, "step", "Read $path", true)
         return (clip(read_or(std.path.join(dir, path), ""), 60_000), true)
     }
     if c.name == "blood_guide" {
         let r = blood_in(dir, false, ["guide", at_str(c.input, "topic")])
+        if r.ok { log(dir, "step", "Read Blood's guide on ${short(at_str(c.input, "topic"), 40)}", true) }
         return (clip("${r.out}${r.err}", 30_000), r.ok)
     }
     if c.name == "blood_lookup" {
         let what = at_str(c.input, "query")
         if what.starts_with("-") || what.len() == 0 { return ("Give a name such as std.text.split.", false) }
-        let r = if what.contains("*") { blood_in(dir, false, ["map", "--sig", what]) } else { blood_in(dir, false, ["show", "--docs", what]) }
+        let r = if what.contains("*") { blood_in(dir, false, ["map", "--sig", what.clone()]) } else { blood_in(dir, false, ["show", "--docs", what.clone()]) }
+        if r.ok { log(dir, "step", "Looked up ${short(what, 60)}", true) }
         return (clip("${r.out}${r.err}", 20_000), r.ok)
     }
     if !writes { return ("This mode can't change files.", false) }
@@ -115,6 +156,8 @@ priv fn job(mode: str) -> str {
 /// The text the model sees for a request, with the element the person pointed at.
 pub fn request_text(dir: str, t: studio.Ask) -> str needs { std.sys.Fs } {
     let s = "[${job(t.mode)}]\n\n${t.text}"
+    let news = new_answers(dir)
+    if news.len() > 0 { s.push("\n\n$news") }
     if t.pick.len() > 0 { s.push("\n\nThis is about the element drawn with these keys, outermost first: ${t.pick}") }
     s.push("\n\nThe files as they are now (they may have changed since your last message):")
     for f in ["app/app.blood", "app/app_tests.blood", "app/style.css"] {
@@ -187,6 +230,11 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
             let results: Vec<(str, bool)> = []
             for c in a.calls { results.push(use_tool(dir, c, writes)) }
             for m in result_messages(p, a.calls, results) { messages.push(m.clone()) }
+            continue
+        }
+        let news = new_answers(dir)
+        if news.len() > 0 {
+            messages.push(user_message("$news\n\nIf that differs from your pick, change the work to match. Then finish."))
             continue
         }
         if !writes {
