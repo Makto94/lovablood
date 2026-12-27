@@ -15,6 +15,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | The Files screen, speech, Share, and opening someone's project file | `tests/share.mjs`. Speech uses the browser's own recognition, played by a stand-in there; Firefox has none, so the button is hidden |
 | Database, Users, Storage and Secrets screens | `tests/panels.mjs` on a preview; the server behind them in `tests/data.mjs`, with stand-ins for `gcloud` and the bucket |
 | Connectors and Automations | `tests/pages.mjs`, with stand-ins for the model and for MCP servers in both forms of the protocol. The list of tools was also read from three real servers: DeepWiki, Microsoft Learn and Cloudflare docs |
+| Agents over MCP: building, a failed change and its fix, data, and steps that wait for the person | `tests/mcp.mjs`, with stand-ins for `gcloud` and the published app. By hand, with the official MCP SDK 1.32.3, also through `scripts/docker.sh mcp` on Linux, and with Claude Code against a scripted model |
 | Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
@@ -33,6 +34,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. The image was built and used on Linux x86-64, the same processor type, but not yet inside Docker Desktop on a Mac.
 - **`install.sh` on a real Mac.** Only the stand-ins above, and its syntax in the Mac's old Bash 3.2.
 - **macOS without Docker.** The code is there, including a `sandbox-exec` sandbox, but nobody has run it on a Mac.
+- Cursor, Codex and Claude Desktop have not been connected yet. They use the same protocol as the clients above.
 - OpenAI, Gemini, OpenRouter and Ollama have not been called for real.
 
 ## Known limits
@@ -40,6 +42,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - Web apps only. Apps have no server code of their own, scheduled jobs, email or payments yet.
 - Only projects made with Lovablood can be opened from a file. Other code can't be imported yet.
 - Connectors take a token or nothing. Signing in to one through a browser isn't supported, and tools that need their input copied into headers are left out.
+- Outside agents reach Lovablood on the same computer only. They can't attach pictures, open a project file, or manage connectors, keys and secrets.
 - Automations run only while Lovablood is open. They count from when you made them, so there is no "every Monday at 9" yet.
 - An app's data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.
 - What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.

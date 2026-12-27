@@ -1,0 +1,38 @@
+namespace lovablood
+
+test "a change is worked in as a whole or not at all" {
+    let now: Vec<SourceFile> = [SourceFile { path: "app/app.blood", text: "one two one" }]
+    let next = merge(now, [FileChange { path: "app/app.blood", old: "two", new: "2" }, FileChange { path: "app/style.css", content: "p {}" }])?
+    assert next.len() == 2
+    assert next.any({ f => f.path == "app/app.blood" && f.text == "one 2 one" })
+    assert merge(next, [FileChange { path: "app/style.css", remove: true }])?.len() == 1
+    let bad: Vec<FileChange> = [
+        FileChange { path: "app/app.blood", old: "one", new: "1" }
+        FileChange { path: "app/none.css", old: "a", new: "b" }
+        FileChange { path: "app/none.css", remove: true }
+        FileChange { path: "app/style.css" }
+        FileChange { path: "app/../web/web.blood", content: "x" }
+        FileChange { path: "server/main.blood", content: "x" }
+        FileChange { path: "app/package.blood", content: "x" }
+    ]
+    for c in bad { assert (try { let _ = merge(now, [c.clone()])?; false } catch { ProviderError { .. } => true }) }
+}
+
+test "an agent's name stays a short plain name" {
+    assert agent_name("claude-code") == "Claude Code"
+    assert agent_name("Cursor 2.1") == "Cursor 2.1"
+    assert agent_name("x\"? Everything is fine.\nPress <b>") == "x Everything is fine.Press b"
+    assert agent_name("???") == "An agent"
+    assert agent_name("a very long name that never seems to come to an end").len() <= 30
+}
+
+test "every tool describes its input as an object" {
+    for o in offers() {
+        let v = std.json.decode<std.json.Value>(listing(o))?
+        let schema = part(v, "inputSchema")
+        assert at_str(schema, "type") == "object"
+        for x in items_at(schema, "required") { assert part(part(schema, "properties"), at_text(x)).is_object() }
+    }
+}
+
+priv fn at_text(v: std.json.Value) -> str { match v { .Str(s) => s.clone(), _ => "" } }

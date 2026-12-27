@@ -175,6 +175,8 @@ pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.
     else if t.mode == "file" { edit_file(dir, t) }
     else if t.mode == "publish" { publish(dir, t.new, t.pick) }
     else if t.mode == "unpublish" { unpublish(dir) }
+    else if t.mode == "draft" { settle_draft(dir) }
+    else if t.mode == "live" { change_live(dir, t.text) }
     else if t.mode == "rebuild" { let _ = prove(dir) }
     else if t.provider == "demo" { demo(dir, t) }
     else if t.provider == CLAUDE_CODE { converse_claude(dir, t) }

@@ -15,5 +15,6 @@ node tests/share.mjs
 node tests/panels.mjs
 node tests/pages.mjs
 node tests/publish.mjs
+node tests/mcp.mjs
 node tests/data.mjs
 if command -v claude >/dev/null; then node tests/claude_code.mjs; else echo "skipped: Claude Code is not installed"; fi

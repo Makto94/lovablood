@@ -212,6 +212,10 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             }
             14 => {
                 let a = std.json.decode<studio.Answer>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+                if is_approval(a.id) {
+                    let wrong = decide(dir, a)
+                    return if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
+                }
                 log(dir, "answer", std.json.encode(studio.Answer { id: a.id.clone(), question: a.question.clone(), text: a.text.clone() }), true)
                 // Work in progress picks the answer up by itself. Without any, a new turn takes it in.
                 if a.text.len() > 0 && running(dir) is .None {

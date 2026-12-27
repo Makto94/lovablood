@@ -3,10 +3,13 @@
 #   scripts/docker.sh          build it if needed, start it, and open http://localhost:4600
 #   scripts/docker.sh claude   sign in to Claude Code inside it
 #   scripts/docker.sh gcloud   sign in to Google Cloud inside it
+#   scripts/docker.sh mcp      let an AI agent use it: the command for Claude Code, Cursor and others
 #   scripts/docker.sh update   build it again after a git pull
 #   scripts/docker.sh stop
 set -eu
 cd "$(dirname "$0")/.."
+# Apps that start this themselves often know only the system's own folders.
+PATH=$PATH:/usr/local/bin:/opt/homebrew/bin:/Applications/Docker.app/Contents/Resources/bin
 command -v docker >/dev/null || { echo "Install Docker Desktop first: https://www.docker.com/products/docker-desktop/" >&2; exit 1; }
 docker info >/dev/null 2>&1 || { echo "Docker is installed but not running. Start it and try again." >&2; exit 1; }
 
@@ -37,7 +40,9 @@ case "${1:-start}" in
     command -v open >/dev/null && open http://localhost:4600 || true ;;
   claude) running || start; docker exec -it lovablood claude ;;
   gcloud) running || start; docker exec -it lovablood gcloud init --console-only --skip-diagnostics ;;
+  # Standard output belongs to the protocol.
+  mcp) running || start >&2; exec docker exec -i lovablood /opt/lovablood/dist/lovablood mcp ;;
   update) docker build -t lovablood . && halt && start && echo "Updated: http://localhost:4600" ;;
   stop) halt; echo "Stopped. Your projects are kept." ;;
-  *) sed -n '2,7p' "$0"; exit 2 ;;
+  *) sed -n '2,8p' "$0"; exit 2 ;;
 esac

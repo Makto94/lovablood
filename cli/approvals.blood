@@ -1,0 +1,80 @@
+/// Steps that an outside agent may ask for and only the person may start: going online or offline,
+/// changing a published app's data, and work on a schedule.
+///
+/// The agent's request becomes a question in the studio. The step itself is kept here, on the
+/// server's side, so what runs is what was asked, whatever the answer's own text says. It runs once.
+namespace lovablood
+
+pub const YES: str = "Allow it once"
+pub const NO: str = "Don't allow it"
+priv const LASTS: u64 = 86_400_000
+
+/// `kind`: `publish` (to the cloud project `to` and region `zone`), `unpublish`, `live` (a request to
+/// the published app's data in `body`) or `schedule` (an automation in `body`).
+@derive(std.Json)
+pub struct Step { pub kind: str, pub to: str = "", pub zone: str = "", pub body: str = "" }
+
+@derive(std.Json)
+pub struct Approval { pub id: str, pub at: u64, pub question: str, pub step: Step }
+
+priv fn approvals_path(dir: str) -> str { own(dir, "approvals.json") }
+
+pub fn approvals(dir: str) -> Vec<Approval> needs { std.sys.Fs, std.sys.Clock } {
+    let list = std.json.decode<Vec<Approval>>(read_or(approvals_path(dir), "")) ?? []
+    let now = now_ms()
+    list.retain({ a => a.at + LASTS > now })
+    list
+}
+
+priv fn save_approvals(dir: str, list: Vec<Approval>) -> bool needs { std.sys.Fs } {
+    try { std.sys.write_text(approvals_path(dir), std.json.encode(list))?; true } catch { std.sys.IoError { .. } => false }
+}
+
+/// Puts the step in front of the person. The same step is asked for only once at a time.
+pub fn request_approval(dir: str, question: str, about: str, step: Step) -> bool needs { std.sys.Fs, std.sys.Clock, std.sys.Random } {
+    let list = approvals(dir)
+    if list.any({ a => std.json.encode(a.step) == std.json.encode(step) }) { return true }
+    let id = "step-${heart.random_hex(12) catch { heart.Down { .. } => return false }}"
+    list.push(Approval { id: id.clone(), at: now_ms(), question: question.clone(), step: step.clone() })
+    if !save_approvals(dir, list) { return false }
+    // The safe answer is the one that is already picked.
+    let q = studio.Question { id, question: question.clone(), options: [studio.Choice { label: NO, about: "Nothing happens." }, studio.Choice { label: YES, about: about.clone() }], pick: NO }
+    log(dir, "ask", std.json.encode(q), true)
+    true
+}
+
+/// Whether an answer from the studio is about a step, waiting or long gone. It never reaches a model.
+pub fn is_approval(id: str) -> bool { id.starts_with("step-") }
+
+/// Takes the person's answer. Returns why the step could not start, or an empty text.
+pub fn decide(dir: str, a: studio.Answer) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process } {
+    let list = approvals(dir)
+    let found: Option<Approval> = .None
+    for x in list { if x.id == a.id { found = .Some(x.clone()) } }
+    let yes = a.text == YES
+    if yes && (found is .Some(_)) && (running(dir) is .Some(_)) { return "Lovablood is still working on this app. Allow it again when that is done." }
+    list.retain({ x => x.id != a.id })
+    // Without this, a step could run twice.
+    if !save_approvals(dir, list) { return "The answer could not be saved, so nothing was started." }
+    let said = if yes && (found is .None) { "Too late: ask for it again" } else if yes { YES } else { NO }
+    let question = if found is .Some(x) { x.question.clone() } else { short(a.question, 300) }
+    log(dir, "answer", std.json.encode(studio.Answer { id: a.id.clone(), question, text: said }), true)
+    let .Some(x) = found else { return "" }
+    if !yes { return "" }
+    let s = x.step
+    if s.kind == "schedule" {
+        let r = automation_panel(s.body)
+        if r.status != 200 { return "The automation could not be saved." }
+        log(dir, "say", "The automation is on.", true)
+        return ""
+    }
+    let turn = if s.kind == "live" { studio.Ask { mode: "live", text: s.body.clone() } } else { studio.Ask { mode: s.kind.clone(), new: s.to.clone(), pick: s.zone.clone() } }
+    if start(dir, turn) { "" } else { "The worker could not start." }
+}
+
+/// The worker's side of an allowed change to the published app's data.
+pub fn change_live(dir: str, body: str) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Process, std.sys.Random } {
+    let r = live(dir, secrets_home(), body)
+    if r.status == 200 { log(dir, "say", "The published app's data was changed.", true) }
+    else { log(dir, "fail", "The published app's data was not changed: ${short(std.text.from_utf8_lossy(r.body.view_of()), 300)}", false) }
+}
