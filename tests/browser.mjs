@@ -12,7 +12,8 @@ const root = new URL('..', import.meta.url).pathname
 const shots = process.argv[2]
 if (shots) mkdirSync(shots, { recursive: true })
 const home = mkdtempSync(join(tmpdir(), 'lovablood-browser-'))
-const port = 5000 + (process.pid % 90)
+// Browsers refuse 5060 and 5061.
+const port = 5000 + (process.pid % 60)
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home, ANTHROPIC_API_KEY: '' }, stdio: ['ignore', 'ignore', 'inherit'] })
 const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1360, height: 850 }, deviceScaleFactor: shots ? 2 : 1 })
