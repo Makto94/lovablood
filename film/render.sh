@@ -15,9 +15,10 @@ export OIDN_LIB
 cd "$dir"
 mkdir -p target/final
 
-# shot FROM TO SPP SIZE: frames [FROM, TO). SPP 0 marks flat type, which needs no denoiser.
+# shot FROM TO SPP SIZE [FLAGS]: frames [FROM, TO). SPP 0 marks flat type, which needs no denoiser.
 shot() {
-    local from=$1 to=$2 spp=$3 size=$4 a b i list melt_from melt_to tmp
+    local from=$1 to=$2 spp=$3 size=$4; shift 4
+    local a b i list melt_from melt_to tmp
     for ((a = from; a < to; a += 30)); do
         b=$((a + 30 < to ? a + 30 : to)); list=()
         for ((i = a; i < b; i++)); do [ -s "target/final/d$i.png" ] || list+=("$i"); done
@@ -26,7 +27,7 @@ shot() {
         melt_from=0; melt_to=0
         if ((b > 300 && a < 354)); then melt_from=$((a > 300 ? a - 300 : 0)); melt_to=$((b < 354 ? b - 300 : 54)); fi
         tmp="target/final/t$a"; mkdir -p "$tmp"
-        BLOODSHOT_SPP=$((spp > 0 ? spp : 1)) ./target/launch --no-verify --match-render \
+        BLOODSHOT_SPP=$((spp > 0 ? spp : 1)) ./target/launch --no-verify --match-render "$@" \
             --set smooth=0 --set melt_from=$melt_from --set melt_to=$melt_to \
             --size "$size" --scale 2 --stills "$tmp" --at "$(printf 'f%d,' "${list[@]}" | sed 's/,$//')" >"$tmp/log" 2>&1
         local pairs=()
@@ -45,7 +46,10 @@ shot 150 180 0 $uhd
 shot 180 390 "$spp" $hd
 shot 390 420 0 $uhd
 shot 420 960 "$spp" $hd
-shot 960 1230 0 $uhd
+shot 960 1078 0 $uhd
+# No motion blur while the prompt types: the caret steps, and blur would draw it twice.
+shot 1078 1176 0 $uhd --shutter-samples 1
+shot 1176 1230 0 $uhd
 shot 1230 1440 8 $uhd
 
 ./target/launch --no-verify --audio-out target/final/score.wav
