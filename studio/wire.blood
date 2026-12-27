@@ -8,7 +8,11 @@ pub struct Card { pub id: str, pub name: str, pub preview: str = "" }
 pub struct Source { pub id: str, pub label: str, pub model: str, pub ready: bool, pub needs_key: bool, pub key_env: str }
 
 @derive(std.Json)
-pub struct Home { pub projects: Vec<Card> = [], pub sources: Vec<Source> = [], pub problem: str = "" }
+pub struct Home {
+    pub projects: Vec<Card> = [], pub sources: Vec<Source> = [], pub problem: str = ""
+    /// Why Lovablood's own source can't be opened here, or nothing.
+    pub lab: str = ""
+}
 
 /// One line of a project's record. `kind`: `user`, `say`, `plan`, `step`, `check`, `fail`,
 /// `version`, `live`, `github` (the address it was sent to), `stop`, `usage`, `ask` (a `Question`) or `answer` (an `Answer`).
@@ -39,6 +43,8 @@ pub struct Project {
     pub stays: str = ""
     /// Whether the last thing asked for was a request to a model, which `again` can repeat.
     pub again: bool = false
+    /// Only in the project that holds Lovablood's own source.
+    pub lab: Lab = Lab {}
 }
 
 /// The cloud that this computer is signed in to.

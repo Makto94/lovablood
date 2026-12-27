@@ -14,7 +14,8 @@ case "$1 $2" in
   "info "*) [ ! -e "$T/docker-off" ] ;;
   "image inspect") [ ! -e "$T/no-image" ] ;;
   "ps -q") [ -e "$T/stopped" ] || echo c1 ;;
-  "ps -aq") echo c1 ;;
+  "ps -aq") [ -e "$T/none" ] || echo c1 ;;
+  "run "*) echo "$*" >>"$T/ran"; case "$*" in *4601*) [ ! -e "$T/port-taken" ] ;; esac ;;
   "exec lovablood") shift 2
     case "$*" in *doctor) [ ! -e "$T/no-tools" ] || { echo "Lovablood needs git"; exit 1; } ;;
       claude*) [ ! -e "$T/signed-out" ] ;; gcloud*) [ -e "$T/signed-out" ] || echo me ;; esac ;;
@@ -67,4 +68,12 @@ state no-tools; expect 1 "Lovablood needs git" doctor
 state silent; expect 1 "doesn't answer" doctor
 state stopped; expect 0 "The next start removes it" doctor
 echo 2222222bbbb >"$T/latest"; state; expect 0 "There is a newer version" doctor
+
+# The Lab's port in Docker: open when it is free, and no reason to fail when it isn't.
+touch "$T/stopped" "$T/none"
+scripts/docker.sh start | grep -q "Lovablood is running"
+[ "$(grep -c 'LOVABLOOD_TRIAL_PORT=4601' "$T/ran")" = 1 ] && [ "$(wc -l <"$T/ran")" = 1 ]
+rm "$T/ran"; touch "$T/port-taken"
+scripts/docker.sh start | grep -q "Lovablood is running"
+[ "$(wc -l <"$T/ran")" = 2 ] && ! tail -n 1 "$T/ran" | grep -q 4601
 echo "ok: lob"

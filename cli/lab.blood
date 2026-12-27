@@ -1,0 +1,280 @@
+/// The Lab: Lovablood opens a copy of its own source, and the same loop as for an app changes it.
+///
+/// The copy comes from `share/source.tar.gz`, which scripts/build.sh made from the very files that
+/// the running program was built from. It is a project like any other, in the folder of projects.
+/// What leaves it is a patch file, and only when the person downloads it. Nothing here writes to the
+/// installation, pushes or installs. Starting a copy to try it is in `cli/trial.blood`.
+namespace lovablood
+
+/// `base` is the version that the copy began with, and `commit` where that source came from.
+@derive(std.Json)
+pub struct LabInfo { base: str, commit: str = "" }
+
+pub fn lab_info(dir: str) -> LabInfo needs { std.sys.Fs } {
+    std.json.decode<LabInfo>(read_or(own(dir, "lab.json"), "")) catch { _ => LabInfo { base: "" } }
+}
+
+priv fn source_file() -> str needs { std.sys.Env, std.sys.Process } { std.path.join(share_dir(), "source.tar.gz") }
+
+/// The packages that Lovablood's own build needs. The sandbox has no network to get them.
+priv fn packages_dir() -> str needs { std.sys.Env, std.sys.Process } { std.path.join(share_dir(), "pkgs") }
+
+/// The commit that the running program was built from, when that is known.
+priv fn running_commit() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let c = read_or(std.path.join(share_dir(), "COMMIT"), "").trim()
+    for b in std.bytes.of_str(c) { if !(std.text.is_ascii_alnum(b) || b == '-') { return "" } }
+    c
+}
+
+/// Why there is no Lab here, or an empty text.
+pub fn lab_problem() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if sandbox() != .Bubblewrap { return "The Lab needs the Linux sandbox. On a Mac, run Lovablood in Docker to use it." }
+    if !(std.sys.Fs.exists(source_file()) ?? false) || !(std.sys.Fs.exists(packages_dir()) ?? false) { return "There is no Lab here: this Lovablood was installed without its source." }
+    ""
+}
+
+/// Opens the project called Lovablood, or makes it. Returns its id.
+pub fn open_lab() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, ProviderError } {
+    for id in run(["ls", "-1t", projects_dir()], "", 10).out.lines() { if valid_id(id) && kind_at(dir_of(id)) == .Lab { return id.clone() } }
+    let why = lab_problem()
+    if why.len() > 0 { fail ProviderError { message: why } }
+    std.sys.Fs.make_dir_all(projects_dir())?
+    let id = claim_id("Lovablood")?
+    let dir = dir_of(id)
+    let base = unpack(dir)
+    if base.len() == 0 {
+        std.sys.Fs.remove_tree(dir) ?? ()
+        fail ProviderError { message: "The copy of Lovablood's source could not be made." }
+    }
+    std.sys.write_text(own(dir, "info.json"), std.json.encode(Info { name: free_name("Lovablood", id) }))?
+    std.sys.write_text(own(dir, "lab.json"), std.json.encode(LabInfo { base, commit: running_commit() }))?
+    log(dir, "say", "This is a copy of Lovablood's own source. Ask for a change here, and you get a patch to review. The Lovablood you are using stays as it is, and nothing is sent anywhere. First I build the copy as it is, which takes a minute or two.", true)
+    let _ = start(dir, studio.Ask { mode: "rebuild" })
+    id
+}
+
+/// Puts the source into `dir` and records it. Returns that version, or an empty text.
+priv fn unpack(dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if !run(["tar", "-xzf", source_file(), "-C", dir.clone()], "", 60).ok { return "" }
+    // The source has no links. One that got in some other way must not lead out of the copy.
+    let _ = run(["find", dir.clone(), "-type", "l", "-delete"], "", 30)
+    for d in ["db", "work", "trial"] { std.sys.Fs.make_dir_all(own(dir, d)) catch { _ => return "" } }
+    // Blood takes packages only from a folder that belongs to whoever runs it. In Docker the installation doesn't.
+    if !run(["cp", "-R", packages_dir(), own(dir, "pkgs")], "", 60).ok { return "" }
+    if !git(dir, ["init", "-q", "-b", "main"]).ok { return "" }
+    // The person's own git settings must not leave files out or change their lines.
+    for c in [("core.autocrlf", "false"), ("core.excludesFile", "/dev/null"), ("core.attributesFile", "/dev/null")] { let _ = git(dir, ["config", c.0.clone(), c.1.clone()]) }
+    // Lovablood's own .gitignore doesn't know this folder.
+    append(std.path.join(dir, ".git/info/exclude"), "\n/.lovablood/\n")
+    if !read_or(std.path.join(dir, ".git/info/exclude"), "").contains("/.lovablood/") || !commit(dir, "Lovablood as it is") { return "" }
+    git(dir, ["rev-parse", "HEAD"]).out.trim()
+}
+
+// What the model may do
+
+pub fn lab_tools() -> Vec<Tool> {
+    let out: Vec<Tool> = []
+    for t in tools() {
+        let about = match t.name {
+            "use_picture" => continue
+            "blood_guide" => "Read a page of the guide. From the installed compiler: language, ownership, effects, traps, testing, std, style. Also mistakes: what AI models get wrong in Blood, and functions: every view and data function of vein/."
+            "write_file" => "Create or replace a text file of Lovablood's source. Folders are made as needed."
+            "edit_file" => "Replace one exact piece of a file. The old text must appear exactly once."
+            "check" => "Type-check Lovablood, run its Blood tests and build it."
+            _ => t.about.clone()
+        }
+        out.push(Tool { name: t.name.clone(), about, schema: t.schema.clone() })
+    }
+    out.push(Tool { name: "search", about: "Find a text in all files of the source. Answers with file, line number and line. The text is taken literally.", schema: r#"{"type":"object","properties":{"text":{"type":"string"},"path":{"type":"string","description":"Only below this folder or file"}},"required":["text"]}"# })
+    out.push(Tool { name: "remove_file", about: "Delete one file.", schema: r#"{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}"# })
+    out
+}
+
+/// Whether `path` stays in the copy and names nothing hidden: not `.git`, `.github`, an ignore file
+/// or Lovablood's own `.lovablood`, on any level.
+pub fn lab_path(path: str) -> bool {
+    if path.len() == 0 || path.len() > 200 || path == "dist" || path.starts_with("dist/") { return false }
+    for part in path.split("/") {
+        if part.len() == 0 || part.starts_with(".") || part.starts_with("-") { return false }
+        for b in std.bytes.of_str(part) { if !(std.text.is_ascii_alnum(b) || b == '_' || b == '-' || b == '.') { return false } }
+    }
+    true
+}
+
+pub fn lab_refuses(dir: str, path: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    if !lab_path(path) { return "That path can't be changed. Give one inside the source, such as cli/server.blood. Hidden files and folders such as .git and .github, and dist/, stay as they are." }
+    // No part of the way may be a link, so nothing is written outside the copy.
+    let at = dir.clone()
+    let parts = path.split("/")
+    for i in 0..parts.len() {
+        at = std.path.join(at, parts[i])
+        let s = std.sys.Fs.lstat(at) catch { _ => break }
+        let last = i + 1 == parts.len()
+        if s.kind != (if last { std.sys.FileKind.File } else { std.sys.FileKind.Dir }) { return "$path isn't an ordinary file, so it can't be changed." }
+    }
+    // It would work here and be missing in the patch.
+    if git(dir, ["check-ignore", "-q", "--", path.clone()]).ok { return "Git ignores $path: the build makes it, or it isn't part of the source." }
+    ""
+}
+
+/// The two tools that only the Lab has.
+pub fn lab_tool(dir: str, c: Call, writes: bool) -> Option<(str, bool)> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if c.name == "search" {
+        let text = at_str(c.input, "text")
+        let path = at_str(c.input, "path")
+        if text.trim().len() == 0 || text.contains("\n") { return .Some(("Give a text on one line.", false)) }
+        if path.len() > 0 && !lab_path(path) { return .Some(("There is no $path.", false)) }
+        let r = git(dir, ["grep", "--untracked", "--no-color", "-I", "-n", "-F", "-e", text.clone(), "--", if path.len() > 0 { path.clone() } else { "." }])
+        log(dir, "step", "Searched for ${short(text, 60)}", true)
+        return .Some((if r.out.len() > 0 { clip(r.out, 20_000) } else { "Nothing found." }, true))
+    }
+    if c.name != "remove_file" { return .None }
+    if !writes { return .Some(("This mode can't change files.", false)) }
+    let path = at_str(c.input, "path")
+    let why = lab_refuses(dir, path)
+    if why.len() > 0 { return .Some((why, false)) }
+    std.sys.Fs.remove(std.path.join(dir, path)) catch { _ => return .Some(("There is no file $path.", false)) }
+    log(dir, "step", "Removed $path", true)
+    .Some(("Removed $path.", true))
+}
+
+// What the model reads
+
+/// It comes from the version that the copy began with, so that it stays the same for a whole conversation.
+pub fn lab_prompt(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let base = lab_info(dir).base
+    let out = read_or(std.path.join(share_dir(), "lab.md"), "")
+    for f in ["AGENTS.md", "docs/architecture.md"] { out.push("\n\n<file path=\"$f\">\n${git(dir, ["show", "$base:$f"]).out}\n</file>") }
+    out.push("\n\n# The files\n\n${git(dir, ["ls-tree", "-r", "--name-only", base.clone()]).out}")
+    out.push("\n\n# Blood language reference\n\n${Kind.Lab.look(dir, ["guide", "language"]).out}")
+    out
+}
+
+/// What a request says about the state of the copy. The model reads the files that it needs.
+pub fn lab_state(dir: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let list = touched(dir)
+    if list.len() == 0 { return "\n\nThe source is as it was in the beginning." }
+    let out = "\n\nAlready changed since the beginning (read a file again before you edit it):"
+    for t in list { out.push("\n${t.path}") }
+    out
+}
+
+// The proof
+
+/// Comes before every command in the sandbox: the source as it is now, in a folder that may be
+/// written, with the two files that the build generates. What an earlier command left there is gone,
+/// except the last build. It runs inside, because a link left there could lead anywhere outside.
+priv const LAB_PREPARE: str = r#"set -eu; umask 022; cd /work
+for f in /work/* /work/.[!.]*; do [ "$f" = /work/dist ] || rm -rf "$f"; done
+for f in /src/* /src/.[!.]*; do case "$f" in /src/.git|/src/.lovablood|/src/dist|"/src/.[!.]*") ;; *) cp -R "$f" /work/ ;; esac; done
+for f in web smoke_tests; do sed 's/app\./studio./g' "starter/web/$f.blood" > "studio/web/$f.blood"; done
+exec "$@""#
+
+/// Its own build, without the network: the packages are there, and the first blank app isn't compiled.
+pub const LAB_BUILD: str = r#"set -eu; rm -rf dist; mkdir -p dist/share/seed-db; ln -s /pkgs dist/share/pkgs
+sh scripts/build.sh
+[ -x dist/lovablood ] && [ -s dist/share/studio/app.wasm ] || { echo "scripts/build.sh ended without dist/lovablood and dist/share/studio/app.wasm" >&2; exit 1; }"#
+
+/// Arguments that isolate one command on Lovablood's source: no network, no home folder, the source
+/// and the packages read-only. It can write to the compiler's cache and to a folder of its own.
+pub fn lab_args(dir: str, toolchain: str, args: Vec<str>) -> Vec<str> {
+    let a = box_args(toolchain)
+    for x in [
+        "--setenv", "BLOOD", "/toolchain/blood", "--setenv", "BLOOD_CACHE_DIR", "/cache", "--setenv", "BLOOD_PKG_CACHE", "/pkgs"
+        "--ro-bind", own(dir, "pkgs"), "/pkgs"
+        "--ro-bind", dir.clone(), "/src", "--tmpfs", "/src/.git", "--tmpfs", "/src/.lovablood"
+        "--bind", own(dir, "db"), "/cache", "--bind", own(dir, "work"), "/work"
+        "--chdir", "/work", "prlimit", "--cpu=600", "--fsize=1073741824", "--data=8589934592", "--core=0", "sh", "-c", LAB_PREPARE, "sh"
+    ] { a.push(x.clone()) }
+    for x in args { a.push(x.clone()) }
+    a
+}
+
+pub fn lab_run(dir: str, args: Vec<str>) -> Ran needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    if sandbox() != .Bubblewrap { return Ran { ok: false, out: "", err: "The Lab needs the Linux sandbox.", ms: 0 } }
+    // Until it is through, there is nothing to try.
+    if args[0] == "sh" { std.sys.Fs.remove(own(dir, "built")) ?? () }
+    let cmd = std.sys.argv_command(lab_args(dir, toolchain_dir(), args))
+    // Next to nothing, because the source's code can read it: see blood_in.
+    cmd.env = .Some(["PATH=/usr/bin:/bin"])
+    finish(move cmd, 900)
+}
+
+/// Remembers which files the build in `work` came from.
+pub fn lab_built(dir: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let _ = git(dir, ["add", "-A"])
+    std.sys.write_text(own(dir, "built"), git(dir, ["write-tree"]).out.trim()) ?? ()
+    ""
+}
+
+/// Whether the last build is the latest version.
+pub fn is_built(dir: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let tree = git(dir, ["rev-parse", "HEAD^{tree}"]).out.trim()
+    tree.len() > 0 && tree == read_or(own(dir, "built"), "").trim()
+}
+
+// What the person gets
+
+/// The files that differ from the beginning.
+pub fn touched(dir: str) -> Vec<studio.Touched> needs { std.sys.Fs, std.sys.Process } {
+    let out: Vec<studio.Touched> = []
+    for line in git(dir, ["diff", "--numstat", "--no-renames", lab_info(dir).base, "HEAD"]).out.lines() {
+        let p = line.splitn("\t", 3)
+        if p.len() == 3 { out.push(studio.Touched { path: p[2].clone(), added: std.num.parse_u64(p[0]) ?? 0, gone: std.num.parse_u64(p[1]) ?? 0 }) }
+    }
+    out
+}
+
+/// Writes everything that differs from the beginning to `to`, in the form `git apply` reads. The
+/// person's own git settings can't change that form.
+priv fn write_diff(dir: str, to: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    git(dir, [
+        "diff", "--binary", "--full-index", "--no-color", "--no-ext-diff", "--no-textconv", "--no-renames", "--unified=3"
+        "--src-prefix=a/", "--dst-prefix=b/", "--output=$to", lab_info(dir).base, "HEAD"
+    ]).ok
+}
+
+/// The change, for reading in the studio.
+pub fn lab_diff(dir: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let to = own(dir, "read.patch")
+    if !write_diff(dir, to) { return "The change could not be read." }
+    clip(read_or(to, "It holds something that isn't text. Download the patch to read it."), 200_000)
+}
+
+/// Where the source came from, in words.
+pub fn lab_origin(commit: str) -> str {
+    if commit.len() == 0 { return "a commit that isn't known" }
+    let clean = commit.strip_suffix("-dirty") ?? return "commit $commit"
+    "commit $clean, with changes that were not committed"
+}
+
+/// What the checks here can't say, for the patch and the screen.
+pub const NOT_RUN: str = "tests/*.mjs, tests/lob.sh, scripts/landing.sh and scripts/reference.mjs, which need Node, a browser or the network"
+
+/// The patch file. The words before the first `diff --git` are for people: git skips them.
+pub fn lab_patch(dir: str) -> http.Response needs { std.sys.Fs, std.sys.Process } {
+    if touched(dir).len() == 0 { return http.Response.text(409, "Nothing has changed yet, so there is no patch.") }
+    let to = own(dir, "lovablood.patch")
+    if !write_diff(dir, to) { return http.Response.text(409, "The patch could not be made.") }
+    let diff = std.sys.Fs.read(to) catch { _ => return http.Response.text(409, "The patch could not be made.") }
+    let info = lab_info(dir)
+    let head = "A change to Lovablood, made in its Lab. Read it before you use it.\n\n"
+    head.push("Made for: ${lab_origin(info.commit)}\nTo use it, in a clean checkout of that: git apply lovablood.patch\n")
+    head.push("Passed in the sandbox: types and ownership, the Blood tests, the build\nDid not run: $NOT_RUN\n\nVersions, newest first:\n")
+    for v in versions(dir) { if v.sha != info.base { head.push("* ${v.title}\n") } }
+    head.push("\n")
+    let all: std.bytes.Bytes = std.bytes.Bytes.new()
+    all.push_str(head)
+    all.push_bytes(diff.view_of())
+    http.Response.bytes(200, all.view_of().to_vec()).with_content_type("text/x-patch; charset=utf-8").with_header("content-disposition", "attachment; filename=\"lovablood.patch\"")
+}
+
+/// What the studio shows about the copy.
+pub fn lab_view(dir: str) -> studio.Lab needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if kind_at(dir) != .Lab { return studio.Lab {} }
+    let info = lab_info(dir)
+    let now = running_commit()
+    let l = studio.Lab { on: true, origin: lab_origin(info.commit), old: now.len() > 0 && info.commit.len() > 0 && now != info.commit, not_run: NOT_RUN, changed: touched(dir), ready: is_built(dir) }
+    show_trial(dir, mut l)
+    l
+}

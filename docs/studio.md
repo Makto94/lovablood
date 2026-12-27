@@ -36,7 +36,7 @@ The **More** button above the preview opens a list of screens:
 | Publishing | Puts the app online, or takes it offline |
 | AI, Usage | Chooses the model, and sees the tokens it used |
 
-The start page has New, Projects, Connectors, Automations and Models.
+The start page has New, Projects, Connectors, Automations and Models. **Change Lovablood itself** opens a copy of Lovablood's own source as a project. There, **Change** shows what is different, **Download the patch** saves it, and **Try it in a second copy** starts that version beside this one. An outside agent can't work in that project.
 
 ## What only the person can do
 

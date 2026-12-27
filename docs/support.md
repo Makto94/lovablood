@@ -34,6 +34,8 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Sending a project to a private GitHub repository, newer versions later, and refusing when the repository has commits of its own, isn't private any more or belongs to another account | `tests/github.mjs`, in Chromium, with a stand-in for `gh` and a git server on this computer that asks for a sign-in |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
 | Duplicating a project, and deleting one: what a copy has, what goes, what stays, and when it is refused | `tests/remove.mjs`, in Chromium. The published app is only its record there |
+| Changing Lovablood itself: a change that passes, its patch applied to a clean checkout with new and deleted files, a change that fails, paths that may not be written, and a second copy without keys or network that ends with Lovablood | `tests/lab.mjs`, in Chromium, with a scripted model. No real model has changed Lovablood this way yet |
+| The same in a container, as an ordinary user, where the second copy also built the Duel example, and `scripts/docker.sh` when port 4601 is taken | By hand on Linux, in a container with this computer's own tools. The image from the `Dockerfile` has not been built since |
 | Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
 | The published container | Built from its `Dockerfile` and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once |
 | Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
@@ -67,6 +69,11 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - Stopping a request in the moment that a connector's token is renewed can end its sign-in. The Connectors screen then offers to sign in again.
 - Connector tools that need their input copied into headers are left out.
 - Outside agents reach Lovablood on the same computer only. They can send pictures for an app, but no PDFs or text files to read, and they can't open a project file or a git address, copy or delete an app, send one to GitHub, or manage connectors, keys and secrets.
+- Changing Lovablood itself needs Linux or Docker. On a Mac without Docker it isn't offered, because `sandbox-exec` can't give a second copy a network of its own.
+- For a change to Lovablood only the types, the Blood tests and the build are checked. The suites in `tests/*.mjs`, `tests/lob.sh`, the website and the reference are not, because the sandbox has no Node, browser or network. New packages can't be added. A new file isn't executable.
+- The copy stays at the source it began with. After an update of Lovablood, download the patch, delete the project and open the source again. The copy uses about 500 MB, and its first build takes a minute or two.
+- A second copy has no internet, so no AI answers in it, only the Duel example and what needs no network. If Lovablood runs as root, the second copy can't build apps, and says so. In Docker it needs port 4601.
+- Outside agents can't work on Lovablood's own source.
 - Automations run only while Lovablood is open. A time belongs to the time zone of the browser that chose it, and stays there when you travel. A time that the clock skips when daylight saving starts, such as 2:30, runs an hour later that day. One that comes twice when it ends runs the first time. Automations from before there were times keep counting from when you made them.
 - An app's data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.
 - What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.

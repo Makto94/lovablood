@@ -19,14 +19,18 @@ start() {
   halt
   # The two options let bubblewrap make its own sandbox for app code inside the container. The
   # container gets no extra privileges and no folder of yours, and only this computer reaches it.
-  docker run -d --rm --init --name lovablood \
+  # Port 4601 is for a second copy that the Lab starts. When another program has it, there is no such copy.
+  run_it -p 127.0.0.1:4601:4601 -e LOVABLOOD_TRIAL_PORT=4601 2>/dev/null || { halt; run_it; }
+  for _ in $(seq 60); do curl -fs -o /dev/null http://localhost:4600/ && return; sleep 0.5; done
+  echo "Lovablood did not start. See: docker logs lovablood" >&2; exit 1
+}
+run_it() {
+  docker run -d --rm --init --name lovablood "$@" \
     --security-opt seccomp=unconfined --security-opt systempaths=unconfined \
     -p 127.0.0.1:4600:4600 -v lovablood:/home/lovablood \
     -e ANTHROPIC_API_KEY -e OPENAI_API_KEY -e GEMINI_API_KEY -e OPENROUTER_API_KEY \
     -e LOVABLOOD_LOCAL_URL=http://host.docker.internal:11434/v1 --add-host host.docker.internal:host-gateway \
     lovablood >/dev/null
-  for _ in $(seq 60); do curl -fs -o /dev/null http://localhost:4600/ && return; sleep 0.5; done
-  echo "Lovablood did not start. See: docker logs lovablood" >&2; exit 1
 }
 # Frees the container's name, also when it was left stopped or never started. Projects are in the
 # volume, which this doesn't touch. Docker can still be removing it when "stop" returns, so it retries.

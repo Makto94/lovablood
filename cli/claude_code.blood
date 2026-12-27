@@ -57,7 +57,7 @@ priv fn claude(dir: str, model: str, session: str, message: str) -> Said needs {
         "--tools", "", "--allowedTools", "mcp__lovablood", "--permission-mode", "dontAsk"
         "--setting-sources", "", "--strict-mcp-config", "--mcp-config", own(dir, "mcp.json")
         "--settings", "{\"autoMemoryEnabled\":false,\"includeGitInstructions\":false,\"disableClaudeAiConnectors\":true}"
-        "--system-prompt-file", own(dir, "system.md"), "--max-turns", "$MAX_STEPS", "--model", model.clone()
+        "--system-prompt-file", own(dir, "system.md"), "--max-turns", "${kind_at(dir).steps()}", "--model", model.clone()
     ]
     if session.len() > 0 { for x in ["--resume", session.clone()] { argv.push(x.clone()) } }
     let failed = Said { ok: false, text: "Claude Code could not be started.", session: "", tokens_in: 0, tokens_out: 0 }
@@ -167,7 +167,7 @@ pub fn mcp_answer(dir: str, writes: bool, line: str) -> Option<str> needs { std.
         "{\"protocolVersion\":${std.json.encode(version)},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"lovablood\",\"version\":\"0.1.0\"}}"
     } else if method == "tools/list" {
         let list: Vec<str> = []
-        let all = tools()
+        let all = kind_at(dir).tools()
         for t in remote_tools(secrets_home()) { all.push(t.clone()) }
         for t in all { list.push("{\"name\":${std.json.encode(t.name)},\"description\":${std.json.encode(t.about)},\"inputSchema\":${t.schema}}") }
         "{\"tools\":[${std.text.join(list, ",")}]}"

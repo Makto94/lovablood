@@ -109,6 +109,7 @@ pub enum Msg {
     Data(DataMsg)
     Page(PageMsg)
     Github(GithubMsg)
+    Lab(LabMsg)
     Turn
     Reload
     Pick(str)
@@ -188,6 +189,7 @@ pub struct Model {
     pub vault: Vault = Vault {}
     pub pages: Pages = Pages {}
     pub github: Github = Github {}
+    pub bench: Bench = Bench {}
     pub reloads: u64 = 0
     /// The option chosen for the open question; empty means the model's own pick.
     pub choice: str = ""
@@ -280,7 +282,7 @@ pub fn Model.turn_sha(m: Model) -> Option<str> {
 
 /// The first version is not on its way yet, so the conversation has the whole window.
 pub fn Model.only_talk(m: Model) -> bool {
-    if m.at.preview.len() > 0 || m.pane != .Preview { return false }
+    if m.at.lab.on || m.at.preview.len() > 0 || m.pane != .Preview { return false }
     for e in m.at.events { if e.kind == "check" || (e.kind == "step" && e.text.starts_with("Wrote")) { return false } }
     true
 }
@@ -293,6 +295,7 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.visit += 1
     m.at = Project { id: id.clone() }
     m.pages = Pages {}
+    m.bench = Bench {}
     m.renaming = false
     m.delete_open = false
     m.git_open = false
@@ -437,6 +440,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 m.note = ""
                 // The end of the work can bring a button under the last line.
                 if m.at.events.len() != before || (worked && !m.at.running) { cmds.scroll_end("talk") }
+                look_at_lab(mut m, mut cmds)
                 if m.at.preview != old_preview { m.crash = ""; m.picking = false }
             } else { m.note = why(cmds.reply) }
             cmds.after(if m.at.running { 600 } else { 2500 }, .Tick(visit))
@@ -754,6 +758,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Page(what) => on_page(mut m, move what, mut cmds)
         .Github(what) => on_github(mut m, move what, mut cmds)
         .Data(what) => on_data(mut m, move what, mut cmds)
+        .Lab(what) => on_lab(mut m, move what, mut cmds)
         .Turn => m.width = match m.width { .Desktop => .Tablet, .Tablet => .Phone, .Phone => .Desktop }
         .Reload => { m.reloads += 1; m.crash = "" }
         .Pick(label) => { m.choice = label; m.own_answer = "" }

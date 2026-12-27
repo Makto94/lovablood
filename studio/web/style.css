@@ -414,3 +414,6 @@ button.option:hover { background: var(--chrome); }
 .section .file-list + .hint, .section .row-form + .hint, .section .row + .hint, .section .look + .hint, .section .pill + .hint { margin-top: 14px; }
 
 .rename { gap: 6px; } .rename input { width: 220px; min-height: 32px; padding: 0 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }
+.lab-door { margin-top: 14px; text-align: center; } .lab { overflow: auto; } .lab h2 { margin-top: 22px; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+.lab .hint { margin-top: 8px; max-width: 760px; } .lab .diff { max-height: none; margin-top: 14px; } .trial { margin-top: 14px; } .trial .row { flex-wrap: wrap; justify-content: flex-start; gap: 8px; } .trial a.pill { text-decoration: none; } .trial .row .hint { margin: 0; overflow-wrap: anywhere; }
+.touched { margin: 10px 0 0; padding: 0; list-style: none; } .touched li { display: flex; gap: 12px; padding: 5px 0; } .touched code { flex: 1; min-width: 0; overflow-wrap: anywhere; } .touched .add { color: var(--good); } .touched .del { color: var(--red); }
