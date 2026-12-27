@@ -386,6 +386,8 @@ priv fn answered(text: str, key: str, mut v: vein.View<Msg>) {
 
 /// A question that the work doesn't wait for.
 priv fn question(m: Model, q: Question, mut v: vein.View<Msg>) {
+    // An outside agent wants to do something that only the person may start: allow it or not.
+    let approval = q.id.starts_with("step-")
     let own = m.own_answer.trim().len() > 0
     let now = if own { "" } else if m.choice.len() > 0 { m.choice.clone() } else { q.pick.clone() }
     v.el("section", "question-${q.id}", "question") { mut v =>
@@ -396,19 +398,21 @@ priv fn question(m: Model, q: Question, mut v: vein.View<Msg>) {
                     v.trusted("<i class=\"dot\" aria-hidden=\"true\"></i>")
                     v.el("span", "words", "") { mut v =>
                         v.text("strong", "label", "", o.label)
-                        if o.label == q.pick { v.text("em", "tag", "", "Lovablood's pick") }
+                        if o.label == q.pick && !approval { v.text("em", "tag", "", "Lovablood's pick") }
                         v.text("span", "about", "", o.about)
                     }
                 }
             }
-            v.el("div", "own", if own { "option on" } else { "option" }) { mut v =>
-                v.trusted("<i class=\"dot\" aria-hidden=\"true\"></i>")
-                v.field("own-answer", "", "text", "Write your own...", m.own_answer, { move s => .OwnAnswer(s) })
+            if !approval {
+                v.el("div", "own", if own { "option on" } else { "option" }) { mut v =>
+                    v.trusted("<i class=\"dot\" aria-hidden=\"true\"></i>")
+                    v.field("own-answer", "", "text", "Write your own...", m.own_answer, { move s => .OwnAnswer(s) })
+                }
             }
         }
         v.el("div", "ask-row", "row") { mut v =>
             v.text("span", "ask-state", if m.at.running { "hint going" } else { "hint" }, if m.at.running { "Working in the background" } else { "" })
-            v.button("skip", "quiet", "Skip", .Answer(false))
+            if !approval { v.button("skip", "quiet", "Skip", .Answer(false)) }
             v.button("submit", "pill blood", "Submit", .Answer(true))
         }
     }

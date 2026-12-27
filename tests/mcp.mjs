@@ -140,6 +140,7 @@ try {
   await page.getByText('Club', { exact: true }).first().click()
   await page.getByRole('heading', { name: /Claude Code wants to publish this app to your Google Cloud project my-shop-1/ }).waitFor()
   if (shots) await page.screenshot({ path: join(shots, 'approval.png') })
+  assert.equal(await page.getByText("Lovablood's pick").count() + await page.getByPlaceholder("Write your own...").count(), 0)
   // Submitting without choosing must not publish.
   await page.getByRole('button', { name: 'Submit', exact: true }).click()
   await page.locator('.answer', { hasText: "Don't allow it" }).waitFor()
