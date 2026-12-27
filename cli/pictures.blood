@@ -59,7 +59,7 @@ pub fn picture_sizes(dir: str) -> Vec<(str, u64)> needs { std.sys.Process, std.s
 /// Why `b` can't be the picture at `path` in an app that has `now`, or an empty text when it can.
 pub fn picture_refusal(dir: str, path: str, b: [u8], now: Vec<(str, u64)>) -> str needs { std.sys.Fs } {
     // A project keeps the server it began with, and an older one would leave the picture out.
-    if !read_or(std.path.join(dir, "build.sh"), "").contains("app/pictures") { return "This project began with an earlier Lovablood, so its own server can't show pictures. Draw it as inline SVG if you can. Tell the person: Share, Download the project, then \"Open a project file\" makes a copy that can." }
+    if !read_or(std.path.join(dir, "build.sh"), "").contains("app/pictures") { return "This project began with an earlier Lovablood, so its own server can't show pictures. Draw it as inline SVG if you can. Tell the person: press the app's name at the top, then \"Bring it up to date\". After that it can." }
     if b.len() > MAX_FILE { return "That picture is too large. The limit is 3.7 MB." }
     let kind = kind_of(b) ?? FileKind.Text
     let .Picture(_) = kind else { return "That isn't a picture. Only PNG, JPEG, GIF and WebP can be placed in the app." }
@@ -85,6 +85,17 @@ pub fn is_whole_png(b: [u8]) -> bool {
         at = end + 4
     }
     false
+}
+
+/// Width and height, where a picture's first bytes say them. JPEG and WebP bury them, and a JPEG can
+/// ask to be shown on its side, so those give zeros.
+pub fn dimensions(b: [u8]) -> (u64, u64) {
+    match kind_of(b) ?? FileKind.Text {
+        .Picture(t) => if t == "image/png" && b.len() >= 24 { (number_at(b, 16), number_at(b, 20)) }
+            else if t == "image/gif" && b.len() >= 10 { (b[6].to_u64() + b[7].to_u64() * 256, b[8].to_u64() + b[9].to_u64() * 256) }
+            else { (0, 0) }
+        _ => (0, 0)
+    }
 }
 
 priv fn number_at(b: [u8], at: u64) -> u64 {

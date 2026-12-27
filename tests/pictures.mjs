@@ -75,6 +75,13 @@ const shot = async name => shots && page.screenshot({ path: join(shots, name + '
 const press = name => page.getByRole('button', { name, exact: true }).click()
 // The picture itself, not the space it would take.
 const width = where => where.getByRole('img', { name: 'Corner bakery' }).evaluate(async i => { await i.decode(); return i.naturalWidth })
+// The frame has its new address a moment before it has its new page.
+async function turnsInto(want) {
+  const frame = page.frameLocator('iframe[data-key=preview]')
+  let now
+  for (let i = 0; i < 100; i++) { now = await width(frame).catch(() => 0); if (now === want) return; await new Promise(r => setTimeout(r, 100)) }
+  assert.equal(now, want)
+}
 async function drawn(color, size) {
   await page.setContent(`<body style="margin:0;background:${color}">`)
   await page.setViewportSize({ width: size, height: size })
@@ -119,9 +126,49 @@ try {
   symlinkSync(join(home, 'Our logo.png'), join(dir, 'app/pictures/link.png'))
   for (const bad of ['fake.png', 'x.svg', 'link.png', 'none.png', '..%2Fapp.blood', '..%2F..%2F.lovablood%2Finfo.json']) assert.ok([400, 404].includes((await fetch(`${base}/pictures/${bad}`)).status), bad)
   assert.equal((await fetch(at + `/preview/0-/${id}/pictures/logo.png`)).status, 404, 'the preview needs its token')
+  assert.match(r.headers.get('content-security-policy'), /^sandbox; default-src 'none'$/)
+  const about = async f => { const a = await fetch(`${at}/api/p/${id}/file?path=app/pictures/${f}`); return [a.status, await a.json()] }
+  const [status, logo] = await about('logo.png')
+  assert.deepEqual([status, logo.size, logo.wide, logo.high], [409, red.length, 90, 90])
+  for (const [f, why] of [['fake.png', /doesn't hold that kind/], ['link.png', /link to another file/]]) {
+    const [status, a] = await about(f)
+    assert.equal(status, 409); assert.match(a.why, why); assert.equal(a.at, '', f + ' got an address')
+  }
   for (const f of ['fake.png', 'x.svg', 'link.png']) rmSync(join(dir, 'app/pictures', f))
-  assert.equal((await fetch(`${at}/api/p/${id}/file?path=app/pictures/logo.png`)).status, 409)
   console.log('ok  the preview gives out pictures of this app only, by their first bytes')
+
+  // The Code view.
+  const editor = page.locator('[data-key=editor]'), seen = editor.getByRole('img', { name: 'logo.png' })
+  const pixels = () => seen.evaluate(async i => { await i.decode(); return i.naturalWidth })
+  const plain = async () => assert.deepEqual([await editor.locator('textarea').count(), await editor.getByRole('button').count()], [0, 0], 'there is something to edit or save')
+  await press('Code')
+  await press('pictures/logo.png')
+  await seen.waitFor()
+  assert.equal(await pixels(), 90)
+  assert.equal(await editor.locator('[data-key=path]').innerText(), 'app/pictures/logo.png')
+  assert.equal(await editor.locator('[data-key=size]').innerText(), `90 × 90, ${red.length} bytes`)
+  await plain()
+  await shot('picture-in-code')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await page.setViewportSize({ width: 390, height: 780 })
+  const box = await seen.boundingBox(), room = await editor.boundingBox()
+  assert.ok(box.x >= room.x && box.y >= room.y && box.x + box.width <= room.x + room.width && box.y + box.height <= room.y + room.height, 'the picture does not fit a narrow window')
+  assert.ok(await editor.locator('[data-key=size]').isVisible())
+  await shot('picture-in-code-narrow-dark')
+  await page.setViewportSize({ width: 1440, height: 820 })
+  await page.emulateMedia({ colorScheme: 'light' })
+  await press('app.blood')
+  await editor.locator('textarea').waitFor()
+  assert.match(await editor.locator('textarea').inputValue(), /Corner bakery/)
+  // Removed behind Lovablood's back, and there again.
+  rmSync(join(dir, 'app/pictures/logo.png'))
+  await press('pictures/logo.png')
+  await editor.getByText("isn't in the project any more").waitFor()
+  assert.equal(await editor.locator('img').count(), 0); await plain()
+  writeFileSync(join(dir, 'app/pictures/logo.png'), red)
+  await press('app.blood'); await press('pictures/logo.png')
+  await seen.waitFor()
+  console.log('ok  the Code view shows a picture with its name and size, and says when it is gone')
 
   const first = p.versions[0].sha
   const bigger = await put('new.png', blue)
@@ -131,13 +178,14 @@ try {
   assert.equal(p.versions[0].title, 'Use this logo instead')
   assert.match(JSON.stringify(model.seen.at(-2).body.messages.at(-1)), /Pictures in the app: pictures\/logo.png/)
   await page.waitForFunction(src => document.querySelector('iframe[data-key=preview]').src.endsWith(src), p.preview)
-  await frame.getByRole('heading', { name: 'Page /' }).waitFor()
-  assert.equal(await width(frame), 140)
+  await editor.getByText('140 × 140').waitFor()
+  assert.equal(await pixels(), 140, 'the Code view kept the old picture')
+  await press('Preview')
+  await turnsInto(140)
   assert.equal((await post(`/api/p/${id}/restore/${first}`, {})).status, 200)
   p = await finished(id)
   await page.waitForFunction(src => document.querySelector('iframe[data-key=preview]').src.endsWith(src), p.preview)
-  await frame.getByRole('heading', { name: 'Page /' }).waitFor()
-  assert.equal(await width(frame), 90)
+  await turnsInto(90)
   console.log('ok  a new picture is a version, and going back brings the old one back')
 
   const tar = join(home, 'app.tar.gz')
@@ -200,6 +248,6 @@ try {
   model.script[0] = use(again, 'a.png')
   await post(`/api/p/${copy}/ask`, { mode: 'build', text: 'A photo', provider: 'anthropic', model: 'm', files: [again] })
   await finished(copy)
-  assert.match(JSON.stringify(model.seen.at(-1).body.messages.at(-1)), /earlier Lovablood/)
+  assert.match(JSON.stringify(model.seen.at(-1).body.messages.at(-1)), /earlier Lovablood.*Bring it up to date/)
   console.log('ok  an app stays small enough to share, and an older project says what to do')
 } catch (e) { await page.screenshot({ path: '/tmp/pictures-failed.png' }).catch(() => {}); throw e } finally { await cleanUp(home, [server, ...apps], browser, model) }

@@ -1,0 +1,53 @@
+namespace studio
+
+priv fn older(l: RenewLook) -> Model {
+    let m = ready()
+    m.loaded = true
+    m.at = Project { id: "tips", name: "Tips", versions: [Version { sha: "b", title: "Tips" }, Version { sha: "a", title: "A blank page" }] }
+    m.renew = Renew { open: true, loaded: true, look: l.clone() }
+    m
+}
+
+test "an older project gets an offer that can wait, and a current one gets none" {
+    let m = older(RenewLook { offered: true, changes: ["vein/view.blood"] })
+    m.renew.open = false
+    m.menu = "project"
+    assert drawn(m).contains("See what changes") && drawn(m).contains("menu-renew")
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Renew(.NotNow), mut c)
+    m.menu = "project"
+    assert !drawn(m).contains("See what changes") && drawn(m).contains("menu-renew")
+    m = older(RenewLook {})
+    m.renew.open = false
+    m.menu = "project"
+    assert !drawn(m).contains("See what changes") && !drawn(m).contains("menu-renew")
+}
+
+test "the window says what changes, what stays, and what it can't check" {
+    let l = RenewLook { offered: true, news: ["Send emails"], changes: ["heart/a.blood", "heart/b.blood", "vein/c.blood", "build.sh"] }
+    let page = drawn(older(l))
+    for x in ["Send emails", "4 files: 2 in heart/, 1 in vein/ and build.sh", "data, secrets and conversation stay"] { assert page.contains(x) }
+    for x in ["Keep mine", "beside new ones", "published app"] { assert !page.contains(x) }
+    l.clashes = [Clash { path: "heart/<x>.blood" }]
+    let m = older(l)
+    m.at.live = "https://a.example"
+    page = drawn(m)
+    for x in ["heart/&lt;x&gt;.blood", "Keep mine", "beside new ones", "on its old server, until you publish again"] { assert page.contains(x) }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Renew(.Take("heart/<x>.blood")), mut c)
+    assert !drawn(m).contains("beside new ones")
+}
+
+test "nothing starts while a hand change could be lost, and a model is offered only after a failure" {
+    let m = older(RenewLook { offered: true, problem: "Something changed" })
+    let c = vein.Cmds.new<Msg>()
+    assert drawn(m).contains("Something changed") && !drawn(m).contains("renew-go")
+    on(mut m, .Renew(.Go(false)), mut c)
+    assert !m.busy
+    m = older(RenewLook { offered: true, changes: ["vein/a.blood"] })
+    assert !drawn(m).contains("renew-adapt")
+    m.at.events = [Event { kind: "fail", text: RENEW_FAILED, ok: false }]
+    assert drawn(m).contains("renew-adapt")
+    m.at.events.push(Event { kind: "version", text: "Another" })
+    assert !drawn(m).contains("renew-adapt")
+}

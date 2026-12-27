@@ -7,6 +7,9 @@ pub enum Kind { App, Lab }
 
 pub fn kind_at(dir: str) -> Kind needs { std.sys.Fs } { if std.sys.Fs.exists(own(dir, "lab.json")) ?? false { .Lab } else { .App } }
 
+/// Whether it came from the starter and can get the current one. Lovablood's own source has no starter.
+pub fn Kind.renews(k: Kind) -> bool { k == .App }
+
 /// Rounds of tool use in one turn. Lovablood has more to read than an app.
 pub fn Kind.steps(k: Kind) -> u64 { match k { .App => 60, .Lab => 150 } }
 

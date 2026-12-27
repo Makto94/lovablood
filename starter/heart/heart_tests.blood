@@ -310,12 +310,19 @@ test "what Stripe says decides what an order is" {
         ("{\"status\":\"complete\",\"payment_status\":\"unpaid\"}", "waiting")
         ("{\"status\":\"expired\",\"payment_status\":\"unpaid\"}", "expired")
         ("{\"status\":\"complete\",\"payment_status\":\"paid\",\"subscription\":{\"status\":\"canceled\"}}", "ended")
+        ("{\"status\":\"complete\",\"payment_status\":\"paid\",\"subscription\":{\"status\":\"unpaid\"}}", "ended")
+        ("{\"status\":\"complete\",\"payment_status\":\"paid\",\"subscription\":{\"status\":\"past_due\"}}", "paid")
+        ("{\"status\":\"complete\",\"payment_status\":\"paid\",\"subscription\":{\"status\":\"active\"}}", "paid")
+        ("{\"status\":\"complete\",\"payment_status\":\"unpaid\",\"subscription\":{\"status\":\"incomplete\"}}", "waiting")
         ("{\"status\":\"complete\",\"payment_status\":\"paid\",\"payment_intent\":\"pi_1\"}", "paid")
         ("{\"status\":\"complete\",\"payment_status\":\"paid\",\"payment_intent\":{\"latest_charge\":{\"refunded\":false,\"amount_refunded\":900}}}", "paid")
         ("{\"status\":\"complete\",\"payment_status\":\"paid\",\"payment_intent\":{\"latest_charge\":{\"refunded\":true,\"amount_refunded\":3600}}}", "refunded")
         ("{}", "open")
     ]
     for c in cases { assert state_in(std.json.decode<std.json.Value>(c.0)?) == c.1 }
+    // Only these two are final for Stripe. The others can become active again.
+    for s in ["canceled", "incomplete_expired"] { assert over_in(std.json.decode<std.json.Value>("{\"subscription\":{\"status\":\"$s\"}}")?) }
+    for s in ["unpaid", "past_due", "paused", "incomplete", "trialing", "active"] { assert !over_in(std.json.decode<std.json.Value>("{\"subscription\":{\"status\":\"$s\"}}")?) }
     for good in ["/", "/thanks", "/a/b"] { assert own_page(good) }
     for bad in ["", "thanks", "//evil.example", "/_paid/x", "/\\evil.example", "https://evil.example", "/a\r\nx: y"] { assert !own_page(bad) }
 }
@@ -343,14 +350,31 @@ test "Stripe is asked again at a pace that fits the order, and each order gets i
         ("paid", "once", 90 * DAY, 25 * HOUR, true)
         ("paid", "month", 90 * DAY, 2 * HOUR, true)
         ("refunded", "once", 2 * DAY, 2 * HOUR, true)
-        ("ended", "month", 90 * DAY, 90 * DAY, false)
+        // Unpaid, or saved by a server that didn't say why it ended.
+        ("ended", "month", 90 * DAY, 2 * HOUR, true)
+        ("ended", "month", 90 * DAY, HOUR / 2, false)
         ("expired", "once", 90 * DAY, 90 * DAY, false)
     ]
     for c in cases { assert (asked([sold("a", c.0, c.1, now - c.2, now - c.3)], now) == "a") == c.4 }
+    // A cancelled subscription is final.
+    let over = sold("a", "ended", "month", now - 90 * DAY, now - 90 * DAY)
+    over.body = over.body.replace("\"trial\":true", "\"trial\":true,\"over\":true")
+    assert asked([over], now) == ""
     let rows: Vec<Row> = []
     for i in 0..8u64 { rows.push(sold("p$i", "paid", "once", now - 9 * DAY + i, now - (10 + i) * HOUR)) }
     rows.push(sold("new", "open", "once", now - 60_000, now - 6_000))
     assert asked(rows, now) == "new p7 p6 p5 p4"
+}
+
+test "one request asks Stripe about five orders at most, also when some are paid and some are not" {
+    let now = 400 * DAY
+    let (paid, unpaid) = (Vec<Row>.new(), Vec<Row>.new())
+    for i in 0..3u64 { paid.push(sold("p$i", "paid", "month", now - 90 * DAY, now - (10 + i) * HOUR)) }
+    for i in 0..8u64 { unpaid.push(sold("u$i", "ended", "month", now - 90 * DAY, now - (20 + i) * HOUR)) }
+    let ids: Vec<str> = []
+    for r in turns(paid, unpaid, now) { ids.push(r.id.clone()) }
+    assert std.text.join(ids, " ") == "p2 p1 p0 u7 u6"
+    assert turns([], unpaid, now).len() == 5
 }
 
 priv fn club() -> Rules {

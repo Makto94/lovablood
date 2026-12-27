@@ -56,6 +56,8 @@ The start page has New, Projects, Connectors, Automations and Models. **Change L
 
 **Become an admin.** Tables with `.Inbox` or `.Site` need one. They sign up in the app, then open Users and make themselves an admin. The preview and the published app have separate people and data.
 
+**Bring an older app up to date.** An app keeps the server it began with, so an older one can't have newer features, such as pictures. When there is a newer one, the conversation offers "See what changes". The same is under the app's name at the top, as "Bring it up to date". It becomes a version, and if the app is published, publish it again afterwards. You have no tool for this.
+
 ## When something is wrong
 
 | What they see | What helps |

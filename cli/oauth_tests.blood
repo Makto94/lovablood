@@ -46,7 +46,60 @@ test "a code counts only from the server that was asked, and only for a while" {
     assert code_in(p, "code=c1", 1000 + SIGNIN_TIME + 1) is .Err(_)
     assert code_in(p, "state=s", 2000) is .Err(_)
     let .Err(why) = code_in(p, "error=c1-secret&error_description=c1-secret", 2000) else { assert false; return }
-    assert !why.contains("secret")
+    assert !why.why.contains("secret")
     p.names_itself = true
     assert code_in(p, "code=c1", 2000) is .Err(_)
+}
+
+test "the ways to be known to a server come in the specification's order, and the document only once where there is another" {
+    for last in ["", BY_DOCUMENT, BY_REGISTERING] {
+        assert way_in(true, true, true, last) == OWN
+        assert way_in(false, true, false, last) == BY_DOCUMENT
+        assert way_in(false, false, true, last) == BY_REGISTERING
+        assert way_in(false, false, false, last) == ""
+    }
+    assert way_in(false, true, true, "") == BY_DOCUMENT
+    assert way_in(false, true, true, BY_DOCUMENT) == BY_REGISTERING
+    assert way_in(false, true, true, BY_REGISTERING) == BY_DOCUMENT
+}
+
+test "the document is used only where the server says so, and takes a client without a secret" {
+    assert reads_documents(json_in("{\"client_id_metadata_document_supported\":true}"))
+    assert reads_documents(json_in("{\"client_id_metadata_document_supported\":true,\"token_endpoint_auth_methods_supported\":[\"client_secret_basic\",\"none\"]}"))
+    assert !reads_documents(json_in("{\"client_id_metadata_document_supported\":true,\"token_endpoint_auth_methods_supported\":[\"client_secret_basic\"]}"))
+    assert !reads_documents(json_in("{\"client_id_metadata_document_supported\":\"true\"}"))
+    assert !reads_documents(json_in("{}"))
+    assert document_back("http://localhost:4711") == "http://127.0.0.1:4711/connectors/back"
+    assert document_back("http://127.0.0.1:4600") == "http://127.0.0.1:4600/connectors/back"
+}
+
+test "a secret goes to the token address in a way that it knows" {
+    assert secret_how([]) == .Some("client_secret_basic")
+    assert secret_how(["none", "client_secret_basic"]) == .Some("client_secret_basic")
+    assert secret_how(["client_secret_basic", "client_secret_post"]) == .Some("client_secret_post")
+    assert secret_how(["private_key_jwt"]) is .None
+    assert plain_client("a b/+~") && !plain_client("a\nb") && !plain_client("é")
+}
+
+test "a sign-in that a server turned down says what to do next" {
+    let p = Pending { state: "s", at: 1000, way: BY_DOCUMENT, redirect: "http://127.0.0.1:4711/connectors/back", grant: Grant { issuer: "https://a.example" } }
+    assert not_back(p).contains(DOCUMENT) && not_back(p).contains("4600") && not_back(p).contains("client ID")
+    let .Err(f) = code_in(p, "error=invalid_client", 2000) else { assert false; return }
+    assert f.app && f.why.contains(DOCUMENT)
+    // Whoever refuses is no reason to go another way, and neither is another server's word.
+    let .Err(no) = code_in(p, "error=access_denied", 2000) else { assert false; return }
+    assert !no.app
+    let .Err(other) = code_in(p, "error=invalid_client&iss=https%3A%2F%2Fb.example", 2000) else { assert false; return }
+    assert !other.app
+    p.redirect = "http://127.0.0.1:4600/connectors/back"
+    assert !not_back(p).contains("usual port")
+    p.can_register = true
+    assert not_back(p).contains("registers itself")
+    p.way = OWN
+    assert not_back(p).contains(p.redirect)
+    p.way = BY_REGISTERING
+    assert not_back(p) == ""
+    p.way = BY_DOCUMENT
+    p.state = ""
+    assert not_back(p) == ""
 }

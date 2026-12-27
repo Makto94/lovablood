@@ -1,0 +1,282 @@
+/// Giving an older project the server and the view layer that new projects get.
+///
+/// Everything outside `app/` comes from the starter. Which of those files a person changed since is read
+/// from the project's own history: what its first version held, and every update after it. Such a
+/// file is never replaced unless the person chose that for this very file.
+namespace lovablood
+
+const FIRST_TITLE: str = "A blank page"
+const RENEWED: str = "Brought up to date with Lovablood's current server"
+
+/// What the app can do afterwards, with the file and the words in it that tell whether it already
+/// can. Without words the file itself tells.
+pub const NEWS: Vec<(str, str, str)> = [
+    ("heart/state.blood", "", "Keep data, accounts and uploaded files, and use outside services")
+    ("vein/app.blood", "pub fn Cmds.pages", "Have several pages, each with its own address")
+    ("vein/data.blood", "pub visits", "Count its visits, for Analytics")
+    ("vein/data.blood", "pub emails", "Send emails")
+    ("vein/data.blood", "pub prices", "Take payments")
+    ("build.sh", "cp -R app/pictures", "Hold pictures that you attach")
+    ("vein/data.blood", "pub refunded", "Show refunds in its orders")
+    ("vein/data.blood", "pub paid", "Open a table only to people who paid")
+    ("vein/data.blood", "pub confirms", "Ask new people to confirm their email address")
+]
+
+/// A file and git's number for its content, which is empty when there is no such file.
+pub struct Held { path: str, blob: str }
+
+/// A file of the current starter, and where it is on this computer.
+struct Fresh { path: str, blob: str, from: str, runs: bool }
+
+/// One version as `git log` lists it: `starter` is set when it was such an update.
+pub struct Past { sha: str, tree: str, starter: str, title: str }
+
+/// What an update would do. `takes` and `clashes` hold what a file becomes. A person changed the
+/// files in `clashes`, and Lovablood did too. `stays` changed only here.
+pub struct Plan { takes: Vec<Held> = [], clashes: Vec<Held> = [], stays: Vec<str> = [] }
+
+/// Whether Lovablood brings `path` along. In `app/` that is only the package file, which no model can write.
+pub fn from_starter(path: str) -> bool { path == "app/package.blood" || !path.starts_with("app/") }
+
+pub fn blob_of(list: Vec<Held>, path: str) -> str {
+    for h in list { if h.path == path { return h.blob.clone() } }
+    ""
+}
+
+/// Compares what Lovablood last put there (`was`), what is there now, and what it would put there today.
+pub fn plan_from(was: Vec<Held>, now: Vec<Held>, fresh: Vec<Held>) -> Plan {
+    let out = Plan {}
+    let paths: Vec<str> = []
+    for h in was { if from_starter(h.path) { paths.push(h.path.clone()) } }
+    for h in fresh { if from_starter(h.path) && !paths.contains(h.path) { paths.push(h.path.clone()) } }
+    for p in paths {
+        let path = p.clone()
+        let old = blob_of(was, path)
+        let here = blob_of(now, path)
+        let next = blob_of(fresh, path)
+        if here == next { continue }
+        if here == old { out.takes.push(Held { path, blob: next }) }
+        else if next == old { out.stays.push(move path) }
+        else { out.clashes.push(Held { path, blob: next }) }
+    }
+    out
+}
+
+/// The versions that say what Lovablood put into the latest one, newest first: each update that still
+/// counts, and then the first version. `steps` are all versions, newest first.
+///
+/// Going back makes a new version with the content of an old one. So a version counts as the oldest
+/// one with the same content, and an update that someone went back from counts no more.
+pub fn line_of(steps: Vec<Past>) -> Vec<Past> {
+    let out: Vec<Past> = []
+    let i: u64 = 0
+    while i < steps.len() {
+        let same = steps.len() - 1
+        while steps[same].tree != steps[i].tree { same -= 1 }
+        i = same
+        if steps[i].starter.len() > 0 || i + 1 == steps.len() { out.push(steps[i].clone()) }
+        i += 1
+    }
+    out
+}
+
+priv fn steps_of(dir: str) -> Vec<Past> needs { std.sys.Process } {
+    let out: Vec<Past> = []
+    for line in git(dir, ["log", "--first-parent", "--format=%H%x09%T%x09%(trailers:key=Starter,valueonly,separator=%x2C)%x09%s"]).out.lines() {
+        let p = line.splitn("\t", 4)
+        if p.len() == 4 { out.push(Past { sha: p[0].clone(), tree: p[1].clone(), starter: p[2].trim(), title: p[3].clone() }) }
+    }
+    out
+}
+
+/// All files of a version.
+priv fn held_in(dir: str, sha: str) -> Vec<Held> needs { std.sys.Process } {
+    let out: Vec<Held> = []
+    for line in git(dir, ["ls-tree", "-r", sha.clone()]).out.lines() {
+        let p = line.splitn("\t", 2)
+        let about = p[0].split(" ")
+        if p.len() == 2 && about.len() == 3 { out.push(Held { path: p[1].clone(), blob: about[2].clone() }) }
+    }
+    out
+}
+
+/// What Lovablood last put into each file. An update counts only for the files that it changed, so
+/// one that a person kept is still compared with what was there before the person changed it.
+priv fn put_there(dir: str, line: Vec<Past>) -> Vec<Held> needs { std.sys.Process } {
+    let out: Vec<Held> = []
+    let i = line.len()
+    while i > 0 {
+        i -= 1
+        if line[i].starter.len() == 0 {
+            // Another first version, such as one of a shortened history, may hold a person's changes.
+            if line[i].title == FIRST_TITLE { out = held_in(dir, line[i].sha) }
+            continue
+        }
+        for x in git(dir, ["diff-tree", "-r", "--no-commit-id", "--no-renames", line[i].sha.clone()]).out.lines() {
+            let p = x.splitn("\t", 2)
+            let about = p[0].split(" ")
+            if p.len() != 2 || about.len() != 5 { continue }
+            out.retain({ h => h.path != p[1] })
+            if about[4] != "D" { out.push(Held { path: p[1].clone(), blob: about[3].clone() }) }
+        }
+    }
+    out
+}
+
+/// The files of the starter that is installed now, in one order everywhere.
+priv fn fresh_files(dir: str) -> Vec<Fresh> needs { std.sys.Process, std.sys.Env } fails { ProviderError } {
+    let out: Vec<Fresh> = []
+    let ask: Vec<str> = ["hash-object", "--no-filters"]
+    for place in [("starter", ""), ("vein", "vein/")] {
+        let root = std.path.join(share_dir(), place.0)
+        let runs = run(["find", ".", "-type", "f", "-perm", "-u+x"], root, 10).out.lines()
+        let all = run(["find", ".", "-type", "f"], root, 10).out.lines()
+        all.sort()
+        for x in all {
+            let name = x[2..x.len()].clone()
+            let path = "${place.1}$name"
+            if !from_starter(path) { continue }
+            let from = std.path.join(root, name)
+            ask.push(from.clone())
+            out.push(Fresh { path, blob: "", from, runs: runs.contains(x) })
+        }
+    }
+    let blobs = git(dir, ask).out.lines()
+    if out.len() == 0 || blobs.len() != out.len() { fail ProviderError { message: "Lovablood's own files can't be read. Install Lovablood again." } }
+    for i in 0..out.len() { out[i].blob = blobs[i].clone() }
+    out
+}
+
+/// One text for everything in the current starter. An update keeps it in its version.
+priv fn starter_id(fresh: Vec<Fresh>) -> str {
+    let all = ""
+    for f in fresh { all.push("${f.path} ${f.blob}\n") }
+    std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(all)))[0..40].clone()
+}
+
+priv fn as_held(fresh: Vec<Fresh>) -> Vec<Held> {
+    let out: Vec<Held> = []
+    for f in fresh { out.push(Held { path: f.path.clone(), blob: f.blob.clone() }) }
+    out
+}
+
+/// What the window shows before anything is done.
+pub fn renew_look(dir: str) -> studio.RenewLook needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { ProviderError } {
+    if !kind_at(dir).renews() { return studio.RenewLook {} }
+    let fresh = fresh_files(dir)?
+    let line = line_of(steps_of(dir))
+    let out = studio.RenewLook { id: starter_id(fresh), sha: git(dir, ["rev-parse", "HEAD"]).out.trim() }
+    // After an update, files that someone kept are no reason to offer the same one again.
+    if line.len() == 0 || line[0].starter == out.id { return out }
+    let now = held_in(dir, "HEAD")
+    let plan = plan_from(put_there(dir, line), now, as_held(fresh))
+    out.unsure = line[line.len() - 1].title != FIRST_TITLE
+    for h in plan.takes { out.changes.push(h.path.clone()) }
+    for h in plan.clashes {
+        out.clashes.push(studio.Clash { path: h.path.clone(), note: if h.blob.len() == 0 { "New projects have no such file any more" } else if blob_of(now, h.path).len() == 0 { "You deleted it" } else { "" } })
+    }
+    out.stays = plan.stays.clone()
+    // New words for people and agents alone are no reason to ask.
+    out.offered = out.changes.any({ p => !p.ends_with(".md") }) || out.clashes.any({ c => !c.path.ends_with(".md") })
+    if !out.offered { return out }
+    for n in NEWS {
+        if !(out.changes.contains(n.0) || out.clashes.any({ c => c.path == n.0 })) { continue }
+        let here = read_or(std.path.join(dir, n.0), "")
+        if here.len() == 0 || !here.contains(n.1) { out.news.push(n.2.clone()) }
+    }
+    let loose = git(dir, ["status", "--porcelain"]).out.lines()
+    if loose.len() > 0 {
+        let names: Vec<str> = []
+        for x in loose { if names.len() < 5 && x.len() > 3 { names.push(x[3..x.len()].clone()) } }
+        if loose.len() > names.len() { names.push("${loose.len() - names.len()} more") }
+        out.problem = "Something changed in the project's folder outside Lovablood, and no version has it yet: ${std.text.join(names, ", ")}. An update could lose that. Commit it with git in that folder, or undo it, and open this again."
+    }
+    out
+}
+
+/// The press of the button: checks that this is still what was on screen, and starts a worker.
+pub fn renew_start(dir: str, text: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if !kind_at(dir).renews() { return "Lovablood's own source isn't updated this way." }
+    let a = std.json.decode<studio.RenewAsk>(text) catch { _ => return "That request isn't valid." }
+    if running(dir) is .Some(_) { return "Lovablood is still working on the last request." }
+    let look = renew_look(dir) catch { ProviderError { message } => return message }
+    if look.problem.len() > 0 { return look.problem }
+    if !look.offered { return "This project is up to date." }
+    if a.sha != look.sha || a.id != look.id { return "Something changed since you opened this. Look at it again." }
+    for x in a.replace { if !look.clashes.any({ c => c.path == x }) { return "That request isn't valid." } }
+    log(dir, "user", if a.provider.len() > 0 { "Bring this project up to date, and adapt the app's code" } else { "Bring this project up to date" }, true)
+    if start(dir, studio.Ask { mode: "renew", old: a.id.clone(), pick: a.sha.clone(), files: a.replace.clone(), provider: a.provider.clone(), model: a.model.clone() }) { "" } else { "The worker could not start." }
+}
+
+/// Puts the new files into the project. Git writes them, so a link in the project leads nowhere else.
+priv fn put_in(dir: str, id: str, replace: Vec<str>) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let fresh = fresh_files(dir) catch { _ => return false }
+    if starter_id(fresh) != id { return false }
+    let plan = plan_from(put_there(dir, line_of(steps_of(dir))), held_in(dir, "HEAD"), as_held(fresh))
+    let puts: Vec<Held> = plan.takes.clone()
+    for h in plan.clashes { if replace.contains(h.path) { puts.push(h.clone()) } }
+    let write: Vec<str> = ["hash-object", "-w", "--no-filters"]
+    // A list of its own, so that git still knows afterwards which files have to go.
+    let index = own(dir, "renew.index")
+    defer std.sys.Fs.remove(index) ?? ()
+    let with: Vec<str> = ["env", "GIT_INDEX_FILE=$index", "git"]
+    let change = with.clone()
+    for x in ["update-index", "--add", "--replace"] { change.push(x.clone()) }
+    for h in puts {
+        if h.blob.len() == 0 { change.push("--force-remove"); change.push(h.path.clone()); continue }
+        for f in fresh {
+            if f.path != h.path { continue }
+            write.push(f.from.clone())
+            change.push("--cacheinfo")
+            change.push("${if f.runs { "100755" } else { "100644" }},${h.blob},${h.path}")
+        }
+    }
+    let read = with.clone()
+    for x in ["read-tree", "HEAD"] { read.push(x.clone()) }
+    with.push("write-tree")
+    if write.len() > 3 && !git(dir, write).ok { return false }
+    if !run(read, dir, 60).ok || !run(change, dir, 60).ok { return false }
+    let tree = run(with, dir, 60)
+    tree.ok && git(dir, ["read-tree", "-u", "--reset", tree.out.trim()]).ok
+}
+
+/// What a model is asked when the app's code doesn't compile with the new files.
+priv fn adapt_text(report: str) -> str {
+    "Bring the app up to date with the current server. Lovablood has just put its current view layer and server into this project (vein/, web/, heart/, server/), and the app's code doesn't pass with them yet. Change only what is needed in app/ so that it does. What the app does and how it looks must stay the same, so add nothing new.\n\n$report"
+}
+
+/// The worker's part. The update becomes a version, or the project is again what it was.
+///
+/// With a provider, a model may change the app's code when the checks fail. That is an ordinary build:
+/// the same tools, the same proof, and the same way back.
+pub fn renew(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
+    if git(dir, ["rev-parse", "HEAD"]).out.trim() != t.pick || files_changed(dir) { log(dir, "fail", "The project changed in the meantime, so nothing was done. Look at the update again.", false); return }
+    if !put_in(dir, t.old, t.files) { reset(dir); log(dir, "fail", "The new files could not be put in, so nothing changed.", false); return }
+    log(dir, "step", "Put in the current server and view layer", true)
+    let p = prove(dir)
+    let mark = "Starter: ${t.old}"
+    if p.ok {
+        if commit(dir, "$RENEWED\n\nBuilt-with: Lovablood 0.1.0\nModel: none, Lovablood's own files\nBlood: $BLOOD_VERSION\n$mark") { log(dir, "version", RENEWED, true); return }
+        reset(dir)
+        log(dir, "fail", "The update could not be recorded, so nothing changed.", false)
+    } else if t.provider.len() > 0 {
+        let a = studio.Ask { text: adapt_text(p.report), provider: t.provider.clone(), model: t.model.clone() }
+        if a.provider == CLAUDE_CODE { converse_claude(dir, a) } else { converse(dir, a) }
+        if git(dir, ["rev-parse", "HEAD"]).out.trim() != t.pick {
+            // The version was recorded like every build. The next update has to know it as one.
+            let said = git(dir, ["show", "-s", "--format=%B", "HEAD"]).out.trim()
+            let _ = git(dir, ["commit", "-q", "--amend", "-m", "$said\n$mark"])
+            return
+        }
+        // The model can be missing, or have no key. Then nothing has put the files back yet.
+        if !files_changed(dir) { return }
+        reset(dir)
+    } else {
+        reset(dir)
+        std.sys.write_text(own(dir, "last-failure.txt"), p.report) ?? ()
+        log(dir, "say", clip(p.report, 1_500), false)
+        log(dir, "fail", studio.RENEW_FAILED, false)
+    }
+    // A proof that failed after the build has already replaced the preview.
+    if p.ok || p.report.starts_with("app.data()") { let _ = prove(dir) }
+}

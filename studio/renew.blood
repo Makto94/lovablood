@@ -1,0 +1,206 @@
+/// Bringing an older project up to date: the offer, the window that says what changes, and its messages.
+namespace studio
+
+/// What the record says when the app doesn't pass with the current server.
+pub const RENEW_FAILED: str = "The app's code doesn't fit the current server yet, so nothing changed: the project, its versions and its data are what they were. A model can adapt the code."
+
+/// A file that someone changed by hand and that has a newer version too.
+@derive(std.Json)
+pub struct Clash { pub path: str, pub note: str = "" }
+
+/// What an update would do, before anything is done.
+@derive(std.Json)
+pub struct RenewLook {
+    pub offered: bool = false
+    pub problem: str = ""
+    /// The starter and the version that this is about.
+    pub id: str = ""
+    pub sha: str = ""
+    /// What the app can do afterwards.
+    pub news: Vec<str> = []
+    pub changes: Vec<str> = []
+    pub clashes: Vec<Clash> = []
+    /// Changed by hand, and the same in new projects as before.
+    pub stays: Vec<str> = []
+    /// The first version is gone, so nobody can tell who changed a file.
+    pub unsure: bool = false
+}
+
+/// The press of the button. `replace` are the clashes where the person takes the new file. With a
+/// provider, its model may adapt the app's code.
+@derive(std.Json)
+pub struct RenewAsk { pub id: str, pub sha: str, pub replace: Vec<str> = [], pub provider: str = "", pub model: str = "" }
+
+@derive(Eq)
+pub enum RenewMsg {
+    Show(bool)
+    NotNow
+    /// The answer, with the project it is about.
+    Loaded(str)
+    /// Takes the new file, or keeps the person's own.
+    Take(str)
+    Keep(str)
+    TakeAll
+    /// `true` lets the chosen model adapt the app.
+    Go(bool)
+    Started(str)
+}
+
+pub struct Renew { pub open: bool = false, pub loaded: bool = false, pub hidden: bool = false, pub of: str = "", pub look: RenewLook = RenewLook {}, pub replace: Vec<str> = [], pub note: str = "" }
+
+/// Asks once for each version whether there is something newer.
+pub fn look_for_newer(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    if m.at.lab.on || m.at.running || m.at.versions.len() == 0 || m.renew.of == m.at.versions[0].sha { return }
+    m.renew.of = m.at.versions[0].sha.clone()
+    look_again(m, mut cmds)
+}
+
+priv fn look_again(m: Model, mut cmds: vein.Cmds<Msg>) { cmds.fetch("POST", "/api/p/${m.at.id}/renew/look", "", .Renew(.Loaded(m.at.id.clone()))) }
+
+/// Whether the latest try of an update failed because of the app's code.
+pub fn Model.renew_failed(m: Model) -> bool {
+    let failed = false
+    for e in m.at.events { if e.kind == "version" { failed = false } else if e.text == RENEW_FAILED { failed = true } }
+    failed
+}
+
+pub fn Model.offers_renew(m: Model) -> bool { m.renew.look.offered && !m.at.running && !m.at.lab.on }
+
+pub fn on_renew(mut m: Model, move msg: RenewMsg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Show(open) => {
+            m.menu = ""
+            m.renew.open = open
+            m.renew.loaded = false
+            m.renew.note = ""
+            m.renew.replace = []
+            // Someone may have changed a file since.
+            if open { look_again(m, mut cmds) }
+        }
+        .NotNow => m.renew.hidden = true
+        .Loaded(id) => if id == m.at.id {
+            m.renew.loaded = true
+            if cmds.reply.ok() { m.renew.look = std.json.decode<RenewLook>(cmds.reply.body) ?? RenewLook {} }
+            else if m.renew.open { m.renew.look.problem = why(cmds.reply) }
+            // Work began in the meantime, so ask again later.
+            else { m.renew.of = "" }
+        }
+        .Take(path) => if !m.renew.replace.contains(path) { m.renew.replace.push(path) }
+        .Keep(path) => m.renew.replace.retain({ x => x != path })
+        .TakeAll => { m.renew.replace = []; for c in m.renew.look.clashes { m.renew.replace.push(c.path.clone()) } }
+        .Go(adapt) => {
+            let l = m.renew.look
+            if m.busy || m.at.running || !m.renew.loaded || !l.offered || l.problem.len() > 0 { return }
+            if adapt && !m.can_build() { m.renew.open = false; m.models_open = true; return }
+            if adapt && m.needs_signin() { m.renew.open = false; open_signin(mut m, mut cmds); return }
+            m.busy = true
+            m.renew.note = ""
+            let a = RenewAsk { id: l.id.clone(), sha: l.sha.clone(), replace: m.renew.replace.clone() }
+            if adapt { a.provider = m.source.clone(); a.model = m.model.trim() }
+            cmds.fetch("POST", "/api/p/${m.at.id}/renew", std.json.encode(a), .Renew(.Started(m.at.id.clone())))
+        }
+        .Started(id) => if id == m.at.id {
+            m.busy = false
+            if cmds.reply.ok() {
+                m.renew = Renew {}
+                m.at.running = true
+                m.visit += 1
+                refresh(m, mut cmds)
+            } else { m.renew.note = why(cmds.reply) }
+        }
+    }
+}
+
+/// Above the box for requests, until someone says not now.
+pub fn renew_offer(m: Model, mut v: vein.View<Msg>) {
+    if !m.offers_renew() || m.renew.hidden { return }
+    let failed = m.renew_failed()
+    v.el("div", "renew-offer", "note row wraps") { mut v =>
+        v.text("span", "t", "", if failed { "This app's code doesn't fit the current server yet." } else { "This app runs on an older server. New projects get a newer one." })
+        v.button("renew-see", "pill", if failed { "See what helps" } else { "See what changes" }, .Renew(.Show(true)))
+        v.button("renew-later", "quiet", "Not now", .Renew(.NotNow))
+    }
+}
+
+/// How many files change, by folder: `12 files: 5 in heart/, 6 in vein/, and build.sh`.
+pub fn by_folder(paths: Vec<str>) -> str {
+    let counts: Vec<(str, u64)> = []
+    let alone: Vec<str> = []
+    for p in paths {
+        let cut = p.find("/") ?? { alone.push(p.clone()); continue }
+        let folder = p[0..cut + 1].clone()
+        let known = false
+        for i in 0..counts.len() { if counts[i].0 == folder { counts[i].1 += 1; known = true } }
+        if !known { counts.push((folder, 1)) }
+    }
+    let parts: Vec<str> = []
+    for c in counts { parts.push("${c.1} in ${c.0}") }
+    for a in alone { parts.push(a.clone()) }
+    let last = if parts.len() > 1 { " and ${parts.pop() ?? ""}" } else { "" }
+    "${if paths.len() == 1 { "1 file" } else { "${paths.len()} files" }}: ${std.text.join(parts, ", ")}$last"
+}
+
+/// Whether an older or changed file of someone's would sit beside the new ones.
+priv fn mixes(m: Model) -> bool {
+    let l = m.renew.look
+    l.stays.any({ p => !p.ends_with(".md") }) || l.clashes.any({ c => !c.path.ends_with(".md") && !m.renew.replace.contains(c.path) })
+}
+
+priv fn clashes(m: Model, mut v: vein.View<Msg>) {
+    let l = m.renew.look
+    v.text("h3", "clash-title", "", if l.unsure { "Files that you may have changed" } else { "Files that you changed by hand" })
+    v.text("p", "clash-hint", "hint", if l.unsure { "The project's first version isn't there any more, so Lovablood can't tell. Choose for each file. Yours stays unless you take the new one." } else { "Lovablood has a newer version of these too. Choose for each. Yours stays unless you take the new one, and then it is still in the versions before." })
+    v.el("ul", "clashes", "history") { mut v =>
+        for c in l.clashes {
+            let takes = m.renew.replace.contains(c.path)
+            v.el("li", c.path, "") { mut v =>
+                v.text("strong", "path", "", c.path)
+                if c.note.len() > 0 { v.text("p", "about", "hint", c.note) }
+                v.el("div", "choice", "row sources") { mut v =>
+                    v.toggle("keep", "pill", "Keep mine", !takes, .Renew(.Keep(c.path.clone())))
+                    v.toggle("take", "pill", "Take the new one", takes, .Renew(.Take(c.path.clone())))
+                }
+            }
+        }
+    }
+    if l.clashes.len() > 1 { v.button("take-all", "quiet", "Take all the new ones", .Renew(.TakeAll)) }
+}
+
+pub fn renew(m: Model, mut v: vein.View<Msg>) {
+    let l = m.renew.look
+    let ready = m.renew.loaded && l.problem.len() == 0 && l.offered
+    let failed = m.renew_failed()
+    v.el("div", "renew-back", "back") { mut v =>
+        v.el("section", "renew-box", "models") { mut v =>
+            v.trusted("<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"renew-title\">")
+            v.trusted("<h2 id=\"renew-title\">Bring it up to date</h2>")
+            if !m.renew.loaded { v.text("p", "looking", "hint", "Comparing this project with a new one...") }
+            else if l.problem.len() > 0 { v.text("p", "renew-problem", "note", l.problem) }
+            else if !l.offered { v.text("p", "renew-done", "hint", "This project is up to date.") }
+            else {
+                v.text("p", "why", "", "A project keeps the server and the view layer it began with. This puts in the ones that new projects get.")
+                if l.news.len() > 0 {
+                    v.text("h3", "news-title", "", "What you can ask for afterwards")
+                    v.el("ul", "news", "") { mut v => for n in l.news { v.text("li", n, "", n) } }
+                } else { v.text("p", "news-none", "hint", "It brings changes inside Lovablood's own files, and nothing new to ask for.") }
+                if l.changes.len() > 0 { v.text("p", "files", "hint", "It changes ${by_folder(l.changes)}.") }
+                if l.clashes.len() > 0 { clashes(m, mut v) }
+                if l.stays.len() > 0 { v.text("p", "stays", "hint", "You changed ${some_of(l.stays)} by hand, and nothing is newer there. That stays as it is.") }
+                if mixes(m) { v.text("p", "mixes", "note", "A file of yours beside new ones may not fit. The checks here build the app, but not its server or its container. So run ./build.sh in the downloaded project before you publish.") }
+                v.text("p", "safe", "hint", "The app is checked, tested and built with them first. If that passes, it becomes a version, and Versions can take you back. If not, nothing changes. The app's data, secrets and conversation stay.")
+                if m.at.live.len() > 0 { v.text("p", "live", "hint", "The published app stays at its address, on its old server, until you publish again.") }
+                if failed { v.text("p", "failed", "note", if m.can_build() { "The last try didn't pass. The model ${m.model} can change the app's code until it does. That uses your account, like every request." } else { "The last try didn't pass. A model can change the app's code until it does. Connect one first." }) }
+            }
+            note(m.renew.note, mut v)
+            v.el("div", "renew-row", "row wraps") { mut v =>
+                v.button("renew-cancel", "quiet", if ready { "Cancel" } else { "Close" }, .Renew(.Show(false)))
+                if m.at.running { v.text("span", "wait", "hint", "Waiting for the current work to finish") }
+                else if ready {
+                    v.button("renew-go", if failed { "quiet" } else { "pill blood" }, if failed { "Try again" } else if m.busy { "Starting..." } else { "Bring it up to date" }, .Renew(.Go(false)))
+                    if failed { v.button("renew-adapt", "pill blood", if m.can_build() { "Update and adapt the app" } else { "Connect a model" }, .Renew(.Go(true))) }
+                }
+            }
+            v.trusted("</div>")
+        }
+    }
+}

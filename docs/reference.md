@@ -335,6 +335,7 @@ struct vein.Order { id: str = "", price: str = "", label: str = "", quantity: u6
 ```
 
 What someone bought. `state` is `paid`, `waiting` while a bank is slow, `refunded` when all the
-money went back, or `ended` for a subscription that is over. `cents` is the total. `trial` marks a
-test payment, with no real money. Only the owner's own screen gets `email`, `refunded`, which is how
-much went back, and `blind`, when the Stripe key may not look for refunds.
+money went back, or `ended` for a subscription that is over or unpaid. An unpaid one is `paid` again
+after a late payment. `cents` is the total. `trial` marks a test payment, with no real money. Only
+the owner's own screen gets `email`, `refunded`, which is how much went back, and `blind`, when the
+Stripe key may not look for refunds.

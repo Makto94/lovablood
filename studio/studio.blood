@@ -110,6 +110,7 @@ pub enum Msg {
     Page(PageMsg)
     Github(GithubMsg)
     Lab(LabMsg)
+    Renew(RenewMsg)
     Turn
     Reload
     Pick(str)
@@ -164,6 +165,10 @@ pub struct Model {
     /// Stripe's page for a test payment that the app in the preview asked for.
     pub checkout: str = ""
     pub path: str = ""
+    /// Whether the server has answered for the file at `path`.
+    pub file_known: bool = false
+    /// Set when that file has no text to edit.
+    pub not_text: Option<NotText> = .None
     pub file: str = ""
     pub file_saved: str = ""
     pub changes_of: str = ""
@@ -190,6 +195,7 @@ pub struct Model {
     pub pages: Pages = Pages {}
     pub github: Github = Github {}
     pub bench: Bench = Bench {}
+    pub renew: Renew = Renew {}
     pub reloads: u64 = 0
     /// The option chosen for the open question; empty means the model's own pick.
     pub choice: str = ""
@@ -212,6 +218,9 @@ pub fn Model.chosen(m: Model) -> Option<Source> {
 pub fn Model.can_build(m: Model) -> bool {
     if m.chosen() is .Some(s) { s.ready && m.model.trim().len() > 0 } else { false }
 }
+
+/// The latest version, or nothing before there is one.
+priv fn Model.latest(m: Model) -> str { if m.at.versions.len() > 0 { m.at.versions[0].sha.clone() } else { "" } }
 
 /// Claude Code is chosen and installed, but known to have no sign-in.
 pub fn Model.needs_signin(m: Model) -> bool { m.source == "claude-code" && m.signin.known && m.signin.installed && !m.signin.signed_in }
@@ -312,6 +321,7 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.changes_of = ""
     m.publish_open = false
     m.github = Github {}
+    m.renew = Renew {}
     m.share_open = false
     m.menu = ""
     m.choice = ""
@@ -421,6 +431,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.delete_open = false
             m.pages = Pages {}
             m.github = Github {}
+            m.renew = Renew {}
             cmds.save("place", "")
             cmds.fetch("GET", "/api/home", "", .HomeLoaded)
         }
@@ -433,6 +444,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 let before = m.at.events.len()
                 let old_preview = m.at.preview.clone()
                 let worked = m.at.running
+                let version = m.latest()
                 m.at = std.json.decode<Project>(cmds.reply.body) ?? return
                 // What these two show may have changed with the work that just ended.
                 if worked && !m.at.running && m.pane == .More && (m.section == "domains" || m.section == "security") { on_data(mut m, .Look, mut cmds) }
@@ -441,6 +453,9 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 // The end of the work can bring a button under the last line.
                 if m.at.events.len() != before || (worked && !m.at.running) { cmds.scroll_end("talk") }
                 look_at_lab(mut m, mut cmds)
+                // A picture may be another one now, or gone. Text stays, because someone may be changing it.
+                if m.latest() != version && m.path.len() > 0 && m.not_text is .Some(_) { cmds.fetch("GET", "/api/p/${m.at.id}/file?path=${m.path}", "", .FileLoaded(m.path.clone())) }
+                look_for_newer(mut m, mut cmds)
                 if m.at.preview != old_preview { m.crash = ""; m.picking = false }
             } else { m.note = why(cmds.reply) }
             cmds.after(if m.at.running { 600 } else { 2500 }, .Tick(visit))
@@ -674,9 +689,12 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.path = path.clone()
             m.file = ""
             m.file_saved = ""
+            m.file_known = false
             cmds.fetch("GET", "/api/p/${m.at.id}/file?path=$path", "", .FileLoaded(path))
         }
         .FileLoaded(path) => if path == m.path {
+            m.file_known = true
+            m.not_text = if cmds.reply.ok() { .None } else { .Some(std.json.decode<NotText>(cmds.reply.body) ?? NotText { why: why(cmds.reply) }) }
             m.file = if cmds.reply.ok() { cmds.reply.body.clone() } else { "" }
             m.file_saved = m.file.clone()
         }
@@ -759,6 +777,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Github(what) => on_github(mut m, move what, mut cmds)
         .Data(what) => on_data(mut m, move what, mut cmds)
         .Lab(what) => on_lab(mut m, move what, mut cmds)
+        .Renew(what) => on_renew(mut m, move what, mut cmds)
         .Turn => m.width = match m.width { .Desktop => .Tablet, .Tablet => .Phone, .Phone => .Desktop }
         .Reload => { m.reloads += 1; m.crash = "" }
         .Pick(label) => { m.choice = label; m.own_answer = "" }

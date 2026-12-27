@@ -42,6 +42,31 @@ priv fn upload(folder: str, req: http.Request) -> http.Response needs { std.sys.
     http.Response.text(200, id)
 }
 
+priv const GONE: str = "This file isn't in the project any more."
+
+/// A file for the Code view: its text, or a refusal that says what it is instead. The app's own
+/// pictures are at `pictures`. Any other picture is only named, because nothing serves it.
+priv fn file_to_read(dir: str, path: str, pictures: str) -> http.Response needs { std.sys.Fs } {
+    let full = std.path.join(dir, path)
+    let s = std.sys.Fs.lstat(full) catch { _ => return http.Response.text(404, GONE.clone()) }
+    let about = studio.NotText { size: if s.kind == std.sys.FileKind.File { s.len } else { 0 } }
+    let b = std.sys.Fs.read_regular_bounded_nofollow(full, MAX_FILE) catch { _ => {
+        about.why = if s.kind == std.sys.FileKind.File { "This file is too large to show here." } else { "This is a link to another file, so it isn't shown here." }
+        return refuse(std.json.encode(about))
+    } }
+    let kind = kind_of(b.view_of())
+    if !is_app_picture(path) && (b.len() == 0 || kind == Option.Some(FileKind.Text)) { return http.Response.text(200, std.text.from_utf8_lossy(b.view_of())).with_header("cache-control", "no-cache") }
+    if is_app_picture(path) && is_picture_as_named(path, b.view_of()) {
+        let d = dimensions(b.view_of())
+        about.wide = d.0
+        about.high = d.1
+        about.at = "$pictures/${path["app/pictures/".len()..path.len()]}?v=${std.hash.crc32(b.view_of())}"
+    } else if is_app_picture(path) { about.why = "This file has a picture's name, but it doesn't hold that kind of picture." }
+    else if kind is .Some(FileKind.Picture(_)) { about.why = "This is a picture, not text. Here you can see the pictures of an app, but not this one." }
+    else { about.why = "This file isn't text, so it can't be shown or changed here." }
+    refuse(std.json.encode(about))
+}
+
 /// Something a person attached. It is shown or downloaded, and can never run as a page of this site.
 priv fn attachment(path: str) -> http.Response needs { std.sys.Fs } {
     let bytes = std.sys.Fs.read(path) catch { _ => return http.Response.text(404, "No such file.") }
@@ -175,6 +200,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/p/{id}/lab/try", 35)?
         b.add(.Post, "/api/p/{id}/lab/stop", 36)?
         b.add(.Post, "/api/p/{id}/lab/build", 37)?
+        b.add(.Post, "/api/p/{id}/renew", 38)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -184,7 +210,8 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if http.unmatched_response(req) is .Some(answer) { return answer }
         let route = req.route_id
         if route >= 8 && route != 13 && route != 16 && route != 17 && route != 22 && route != 25 && route != 26 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
-        if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())) }
+        // No other page may show the studio in a frame, where a click meant for that page would land here.
+        if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())).with_header("content-security-policy", "frame-ancestors 'none'") }
         if route == 1 {
             let name = req.param(0) ?? ""
             // Where Stripe sends someone who tried a payment in a preview.
@@ -196,7 +223,11 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if route == 2 { return preview(req, gate) }
         if route == 26 { return latest_preview(req, gate) }
         if route == 25 { return preview_picture(req, gate) }
-        if route == 3 { return http.Response.json(200, home(gate.token)) }
+        if route == 3 {
+            let h = home(gate.token)
+            h.back = "http://$host$BACK"
+            return http.Response.json(200, h)
+        }
         if route == 13 { return http.Response.json(200, cloud()) }
         if route == 22 { return http.Response.json(200, signin()) }
         if route == 23 {
@@ -252,14 +283,15 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                 let query = std.text.from_utf8_lossy(req.query())
                 let path = (query.strip_prefix("path=") ?? "").clone()
                 // Only what git lists, so no path can lead out of the project.
-                if !files(dir).contains(path) { return http.Response.text(404, "No such file.") }
-                if is_app_picture(path) { return refuse("A picture can't be read as text.") }
-                file(std.path.join(dir, path)).with_content_type("text/plain; charset=utf-8")
+                if !files(dir).contains(path) { return http.Response.text(404, GONE.clone()) }
+                file_to_read(dir, path, "/preview/${gate.token}/$id/pictures")
             }
             6 => {
                 let sha = req.param(1) ?? ""
                 if !is_sha(sha) { return http.Response.text(400, "Not a version.") }
-                let r = git(dir, ["show", "--no-ext-diff", "--format=", "--stat", "--patch", sha, "--", kind_at(dir).scope()])
+                let r = git(dir, ["show", "--no-ext-diff", "--format=", "--stat", "--patch", sha.clone(), "--", kind_at(dir).scope()])
+                // An update changes Lovablood's part of the project. Its files say enough.
+                if r.out.trim().len() == 0 { r = git(dir, ["show", "--no-ext-diff", "--format=", "--stat=100", sha]) }
                 http.Response.text(200, short_text(r.out, 200_000))
             }
             7 => if kind_at(dir) == .Lab { lab_patch(dir) } else { export(dir, id) }
@@ -318,6 +350,10 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             }
             36 => { stop_trial(dir); http.Response.text(200, "") }
             37 => if kind_at(dir) == .Lab && start(dir, studio.Ask { mode: "rebuild" }) { http.Response.text(200, "") } else { refuse("Wait for the current work to finish, or stop it.") }
+            38 => {
+                let wrong = renew_start(dir, std.text.from_utf8_lossy(req.body_bytes()))
+                if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
+            }
             10 => { stop(dir); http.Response.text(200, "") }
             11 => {
                 let sha = req.param(1) ?? ""

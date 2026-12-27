@@ -11,6 +11,10 @@ pub struct Pages {
     pub url: str = ""
     pub name: str = ""
     pub token: str = ""
+    /// Whether the form asks for an app that the person registered by hand, and that app.
+    pub own_app: bool = false
+    pub client: str = ""
+    pub secret: str = ""
     pub automations: Vec<Automation> = []
     /// The automation in the form.
     pub new: Automation = Automation { at: "09:00", day: "monday" }
@@ -24,6 +28,9 @@ pub enum PageMsg {
     Url(str)
     Name(str)
     Token(str)
+    OwnApp
+    Client(str)
+    Secret(str)
     Connect(str, str)
     SignInTo(str)
     Disconnect(str)
@@ -41,7 +48,7 @@ pub enum PageMsg {
 }
 
 @derive(std.Json)
-struct ConnectorAsk { op: str, id: str = "", name: str = "", url: str = "", token: str = "", changes: bool = false }
+struct ConnectorAsk { op: str, id: str = "", name: str = "", url: str = "", token: str = "", client: str = "", secret: str = "", changes: bool = false }
 
 @derive(std.Json)
 struct AutomationAsk { op: str, id: str = "", on: bool = true, new: Automation = Automation {} }
@@ -52,6 +59,16 @@ const READY: Vec<(str, str, str)> = [
     ("Microsoft Learn", "Searches Microsoft's official documentation", "https://learn.microsoft.com/api/mcp")
     ("Cloudflare docs", "Searches Cloudflare's documentation", "https://docs.mcp.cloudflare.com/mcp")
 ]
+
+/// Empties the form for a new connector. A token or a secret doesn't stay in the page once it is sent.
+priv fn empty_form(mut p: Pages) {
+    p.url = ""
+    p.name = ""
+    p.token = ""
+    p.own_app = false
+    p.client = ""
+    p.secret = ""
+}
 
 /// Stands for the Connectors page where the browser remembers an open project. No project has a "/".
 const CONNECTORS_PLACE: str = "/connectors"
@@ -90,11 +107,12 @@ pub fn on_page(mut m: Model, move msg: PageMsg, mut cmds: vein.Cmds<Msg>) {
             for c in m.pages.connectors {
                 if c.page.len() == 0 { continue }
                 // The sign-in comes back to the front page, which then opens this one.
+                empty_form(mut m.pages)
                 cmds.save("place", CONNECTORS_PLACE)
                 cmds.open(c.page)
                 return
             }
-            if m.pages.connectors.len() > before { m.pages.url = ""; m.pages.name = ""; m.pages.token = "" }
+            if m.pages.connectors.len() > before { empty_form(mut m.pages) }
         }
         .Automations => {
             m.pages.busy = false
@@ -107,9 +125,17 @@ pub fn on_page(mut m: Model, move msg: PageMsg, mut cmds: vein.Cmds<Msg>) {
         .Url(text) => m.pages.url = text
         .Name(text) => m.pages.name = text
         .Token(text) => m.pages.token = text
+        .OwnApp => m.pages.own_app = !m.pages.own_app
+        .Client(text) => m.pages.client = text
+        .Secret(text) => m.pages.secret = text
         .Connect(name, url) => if url.trim().len() > 0 {
-            let token = if url == m.pages.url { m.pages.token.trim() } else { "" }
-            ask_connectors(mut m, ConnectorAsk { op: "add", name: name.trim(), url: url.trim(), token }, mut cmds)
+            let a = ConnectorAsk { op: "add", name: name.trim(), url: url.trim() }
+            // What is in the form is only for the address in the form.
+            if url == m.pages.url {
+                a.token = m.pages.token.trim()
+                if m.pages.own_app { a.client = m.pages.client.trim(); a.secret = m.pages.secret.trim() }
+            }
+            ask_connectors(mut m, a, mut cmds)
         }
         .SignInTo(id) => ask_connectors(mut m, ConnectorAsk { op: "signin", id }, mut cmds)
         .Disconnect(id) => ask_connectors(mut m, ConnectorAsk { op: "remove", id }, mut cmds)
@@ -186,7 +212,18 @@ priv fn connectors_page(m: Model, mut v: vein.View<Msg>) {
         v.text("span", "l-token", "label", "Token, if it has no sign-in page")
         v.field("token", "", "password", "Paste an access token", p.token, { move s => .Page(.Token(s)) })
         v.text("p", "token-hint", "hint", "If the server has a sign-in page, leave this empty and Lovablood takes you there. A token stays in a private file on this computer and goes only to this address. The AI never sees it.")
+        if p.own_app {
+            v.text("span", "l-back", "label", "Redirect address for your app")
+            v.text("code", "back", "", m.home.back)
+            v.text("p", "app-hint", "hint", "Some servers only let apps sign in that they know. Register an app in the server's own settings, give it this redirect address, and enter the client ID that you get.")
+            v.text("span", "l-client", "label", "Client ID")
+            v.field("client", "", "text", "The app's client ID", p.client, { move s => .Page(.Client(s)) })
+            v.text("span", "l-secret", "label", "Client secret, if you got one")
+            v.field("secret", "", "password", "The app's client secret", p.secret, { move s => .Page(.Secret(s)) })
+            v.text("p", "secret-hint", "hint", "The secret stays in the same private file as a token, and goes only to the server's sign-in. The AI never sees it.")
+        }
         v.el("div", "own-end", "row") { mut v =>
+            v.toggle("own-app", "pill small", "I have a client ID", p.own_app, .Page(.OwnApp))
             v.text("span", "gap", "", "")
             v.button("connect-own", "pill dark", if p.busy { "Connecting..." } else { "Connect" }, .Page(.Connect(p.name.clone(), p.url.clone())))
         }

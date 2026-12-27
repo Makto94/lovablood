@@ -20,6 +20,9 @@ struct Order {
     note: str = ""
     /// `open`, `paid`, `waiting`, `expired`, `refunded` in full or, for a subscription, `ended`.
     state: str = "open"
+    /// Stripe said that an `ended` subscription can't come back. One that is only unpaid can. An order
+    /// that an older server saved has no answer here, so Stripe is asked about it once more.
+    over: bool = false
     /// How much of a single payment went back, also when that is only a part.
     refunded: u64 = 0
     /// Stripe doesn't let the key look for refunds.
@@ -103,10 +106,18 @@ priv fn stripe(key: str, method: str, path: str, body: Option<Vec<u8>>, once: st
     curl(method, "https://api.stripe.com/v1/checkout/sessions$path", headers, body, seconds)
 }
 
-/// What Stripe's answer about a checkout means for the order.
+priv fn subscription_in(v: std.json.Value) -> str { word(v.get("subscription") ?? std.json.Value.Null, "status") }
+
+/// Whether a subscription is over for good. Stripe never makes one of these two active again.
+pub fn over_in(v: std.json.Value) -> bool {
+    let sub = subscription_in(v)
+    sub == "canceled" || sub == "incomplete_expired"
+}
+
+/// What Stripe's answer about a checkout means for the order. An unpaid subscription opens nothing
+/// until it is paid. One that is `past_due` still counts, because Stripe may be trying the card again.
 pub fn state_in(v: std.json.Value) -> str {
-    let sub = word(v.get("subscription") ?? std.json.Value.Null, "status")
-    if sub == "canceled" || sub == "unpaid" || sub == "incomplete_expired" { return "ended" }
+    if over_in(v) || subscription_in(v) == "unpaid" { return "ended" }
     if yes(charge_in(v), "refunded") { return "refunded" }
     let paid = word(v, "payment_status")
     if paid == "paid" || paid == "no_payment_required" { return "paid" }
@@ -144,8 +155,8 @@ const DAY: u64 = 86_400_000
 /// How long Stripe's last answer about an order is good for. None when it is final.
 priv fn pace(o: Order, age: u64) -> Option<u64> {
     if o.state == "open" || o.state == "waiting" { return .Some(if age < DAY { SOON } else { HOUR }) }
-    // The bank can send a refund back, so a refunded order isn't final either.
-    if !still_bought(o) && o.state != "refunded" { return .None }
+    // The bank can send a refund back, and an unpaid subscription can still be paid. Neither is final.
+    if !still_bought(o) && o.state != "refunded" && (o.state != "ended" || o.over) { return .None }
     .Some(if o.every != "once" || age < 30 * DAY { HOUR } else { DAY })
 }
 
@@ -165,6 +176,14 @@ priv fn due(rows: Vec<Row>, now: u64) -> Vec<Row> {
     out
 }
 
+/// The orders to ask about when someone wants in, still ASKED at most for both kinds together: first
+/// those known to be paid.
+priv fn turns(paid: Vec<Row>, others: Vec<Row>, now: u64) -> Vec<Row> {
+    let out = due(paid, now)
+    for r in due(others, now) { if out.len() < ASKED { out.push(r.clone()) } }
+    out
+}
+
 /// Asks Stripe about one order and saves what changed. Without an answer the order stays as it was.
 priv fn settle(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, r: Row, seconds: u64) needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
     let .Some(o) = order_in(r) else { return }
@@ -176,6 +195,7 @@ priv fn settle(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, r: Row,
     if a.status == 200 {
         let v = std.json.decode<std.json.Value>(std.text.from_utf8_lossy(a.body)) catch { _ => return }
         o.state = state_in(v)
+        o.over = over_in(v)
         o.refunded = refunded_in(v)
         o.blind = false
         let email = word(v.get("customer_details") ?? std.json.Value.Null, "email")
@@ -212,10 +232,11 @@ priv fn has_paid(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, user:
     // One that is known and recent needs no question at all.
     let now = now_ms()
     for r in paid { if due([r.clone()], now).len() == 0 { return true } }
-    for r in paid { if confirmed(db, rules, r)? { return true } }
-    // Someone may have paid and closed the page before it led back here.
-    for r in due(others, now) { if confirmed(db, rules, r)? { return true } }
-    false
+    // Someone may have paid and closed the page before it led back here, or paid late for a
+    // subscription that had ended.
+    for r in turns(paid, others, now) { if confirmed(db, rules, r)? { return true } }
+    // A paid order whose turn didn't come still counts.
+    paid.len() > ASKED
 }
 
 /// Everyone's orders when `mine` is empty.
