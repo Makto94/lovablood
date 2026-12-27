@@ -27,7 +27,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | SEO: descriptions, shared-link previews, `sitemap.xml`, `robots.txt`, `llms.txt`, and the screen that reads every page | `tests/routes.mjs`. No search engine has been asked |
 | The website: every link, the Markdown copies, the catalogs for agents, and its WebMCP tools | `tests/site.mjs`, in Chromium, with a stand-in for WebMCP. No browser that has WebMCP has been tried |
 | Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
-| Emails, password codes, Stripe checkout for one payment or a subscription, refunds in full and in part, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
+| Emails, password codes, Stripe checkout for one payment or a subscription, refunds in full and in part, a table that opens only to people who paid, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
 | Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
@@ -63,7 +63,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.
 - Emails go to you or to the signed-in person who caused them, and nobody has checked that a person's address is really theirs. The app sends at most 300 an hour, and 20 to one address.
 - Payments use Stripe's own page. There is no webhook: Lovablood asks Stripe when the buyer comes back, and when you or the buyer look at the orders. So a refund or a cancelled subscription shows late: an order is asked about at most once an hour, or once a day when a single payment is older than 30 days, and one look asks about five orders at most. A full refund makes a single payment `refunded`. A refund of a part shows only to you, and the purchase stays `paid`. Refunding a subscription's payment doesn't show: the order stays `paid` until the subscription ends. A restricted Stripe key needs to read PaymentIntents and Charges for this.
-- A paid subscription doesn't lock data. The rules of the tables decide who reads what.
+- A table can be only for people who paid. Whether they still have it is asked at the same pace, an hour or a day, and only when they use the table. While Stripe doesn't answer, or its key is missing or wrong, whoever was known to have paid stays in. The payment has to be made while signed in: one made without an account opens nothing. Test payments open nothing in a published app. Files aren't locked: whoever has the address can open them.
 - Connecting a domain uses Cloud Run's domain mapping, which Google calls a preview, offers in ten regions, and doesn't advise for busy sites.
 - The Security screen runs fixed checks. It can't prove that an app is safe.
 - Whoever has the address of an uploaded file can open it. The address can't be guessed.

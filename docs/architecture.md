@@ -43,7 +43,7 @@ An ordinary git repository. `app/` is the app, `vein/` its own copy of the view 
 
 `app.data()` declares tables with a rule each, accounts, uploads and outside services (`vein/data.blood`). `starter/heart` enforces it. The same code answers for the preview, for an exported app and for a published one; only the place underneath differs, behind the four functions of `Bucket`.
 
-Emails and prices are part of the same declaration, so a browser can choose neither an email's words nor a price. `mail.blood` sends through Resend and `pay.blood` opens Stripe's checkout, each with the owner's key from the app's secret. An order becomes paid only when Stripe's answer says so. `cli/security.blood` reads the declaration and the code for known mistakes, and `cli/setup.blood` keeps the two accounts and connects domains.
+Emails and prices are part of the same declaration, so a browser can choose neither an email's words nor a price. `mail.blood` sends through Resend and `pay.blood` opens Stripe's checkout, each with the owner's key from the app's secret. An order becomes paid only when Stripe's answer says so. A table with `paid` opens only to someone with such an order; the answer is kept, so reading rows rarely waits for Stripe. `cli/security.blood` reads the declaration and the code for known mistakes, and `cli/setup.blood` keeps the two accounts and connects domains.
 
 Every change is one new numbered object, `log/00000000000000000042`, which can be created once and never replaced. A folder does that with a hard link, Google Cloud Storage with `ifGenerationMatch=0`. So two servers can't both write change 42: the loser reads what the winner wrote and decides again. The server holds all rows in memory and reads only what is new; a snapshot every 50 changes keeps the start quick.
 
@@ -69,7 +69,7 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 
 **Objects instead of a database server.** A managed PostgreSQL costs money every month while nobody visits, and SQLite on Cloud Run loses its file with the container. An append-only log in a bucket costs next to nothing when idle, works the same in a folder, and needs only "create if absent", which other clouds offer too. The price is the size limit in [support.md](support.md#known-limits).
 
-**The app declares, the server enforces.** A model writes no access checks, because a forgotten check looks like working code. It chooses one of six rules by name.
+**The app declares, the server enforces.** A model writes no access checks, because a forgotten check looks like working code. It chooses one of six rules by name, and can add the prices that open the table.
 
 ## What isn't Blood
 

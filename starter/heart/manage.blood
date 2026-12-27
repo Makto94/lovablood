@@ -14,8 +14,9 @@ pub struct ManageAsk {
     pub skip: u64 = 0
 }
 
+/// `paid` has the labels of the prices that open the table.
 @derive(std.Json)
-pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64 }
+pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64, pub paid: Vec<str> = [] }
 
 @derive(std.Json)
 pub struct Overview { pub accounts: str, pub tables: Vec<TableInfo>, pub users: u64, pub files: u64, pub bytes: u64, pub max_bytes: u64, pub visits: bool, pub hidden: bool }
@@ -43,7 +44,11 @@ priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: Man
     match q.op {
         "overview" => look(db, { s =>
             let tables: Vec<TableInfo> = []
-            for t in rules.data.tables { tables.push(TableInfo { name: t.name.clone(), rule: "${t.rule}".replace("vein.", "").replace("Rule.", ""), rows: s.count(t.name) }) }
+            for t in rules.data.tables {
+                let paid: Vec<str> = []
+                for p in rules.data.prices { if t.paid.contains(p.name) { paid.push(p.label.clone()) } }
+                tables.push(TableInfo { name: t.name.clone(), rule: "${t.rule}".replace("vein.", "").replace("Rule.", ""), rows: s.count(t.name), paid })
+            }
             answer_json(std.json.encode(Overview { accounts: "${rules.data.accounts}".replace("vein.", "").replace("Accounts.", ""), tables, users: s.count("_users"), files: s.count("_files"), bytes: s.bytes, max_bytes: MAX_BYTES, visits: rules.data.visits, hidden: rules.data.hidden }))
         })?
         "rows" => look(db, { s =>

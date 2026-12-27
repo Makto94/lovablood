@@ -166,12 +166,25 @@ priv fn route(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask, 
 
 priv fn row_ask(a: Ask) -> Option<vein.RowAsk> { (try std.json.decode<vein.RowAsk>(a.text)).ok() }
 
-priv fn list_rows(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who: vein.User, a: Ask) -> Reply needs { Bucket, std.sys.Clock } fails { Down } {
+/// Why a table that has to be paid for stays closed to `who`, or `.None` when it is open.
+priv fn unpaid(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who: vein.User, table: str) -> Option<Reply> needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
+    let at = rules.data.tables.find_index({ t => t.name == table }) ?? return .None
+    let prices = rules.data.tables[at].paid.clone()
+    if prices.len() == 0 || who.admin { return .None }
+    if who.id.len() == 0 { return .Some(refuse(401, "Sign in first.")) }
+    if has_paid(db, rules, who.id, prices)? { return .None }
+    let labels: Vec<str> = []
+    for p in rules.data.prices { if prices.contains(p.name) { labels.push(p.label.clone()) } }
+    .Some(refuse(402, "This is only for people who paid for ${std.text.join(labels, " or ")}."))
+}
+
+priv fn list_rows(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who: vein.User, a: Ask) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
     let .Some(q) = row_ask(a) else { return refuse(400, "That request isn't valid.") }
     let .Some(rule) = rule_of(rules.data, q.table) else { return refuse(404, "The app has no table ${q.table}.") }
     // A rule that nothing satisfies answers so, instead of an empty list that looks like no data.
     if rule is .Private | .Team && who.id.len() == 0 { return refuse(401, "Sign in first.") }
     if rule is .Inbox && !who.admin { return refuse(if who.id.len() == 0 { 401 } else { 403 }, "Only an admin can see this.") }
+    if unpaid(db, rules, who, q.table)? is .Some(why) { return why.clone() }
     let all = look(db, { s => s.rows(q.table) })?
     let some: Vec<Row> = []
     for r in all { if may_read(rule, who, r) && (q.field.len() == 0 || holds(r, q.field, q.value)) { some.push(r.clone()) } }
@@ -183,6 +196,8 @@ priv fn change_row(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who
     let .Some(rule) = rule_of(rules.data, q.table) else { return refuse(404, "The app has no table ${q.table}.") }
     let no = refuse(if who.id.len() == 0 { 401 } else { 403 }, if who.id.len() == 0 { "Sign in first." } else { "You can't change this." })
     if a.op == "insert" && !may_insert(rule, who) { return no }
+    // Before anything about a row is said: whether one exists is part of what is paid for.
+    if unpaid(db, rules, who, q.table)? is .Some(why) { return why.clone() }
     let body = if a.op == "delete" { "{}" } else {
         let .Some(kept) = fields(q.row) else { return refuse(400, "A row must be a JSON object of at most 64 KB.") }
         kept

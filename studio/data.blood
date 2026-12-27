@@ -3,7 +3,7 @@
 namespace studio
 
 @derive(std.Json)
-pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64 }
+pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64, pub paid: Vec<str> = [] }
 
 @derive(std.Json)
 pub struct Overview { pub accounts: str = "Off", pub tables: Vec<TableInfo> = [], pub users: u64 = 0, pub files: u64 = 0, pub bytes: u64 = 0, pub max_bytes: u64 = 0, pub visits: bool = false, pub hidden: bool = false }
@@ -322,7 +322,8 @@ priv fn delete_button(m: Model, id: str, what: str, move msg: DataMsg, mut v: ve
     else { v.press("delete", "bare", "Delete $what", .Data(.Sure(id.clone()))) { mut v => icon("close", mut v) } }
 }
 
-priv fn rule_words(rule: str) -> str {
+priv fn rule_words(rule: str, paid: Vec<str>) -> str {
+    if paid.len() > 0 { return "Only for people who paid for ${std.text.join(paid, " or ")}, and admins. For them: ${rule_words(rule, [])}" }
     match rule {
         "Private" => "Each person sees only their own rows."
         "Team" => "Everyone who is signed in sees and changes every row."
@@ -346,7 +347,7 @@ pub fn database(m: Model, mut v: vein.View<Msg>) {
         for t in d.overview.tables { v.toggle("table-${t.name}", "", "${t.name}  ${t.rows}", t.name == d.table, .Data(.Table(t.name.clone()))) }
     }
     let total: u64 = 0
-    for t in d.overview.tables { if t.name == d.table { total = t.rows; v.text("p", "rule", "hint", rule_words(t.rule)) } }
+    for t in d.overview.tables { if t.name == d.table { total = t.rows; v.text("p", "rule", "hint", rule_words(t.rule, t.paid)) } }
     if d.form is .Some(r) { row_form(r, mut v) }
     else if d.rows.len() > 0 { v.button("add-row", "pill i i-plus", "Add a row", .Data(.Edit(""))) }
     if d.rows.len() == 0 { v.text("p", "empty", "hint", if total == 0 { "No rows yet. They appear here when someone uses the app." } else { "Loading..." }); return }
