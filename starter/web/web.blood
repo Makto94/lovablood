@@ -20,7 +20,8 @@ pub fn Session.redraw(mut s: Session) {
     s.view = move v
 }
 
-/// Handles one event: 0 is a click, 1 is new text in a field, 2 is the answer to a command.
+/// Handles one event: 0 is a click, 1 is new text in a field, 2 is the answer to a command,
+/// 3 is the address of the page that opened.
 pub fn Session.event(mut s: Session, kind: u32, ix: u64, status: u64, text: str) -> bool {
     let msg: Option<app.Msg> = match kind {
         0 => s.view.clicks.get_cloned(ix)
@@ -30,6 +31,7 @@ pub fn Session.event(mut s: Session, kind: u32, ix: u64, status: u64, text: str)
             std.mem.replace(mut v.found, .None)
         }
         2 => s.cmds.answer(ix, status, text)
+        3 => { s.cmds.visit(text); s.cmds.moved.get_cloned(0) }
         _ => .None
     }
     let .Some(msg) = move msg else { return false }

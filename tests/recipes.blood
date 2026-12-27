@@ -1,0 +1,44 @@
+/// The app that tests/routes.mjs builds: three kinds of page.
+namespace app
+
+pub const TITLE: str = "Cookbook"
+
+pub fn data() -> vein.Data { vein.Data {} }
+
+const RECIPES: Vec<str> = ["Lentil soup", "Flatbread"]
+
+@derive(Eq)
+pub enum Msg { Moved, Surprise }
+
+pub struct Model { pub page: str = "/", pub lost: bool = false }
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
+    cmds.pages([("/", "Home"), ("/recipes", "Recipes"), ("/recipes/*", "Recipe")], .Moved)
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Moved => { m.page = cmds.reply.body.clone(); m.lost = cmds.reply.status == 404 }
+        .Surprise => cmds.go("/recipes/1")
+    }
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("nav", "nav", "") { mut v =>
+        v.link("home", "", "/", "Home")
+        v.link("all", "", "/recipes", "All recipes")
+    }
+    v.el("main", "page", "page") { mut v =>
+        if m.lost { v.text("h1", "title", "", "There is no such page"); return }
+        if m.page == "/" {
+            v.text("h1", "title", "", "What's for dinner?")
+            v.button("surprise", "primary", "Surprise me", .Surprise)
+        } else if m.page == "/recipes" {
+            v.text("h1", "title", "", "Every recipe")
+            for i in 0..RECIPES.len() { v.link("recipe-$i", "", "/recipes/$i", RECIPES[i]) }
+        } else {
+            let ix = if m.page.starts_with("/recipes/") { std.num.parse_u64(m.page["/recipes/".len()..m.page.len()]) ?? 99 } else { 99 }
+            v.text("h1", "title", "", if ix < RECIPES.len() { RECIPES[ix].clone() } else { "That recipe is gone" })
+        }
+    }
+}

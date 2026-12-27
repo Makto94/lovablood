@@ -15,6 +15,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | The Files screen, speech, Share, and opening someone's project file | `tests/share.mjs`. Speech uses the browser's own recognition, played by a stand-in there; Firefox has none, so the button is hidden |
 | Database, Users, Storage and Secrets screens | `tests/panels.mjs` on a preview; the server behind them in `tests/data.mjs`, with stand-ins for `gcloud` and the bucket |
 | Connectors and Automations | `tests/pages.mjs`, with stand-ins for the model and for MCP servers in both forms of the protocol. The list of tools was also read from three real servers: DeepWiki, Microsoft Learn and Cloudflare docs |
+| Apps with several pages: the page menu, links, Back, reload, and each address drawn by the exported server | `tests/routes.mjs` |
 | Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |

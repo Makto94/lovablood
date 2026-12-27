@@ -83,11 +83,39 @@ async function server(path, init) {
   // Only this app's own addresses begin like this. The session goes nowhere else.
   const mine = path.startsWith('_')
   if (mine && window.name.startsWith('vein:')) headers['x-session'] = window.name.slice(5)
-  const r = await fetch(new URL(path, location.href), { ...init, headers })
+  const r = await fetch(new URL(path, base), { ...init, headers })
   const session = r.headers.get('x-session')
   if (mine && session !== null) window.name = 'vein:' + session
   return r
 }
+
+// Pages. The app says which it has, and this keeps the address, the title and the Back button in step.
+// A preview has no address of its own, so there the page is only remembered.
+let routes = null
+const real = self.origin !== 'null'
+let here = real ? location.pathname : '/'
+const title = document.documentElement.dataset.title ?? document.title
+function arrive(path, first = false) {
+  here = path.split(/[?#]/)[0]
+  send(3, 0, 0, here)
+  const fits = p => p.path === here || (p.path.endsWith('/*') && here.startsWith(p.path.slice(0, -1)))
+  const name = (routes.find(p => p.path === here) ?? routes.find(fits))?.name
+  document.title = name && here !== '/' ? `${name} · ${title}` : title
+  if (!first) scrollTo(0, 0)
+  if (parent !== window) parent.postMessage(JSON.stringify({ vein: 'pages', pages: routes, at: here, first }), '*')
+}
+function go(path) {
+  if (!routes || !/^\/(?!\/)/.test(path)) return
+  if (real && path !== location.pathname + location.search) history.pushState(null, '', path)
+  arrive(path)
+}
+addEventListener('popstate', () => { if (routes) arrive(location.pathname, true) })
+root.addEventListener('click', e => {
+  if (!routes || picking || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+  const to = e.target.closest('a[href]')?.getAttribute('href')
+  if (to === '#') e.preventDefault()
+  if (to && /^\/(?![\/_])/.test(to)) { e.preventDefault(); go(to) }
+})
 
 const byKey = key => root.querySelector(`[data-key="${CSS.escape(key)}"]`)
 
@@ -98,7 +126,7 @@ async function run(c) {
     try {
       const init = { method: c.a, headers: { 'x-lovablood': '1' } }
       if (c.a !== 'GET') init.body = c.c
-      const r = await fetch(new URL(c.b, location.href), init)
+      const r = await fetch(new URL(c.b, base), init)
       answer(r.status, await r.text())
     } catch { answer(0, '') }
   } else if (c.op === 'data') {
@@ -114,6 +142,8 @@ async function run(c) {
     queueMicrotask(() => answer(200, value ?? ''))
   } else if (c.op === 'post') root.querySelector(`iframe[data-key="${CSS.escape(c.a)}"]`)?.contentWindow?.postMessage(c.b, '*')
   else if (c.op === 'open') location.assign(new URL(c.a, location.href))
+  else if (c.op === 'pages') { routes = JSON.parse(c.a); arrive(here, true) }
+  else if (c.op === 'go') go(c.a)
   else if (c.op === 'copy') navigator.clipboard?.writeText(c.a).catch(() => {})
   else if (c.op === 'scroll') { const n = byKey(c.a); if (n) n.scrollTop = n.scrollHeight }
 }
@@ -220,6 +250,7 @@ function mark(node) {
 addEventListener('message', e => {
   if (e.source === parent && parent !== window) {
     if (e.data === 'pick:on') picking = true
+    if (typeof e.data === 'string' && e.data.startsWith('go:')) go(e.data.slice(3))
     if (e.data === 'pick:off') { picking = false; mark(null) }
     return
   }

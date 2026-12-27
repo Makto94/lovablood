@@ -47,6 +47,8 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 
 **An element's key is its address.** Each element has a `key`, and the keys from the outside in tell the model exactly what someone pointed at. Text can be edited without a model when its literal appears once in the code.
 
+**Pages are data too.** An app names its pages once in `start`, and gets a message when one opens. The server sends the same message before it draws, so every address arrives as a finished page, and Lovablood's page menu reads the same list. In a preview the frame has no address, so the page is only remembered there.
+
 **A process per request.** A trap in a Blood HTTP handler ends the server, so risky work happens elsewhere.
 
 **Claude Code gets our tools only.** `claude -p` runs with its built-in tools, settings, memory and connectors off, in an empty folder, and with API keys removed from its environment so that your own plan is used.
