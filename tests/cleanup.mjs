@@ -6,7 +6,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { cleanUp, freePort } from './suite.mjs'
+import { cleanUp, freePort, isOwnFolder } from './suite.mjs'
 
 const here = new URL('.', import.meta.url).pathname
 const lives = pid => { const r = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' }).stdout.trim(); return r !== '' && r[0] !== 'Z' }
@@ -45,6 +45,8 @@ const failed = run(`try { throw new Error('the reason it failed') } finally { aw
 assert.equal(failed.status, 1)
 assert.match(failed.stderr, /The cleanup failed:[^]*throw new Error\('the reason it failed'\)[^]*Error: the reason it failed/)
 assert.equal(run(`await cleanUp(process.env.BOX, [], ${broken})`, { BOX: box }).status, 1, 'a failed cleanup passed')
+for (const wrong of ['', undefined, '/', tmpdir(), join(tmpdir(), 'lovablood-')]) assert.ok(!isOwnFolder(wrong), wrong + ' was taken for a suite\'s folder')
+assert.ok(isOwnFolder(box))
 console.log('ok  a suite that fails prints its own error, and a failed cleanup is a failure too')
 
 mkdirSync(box, { recursive: true })

@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process'
 import { realpathSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
+import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 /// The pinned compiler, or the one `BLOOD` names, as in scripts/check.sh. Lovablood itself wants its folder.
@@ -47,8 +48,13 @@ function add(ours, home) {
 
 const signal = (pid, name) => { try { process.kill(pid, name) } catch (e) { if (e.code !== 'ESRCH') throw e } }
 
+/// Whether `home` can only be one suite's folder. Every process has an empty text in its arguments, so
+/// a missing or a wide one would end them all.
+export const isOwnFolder = home => typeof home === 'string' && home.startsWith(join(tmpdir(), 'lovablood-')) && home.length > join(tmpdir(), 'lovablood-').length + 5
+
 /// Ends what the suite started, given as child processes or pids, with all their workers. Returns once they are gone.
 export async function endAll(home, started) {
+  if (!isOwnFolder(home)) throw new Error('not a suite\'s own folder: ' + home)
   const ours = new Set(started.map(p => p?.pid ?? p).filter(Boolean))
   // Held still first, so that nothing new begins while the list is made.
   let found, left
