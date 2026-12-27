@@ -20,6 +20,8 @@ start() {
     -e ANTHROPIC_API_KEY -e OPENAI_API_KEY -e GEMINI_API_KEY -e OPENROUTER_API_KEY \
     -e LOVABLOOD_LOCAL_URL=http://host.docker.internal:11434/v1 --add-host host.docker.internal:host-gateway \
     lovablood >/dev/null
+  for _ in $(seq 60); do curl -fs -o /dev/null http://localhost:4600/ && return; sleep 0.5; done
+  echo "Lovablood did not start. See: docker logs lovablood" >&2; exit 1
 }
 running() { [ -n "$(docker ps -q -f name='^lovablood$')" ]; }
 
