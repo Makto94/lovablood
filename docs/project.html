@@ -24,7 +24,7 @@ Model: Claude Code, over MCP
 Blood: 0.0.25
 </code></pre>
 <h2 id="lovabloods-own-folder">Lovablood&#39;s own folder</h2>
-<p><code>.lovablood/</code> is ignored by git and never exported. It holds the conversation (<code>events.jsonl</code>), the last build (<code>out/</code>), the preview&#39;s data (<code>data/</code>), attachments (<code>files/</code>), a change that doesn&#39;t pass yet (<code>draft.json</code>) and the compiler&#39;s cache (<code>db/</code>). These are not a stable format. Secrets are not in it: they are in <code>~/.config/lovablood/apps</code>.</p>
+<p><code>.lovablood/</code> is ignored by git and never exported. It holds the conversation (<code>events.jsonl</code>), the last build (<code>out/</code>), the preview&#39;s data (<code>data/</code>), attachments (<code>files/</code>), which GitHub repository it was sent to (<code>github.json</code>), a change that doesn&#39;t pass yet (<code>draft.json</code>) and the compiler&#39;s cache (<code>db/</code>). These are not a stable format. Secrets are not in it: they are in <code>~/.config/lovablood/apps</code>.</p>
 <h2 id="build-it-without-lovablood">Build it without Lovablood</h2>
 <pre tabindex="0"><code>./build.sh
 cd dist &amp;&amp; ./server 8080

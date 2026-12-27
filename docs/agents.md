@@ -116,7 +116,7 @@ These steps cost money, reach other people or can't be undone, so an agent can o
 
 The request appears as a question in that app in the studio, at <http://localhost:4600>. "Don't allow it" is already picked. One yes starts that one step once, exactly as it was asked, and an unanswered request expires after a day.
 
-An agent never sees or sets the value of a secret or a provider's key. You type those in the studio, where you also add connectors, connect Resend for emails, Stripe for payments and a domain, and see the Security checks. An app's emails and prices are part of its code, so an agent can write them.
+An agent never sees or sets the value of a secret or a provider's key. You type those in the studio, where you also send a project to GitHub, for which agents have no tool, add connectors, connect Resend for emails, Stripe for payments and a domain, and see the Security checks. An app's emails and prices are part of its code, so an agent can write them.
 
 This holds for an agent that has only these tools. An agent that can also run commands on your computer can do whatever you can, with or without Lovablood.
 

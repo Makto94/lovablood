@@ -36,7 +36,7 @@ The **More** button above the preview opens a list of screens:
 | Publishing | Puts the app online, or takes it offline |
 | AI, Usage | Chooses the model, and sees the tokens it used |
 
-The start page has New, Projects, Connectors, Automations and Models.
+The start page has New, Projects, Connectors, Automations and Models. **Change Lovablood itself** opens a copy of Lovablood's own source as a project. There, **Change** shows what is different, **Download the patch** saves it, and **Try it in a second copy** starts that version beside this one. An outside agent can't work in that project.
 
 ## What only the person can do
 
@@ -49,6 +49,8 @@ The start page has New, Projects, Connectors, Automations and Models.
 **Take payments.** They copy keys from <https://dashboard.stripe.com/apikeys> into Payments. The test key works in the preview, and the live key takes real money in the published app. Refunds are made at Stripe.
 
 **Publish.** They need a Google Cloud project with billing, and `lob gcloud` once. Google may charge for building and traffic. The first time takes several minutes.
+
+**Send it to GitHub.** They press the app's name at the top, then "Send to GitHub". It needs GitHub's program `gh`, signed in with `gh auth login`, and doesn't work in Docker yet. It makes a private repository and sends every version. The same place sends newer versions later. You have no tool for this.
 
 **Connect a domain.** The app has to be published first. They verify the domain once in Google Search Console with the same Google account, type it under Domains, and add the records it shows where they bought the domain. The certificate usually takes about 15 minutes, and up to a day. It works in these regions: asia-east1, asia-northeast1, asia-southeast1, europe-north1, europe-west1, europe-west4, us-central1, us-east1, us-east4 and us-west1.
 

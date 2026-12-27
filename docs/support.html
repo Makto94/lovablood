@@ -28,8 +28,11 @@
 <tr><td>Lovablood in Docker, without extra privileges</td><td>By hand on Linux: started, and built the Duel example</td></tr>
 <tr><td>Emails, password codes, codes that confirm a new person&#39;s address, Stripe checkout for one payment or a subscription, refunds in full and in part, a table that opens only to people who paid, connecting a domain, and the Security screen</td><td><code>tests/shop.mjs</code>, in Chromium, with stand-ins for Resend, Stripe, <code>gcloud</code> and the bucket</td></tr>
 <tr><td>An exported project builds and runs without Lovablood</td><td><code>tests/harness.mjs</code></td></tr>
+<tr><td>Sending a project to a private GitHub repository, newer versions later, and refusing when the repository has commits of its own, isn&#39;t private any more or belongs to another account</td><td><code>tests/github.mjs</code>, in Chromium, with a stand-in for <code>gh</code> and a git server on this computer that asks for a sign-in</td></tr>
 <tr><td>Publish, a refusal, and taking offline</td><td><code>tests/publish.mjs</code>, with a stand-in for <code>gcloud</code></td></tr>
 <tr><td>Duplicating a project, and deleting one: what a copy has, what goes, what stays, and when it is refused</td><td><code>tests/remove.mjs</code>, in Chromium. The published app is only its record there</td></tr>
+<tr><td>Changing Lovablood itself: a change that passes, its patch applied to a clean checkout with new and deleted files, a change that fails, paths that may not be written, and a second copy without keys or network that ends with Lovablood</td><td><code>tests/lab.mjs</code>, in Chromium, with a scripted model. No real model has changed Lovablood this way yet</td></tr>
+<tr><td>The same in a container, as an ordinary user, where the second copy also built the Duel example, and <code>scripts/docker.sh</code> when port 4601 is taken</td><td>By hand on Linux, in a container with this computer&#39;s own tools. The image from the <code>Dockerfile</code> has not been built since</td></tr>
 <tr><td>Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart</td><td><code>tests/data.mjs</code>, in Chromium. The published app runs on this computer, against a stand-in for the bucket</td></tr>
 <tr><td>The published container</td><td>Built from its <code>Dockerfile</code> and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once</td></tr>
 <tr><td>Who may see and change what, and two servers on one set of data</td><td><code>starter/heart/heart_tests.blood</code></td></tr>
@@ -42,6 +45,7 @@
 <ul>
 <li><strong>One real build inside the studio so far.</strong> On 2026-12-27 Claude Code (opus) built a working app, a wheel that picks who buys coffee, from one request on an Intel Mac through Docker. It used 411,035 tokens in and 34,602 out. How good apps are in general is not known yet.</li>
 <li><strong>Publishing has not reached the real Google Cloud yet</strong>, and neither have the bucket, the secrets and the service account that an app with data gets.</li>
+<li><strong>Sending to the real GitHub.</strong> The commands follow <code>gh</code>&#39;s own help, but no project has been sent there yet.</li>
 <li><strong>Resend, Stripe and a real domain.</strong> The requests follow their documentation, but none of the three has answered one yet.</li>
 <li><strong>Intel Macs.</strong> Blood has no compiler for them. <code>scripts/docker.sh</code> runs Lovablood in Linux instead. On 2026-12-27 it started and built one app inside Docker Desktop on an Intel Mac; the other tests of the image ran on Linux x86-64. Apple silicon hasn&#39;t been tried.</li>
 <li><strong>Signing in to a real connector.</strong> It follows the MCP authorization specification of 2026-07-28, but no real server has been signed in to yet, and it has not been tried in Docker.</li>
@@ -60,7 +64,12 @@
 <li>A connector&#39;s sign-in works only where Lovablood can register itself (dynamic client registration). Servers that want an app they know already, or a client ID metadata document, need a token instead. When a tool needs more rights than the sign-in gave, it fails: remove the connector and add it again.</li>
 <li>Stopping a request in the moment that a connector&#39;s token is renewed can end its sign-in. The Connectors screen then offers to sign in again.</li>
 <li>Connector tools that need their input copied into headers are left out.</li>
-<li>Outside agents reach Lovablood on the same computer only. They can send pictures for an app, but no PDFs or text files to read, and they can&#39;t open a project file or a git address, copy or delete an app, or manage connectors, keys and secrets.</li>
+<li>Outside agents reach Lovablood on the same computer only. They can send pictures for an app, but no PDFs or text files to read, and they can&#39;t open a project file or a git address, copy or delete an app, send one to GitHub, or manage connectors, keys and secrets.</li>
+<li>Changing Lovablood itself needs Linux or Docker. On a Mac without Docker it isn&#39;t offered, because <code>sandbox-exec</code> can&#39;t give a second copy a network of its own.</li>
+<li>For a change to Lovablood only the types, the Blood tests and the build are checked. The suites in <code>tests/*.mjs</code>, <code>tests/lob.sh</code>, the website and the reference are not, because the sandbox has no Node, browser or network. New packages can&#39;t be added. A new file isn&#39;t executable.</li>
+<li>The copy stays at the source it began with. After an update of Lovablood, download the patch, delete the project and open the source again. The copy uses about 500 MB, and its first build takes a minute or two.</li>
+<li>A second copy has no internet, so no AI answers in it, only the Duel example and what needs no network. If Lovablood runs as root, the second copy can&#39;t build apps, and says so. In Docker it needs port 4601.</li>
+<li>Outside agents can&#39;t work on Lovablood&#39;s own source.</li>
 <li>Automations run only while Lovablood is open. A time belongs to the time zone of the browser that chose it, and stays there when you travel. A time that the clock skips when daylight saving starts, such as 2:30, runs an hour later that day. One that comes twice when it ends runs the first time. Automations from before there were times keep counting from when you made them.</li>
 <li>An app&#39;s data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.</li>
 <li>What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.</li>
@@ -75,7 +84,8 @@
 <li>Pages below an address such as <code>/recipes/*</code> are not in the sitemap. Search engines find them through links.</li>
 <li>Taking an app offline leaves its bucket, secrets and service account in your Google Cloud, where storage costs a little.</li>
 <li>Each project uses about 200 MB for the compiler&#39;s cache, a copy too. Deleting the project frees it.</li>
-<li>Deleting a project can&#39;t be undone, and leaves in your Google Cloud what publishing made there. Lovablood keeps no record of it afterwards.</li>
+<li>Sending to GitHub needs its program <code>gh</code>, signed in to github.com, and makes the repository in your own account. In Docker it doesn&#39;t work yet: <code>gh</code> isn&#39;t in the image, and the window says so. All versions go, with what you removed later. The window names files that were added by hand, and finds keys of the companies that the Security checks know, not every key. Nothing comes back from GitHub: when the repository has commits of its own, Lovablood stops, and you bring the two together with git.</li>
+<li>Deleting a project can&#39;t be undone, and leaves in your Google Cloud what publishing made there, and on GitHub what you sent. Lovablood keeps no record of it afterwards.</li>
 </ul>
 <h2 id="what-blood-gives-us">What Blood gives us</h2>
 <div class="table"><table>

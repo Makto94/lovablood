@@ -178,7 +178,7 @@ These steps cost money, reach other people or can't be undone, so an agent can o
 
 The request appears as a question in that app in the studio, at <http://localhost:4600>. "Don't allow it" is already picked. One yes starts that one step once, exactly as it was asked, and an unanswered request expires after a day.
 
-An agent never sees or sets the value of a secret or a provider's key. You type those in the studio, where you also add connectors, connect Resend for emails, Stripe for payments and a domain, and see the Security checks. An app's emails and prices are part of its code, so an agent can write them.
+An agent never sees or sets the value of a secret or a provider's key. You type those in the studio, where you also send a project to GitHub, for which agents have no tool, add connectors, connect Resend for emails, Stripe for payments and a domain, and see the Security checks. An app's emails and prices are part of its code, so an agent can write them.
 
 This holds for an agent that has only these tools. An agent that can also run commands on your computer can do whatever you can, with or without Lovablood.
 
@@ -824,7 +824,7 @@ The **More** button above the preview opens a list of screens:
 | Publishing | Puts the app online, or takes it offline |
 | AI, Usage | Chooses the model, and sees the tokens it used |
 
-The start page has New, Projects, Connectors, Automations and Models.
+The start page has New, Projects, Connectors, Automations and Models. **Change Lovablood itself** opens a copy of Lovablood's own source as a project. There, **Change** shows what is different, **Download the patch** saves it, and **Try it in a second copy** starts that version beside this one. An outside agent can't work in that project.
 
 ## What only the person can do
 
@@ -837,6 +837,8 @@ The start page has New, Projects, Connectors, Automations and Models.
 **Take payments.** They copy keys from <https://dashboard.stripe.com/apikeys> into Payments. The test key works in the preview, and the live key takes real money in the published app. Refunds are made at Stripe.
 
 **Publish.** They need a Google Cloud project with billing, and `lob gcloud` once. Google may charge for building and traffic. The first time takes several minutes.
+
+**Send it to GitHub.** They press the app's name at the top, then "Send to GitHub". It needs GitHub's program `gh`, signed in with `gh auth login`, and doesn't work in Docker yet. It makes a private repository and sends every version. The same place sends newer versions later. You have no tool for this.
 
 **Connect a domain.** The app has to be published first. They verify the domain once in Google Search Console with the same Google account, type it under Domains, and add the records it shows where they bought the domain. The certificate usually takes about 15 minutes, and up to a day. It works in these regions: asia-east1, asia-northeast1, asia-southeast1, europe-north1, europe-west1, europe-west4, us-central1, us-east1, us-east4 and us-west1.
 
@@ -898,7 +900,7 @@ Each version is one commit that passed the type and ownership check, the tests a
 
 ## Lovablood's own folder
 
-`.lovablood/` is ignored by git and never exported. It holds the conversation (`events.jsonl`), the last build (`out/`), the preview's data (`data/`), attachments (`files/`), a change that doesn't pass yet (`draft.json`) and the compiler's cache (`db/`). These are not a stable format. Secrets are not in it: they are in `~/.config/lovablood/apps`.
+`.lovablood/` is ignored by git and never exported. It holds the conversation (`events.jsonl`), the last build (`out/`), the preview's data (`data/`), attachments (`files/`), which GitHub repository it was sent to (`github.json`), a change that doesn't pass yet (`draft.json`) and the compiler's cache (`db/`). These are not a stable format. Secrets are not in it: they are in `~/.config/lovablood/apps`.
 
 ## Build it without Lovablood
 
@@ -944,8 +946,11 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
 | Emails, password codes, codes that confirm a new person's address, Stripe checkout for one payment or a subscription, refunds in full and in part, a table that opens only to people who paid, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |
+| Sending a project to a private GitHub repository, newer versions later, and refusing when the repository has commits of its own, isn't private any more or belongs to another account | `tests/github.mjs`, in Chromium, with a stand-in for `gh` and a git server on this computer that asks for a sign-in |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
 | Duplicating a project, and deleting one: what a copy has, what goes, what stays, and when it is refused | `tests/remove.mjs`, in Chromium. The published app is only its record there |
+| Changing Lovablood itself: a change that passes, its patch applied to a clean checkout with new and deleted files, a change that fails, paths that may not be written, and a second copy without keys or network that ends with Lovablood | `tests/lab.mjs`, in Chromium, with a scripted model. No real model has changed Lovablood this way yet |
+| The same in a container, as an ordinary user, where the second copy also built the Duel example, and `scripts/docker.sh` when port 4601 is taken | By hand on Linux, in a container with this computer's own tools. The image from the `Dockerfile` has not been built since |
 | Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
 | The published container | Built from its `Dockerfile` and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once |
 | Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
@@ -959,6 +964,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 
 - **One real build inside the studio so far.** On 2026-12-27 Claude Code (opus) built a working app, a wheel that picks who buys coffee, from one request on an Intel Mac through Docker. It used 411,035 tokens in and 34,602 out. How good apps are in general is not known yet.
 - **Publishing has not reached the real Google Cloud yet**, and neither have the bucket, the secrets and the service account that an app with data gets.
+- **Sending to the real GitHub.** The commands follow `gh`'s own help, but no project has been sent there yet.
 - **Resend, Stripe and a real domain.** The requests follow their documentation, but none of the three has answered one yet.
 - **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. On 2026-12-27 it started and built one app inside Docker Desktop on an Intel Mac; the other tests of the image ran on Linux x86-64. Apple silicon hasn't been tried.
 - **Signing in to a real connector.** It follows the MCP authorization specification of 2026-07-28, but no real server has been signed in to yet, and it has not been tried in Docker.
@@ -977,7 +983,12 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - A connector's sign-in works only where Lovablood can register itself (dynamic client registration). Servers that want an app they know already, or a client ID metadata document, need a token instead. When a tool needs more rights than the sign-in gave, it fails: remove the connector and add it again.
 - Stopping a request in the moment that a connector's token is renewed can end its sign-in. The Connectors screen then offers to sign in again.
 - Connector tools that need their input copied into headers are left out.
-- Outside agents reach Lovablood on the same computer only. They can send pictures for an app, but no PDFs or text files to read, and they can't open a project file or a git address, copy or delete an app, or manage connectors, keys and secrets.
+- Outside agents reach Lovablood on the same computer only. They can send pictures for an app, but no PDFs or text files to read, and they can't open a project file or a git address, copy or delete an app, send one to GitHub, or manage connectors, keys and secrets.
+- Changing Lovablood itself needs Linux or Docker. On a Mac without Docker it isn't offered, because `sandbox-exec` can't give a second copy a network of its own.
+- For a change to Lovablood only the types, the Blood tests and the build are checked. The suites in `tests/*.mjs`, `tests/lob.sh`, the website and the reference are not, because the sandbox has no Node, browser or network. New packages can't be added. A new file isn't executable.
+- The copy stays at the source it began with. After an update of Lovablood, download the patch, delete the project and open the source again. The copy uses about 500 MB, and its first build takes a minute or two.
+- A second copy has no internet, so no AI answers in it, only the Duel example and what needs no network. If Lovablood runs as root, the second copy can't build apps, and says so. In Docker it needs port 4601.
+- Outside agents can't work on Lovablood's own source.
 - Automations run only while Lovablood is open. A time belongs to the time zone of the browser that chose it, and stays there when you travel. A time that the clock skips when daylight saving starts, such as 2:30, runs an hour later that day. One that comes twice when it ends runs the first time. Automations from before there were times keep counting from when you made them.
 - An app's data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.
 - What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.
@@ -992,7 +1003,8 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - Pages below an address such as `/recipes/*` are not in the sitemap. Search engines find them through links.
 - Taking an app offline leaves its bucket, secrets and service account in your Google Cloud, where storage costs a little.
 - Each project uses about 200 MB for the compiler's cache, a copy too. Deleting the project frees it.
-- Deleting a project can't be undone, and leaves in your Google Cloud what publishing made there. Lovablood keeps no record of it afterwards.
+- Sending to GitHub needs its program `gh`, signed in to github.com, and makes the repository in your own account. In Docker it doesn't work yet: `gh` isn't in the image, and the window says so. All versions go, with what you removed later. The window names files that were added by hand, and finds keys of the companies that the Security checks know, not every key. Nothing comes back from GitHub: when the repository has commits of its own, Lovablood stops, and you bring the two together with git.
+- Deleting a project can't be undone, and leaves in your Google Cloud what publishing made there, and on GitHub what you sent. Lovablood keeps no record of it afterwards.
 
 ## What Blood gives us
 
@@ -1056,6 +1068,16 @@ An ordinary git repository. `app/` is the app, `vein/` its own copy of the view 
 
 A copy of a project is a `git clone` with a fresh `.lovablood/`, so it can't have the original's address, secrets or data. Deleting (`cli/remove.blood`) first moves the folder out of the way under another name, checks once more that nothing runs in it and that the app is offline, and then takes the automations, the secrets and the folder.
 
+## Lovablood changes itself
+
+"Change Lovablood itself" on the first screen opens a project called Lovablood. It goes through the loop above. What differs between it and an app is in `cli/kinds.blood`: the paths a model may write, its tools, the checks, and what stays closed.
+
+- **The source** is `dist/share/source.tar.gz`, which `scripts/build.sh` packs from the files it builds, next to the packages they need. So the copy is exactly what the running program was made from, also in Docker, and nothing is downloaded. `COMMIT` beside it says which commit that is, when the build knows. An installation without these files says that it has no Lab.
+- **The copy** is a project in your projects folder with a git history of its own and no remote. The model can write to any path in it that git would record, except hidden ones on any level, such as `.git` and `.github`, and never through a link.
+- **The proof** is `blood check`, `blood test` and `scripts/build.sh`, in the sandbox: no network, no home folder, the copy and the packages read-only. The build works on a second copy inside, in `.lovablood/work`. Only code in the sandbox writes there, and only code in a sandbox reads it, because a link left there could lead anywhere.
+- **The patch** is the difference between the first version and the latest one, for `git apply` on a clean checkout. Its first lines say which commit it is for and which checks did not run.
+- **The second copy** (`cli/trial.blood`) runs the build in a sandbox with a projects folder of its own and no network. A few lines of Perl on both sides of the wall carry connections from one port on this computer to it, through a socket that the sandbox can't open by name. It ends when you stop it, delete the project or end Lovablood. In Docker the port is 4601.
+
 ## An app's data
 
 `app.data()` declares tables with a rule each, accounts, uploads and outside services (`vein/data.blood`). `starter/heart` enforces it. The same code answers for the preview, for an exported app and for a published one; only the place underneath differs, behind the four functions of `Bucket`.
@@ -1084,6 +1106,8 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 
 **Publishing uses your own `gcloud`.** Lovablood holds no cloud credentials. Nothing is sent before Publish is pressed, and no model has a tool that leads there: an outside agent can only ask, and the person answers in the studio. Each app gets a service name of its own, so it can't replace another service. The app counts as live only after it has answered at its address.
 
+**GitHub gets the project's own history, through your own `gh`.** Lovablood keeps no token, and no model or outside agent has a tool that leads there. The window says what the versions hold before the press, and exactly the version it showed goes. The repository's visibility is asked before every push. A push is never forced.
+
 **Objects instead of a database server.** A managed PostgreSQL costs money every month while nobody visits, and SQLite on Cloud Run loses its file with the container. An append-only log in a bucket costs next to nothing when idle, works the same in a folder, and needs only "create if absent", which other clouds offer too. The price is the size limit in [support.md](support.md#known-limits).
 
 **The app declares, the server enforces.** A model writes no access checks, because a forgotten check looks like working code. It chooses one of six rules by name, and can add the prices that open the table.
@@ -1096,8 +1120,10 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 | CSS | It is how HTML is styled |
 | `curl` | Blood's TLS is unaudited. The key reaches curl on standard input |
 | `gcloud` | Publishing, with the sign-in you already have |
+| `gh` | Sending a project to GitHub, with the sign-in you already have |
 | `git` | History, diffs, restore, export, and opening a project from its address |
 | `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
+| Perl, a few lines | What Blood can't do yet: a session of its own, a time limit for a whole group of processes, and carrying connections into a sandbox |
 | `tests/*.mjs` | Development only: driving a real browser |
 | `tests/suite.mjs` | What those suites share: the toolchain, free ports, and a cleanup that ends every process they started |
 
@@ -1108,6 +1134,8 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 - App code is compiled and tested without network, home folder or keys, with a limit on time, and on Linux on memory and file size too.
 - The preview runs in a frame without an origin, so it can't read Lovablood's page or API. It can reach the internet, as any web page can.
 - A project from a git address is somebody else's. Git gets one HTTPS connection to an address that was checked to be public and then pinned, an environment without your settings, sign-ins or keys, and limits on time and size. No file is checked out, so no hook, filter, link or submodule counts. Then the same function as for a project file takes the app's source, by name (`cli/clone.blood`, `open_parts` in `cli/files.blood`). `LOVABLOOD_TEST_GIT` lets `tests/git.mjs` use its own server at `http://127.0.0.1`. Nothing else should set it.
+- A project's own git settings and hooks don't take part when it is sent to GitHub. Git runs in an empty repository made for that one push, which only borrows the project's objects. It gets an environment without your settings, one address to connect to, and `gh` as its only source of a sign-in. A project whose private folder is in any version isn't sent (`cli/github.blood`). `LOVABLOOD_TEST_GITHUB` lets `tests/github.mjs` use its own server at `http://127.0.0.1`. Nothing else should set it.
+- A change to Lovablood itself is code that a model wrote. It runs only in the sandbox, also when you try it. Reading the patch before you use it is up to you: the checks can't tell whether a change is a good idea. The page of a second copy is an ordinary web page from another port. It can't use Lovablood's API, which wants a header that other origins can't send.
 - Keys saved in the app are in `~/.config/lovablood/keys`, readable only by you. They are not encrypted. Use environment variables if you prefer.
 - A connector's sign-in comes back to `/connectors/back`, the one address where another site may lead the browser to change something. It needs the `state` of a sign-in that Lovablood began, which works once and for 15 minutes. The code, the tokens and the client's secret reach curl on standard input, and are kept in `connectors.json`, readable only by you. Every address that a server names is checked like a connector's own, and one on the internet can't lead to this computer over plain HTTP (`cli/oauth.blood`).
 - A connector's token goes only to the address it was given for: redirects aren't followed, and the model never sees it. Results reach the model marked as data. Tools that don't say they only read stay off until you allow them, and then work in Build only. An outside text can still try to mislead a model, so allow only connectors you trust.
