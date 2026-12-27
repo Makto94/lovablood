@@ -1,0 +1,21 @@
+name: An idea
+description: Something Lovablood should do, or do better.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: "[What's next](https://github.com/adirbenyossef/lovablood/blob/HEAD/docs/plan.md) lists what is planned already. Issues are public, so leave out anything private."
+  - type: textarea
+    id: want
+    attributes:
+      label: What do you want to do?
+      description: What you were making, and where Lovablood got in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What should Lovablood do?
+      description: What a person would see or press. A sketch helps.
+    validations:
+      required: true

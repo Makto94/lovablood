@@ -1,8 +1,12 @@
 # Contributing
 
+Found something broken, or have an idea? [Open an issue](https://github.com/adirbenyossef/lovablood/issues/new/choose): there is [a form for each](.github/ISSUE_TEMPLATE). A security problem goes [through a private report](SECURITY.md) instead.
+
+To change something yourself:
+
 1. Set up as in the [README](README.md), and run `scripts/check.sh`.
 2. Change one thing. The table shows where.
-3. Run `scripts/check.sh` again and open a pull request that says what a person will notice.
+3. Run `scripts/check.sh` again and open a pull request. [Its template](.github/pull_request_template.md) asks what a person will notice, and which checks ran.
 
 | You want to | Start at |
 |---|---|

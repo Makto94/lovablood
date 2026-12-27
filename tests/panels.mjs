@@ -4,10 +4,11 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
+import { cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -19,7 +20,7 @@ const model = await fakeModel([
   { tool: 'write_file', input: { path: 'app/app.blood', content: readFileSync(join(root, 'tests/club.blood'), 'utf8') } },
   { text: 'Your club is open.' },
 ])
-const port = 5500 + (process.pid % 90)
+const port = await freePort()
 const at = `http://localhost:${port}`
 process.umask(0o002)
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home, LOVABLOOD_LOCAL_URL: model.url }, stdio: ['ignore', 'ignore', 'inherit'] })
@@ -88,4 +89,4 @@ try {
   assert.ok(!(await page.content()).includes('a-weather-key'))
   await shot('panel-secrets')
   console.log('ok  uploads are shown, and a key is set without coming back')
-} catch (error) { await page.screenshot({ path: '/tmp/panels-failed.png' }); throw error } finally { await browser.close(); server.kill(); model.close(); await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
+} catch (error) { await page.screenshot({ path: '/tmp/panels-failed.png' }).catch(() => {}); throw error } finally { await cleanUp(home, [server], browser, model) }

@@ -90,6 +90,7 @@ priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.s
     for f in files(dir) { if f.starts_with("app/") { p.files.push(f.clone()) } }
     for f in files(dir) { if !f.starts_with("app/") { p.files.push(f.clone()) } }
     p.attached = attachments(dir)
+    p.again = again(dir, studio.Ask {}) is .Some(_)
     p
 }
 
@@ -100,11 +101,11 @@ priv fn files_problem(dir: str, names: Vec<str>) -> str needs { std.sys.Fs, std.
     ""
 }
 
-/// The last request to a model once more, with the provider chosen now. "/login" was never meant for
-/// the model, so the request before it counts.
+/// The last request to a model once more, with the provider chosen now. The bundled example never had
+/// a model. "/login" was never meant for one, so the request before it counts.
 priv fn again(dir: str, a: studio.Ask) -> Option<studio.Ask> needs { std.sys.Fs } {
     let t = std.json.decode<studio.Ask>(read_or(own(dir, "turn.json"), "")) catch { _ => return .None }
-    if t.mode != "build" && t.mode != "plan" && t.mode != "chat" { return .None }
+    if t.provider == "demo" || (t.mode != "build" && t.mode != "plan" && t.mode != "chat") { return .None }
     if t.text.trim() == "/login" {
         t.text = ""
         for e in events(dir) { if e.kind == "user" && e.text.trim() != "/login" { t.text = e.text.clone(); t.files = e.files.clone() } }
@@ -121,7 +122,7 @@ priv fn accept(dir: str, asked: studio.Ask) -> http.Response needs { std.sys.Fs,
     if running(dir) is .Some(_) { return refuse("Lovablood is still working on the last request.") }
     let modes: Vec<str> = ["build", "plan", "chat", "text", "file", "publish", "unpublish", "domain", "undomain"]
     if !modes.contains(a.mode) { return http.Response.text(400, "Unknown mode.") }
-    if a.mode == "file" && !writable(a.pick) { return refuse("Only files in app/ can be changed here.") }
+    if a.mode == "file" && !writable(a.pick) { return refuse("Only .blood, .css and .md files in app/ can be changed here.") }
     if a.mode == "publish" && !(valid_cloud_name(a.new) && valid_cloud_name(a.pick)) { return refuse("That Google Cloud project or region isn't valid.") }
     if (a.mode == "domain" || a.mode == "undomain") && !valid_domain(a.new) { return refuse("Write the domain alone, such as example.com or www.example.com.") }
     let wrong = files_problem(dir, a.files)
@@ -137,6 +138,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Get, "/", 0)?
         b.add(.Get, "/{file}", 1)?
         b.add(.Get, "/preview/{token}/{id}/{file}", 2)?
+        b.add(.Get, "/preview/{token}/{id}/pictures/{file}", 25)?
         b.add(.Get, "/api/home", 3)?
         b.add(.Get, "/api/cloud", 13)?
         b.add(.Get, "/api/p/{id}", 4)?
@@ -167,7 +169,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if host != "localhost:${gate.port}" && host != "127.0.0.1:${gate.port}" { return http.Response.text(403, "This server only answers this computer.") }
         if http.unmatched_response(req) is .Some(answer) { return answer }
         let route = req.route_id
-        if route >= 8 && route != 13 && route != 16 && route != 17 && route != 22 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
+        if route >= 8 && route != 13 && route != 16 && route != 17 && route != 22 && route != 25 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
         if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())) }
         if route == 1 {
             let name = req.param(0) ?? ""
@@ -178,6 +180,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             return file(std.path.join(share_dir(), "$dir/$name"))
         }
         if route == 2 { return preview(req, gate) }
+        if route == 25 { return preview_picture(req, gate) }
         if route == 3 { return http.Response.json(200, home(gate.token)) }
         if route == 13 { return http.Response.json(200, cloud()) }
         if route == 22 { return http.Response.json(200, signin()) }
@@ -227,6 +230,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                 let path = (query.strip_prefix("path=") ?? "").clone()
                 // Only what git lists, so no path can lead out of the project.
                 if !files(dir).contains(path) { return http.Response.text(404, "No such file.") }
+                if is_app_picture(path) { return refuse("A picture can't be read as text.") }
                 file(std.path.join(dir, path)).with_content_type("text/plain; charset=utf-8")
             }
             6 => {
@@ -249,7 +253,8 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                 log(dir, "answer", std.json.encode(studio.Answer { id: a.id.clone(), question: a.question.clone(), text: a.text.clone() }), true)
                 // Work in progress picks the answer up by itself. Without any, a new turn takes it in.
                 if a.text.len() > 0 && running(dir) is .None {
-                    let t = studio.Ask { text: "Change the app to match my answer, if it differs from what you built.", provider: a.provider.clone(), model: a.model.clone() }
+                    // The answer is in the text too, so that it is still there when the request is sent again.
+                    let t = studio.Ask { text: "Change the app to match my answer, if it differs from what you built. You asked \"${a.question}\", and I answered: ${a.text}", provider: a.provider.clone(), model: a.model.clone() }
                     if !start(dir, t) { return refuse("The worker could not start.") }
                 }
                 http.Response.text(200, "")
@@ -295,6 +300,16 @@ priv fn preview(req: http.Request, gate: Gate) -> http.Response needs { std.sys.
     else if name == "app.wasm" || name == "style.css" { file(std.path.join(out, name)) }
     else { return http.Response.text(404, "Not found.") }
     r.with_header("access-control-allow-origin", "*").with_header("content-security-policy", "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox")
+}
+
+/// A picture of the app being built, and nothing else from its folder.
+priv fn preview_picture(req: http.Request, gate: Gate) -> http.Response needs { std.sys.Fs, std.sys.Env } {
+    let id = req.param(1) ?? ""
+    let path = "app/pictures/${req.param(2) ?? ""}"
+    if (req.param(0) ?? "") != gate.token || !valid_id(id) || !is_app_picture(path) { return http.Response.text(404, "Not found.") }
+    let full = std.path.join(dir_of(id), path)
+    if picture_at(full) is .None { return http.Response.text(404, "Not found.") }
+    attachment(full).with_header("cache-control", "no-cache")
 }
 
 /// The latest version as a project that builds without Lovablood.

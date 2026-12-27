@@ -3,10 +3,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
+import { cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -21,7 +22,7 @@ const model = await fakeModel([
   { tool: 'write_file', input: { path: 'app/app.blood', content: code.replace('Every recipe', 'All our recipes') } },
   { text: 'Renamed.' },
 ])
-const port = 5700 + (process.pid % 90), own = port + 100
+const port = await freePort(), own = await freePort()
 const at = `http://localhost:${port}`, site = `http://localhost:${own}`
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home, LOVABLOOD_LOCAL_URL: model.url }, stdio: ['ignore', 'ignore', 'inherit'] })
 let app
@@ -94,7 +95,6 @@ try {
   await page.goBack(); await title('Flatbread')
   await page.reload(); await title('Flatbread')
   console.log('ok  an exported app draws each address on its server, and Back and reload work')
-} catch (e) { if (shots) await page.screenshot({ path: join(shots, 'routes-failed.png') }); throw e } finally {
-  await browser.close(); server.kill(); app?.kill(); model.close()
-  await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+} catch (e) { if (shots) await page.screenshot({ path: join(shots, 'routes-failed.png') }).catch(() => {}); throw e } finally {
+  await cleanUp(home, [server, app], browser, model)
 }

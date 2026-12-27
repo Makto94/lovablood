@@ -7,7 +7,7 @@ It is written in [Blood](https://blood-lang.org) 0.0.25 and doesn't need Lovablo
 
 | Folder | What it is |
 |---|---|
-| `app/` | The app: its state, screens, rules, tests and style |
+| `app/` | The app: its state, screens, rules, tests, style and pictures |
 | `vein/` | The small view layer that turns `draw` into HTML. `host.js` is the only JavaScript |
 | `web/` | The browser build |
 | `heart/` | What the server keeps: tables, accounts, files and calls to other services |

@@ -161,7 +161,8 @@ async function run(c) {
     let value
     try { value = localStorage.getItem('vein:' + c.a) } catch { value = memory.get(c.a) }
     queueMicrotask(() => answer(200, value ?? ''))
-  } else if (c.op === 'post') root.querySelector(`iframe[data-key="${CSS.escape(c.a)}"]`)?.contentWindow?.postMessage(c.b, '*')
+  } else if (c.op === 'zone') queueMicrotask(() => answer(200, Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''))
+  else if (c.op === 'post') root.querySelector(`iframe[data-key="${CSS.escape(c.a)}"]`)?.contentWindow?.postMessage(c.b, '*')
   else if (c.op === 'copy') {
     try { await navigator.clipboard.writeText(c.a); answer(200, '') } catch { answer(0, '') }
   }

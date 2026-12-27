@@ -3,9 +3,10 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync, existsSync, readdirSync, statSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cleanUp, freePort, toolchain } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -27,8 +28,8 @@ case "$1 $2" in
   *) cat > $H/request; if [ -f $H/in ]; then cat $H/answer.jsonl; else cat $H/refusal.jsonl; exit 1; fi ;;
 esac
 `, { mode: 0o755 })
-const port = 5200 + (process.pid % 90)
-const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_HOME: join(home, 'projects'), LOVABLOOD_TOOLCHAIN: join(process.env.HOME, '.blood/toolchains/v0.0.25'), LOVABLOOD_CONTAINER: '1', ANTHROPIC_API_KEY: 'must-not-be-used' }, stdio: ['ignore', 'ignore', 'inherit'] })
+const port = await freePort()
+const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_HOME: join(home, 'projects'), LOVABLOOD_TOOLCHAIN: toolchain, LOVABLOOD_CONTAINER: '1', ANTHROPIC_API_KEY: 'must-not-be-used' }, stdio: ['ignore', 'ignore', 'inherit'] })
 const at = `http://localhost:${port}`
 const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 })
@@ -93,6 +94,6 @@ try {
   assert.equal((await fetch(`${at}/api/claude`, { method: 'POST', body: '{"op":"start"}' })).status, 403)
   assert.deepEqual(errors, [])
   console.log('ok  the code is not kept, and no key reaches Claude Code')
-} catch (e) { await shot('signin-failed'); throw e } finally {
-  await browser.close(); server.kill(); rmSync(home, { recursive: true, force: true })
+} catch (e) { await shot('signin-failed').catch(() => {}); throw e } finally {
+  await cleanUp(home, [server], browser)
 }

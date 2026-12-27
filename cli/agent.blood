@@ -15,6 +15,7 @@ pub fn tools() -> Vec<Tool> {
         Tool { name: "blood_lookup", about: "Look up real signatures and docs in the installed compiler, for example std.text.split, 'std.num.*' or 'vein.View.*'. Use it instead of guessing a name.", schema: r#"{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"# }
         Tool { name: "write_file", about: "Create or replace a file under app/ (.blood, .css or .md).", schema: r#"{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}"# }
         Tool { name: "edit_file", about: "Replace one exact piece of a file under app/. The old text must appear exactly once.", schema: r#"{"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"}},"required":["path","old","new"]}"# }
+        Tool { name: "use_picture", about: "Put a picture that the person attached into the app. Give the attachment's full name and a new name for it, such as logo.png. The app then shows it at \"pictures/logo.png\". The same name again replaces the picture; without an attachment, the picture with that name is removed.", schema: r#"{"type":"object","properties":{"attachment":{"type":"string"},"name":{"type":"string"}},"required":["name"]}"# }
         Tool { name: "check", about: "Type-check the project and run its tests, including one that presses every control on the first screen.", schema: r#"{"type":"object","properties":{}}"# }
         Tool { name: "ask_person", about: "Ask the person one question whose answer changes what you build. It returns at once and you keep working on your own pick; the answer arrives later, with the result of another tool. Ask early, at most three times for a new app, and only what you can't sensibly decide yourself. Give two to four options.", schema: r#"{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"about":{"type":"string"}},"required":["label","about"]}},"pick":{"type":"string","description":"The label of the option you go on with"}},"required":["question","options","pick"]}"# }
     ]
@@ -83,8 +84,9 @@ priv fn run_tool(dir: str, c: Call, writes: bool) -> (str, bool)
     let path = at_str(c.input, "path")
     if c.name == "read_file" {
         let all = files(dir)
-        if path.len() == 0 { return (std.text.join(all, "\n"), true) }
+        if path.len() == 0 { return ("${std.text.join(all, "\n")}\n\n${attached_pictures(dir)}", true) }
         if !all.contains(path) { return ("There is no file $path.", false) }
+        if is_app_picture(path) { return ("$path is a picture, so it can't be read as text.", false) }
         log(dir, "step", "Read $path", true)
         return (clip(read_or(std.path.join(dir, path), ""), 60_000), true)
     }
@@ -105,6 +107,7 @@ priv fn run_tool(dir: str, c: Call, writes: bool) -> (str, bool)
         let r = prove(dir)
         return (r.report, r.ok)
     }
+    if c.name == "use_picture" { return use_picture(dir, at_str(c.input, "attachment"), at_str(c.input, "name")) }
     if c.name != "write_file" && c.name != "edit_file" { return ("There is no tool ${c.name}.", false) }
     if !writable(path) { return ("Only .blood, .css and .md files directly in app/ can be changed.", false) }
     let full = std.path.join(dir, path)
@@ -159,11 +162,13 @@ priv fn job(mode: str) -> str {
 }
 
 /// The text the model sees for a request, with the element the person pointed at.
-pub fn request_text(dir: str, t: studio.Ask) -> str needs { std.sys.Fs } {
+pub fn request_text(dir: str, t: studio.Ask) -> str needs { std.sys.Fs, std.sys.Process } {
     let s = "[${job(t.mode)}]\n\n${t.text}"
     let news = new_answers(dir)
     if news.len() > 0 { s.push("\n\n$news") }
     if t.pick.len() > 0 { s.push("\n\nThis is about the element drawn with these keys, outermost first: ${t.pick}") }
+    let shown = pictures(dir)
+    if shown.len() > 0 { s.push("\n\nPictures in the app: ${std.text.join(shown, ", ")}") }
     s.push("\n\nThe files as they are now (they may have changed since your last message):")
     for f in ["app/app.blood", "app/app_tests.blood", "app/style.css"] {
         s.push("\n\n<file path=\"$f\">\n${read_or(std.path.join(dir, f), "")}\n</file>")

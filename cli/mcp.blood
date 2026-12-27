@@ -31,7 +31,7 @@ pub fn offers() -> Vec<Offer> {
         Offer { name: "app_data", about: "See and change what an app keeps. where: preview (test data, changes at once), live (the published app; reading works at once, changes wait for the person) or secrets (names only). op: overview, visits (live, by day), orders, mail (the last emails), rows (table, skip), insert (table, row), update (table, id, row), delete (table, id), users, add-user (email, admin), set-admin (id, admin), new-password (id), delete-user (id), files, delete-file (id). Values of secrets can't be read or set here: the person types them in the studio.", fields: "$APP,${r#""where":{"type":"string","enum":["preview","live","secrets"]},"op":{"type":"string"},"table":{"type":"string"},"id":{"type":"string"},"row":{"type":"object"},"email":{"type":"string"},"admin":{"type":"boolean"},"skip":{"type":"integer"}"#}", required: "app", reads: false }
         Offer { name: "publish_app", about: "Ask the person to put the latest version online in their own Google Cloud. It starts when they allow it in the studio. Without cloud_project and region, their gcloud settings are used.", fields: "$APP,${r#""cloud_project":{"type":"string"},"region":{"type":"string"}"#}", required: "app", reads: false }
         Offer { name: "unpublish_app", about: "Ask the person to take the app offline. It starts when they allow it in the studio.", fields: APP, required: "app", reads: false }
-        Offer { name: "automations", about: "Requests that Lovablood's own AI gets on a schedule. op: list, add (app, text, mode, every: hour, day or week; waits for the person), pause (id) or remove (id).", fields: "\"op\":{\"type\":\"string\",\"enum\":[\"list\",\"add\",\"pause\",\"remove\"]},$APP,${r#""id":{"type":"string"},"text":{"type":"string"},"mode":{"type":"string","enum":["build","plan","chat"]},"every":{"type":"string","enum":["hour","day","week"]},"provider":{"type":"string"},"model":{"type":"string"}"#}", required: "op", reads: false }
+        Offer { name: "automations", about: "Requests that Lovablood's own AI gets on a schedule. op: list, add (app, text, mode, every: hour, day or week; waits for the person). day and week can have a time: at (09:00) and zone (the person's, such as America/New_York), and week then a day (monday). Also pause (id) and remove (id).", fields: "\"op\":{\"type\":\"string\",\"enum\":[\"list\",\"add\",\"pause\",\"remove\"]},$APP,${r#""id":{"type":"string"},"text":{"type":"string"},"mode":{"type":"string","enum":["build","plan","chat"]},"every":{"type":"string","enum":["hour","day","week"]},"at":{"type":"string","description":"24-hour time such as 09:00. Without it, runs count from now"},"day":{"type":"string","enum":["monday","tuesday","wednesday","thursday","friday","saturday","sunday"]},"zone":{"type":"string","description":"The person's time zone, by its IANA name. Ask if you don't know it"},"provider":{"type":"string"},"model":{"type":"string"}"#}", required: "op", reads: false }
     ]
 }
 
@@ -219,13 +219,14 @@ priv fn read_app(dir: str, path: str, version: str) -> (str, bool) needs { std.s
     let list = app_files(dir)
     if path.len() == 0 {
         let others = ""
-        for f in files(dir) { if !f.starts_with("app/") { others.push("$f\n") } }
+        for f in files(dir) { if !f.starts_with("app/") || is_app_picture(f) { others.push("$f\n") } }
         let note = if draft_of(dir) is .Some(_) { "These files hold your change that hasn't passed yet.\n\n" } else { "" }
         return ("$note${clip(listed_files(list), 200_000)}\nFixed files that you can read but not change:\n$others", true)
     }
     for f in list { if f.path == path { return (clip(f.text, 200_000), true) } }
     // Only what git lists, so no path can lead out of the project.
     if !files(dir).contains(path) { return ("There is no file $path.", false) }
+    if is_app_picture(path) { return ("$path is a picture. The app shows it at \"${path[4..path.len()]}\".", true) }
     (clip(read_or(std.path.join(dir, path), ""), 200_000), true)
 }
 
@@ -337,8 +338,10 @@ priv fn schedule(x: std.json.Value, by: str) -> (str, bool) needs { std.sys.Fs, 
     if (period(every) is .None) || text.len() == 0 { return ("Give text, and every: hour, day or week.", false) }
     if mode != "build" && mode != "plan" && mode != "chat" { return ("mode is build, plan or chat.", false) }
     let s = chosen(at_str(x, "provider"), at_str(x, "model")) catch { ProviderError { message } => return (message, false) }
-    let new = studio.Automation { project: app.clone(), text: text.clone(), mode, every: every.clone(), provider: s.0, model: s.1 }
-    wait_for_person(dir_of(app), "$by wants to send this to your AI every $every: \"${short(text, 400)}\". Allow it?", "It runs by itself while Lovablood is open, and uses your AI each time.", Step { kind: "schedule", body: "{\"op\":\"add\",\"new\":${std.json.encode(new)}}" })
+    let new = studio.Automation { project: app.clone(), text: text.clone(), mode, every: every.clone(), at: at_str(x, "at"), day: at_str(x, "day"), zone: at_str(x, "zone"), provider: s.0, model: s.1 }
+    let wrong = time_problem(new)
+    if wrong.len() > 0 { return (wrong, false) }
+    wait_for_person(dir_of(app), "$by wants to send this to your AI every ${studio.rhythm(new)}: \"${short(text, 400)}\". Allow it?", "It runs by itself while Lovablood is open, and uses your AI each time.", Step { kind: "schedule", body: "{\"op\":\"add\",\"new\":${std.json.encode(new)}}" })
 }
 
 // The protocol

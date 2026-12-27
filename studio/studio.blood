@@ -198,8 +198,27 @@ pub fn Model.needs_signin(m: Model) -> bool { m.source == "claude-code" && m.sig
 /// Whether this line of the record is Claude Code asking for a sign-in, in our words or its own.
 pub fn asks_signin(e: Event) -> bool { e.kind == "fail" && (e.text == SIGN_IN_FIRST || e.text.contains("Please run /login")) }
 
+/// What the last request came to, once nothing is running. Checks and the tokens that were used can
+/// be written down after it, and a question can be answered later.
+pub fn Model.outcome(m: Model) -> Option<Event> {
+    if m.at.running { return .None }
+    let i = m.at.events.len()
+    while i > 0 {
+        i -= 1
+        let e = m.at.events[i]
+        if !is_work(e) && e.kind != "answer" { return .Some(e.clone()) }
+    }
+    .None
+}
+
 /// Whether the last request got no answer because of the sign-in.
-pub fn Model.stopped_at_signin(m: Model) -> bool { m.at.events.len() > 0 && !m.at.running && asks_signin(m.at.events[m.at.events.len() - 1]) }
+pub fn Model.stopped_at_signin(m: Model) -> bool { if m.outcome() is .Some(e) { asks_signin(e) } else { false } }
+
+/// Whether the last request failed or was stopped, and can be sent once more.
+pub fn Model.can_repeat(m: Model) -> bool {
+    if !m.at.again { return false }
+    if m.outcome() is .Some(e) { e.kind == "fail" || e.kind == "stop" } else { false }
+}
 
 /// The oldest question that nobody has answered or skipped.
 pub fn Model.open_question(m: Model) -> Option<Question> {
@@ -386,7 +405,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 if worked && !m.at.running && m.pane == .More && (m.section == "domains" || m.section == "security") { on_data(mut m, .Look, mut cmds) }
                 if worked && m.stopped_at_signin() { cmds.fetch("GET", "/api/claude", "", .SignInLoaded) }
                 m.note = ""
-                if m.at.events.len() != before { cmds.scroll_end("talk") }
+                // The end of the work can bring a button under the last line.
+                if m.at.events.len() != before || (worked && !m.at.running) { cmds.scroll_end("talk") }
                 if m.at.preview != old_preview { m.crash = ""; m.picking = false }
             } else { m.note = why(cmds.reply) }
             cmds.after(if m.at.running { 600 } else { 2500 }, .Tick(visit))
@@ -520,6 +540,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.signin_open = false
             if !m.can_build() { m.models_open = true; return }
             if m.busy || m.at.running { return }
+            if m.needs_signin() { open_signin(mut m, mut cmds); return }
             let a = Ask { mode: "again", provider: m.source.clone(), model: m.model.trim() }
             // What someone is writing meanwhile stays.
             m.busy = true
