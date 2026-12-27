@@ -39,10 +39,15 @@ need_docker() {
   usable_docker || die "Docker isn't answering. Start it, check that \"docker info\" works, and run this line again."
 }
 
-# Docker removes a stopped container a moment after "stop" returns, and until then its name is taken.
+# Frees the container's name, also when it was left stopped or never started. Projects are in the
+# volume, which this doesn't touch. Docker can still be removing it when "stop" returns, so it retries.
 stop_docker() {
-  docker stop lovablood >/dev/null 2>&1 || return 0
-  for _ in $(seq 40); do [ -z "$(docker ps -aq -f name='^lovablood$')" ] && return; sleep 0.25; done
+  docker stop lovablood >/dev/null 2>&1 || true
+  for _ in $(seq 60); do
+    [ -n "$(docker ps -aq -f name='^lovablood$')" ] || return 0
+    docker rm -f lovablood >/dev/null 2>&1 || true
+    sleep 0.5
+  done
 }
 
 # Blood needs Clang 16 or newer.
