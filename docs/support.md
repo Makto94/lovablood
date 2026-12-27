@@ -9,6 +9,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Build, repair, plan, stop, restore, edit a file, edit a text | `tests/harness.mjs`, with a scripted model |
 | Anthropic and OpenAI-compatible request formats | The same, against a stand-in server |
 | Claude Code through `claude -p` | `tests/claude_code.mjs`: the real program 2.1.358, against a stand-in API |
+| Signing in to Claude Code from the window, and sending the request again | `tests/signin.mjs`, with a stand-in for `claude`. The real program, in the container, gave its link and refused a wrong code. Nobody has finished a real sign-in this way yet |
 | The interface, the preview, selecting, phone width | `tests/browser.mjs`, in Chromium |
 | Questions that don't stop the work, and the timeline | `tests/question.mjs`, with a scripted model |
 | Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. An attached picture shows the model what you want; it can't be placed inside the app yet |

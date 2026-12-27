@@ -39,12 +39,31 @@ pub struct Project {
 @derive(std.Json)
 pub struct Cloud { pub problem: str = "", pub account: str = "", pub project: str = "", pub zone: str = "" }
 
+/// What the record says when Claude Code has no sign-in. The interface offers one beside it.
+pub const SIGN_IN_FIRST: str = "Claude Code isn't signed in here yet. Sign in from Lovablood's window, then send the request again."
+
+/// Where Claude Code's sign-in stands. While one is under way, `link` leads to Claude's page.
+@derive(std.Json)
+pub struct SignIn {
+    pub known: bool = false
+    pub installed: bool = false
+    pub signed_in: bool = false
+    /// Lovablood runs in a container, which sees no sign-in of the computer around it.
+    pub container: bool = false
+    pub working: bool = false
+    pub link: str = ""
+    pub note: str = ""
+}
+
+@derive(std.Json)
+pub struct SignInStep { pub op: str, pub code: str = "" }
+
 /// One request to a project.
 @derive(std.Json)
 pub struct Ask {
     /// `build`, `plan`, `chat`, `text` (edit one text), `file` (save one file), `publish` (to the
     /// cloud project in `new` and the region in `pick`), `unpublish`, or `domain` and `undomain` with
-    /// the domain in `new`.
+    /// the domain in `new`. `again` repeats the last request.
     pub mode: str = "build"
     pub text: str = ""
     pub provider: str = ""

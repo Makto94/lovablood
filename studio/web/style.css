@@ -309,6 +309,11 @@ button.option:hover { background: var(--chrome); }
 .sources button { padding: 7px 13px; border: 1px solid var(--line); border-radius: 99px; }
 .sources .on { background: var(--ink); border-color: var(--ink); color: var(--card); }
 .models label { display: block; margin: 14px 0 6px; font-weight: 500; }
+.note.row { justify-content: space-between; } .event.signin { display: flex; align-items: center; gap: 14px; justify-content: space-between; }
+.steps { list-style: none; counter-reset: s; padding: 0; margin: 16px 0; display: grid; gap: 16px; } .steps li { counter-increment: s; position: relative; padding-left: 34px; }
+.steps li::before { content: counter(s); position: absolute; left: 0; top: 4px; width: 22px; height: 22px; border-radius: 50%; background: var(--wash); font-size: 13px; font-weight: 600; display: grid; place-items: center; }
+.steps .row { margin-top: 8px !important; } .steps a.pill { display: inline-flex; text-decoration: none; }
+.terminal { margin-top: 16px; } .terminal summary { cursor: pointer; color: var(--soft); } .terminal code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: 13px; }
 .models .hint { margin: 10px 0; }
 .models .row { margin-top: 14px; } .models .row .hint { margin: 0; }
 [data-key=done] { margin-top: 8px; }

@@ -98,8 +98,24 @@ priv fn files_problem(dir: str, names: Vec<str>) -> str needs { std.sys.Fs, std.
     ""
 }
 
+/// The last request to a model once more, with the provider chosen now. "/login" was never meant for
+/// the model, so the request before it counts.
+priv fn again(dir: str, a: studio.Ask) -> Option<studio.Ask> needs { std.sys.Fs } {
+    let t = std.json.decode<studio.Ask>(read_or(own(dir, "turn.json"), "")) catch { _ => return .None }
+    if t.mode != "build" && t.mode != "plan" && t.mode != "chat" { return .None }
+    if t.text.trim() == "/login" {
+        t.text = ""
+        for e in events(dir) { if e.kind == "user" && e.text.trim() != "/login" { t.text = e.text.clone(); t.files = e.files.clone() } }
+        if t.text.len() == 0 { return .None }
+    }
+    t.provider = a.provider.clone()
+    t.model = a.model.clone()
+    .Some(t)
+}
+
 /// Records what was asked and starts a worker.
-priv fn accept(dir: str, a: studio.Ask) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
+priv fn accept(dir: str, asked: studio.Ask) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
+    let a = if asked.mode == "again" { again(dir, asked) ?? return refuse("There is no request to send again.") } else { asked.clone() }
     if running(dir) is .Some(_) { return refuse("Lovablood is still working on the last request.") }
     let modes: Vec<str> = ["build", "plan", "chat", "text", "file", "publish", "unpublish", "domain", "undomain"]
     if !modes.contains(a.mode) { return http.Response.text(400, "Unknown mode.") }
@@ -138,6 +154,8 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/p/{id}/files/{name}/remove", 19)?
         b.add(.Post, "/api/open", 20)?
         b.add(.Post, "/api/automations", 21)?
+        b.add(.Get, "/api/claude", 22)?
+        b.add(.Post, "/api/claude", 23)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -146,7 +164,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if host != "localhost:${gate.port}" && host != "127.0.0.1:${gate.port}" { return http.Response.text(403, "This server only answers this computer.") }
         if http.unmatched_response(req) is .Some(answer) { return answer }
         let route = req.route_id
-        if route >= 8 && route != 13 && route != 16 && route != 17 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
+        if route >= 8 && route != 13 && route != 16 && route != 17 && route != 22 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
         if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())) }
         if route == 1 {
             let name = req.param(0) ?? ""
@@ -159,6 +177,12 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if route == 2 { return preview(req, gate) }
         if route == 3 { return http.Response.json(200, home(gate.token)) }
         if route == 13 { return http.Response.json(200, cloud()) }
+        if route == 22 { return http.Response.json(200, signin()) }
+        if route == 23 {
+            let a = std.json.decode<studio.SignInStep>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+            let wrong = signin_step(a)
+            return if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
+        }
         if route == 8 {
             let a = std.json.decode<studio.Ask>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
             let why = problem()

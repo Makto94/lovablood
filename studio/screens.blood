@@ -19,6 +19,7 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
     if m.pages.open.len() > 0 { page(m, mut v) } else if m.at.id.len() == 0 { home(m, mut v) } else { workspace(m, mut v) }
     if m.menu.len() > 0 { v.press("veil", "veil", "Close the menu", .Menu("")) { mut _v => } }
     if m.models_open { models(m, mut v) }
+    if m.signin_open { signin(m, mut v) }
     if m.publish_open { publish(m, mut v) }
     if m.share_open { share(m, mut v) }
 }
@@ -135,6 +136,7 @@ priv fn home(m: Model, mut v: vein.View<Msg>) {
             if !m.browse {
                 v.el("div", "center", "center") { mut v =>
                     v.text("h1", "headline", "headline", "Let's build something")
+                    signin_note(m, mut v)
                     composer(m, "composer big", "Ask Lovablood to create an app that...", mut v)
                     note(m.note, mut v)
                     note(m.home.problem, mut v)
@@ -347,6 +349,13 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
                         v.text("span", "said", "", "Your app is live: ")
                         v.link("address", "", e.text, e.text)
                     }
+                } else if asks_signin(e) {
+                    v.el("div", "e$i", "event fail bad signin") { mut v =>
+                        v.text("p", "why", "", if m.signin.signed_in { "Claude Code wasn't signed in. It is now." } else { "Claude Code isn't signed in here yet." })
+                        if i + 1 == m.at.events.len() && !m.at.running {
+                            if m.signin.signed_in { v.button("again", "pill blood", "Send it again", .Again) } else { v.button("signin", "pill blood", "Sign in", .ShowSignIn(true)) }
+                        }
+                    }
                 } else if e.kind == "version" { v.button("e$i", class, e.text, .ShowDetails(turn)) }
                 else {
                     if e.files.len() > 0 {
@@ -367,6 +376,7 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
             v.button("working", "working", if last.kind == "step" || last.kind == "check" { last.text.clone() } else { "Thinking..." }, .ShowDetails(last_turn(m)))
         }
         note(m.note, mut v)
+        if !m.stopped_at_signin() { signin_note(m, mut v) }
         if m.open_question() is .Some(q) { question(m, q, mut v) }
         if m.pick.keys.len() > 0 { picked(m, mut v) }
         composer(m, "composer", if m.at.running { "Send a follow-up when this is done" } else if m.mode == "chat" { "Ask about this app..." } else if m.mode == "plan" { "What should we plan?" } else { "Ask for a change..." }, mut v)
@@ -710,10 +720,72 @@ priv fn models(m: Model, mut v: vein.View<Msg>) {
                     }
                     v.text("p", "key-hint", "hint", if m.key_note.len() > 0 { m.key_note.clone() } else { "It stays in a private file on this computer and goes only to ${s.label}. You can also set ${s.key_env}." })
                 } else if s.id == "claude-code" {
-                    v.text("p", "claude-hint", "hint", if s.ready { "Uses the Claude Code on this computer and its sign-in. No key needed. A model is opus, sonnet, haiku or a full name." } else { "Claude Code isn't installed on this computer. Install it, run claude once to sign in, and reload this page." })
+                    v.text("p", "claude-hint", "hint", if !s.ready { "Claude Code isn't installed on this computer. Install it and reload this page." } else if m.needs_signin() { "Uses your Claude plan through Claude Code. No key needed. It isn't signed in here yet." } else { "Uses your Claude plan through Claude Code, with its own sign-in. No key needed. A model is opus, sonnet, haiku or a full name." })
+                    if s.ready && m.needs_signin() { v.button("models-signin", "pill", "Sign in", .ShowSignIn(true)) }
                 } else { v.text("p", "local-hint", "hint", "Runs through Ollama or any OpenAI-compatible server on this computer. The model must support tool use.") }
             }
             v.button("done", "pill dark", "Done", .ShowModels(false))
+            v.trusted("</div>")
+        }
+    }
+}
+
+/// The same sign-in in a terminal, for when the window can't do it.
+pub fn signin_command(m: Model) -> str { if m.signin.container { "docker exec -it lovablood claude auth login" } else { "claude auth login" } }
+
+/// A line above the box while the chosen Claude Code can't work yet.
+priv fn signin_note(m: Model, mut v: vein.View<Msg>) {
+    if !m.needs_signin() { return }
+    v.el("div", "signin-note", "note row") { mut v =>
+        v.text("span", "t", "", "Claude Code isn't signed in here yet.")
+        v.button("signin-open", "pill", "Sign in", .ShowSignIn(true))
+    }
+}
+
+priv fn signin(m: Model, mut v: vein.View<Msg>) {
+    let s = m.signin
+    v.el("div", "signin-back", "back") { mut v =>
+        v.el("section", "signin-box", "models signin-box") { mut v =>
+            v.trusted("<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"signin-title\">")
+            v.trusted("<h2 id=\"signin-title\">Sign in to Claude Code</h2>")
+            if s.signed_in {
+                v.text("p", "ready", "hint", "You're signed in. Lovablood will remember it.")
+            } else {
+                v.text("p", "about", "hint", if s.container { "Lovablood runs in a Docker container on your computer. It can't see the sign-in you already have outside, so it needs one of its own, once." } else { "Lovablood builds with your own Claude plan, through the Claude Code on this computer." })
+                let problem = if m.signin_note.len() > 0 { m.signin_note.clone() } else { s.note.clone() }
+                note(problem, mut v)
+                if s.working && m.signin_sent { v.text("p", "checking", "hint", "Checking the code...") }
+                else if s.working && s.link.len() > 0 {
+                    v.el("ol", "steps", "steps") { mut v =>
+                        v.el("li", "one", "") { mut v =>
+                            v.link("open-claude", "pill blood", s.link, "Open Claude's sign-in page")
+                        }
+                        v.el("li", "two", "") { mut v =>
+                            v.text("p", "paste", "", "Copy the code it shows and paste it here.")
+                            v.form("code-form", "row", .SignInStep("code")) { mut v =>
+                                v.field("signin-code", "", "password", "The code", m.signin_code, { move t => .SignInCode(t) })
+                                v.button("send-code", "pill dark", "Sign in", .SignInStep("code"))
+                            }
+                        }
+                    }
+                } else if s.working { v.text("p", "asking", "hint", "Asking Claude Code for a link...") }
+                else { v.button("new-link", "pill blood", if problem.len() > 0 { "Get a new link" } else { "Start" }, .SignInStep("start")) }
+                v.el("details", "terminal", "terminal") { mut v =>
+                    v.text("summary", "t", "", "Or do it in a terminal")
+                    v.el("div", "command", "row") { mut v =>
+                        v.text("code", "line", "", signin_command(m))
+                        v.button("copy-command", "pill", if m.copied { "Copied" } else { "Copy" }, .CopyCommand)
+                    }
+                    v.button("recheck", "quiet", "I'm signed in, check again", .SignInStep("stop"))
+                }
+            }
+            v.el("div", "signin-end", "row") { mut v =>
+                v.text("span", "gap", "", "")
+                if !s.signed_in { v.button("signin-cancel", "quiet", "Not now", .ShowSignIn(false)) }
+                else if m.draft.trim().len() > 0 { v.button("signin-send", "pill blood", if m.at.id.len() == 0 { "Build it" } else { "Send my request" }, .SendNow) }
+                else if m.stopped_at_signin() { v.button("signin-again", "pill blood", "Send my request again", .Again) }
+                else { v.button("signin-done", "pill dark", "Done", .ShowSignIn(false)) }
+            }
             v.trusted("</div>")
         }
     }

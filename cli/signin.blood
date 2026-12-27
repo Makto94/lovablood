@@ -1,0 +1,116 @@
+/// Signing in to Claude Code from Lovablood's own window. Claude Code does the sign-in itself: it
+/// prints a link, takes the code that Claude's page shows, and keeps the result where it always
+/// does. Lovablood passes the code on and keeps nothing.
+///
+/// Another sign-in on the same computer isn't looked for. In a container there is none to see.
+namespace lovablood
+
+/// Claude Code without the keys that would be billed instead of the person's own plan.
+const PLAIN_CLAUDE: Vec<str> = ["env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN"]
+
+priv fn signin_dir() -> str needs { std.sys.Env } { std.path.join(std.path.parent(secrets_home()) ?? ".", "signin") }
+
+/// Whether an answer of Claude Code's means that it needs a sign-in.
+pub fn wants_signin(text: str) -> bool { text.contains("/login") || text.contains("Not logged in") || text.contains("OAuth token") }
+
+/// What `claude auth status` says. An older Claude Code without that command counts as signed in, so
+/// that it is asked for real.
+pub fn reads_signed_in(out: str) -> bool {
+    let v = std.json.decode<std.json.Value>(out) catch { _ => return true }
+    !((v.get("loggedIn") ?? std.json.Value.Null) is .Bool(false))
+}
+
+/// The link and the complaint in what `claude auth login` has printed so far.
+pub fn read_signin(out: str) -> (str, str) {
+    let link = ""
+    let note = ""
+    for line in out.lines() {
+        let web = line.splitn("https://", 2)
+        if web.len() == 2 && link.len() == 0 { link = "https://${web[1].trim()}" }
+        let bad = line.splitn("Couldn't log in: ", 2)
+        if bad.len() == 2 { note = bad[1].trim() }
+    }
+    (link, note)
+}
+
+priv fn signin_pid() -> Option<u64> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let pid = std.num.parse_u64(read_or(std.path.join(signin_dir(), "run"), "").trim()) ?? return .None
+    try { std.sys.Process.kill(pid, 0)?; .Some(pid) } catch { std.os.Errno { .. } => .None }
+}
+
+/// Where the sign-in stands.
+pub fn signin() -> studio.SignIn needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let s = studio.SignIn { known: true, installed: has_claude_code(), container: env_or("LOVABLOOD_CONTAINER", "").len() > 0 }
+    if !s.installed { return s }
+    let said = read_signin(read_or(std.path.join(signin_dir(), "out"), ""))
+    if signin_pid() is .Some(_) {
+        s.working = true
+        s.link = said.0.clone()
+        return s
+    }
+    s.note = said.1.clone()
+    let argv = PLAIN_CLAUDE.clone()
+    for x in ["claude", "auth", "status"] { argv.push(x.clone()) }
+    s.signed_in = reads_signed_in(run(argv, "", 20).out)
+    if s.signed_in { s.note = "" }
+    s
+}
+
+/// Ends a sign-in that is under way, and forgets what it said.
+priv fn drop_signin() needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if signin_pid() is .Some(pid) { kill_all(pid) }
+    for f in ["run", "out", "code"] { std.sys.Fs.remove(std.path.join(signin_dir(), f)) ?? () }
+}
+
+/// `start` begins a sign-in, `code` passes on what Claude's page showed, `stop` gives up.
+pub fn signin_step(a: studio.SignInStep) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let dir = signin_dir()
+    if a.op == "stop" { drop_signin(); return "" }
+    if a.op == "code" {
+        let code = a.code.trim()
+        if signin_pid() is .None { return "That sign-in has ended. Start again to get a new link." }
+        if code.len() == 0 || code.len() > 4096 { return "Paste the whole code." }
+        for b in std.bytes.of_str(code) { if b <= ' ' || b > '~' { return "That doesn't look like the code. Copy it again from Claude's page." } }
+        // Moved into place whole, so the other side never reads half of it.
+        try {
+            write_private(std.path.join(dir, "code.new"), code)?
+            std.sys.Fs.rename(std.path.join(dir, "code.new"), std.path.join(dir, "code"))?
+        } catch { std.sys.IoError { .. } => return "The code could not be passed on." }
+        return ""
+    }
+    if a.op != "start" { return "That request isn't valid." }
+    if !has_claude_code() { return "Claude Code isn't installed on this computer." }
+    drop_signin()
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(dir) ?? ".")?
+        if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 0o700)? }
+        write_private(std.path.join(dir, "out"), "")?
+        let me = std.sys.Process.self_path()?
+        let script = "perl -e 'use POSIX; setsid(); exec @ARGV' \"$$0\" signin \"$$1\" >/dev/null 2>&1 </dev/null & echo $$!"
+        let r = run(["sh", "-c", script, me, dir.clone()], "", 10)
+        std.sys.write_text(std.path.join(dir, "run"), r.out.trim())?
+        ""
+    } catch { std.sys.IoError { .. } => "The sign-in could not start." }
+}
+
+/// The life of one sign-in: it holds Claude Code's input open until the code is there, for 15 minutes.
+pub fn sign_in(dir: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let argv = PLAIN_CLAUDE.clone()
+    for x in ["sh", "-c", "exec claude auth login --claudeai >>\"$$0\" 2>&1", std.path.join(dir, "out")] { argv.push(x.clone()) }
+    let cmd = std.sys.argv_command(argv)
+    std.sys.timeout(mut cmd, 900_000_000_000)
+    let code_at = std.path.join(dir, "code")
+    try {
+        let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+        for _ in 0..1800u64 {
+            let ended = try { c.wait_within(500_000_000)? is .Some(_) } catch { std.sys.IoError { .. } => true }
+            if ended { break }
+            let code = read_or(code_at, "")
+            if code.len() == 0 { continue }
+            std.sys.Fs.remove(code_at) ?? ()
+            try { c.write_all("${code.trim()}\n")? } catch { std.sys.IoError { .. } => () }
+            break
+        }
+        let _ = std.sys.IoChild.close(move c)?
+    } catch { std.sys.IoError { .. } => () }
+}

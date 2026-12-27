@@ -21,7 +21,7 @@ Install [Docker Desktop](https://www.docker.com/products/docker-desktop/), then:
 
     git clone https://github.com/adirbenyossef/lovablood && cd lovablood
     scripts/docker.sh            # the first time takes several minutes, then http://localhost:4600
-    scripts/docker.sh claude     # sign in to Claude Code, once
+    scripts/docker.sh claude     # sign in to Claude Code in a terminal; the app can do it too
     scripts/docker.sh gcloud     # sign in to Google Cloud, once, only if you want Publish
 
 Your projects and sign-ins stay in a Docker volume on your computer. `scripts/docker.sh stop` stops it, and `scripts/docker.sh update` rebuilds it after a `git pull`.
@@ -46,7 +46,7 @@ No AI set up yet? Press **Duel example**. Its code is bundled, and everything af
 
 | | What it uses |
 |---|---|
-| **Claude Code** | The `claude` on your computer and its sign-in. No key |
+| **Claude Code** | The `claude` on your computer and its sign-in. No key. In Docker it needs a sign-in of its own, which the app helps with |
 | **Anthropic, OpenAI, Gemini, OpenRouter** | Your API key, from the environment or a private file |
 | **Local model** | Ollama or any OpenAI-compatible server. The model must support tools |
 

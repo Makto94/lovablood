@@ -74,6 +74,7 @@ pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Proc
     let repairs: u64 = 0
     let spent_in: u64 = 0
     let spent_out: u64 = 0
+    let before = session.clone()
     loop {
         let s = claude(dir, model, session, message)
         if !s.ok && session.len() > 0 && s.text.contains("No conversation found") {
@@ -85,6 +86,13 @@ pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Proc
         if s.session.len() > 0 {
             session = s.session.clone()
             std.sys.write_text(own(dir, "claude-session"), session) ?? ()
+        }
+        if !s.ok && wants_signin(s.text) {
+            // Go on later from the conversation as it was, without the request that got no answer.
+            std.sys.write_text(own(dir, "claude-session"), before) ?? ()
+            log(dir, "fail", studio.SIGN_IN_FIRST, false)
+            if writes && files_changed(dir) { settle(dir, t.text, prove(dir), "$model through Claude Code") }
+            break
         }
         if !s.ok {
             log(dir, "fail", "Claude Code: ${short(s.text, 400)}", false)

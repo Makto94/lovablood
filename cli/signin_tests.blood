@@ -1,0 +1,12 @@
+namespace lovablood
+
+test "Claude Code's words about a sign-in are understood" {
+    assert(wants_signin("Not logged in · Please run /login"))
+    assert(!wants_signin("Your login page is ready."))
+    assert(!reads_signed_in("{\"loggedIn\": false, \"authMethod\": \"none\"}"))
+    assert(reads_signed_in("{\"loggedIn\": true}"))
+    assert(reads_signed_in("error: unknown command 'auth'"))
+    let r = read_signin("Opening browser to sign in\nIf the browser didn't open, visit:\nhttps://claude.ai/oauth/authorize?a=1\nPaste code here if prompted > Couldn't log in: That code wasn't accepted.")
+    assert(r.0 == "https://claude.ai/oauth/authorize?a=1")
+    assert(r.1 == "That code wasn't accepted.")
+}
