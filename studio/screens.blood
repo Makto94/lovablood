@@ -119,7 +119,7 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
 
 /// A picture as itself, any other file by its name.
 priv fn file_face(name: str, src: str, mut v: vein.View<Msg>) {
-    if src.len() > 0 { v.image("picture", "", src, name) } else { v.text("span", "name", "name i i-file", name) }
+    if src.len() > 0 { v.image("picture", "", src, name) } else { v.text("span", "name", "file-name i i-file", name) }
 }
 
 priv fn matches(m: Model, text: str) -> bool { m.find.trim().len() == 0 || text.lower().contains(m.find.trim().lower()) }
