@@ -207,7 +207,15 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
     let messages: Vec<str> = []
     for l in read_or(record, "").lines() { if l.len() > 0 { messages.push(l.clone()) } }
     let saved = messages.len()
-    messages.push(user_message(request_text(dir, t)))
+    // Pictures add up, and providers refuse very large requests. The files hold what matters by then.
+    let size: u64 = 0
+    for x in messages { size += x.len() }
+    if size > 20_000_000 {
+        let _ = run(["mv", record.clone(), "$record.old"], "", 10)
+        messages.clear()
+        saved = 0
+    }
+    messages.push(message_with(dir, p.format, request_text(dir, t), t.files) catch { ProviderError { message } => { log(dir, "fail", message, false); return } })
     let repairs: u64 = 0
     let spent_in: u64 = 0
     let spent_out: u64 = 0

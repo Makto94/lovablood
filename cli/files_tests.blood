@@ -1,0 +1,21 @@
+namespace lovablood
+
+test "a file is what its bytes say" {
+    assert kind_of([0x89, 'P', 'N', 'G', 13]) == Option.Some(FileKind.Picture("image/png"))
+    assert kind_of(['%', 'P', 'D', 'F', '-']) == Option.Some(FileKind.Pdf)
+    assert kind_of(['a', ',', 'b']) == Option.Some(FileKind.Text)
+    assert kind_of(['a', 0, 'b']) is .None
+    assert kind_of([0xc3, 0x28]) is .None
+    assert kind_of([]) is .None
+}
+
+test "attachment names can't leave their folder" {
+    assert file_name("../../etc/passwd", .Text) == "etc-passwd"
+    assert file_name("My sketch (2).PNG", .Picture("image/png")) == "My-sketch-2.PNG"
+    assert file_name("photo", .Picture("image/jpeg")) == "photo.jpg"
+    assert file_name("trick.png", .Text) == "trick.png.txt"
+    assert valid_file("17-My-sketch.png")
+    assert !valid_file("../x")
+    assert !valid_file("a/b")
+    assert !valid_file(".hidden")
+}

@@ -111,8 +111,59 @@ root.addEventListener('click', e => {
   const t = e.target.closest('[data-click]')
   if (t && !t.disabled) send(0, t.dataset.click)
 })
-const input = e => { const t = e.target.closest('[data-input]'); if (t && t.tagName !== 'IFRAME') send(1, t.dataset.input, 0, t.value) }
+const input = e => { const t = e.target.closest('[data-input]'); if (t && t.tagName !== 'IFRAME' && !t.dataset.files) send(1, t.dataset.input, 0, t.value) }
 root.addEventListener('input', input)
+
+// Files: chosen, pasted or dropped. Their bytes go straight to the server, never through the app.
+let uploads = 0
+const zone = node => (node.closest?.('form') ?? root).querySelector('[data-files]') ?? root.querySelector('[data-files]')
+async function upload(to, list) {
+  const url = to.dataset.files, kinds = to.querySelector('input').accept.split(',').map(s => s.trim()).filter(Boolean)
+  const fits = f => !kinds.length || kinds.some(k => k.startsWith('.') ? f.name.toLowerCase().endsWith(k) : k.endsWith('/*') ? f.type.startsWith(k.slice(0, -1)) : f.type === k)
+  for (const file of [...list].filter(fits)) {
+    const id = ++uploads, name = file.name || 'pasted'
+    const tell = more => {
+      const now = root.querySelector(`[data-files="${CSS.escape(url)}"]`)
+      if (now) send(1, now.dataset.input, 0, JSON.stringify({ id, name, status: 0, body: '', done: false, ...more }))
+    }
+    tell({})
+    try {
+      const body = await lighter(file)
+      const r = await fetch(new URL(url + '?name=' + encodeURIComponent(name), location.href), { method: 'POST', headers: { 'x-lovablood': '1', 'content-type': body.type || 'application/octet-stream' }, body })
+      tell({ status: r.status, body: await r.text(), done: true })
+    } catch { tell({ done: true }) }
+  }
+}
+// Photos and large screenshots are far bigger than a screen needs.
+async function lighter(file) {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return file
+  try {
+    const picture = await createImageBitmap(file), scale = Math.min(1, 2000 / Math.max(picture.width, picture.height))
+    if (scale === 1 && file.size < 3e6) return file
+    const c = document.createElement('canvas')
+    c.width = Math.round(picture.width * scale); c.height = Math.round(picture.height * scale)
+    c.getContext('2d').drawImage(picture, 0, 0, c.width, c.height)
+    const as = (type, q) => new Promise(done => c.toBlob(done, type, q))
+    const same = await as(file.type, 0.9)
+    return same.size < 3e6 ? same : await as('image/jpeg', 0.85)
+  } catch { return file }
+}
+root.addEventListener('change', e => {
+  const to = e.target.type === 'file' && e.target.closest('[data-files]')
+  if (to) { upload(to, [...e.target.files]); e.target.value = '' }
+})
+root.addEventListener('paste', e => {
+  const to = e.clipboardData?.files.length && zone(e.target)
+  if (to) { e.preventDefault(); upload(to, e.clipboardData.files) }
+})
+const carries = e => e.dataTransfer?.types.includes('Files') && zone(document.body)
+addEventListener('dragover', e => { if (carries(e)) { e.preventDefault(); document.body.dataset.dropping = 'true' } })
+addEventListener('dragleave', e => { if (!e.relatedTarget) delete document.body.dataset.dropping })
+addEventListener('drop', e => {
+  delete document.body.dataset.dropping
+  const to = carries(e) && zone(e.target)
+  if (to) { e.preventDefault(); upload(to, e.dataTransfer.files) }
+})
 root.addEventListener('submit', e => { e.preventDefault(); send(0, e.target.dataset.submit) })
 root.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.tagName === 'TEXTAREA' && e.target.form) {

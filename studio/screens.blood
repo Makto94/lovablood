@@ -75,6 +75,16 @@ const MODES: Vec<(str, str, str)> = [("build", "Build", "Make changes directly")
 /// The box people type in, the same one everywhere.
 priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
     v.form("ask", class, .Send) { mut v =>
+        if m.files.len() > 0 {
+            v.el("div", "attached", "attached") { mut v =>
+                for f in m.files {
+                    v.el("span", "file-${f.id}", if f.done { "file" } else { "file waiting" }) { mut v =>
+                        file_face(f.name, if f.done && is_picture(f.body) { "/api/files/${f.body}" } else { "" }, mut v)
+                        v.press("detach", "detach", "Remove ${f.name}", .Detach(f.id)) { mut v => icon("close", mut v) }
+                    }
+                }
+            }
+        }
         v.area("draft", "draft", hint, m.draft, { move s => .Draft(s) })
         v.el("div", "row", "row") { mut v =>
             v.el("span", "plus-spot", "spot") { mut v =>
@@ -86,6 +96,7 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
                     }
                 }
             }
+            v.files("attach", "round attach i i-clip", "Attach pictures, PDFs or text files", "/api/files", "", { move s => .Attached(s) })
             if m.loaded && !m.can_build() { v.button("connect", "connect", "Connect a model", .ShowModels(true)) }
             v.el("span", "mode-spot", "spot end") { mut v =>
                 for x in MODES { if x.0 == m.mode { v.button("mode", "mode", x.1, .Menu("mode")) } }
@@ -101,9 +112,14 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
                 }
             }
             if m.at.running { v.press("stop", "round stop", "Stop", .Stop) { mut v => v.trusted("<i aria-hidden=\"true\"></i>") } }
-            else { v.press("send", if m.draft.trim().len() > 0 { "send ready" } else { "send" }, if m.at.id.len() == 0 { "Build it" } else { "Send" }, .Send) { mut v => v.trusted(ARROW) } }
+            else { v.press("send", if m.draft.trim().len() > 0 || m.files.len() > 0 { "send ready" } else { "send" }, if m.at.id.len() == 0 { "Build it" } else { "Send" }, .Send) { mut v => v.trusted(ARROW) } }
         }
     }
+}
+
+/// A picture as itself, any other file by its name.
+priv fn file_face(name: str, src: str, mut v: vein.View<Msg>) {
+    if src.len() > 0 { v.image("picture", "", src, name) } else { v.text("span", "name", "name i i-file", name) }
 }
 
 priv fn matches(m: Model, text: str) -> bool { m.find.trim().len() == 0 || text.lower().contains(m.find.trim().lower()) }
@@ -319,7 +335,17 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
                         v.link("address", "", e.text, e.text)
                     }
                 } else if e.kind == "version" { v.button("e$i", class, e.text, .ShowDetails(turn)) }
-                else { v.text("p", "e$i", class, e.text) }
+                else {
+                    if e.files.len() > 0 {
+                        v.el("div", "files$i", "sent-files") { mut v =>
+                            for f in e.files {
+                                let at = "/api/p/${m.at.id}/files/$f"
+                                v.el("span", "sent-$f", "file") { mut v => file_face(shown_name(f), if is_picture(f) { at } else { "" }, mut v) }
+                            }
+                        }
+                    }
+                    v.text("p", "e$i", class, e.text)
+                }
                 i += 1
             }
         }
@@ -332,6 +358,12 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
         if m.pick.keys.len() > 0 { picked(m, mut v) }
         composer(m, "composer", if m.at.running { "Send a follow-up when this is done" } else if m.mode == "chat" { "Ask about this app..." } else if m.mode == "plan" { "What should we plan?" } else { "Ask for a change..." }, mut v)
     }
+}
+
+/// An attachment's name without the number that keeps it unique.
+priv fn shown_name(f: str) -> str {
+    let p = f.splitn("-", 2)
+    if p.len() == 2 { p[1].clone() } else { f.clone() }
 }
 
 priv fn last_turn(m: Model) -> u64 {

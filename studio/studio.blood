@@ -21,6 +21,8 @@ pub enum Msg {
     Created
     Asked
     Draft(str)
+    Attached(str)
+    Detach(u64)
     Send
     Example(str)
     TryDemo
@@ -80,6 +82,8 @@ pub struct Model {
     pub home: Home = Home {}
     pub loaded: bool = false
     pub draft: str = ""
+    /// Files for the next request, in the order they were added.
+    pub files: Vec<vein.Upload> = []
     pub mode: str = "build"
     pub source: str = ""
     pub model: str = ""
@@ -204,6 +208,7 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.own_answer = ""
     m.reloads = 0
     m.draft = ""
+    m.files.clear()
     m.note = ""
     m.busy = false
     cmds.save("place", id)
@@ -226,9 +231,15 @@ priv fn ask(mut m: Model, move a: Ask, mut cmds: vein.Cmds<Msg>) {
 
 priv fn send_draft(mut m: Model, mut cmds: vein.Cmds<Msg>) {
     let text = m.draft.trim()
+    let files: Vec<str> = []
+    for f in m.files {
+        if !f.done { return }
+        files.push(f.body.clone())
+    }
+    if text.len() == 0 && files.len() > 0 { text = if m.at.id.len() == 0 { "Build what the attached file shows" } else { "See the attached file" } }
     if text.len() == 0 || m.busy || m.at.running { return }
     if !m.can_build() { m.models_open = true; return }
-    let a = Ask { mode: m.mode.clone(), text, provider: m.source.clone(), model: m.model.trim(), pick: std.text.join(m.pick.keys, " > ") }
+    let a = Ask { mode: m.mode.clone(), text, provider: m.source.clone(), model: m.model.trim(), pick: std.text.join(m.pick.keys, " > "), files }
     if m.at.id.len() == 0 {
         m.busy = true
         cmds.fetch("POST", "/api/projects", std.json.encode(a), .Created)
@@ -263,6 +274,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.visit += 1
             m.at = Project {}
             m.draft = ""
+            m.files.clear()
             m.note = ""
             m.busy = false
             m.mode = "build"
@@ -295,6 +307,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.busy = false
             if cmds.reply.ok() {
                 m.draft = ""
+                m.files.clear()
                 m.pick = Note {}
                 m.at.running = true
                 // Start a new visit, so that only one refresh loop runs.
@@ -303,6 +316,25 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             } else { m.note = why(cmds.reply) }
         }
         .Draft(text) => m.draft = text
+        .Attached(line) => {
+            let u = std.json.decode<vein.Upload>(line) catch { _ => return }
+            if !u.done {
+                if m.files.len() >= 5 { m.note = "Attach up to 5 files at a time." } else { m.note = ""; m.files.push(move u) }
+                return
+            }
+            let left: Vec<vein.Upload> = []
+            for f in m.files {
+                if f.id != u.id { left.push(f.clone()) }
+                else if u.status == 200 { left.push(u.clone()) }
+                else { m.note = why(vein.Reply { status: u.status, body: u.body.clone() }) }
+            }
+            m.files = left
+        }
+        .Detach(id) => {
+            let left: Vec<vein.Upload> = []
+            for f in m.files { if f.id != id { left.push(f.clone()) } }
+            m.files = left
+        }
         .Send => send_draft(mut m, mut cmds)
         .Example(text) => { m.draft = text; send_draft(mut m, mut cmds) }
         .TryDemo => {
