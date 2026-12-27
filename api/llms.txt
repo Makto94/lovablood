@@ -1,0 +1,11 @@
+# Lovablood for programs
+
+> The ways a program or an agent can use Lovablood: tools on the person's computer, and a public read-only API with this site's pages. Everything else is in https://lovablood.dev/llms.txt.
+
+## Pages
+
+- [MCP server](https://lovablood.dev/mcp.md): Connect an AI agent to the Lovablood MCP server, which runs on your own computer and builds web apps.
+- [Docs API](https://lovablood.dev/api/index.md): This site's pages as JSON, read-only and without a key: two requests, and an OpenAPI description.
+- [CLI](https://lovablood.dev/cli.md): Every command of the Lovablood CLI, lob, and how to call the agent tools from a shell.
+- [Signing in](https://lovablood.dev/auth.md): Agents need no account, key or token. What waits for the person, and which keys only they can type.
+- [OpenAPI description](https://lovablood.dev/openapi.json): the docs API, for machines

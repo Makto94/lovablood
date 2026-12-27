@@ -24,7 +24,7 @@
 <tr><td>Apps with several pages: the page menu, links, Back, reload, and each address drawn by the exported server</td><td><code>tests/routes.mjs</code></td></tr>
 <tr><td>Analytics: visits counted by the published app, without bots, cookies or addresses</td><td><code>tests/data.mjs</code>, with a stand-in for the bucket</td></tr>
 <tr><td>SEO: descriptions, shared-link previews, <code>sitemap.xml</code>, <code>robots.txt</code>, <code>llms.txt</code>, and the screen that reads every page</td><td><code>tests/routes.mjs</code>. No search engine has been asked</td></tr>
-<tr><td>The website: every link, the Markdown copies, the catalogs for agents, and its WebMCP tools</td><td><code>tests/site.mjs</code>, in Chromium, with a stand-in for WebMCP. No browser that has WebMCP has been tried</td></tr>
+<tr><td>The website: every link, the Markdown copies, the catalogs for agents, and the docs API and the WebMCP tools</td><td><code>tests/site.mjs</code>, in Chromium, with a stand-in for WebMCP. No browser that has WebMCP has been tried</td></tr>
 <tr><td>Lovablood in Docker, without extra privileges</td><td>By hand on Linux: started, and built the Duel example</td></tr>
 <tr><td>Emails, password codes, codes that confirm a new person&#39;s address, Stripe checkout for one payment or a subscription, refunds in full and in part, a table that opens only to people who paid, connecting a domain, and the Security screen</td><td><code>tests/shop.mjs</code>, in Chromium, with stand-ins for Resend, Stripe, <code>gcloud</code> and the bucket</td></tr>
 <tr><td>An exported project builds and runs without Lovablood</td><td><code>tests/harness.mjs</code></td></tr>

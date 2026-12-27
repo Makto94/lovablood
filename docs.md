@@ -31,4 +31,4 @@ Lovablood is an open-source AI app builder that runs on your own computer. You d
 
 Every page here has a Markdown copy: add `.md` to its address, such as [/docs/agents.md](/docs/agents.md). [llms.txt](/llms.txt) lists the pages, and [llms-full.txt](/llms-full.txt) has all of the documentation in one file.
 
-There is no hosted API. Lovablood's tools run on your computer, over [MCP](/mcp) or as [commands](/cli), so there is no key to ask for.
+The [docs API](/api/) has the same pages as JSON. Lovablood's own tools run on your computer, over [MCP](/mcp) or as [commands](/cli), so [there is no key to ask for](/auth).
