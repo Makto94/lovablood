@@ -121,6 +121,7 @@ const CONNECTORS: u32 = 9101
 const OPEN_GIT: u32 = 9102
 const CONNECTOR_BACK: u32 = 9103
 const GITHUB_LOOK: u32 = 9110
+const RENEW_LOOK: u32 = 9130
 
 /// The studio's own addresses, the data of previews, and the panels.
 layer Front: http.Exchange needs { http.App } {
@@ -131,6 +132,7 @@ layer Front: http.Exchange needs { http.App } {
         b.add_with_plan(.Post, "/api/connectors", CONNECTORS, .Worker { max_bytes: .Some(20_000) })?
         b.add_with_plan(.Post, "/api/open-git", OPEN_GIT, .Worker { max_bytes: .Some(2_000) })?
         b.add_with_plan(.Post, "/api/p/{id}/github/look", GITHUB_LOOK, .Worker { max_bytes: .Some(1_000) })?
+        b.add_with_plan(.Post, "/api/p/{id}/renew/look", RENEW_LOOK, .Worker { max_bytes: .Some(1_000) })?
         b.add_with_plan(.Get, BACK, CONNECTOR_BACK, .Worker {})?
     }
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome { .Reply(http.App.handle(mut req)) }
@@ -154,6 +156,13 @@ layer Backend(gate: Gate, projects: str, home: str, env: std.sys.EnvMap): http.W
         if req.route_id == OPEN_GIT {
             if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
             return .Reply(provide { std.sys.Env.Fixed(env.clone()) } { opened_git(std.text.from_utf8_lossy(req.body_bytes())) })
+        }
+        if req.route_id == RENEW_LOOK {
+            if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
+            let dir = std.path.join(projects, req.param(0) ?? "")
+            if !valid_id(req.param(0) ?? "") || !(std.sys.Fs.exists(own(dir, "info.json")) ?? false) { return .Reply(http.Response.text(404, "No such project.")) }
+            if running(dir) is .Some(_) { return .Reply(http.Response.text(409, "Lovablood is still working on the last request.")) }
+            return .Reply(provide { std.sys.Env.Fixed(env.clone()) } { http.Response.json(200, renew_look(dir) catch { ProviderError { message } => return .Reply(http.Response.text(409, message.clone())) }) })
         }
         if req.route_id == GITHUB_LOOK {
             if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }

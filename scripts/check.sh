@@ -28,6 +28,7 @@ node tests/oauth.mjs
 node tests/routes.mjs
 node tests/publish.mjs
 node tests/remove.mjs
+node tests/renew.mjs
 node tests/lab.mjs
 node tests/mcp.mjs
 node tests/examples.mjs

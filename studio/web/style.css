@@ -322,6 +322,8 @@ button.option:hover { background: var(--chrome); }
 .steps .row { margin-top: 8px !important; } .steps a.pill { display: inline-flex; text-decoration: none; }
 .terminal { margin-top: 16px; } .terminal summary { cursor: pointer; color: var(--soft); } .terminal code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; font-size: 13px; }
 .models .hint { margin: 10px 0; }
+.wraps { flex-wrap: wrap; } .note.wraps { justify-content: flex-start; } .note.wraps span { flex-basis: 100%; }
+.models h3 { margin: 16px 0 4px; font-size: 15px; font-weight: 600; } .models ul { padding-left: 20px; } .models .history { padding: 0; list-style: none; } .models .history .row { margin-top: 8px; justify-content: flex-start; }
 .models .row { margin-top: 14px; } .models .row .hint { margin: 0; }
 [data-key=done] { margin-top: 8px; }
 

@@ -200,6 +200,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/p/{id}/lab/try", 35)?
         b.add(.Post, "/api/p/{id}/lab/stop", 36)?
         b.add(.Post, "/api/p/{id}/lab/build", 37)?
+        b.add(.Post, "/api/p/{id}/renew", 38)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -287,7 +288,9 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             6 => {
                 let sha = req.param(1) ?? ""
                 if !is_sha(sha) { return http.Response.text(400, "Not a version.") }
-                let r = git(dir, ["show", "--no-ext-diff", "--format=", "--stat", "--patch", sha, "--", kind_at(dir).scope()])
+                let r = git(dir, ["show", "--no-ext-diff", "--format=", "--stat", "--patch", sha.clone(), "--", kind_at(dir).scope()])
+                // An update changes Lovablood's part of the project. Its files say enough.
+                if r.out.trim().len() == 0 { r = git(dir, ["show", "--no-ext-diff", "--format=", "--stat=100", sha]) }
                 http.Response.text(200, short_text(r.out, 200_000))
             }
             7 => if kind_at(dir) == .Lab { lab_patch(dir) } else { export(dir, id) }
@@ -346,6 +349,10 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             }
             36 => { stop_trial(dir); http.Response.text(200, "") }
             37 => if kind_at(dir) == .Lab && start(dir, studio.Ask { mode: "rebuild" }) { http.Response.text(200, "") } else { refuse("Wait for the current work to finish, or stop it.") }
+            38 => {
+                let wrong = renew_start(dir, std.text.from_utf8_lossy(req.body_bytes()))
+                if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
+            }
             10 => { stop(dir); http.Response.text(200, "") }
             11 => {
                 let sha = req.param(1) ?? ""

@@ -24,6 +24,7 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
     if m.share_open { share(m, mut v) }
     if m.delete_open { confirm_delete(m, mut v) }
     if m.github.open { github(m, mut v) }
+    if m.renew.open { renew(m, mut v) }
 }
 
 priv fn side_item(key: str, sign: str, label: str, on_now: bool, move msg: Msg, mut v: vein.View<Msg>) {
@@ -239,6 +240,7 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
                             v.button("menu-export", "menu-item i i-down", "Download the code", .Export)
                             v.button("menu-duplicate", "menu-item i i-copy", "Duplicate", .Duplicate)
                             v.button("menu-github", "menu-item i i-up", "Send to GitHub", .Github(.Show(true)))
+                            if m.offers_renew() { v.button("menu-renew", "menu-item i i-layers", "Bring it up to date", .Renew(.Show(true))) }
                         }
                         v.button("menu-model", "menu-item i i-spark", "Choose the model", .ShowModels(true))
                         v.button("menu-delete", "menu-item i i-trash", "Delete", .AskDelete(true))
@@ -420,6 +422,7 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
         if !m.stopped_at_signin() { signin_note(m, mut v) }
         if m.open_question() is .Some(q) { question(m, q, mut v) }
         if m.pick.keys.len() > 0 { picked(m, mut v) }
+        renew_offer(m, mut v)
         composer(m, "composer", if m.at.running { "Send a follow-up when this is done" } else if m.mode == "chat" { if m.at.lab.on { "Ask about Lovablood..." } else { "Ask about this app..." } } else if m.mode == "plan" { "What should we plan?" } else if m.at.lab.on { "What should be different in Lovablood?" } else { "Ask for a change..." }, mut v)
     }
 }

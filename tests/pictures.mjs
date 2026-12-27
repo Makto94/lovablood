@@ -248,6 +248,6 @@ try {
   model.script[0] = use(again, 'a.png')
   await post(`/api/p/${copy}/ask`, { mode: 'build', text: 'A photo', provider: 'anthropic', model: 'm', files: [again] })
   await finished(copy)
-  assert.match(JSON.stringify(model.seen.at(-1).body.messages.at(-1)), /earlier Lovablood/)
+  assert.match(JSON.stringify(model.seen.at(-1).body.messages.at(-1)), /earlier Lovablood.*Bring it up to date/)
   console.log('ok  an app stays small enough to share, and an older project says what to do')
 } catch (e) { await page.screenshot({ path: '/tmp/pictures-failed.png' }).catch(() => {}); throw e } finally { await cleanUp(home, [server, ...apps], browser, model) }

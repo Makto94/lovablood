@@ -1,0 +1,43 @@
+namespace lovablood
+
+priv fn has(list: Vec<(str, str)>) -> Vec<Held> {
+    let out: Vec<Held> = []
+    for x in list { out.push(Held { path: x.0.clone(), blob: x.1.clone() }) }
+    out
+}
+
+/// The versions that count among `all`, newest first. Each is a letter with a number for its content,
+/// and a plus sign when it is an update.
+priv fn counts(all: str) -> str {
+    let steps: Vec<Past> = []
+    for x in all.split(" ") { if x.len() > 1 { steps.push(Past { sha: x[0..1].clone(), tree: x[1..2].clone(), starter: if x.ends_with("+") { "s" } else { "" }, title: "" }) } }
+    let out = ""
+    for x in line_of(steps) { out.push(x.sha) }
+    out
+}
+
+test "an update takes what nobody changed, and asks about what a person changed" {
+    let was = has([("vein/a", "1"), ("vein/gone", "1"), ("heart/mine", "1"), ("build.sh", "1"), ("deleted", "1"), ("same", "1"), ("app/app.blood", "1"), ("app/package.blood", "1")])
+    let now = has([("vein/a", "1"), ("vein/gone", "1"), ("heart/mine", "x"), ("build.sh", "x"), ("same", "1"), ("app/app.blood", "x"), ("app/package.blood", "1"), ("notes.txt", "x"), ("new-too", "x"), ("already", "2")])
+    let p = plan_from(was, now, has([("vein/a", "2"), ("heart/mine", "2"), ("build.sh", "1"), ("deleted", "2"), ("same", "1"), ("app/package.blood", "2"), ("heart/new", "1"), ("new-too", "2"), ("already", "2")]))
+    let takes = ""
+    for h in p.takes { takes.push("${h.path}=${h.blob} ") }
+    assert takes == "vein/a=2 vein/gone= app/package.blood=2 heart/new=1 "
+    let asks = ""
+    for h in p.clashes { asks.push("${h.path} ") }
+    assert asks == "heart/mine deleted new-too "
+    assert std.text.join(p.stays, " ") == "build.sh"
+}
+
+test "going back to an older version forgets the updates after it, and going forward finds them again" {
+    assert counts("b2 a1") == "a"
+    assert counts("c3+ b2 a1") == "ca"
+    // d goes back to b, and f goes back to c.
+    assert counts("d2 c3+ b2 a1") == "a"
+    assert counts("e4 d2 c3+ b2 a1") == "a"
+    assert counts("f3 e4 d2 c3+ b2 a1") == "ca"
+    assert counts("g5+ e4 c3+ b2 a1") == "gca"
+    assert counts("") == ""
+}
+
+test "Lovablood's own source is never updated from a starter" { assert Kind.App.renews() && !Kind.Lab.renews() }

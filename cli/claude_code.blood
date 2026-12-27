@@ -186,7 +186,7 @@ pub fn serve_tools(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, s
     let lines = Lines {}
     loop {
         let .Some(text) = lines.next() else { return }
-        if mcp_answer(dir, t.mode == "build", text) is .Some(answer) { std.sys.Stdio.write_out("$answer\n") catch { _ => return } }
+        if mcp_answer(dir, t.mode == "build" || t.mode == "renew", text) is .Some(answer) { std.sys.Stdio.write_out("$answer\n") catch { _ => return } }
     }
 }
 

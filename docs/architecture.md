@@ -41,6 +41,8 @@ An ordinary git repository. `app/` is the app, `vein/` its own copy of the view 
 
 A copy of a project is a `git clone` with a fresh `.lovablood/`, so it can't have the original's address, secrets or data. Deleting (`cli/remove.blood`) first moves the folder out of the way under another name, checks once more that nothing runs in it and that the app is offline, and then takes the automations, the secrets and the folder.
 
+An older project gets the current server and view layer only when a person presses for it (`cli/renew.blood`). What someone changed by hand is what differs from the first version, or from the last update, whose commit has a line `Starter:`. Going back to an older version counts too, because a version with the same content as an older one is judged like that one. Git puts the new files in, the usual proof decides, and a failure resets the project to its last version. A model that adapts the app goes through the ordinary loop, with the new files already there.
+
 ## Lovablood changes itself
 
 "Change Lovablood itself" on the first screen opens a project called Lovablood. It goes through the loop above. What differs between it and an app is in `cli/kinds.blood`: the paths a model may write, its tools, the checks, and what stays closed.

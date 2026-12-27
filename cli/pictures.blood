@@ -59,7 +59,7 @@ pub fn picture_sizes(dir: str) -> Vec<(str, u64)> needs { std.sys.Process, std.s
 /// Why `b` can't be the picture at `path` in an app that has `now`, or an empty text when it can.
 pub fn picture_refusal(dir: str, path: str, b: [u8], now: Vec<(str, u64)>) -> str needs { std.sys.Fs } {
     // A project keeps the server it began with, and an older one would leave the picture out.
-    if !read_or(std.path.join(dir, "build.sh"), "").contains("app/pictures") { return "This project began with an earlier Lovablood, so its own server can't show pictures. Draw it as inline SVG if you can. Tell the person: Share, Download the project, then \"Open a project file\" makes a copy that can." }
+    if !read_or(std.path.join(dir, "build.sh"), "").contains("app/pictures") { return "This project began with an earlier Lovablood, so its own server can't show pictures. Draw it as inline SVG if you can. Tell the person: press the app's name at the top, then \"Bring it up to date\". After that it can." }
     if b.len() > MAX_FILE { return "That picture is too large. The limit is 3.7 MB." }
     let kind = kind_of(b) ?? FileKind.Text
     let .Picture(_) = kind else { return "That isn't a picture. Only PNG, JPEG, GIF and WebP can be placed in the app." }

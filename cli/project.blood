@@ -220,7 +220,7 @@ pub fn create(name: str, auto: bool) -> str needs { std.sys.Fs, std.sys.Process,
     prepare_new(dir)?
     std.sys.write_text(own(dir, "info.json"), std.json.encode(Info { name: free_name(short(name, 48), id), auto }))?
     let _ = git(dir, ["init", "-q", "-b", "main"])
-    let _ = commit(dir, "A blank page")
+    let _ = commit(dir, FIRST_TITLE)
     id
 }
 
