@@ -177,7 +177,8 @@ try {
   const git = (...args) => execFileSync('git', ['-C', dir, ...args], { maxBuffer: 1 << 24 })
   assert.deepEqual(git('show', 'HEAD:' + at_logo), logo)
   assert.equal((await status('club')).versions.length, 5)
-  const shown = async () => Buffer.from(await (await fetch((await status('club')).preview.split('/index.html')[0] + '/pictures/logo.png')).arrayBuffer())
+  // The preview link leads on to the address that the picture is beside.
+  const shown = async () => Buffer.from(await (await fetch(new URL('pictures/logo.png', (await fetch((await status('club')).preview)).url))).arrayBuffer())
   assert.deepEqual(await shown(), logo)
   assert.match((await agent.use('read_app', { app: 'club', path: at_logo })).text, /shows it at "pictures\/logo.png"/)
   // The person sees what was sent, in the conversation and under Files.

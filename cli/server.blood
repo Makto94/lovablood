@@ -165,7 +165,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Get, "/api/claude", 22)?
         b.add(.Post, "/api/p/{id}/name", 24)?
         b.add(.Post, "/api/claude", 23)?
-        b.add(.Post, "/api/p/{id}/duplicate", 26)?
+        b.add(.Post, "/api/p/{id}/duplicate", 28)?
         b.add(.Post, "/api/p/{id}/delete", 27)?
     }
 
@@ -281,7 +281,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                 let wrong = rename(dir, std.text.from_utf8_lossy(req.body_bytes()))
                 if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
             }
-            26 => {
+            28 => {
                 let why = problem()
                 if why.len() > 0 { return refuse(why) }
                 http.Response.text(200, duplicate(id) catch {
