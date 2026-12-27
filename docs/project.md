@@ -16,7 +16,7 @@ A Lovablood project is a git repository in `~/Lovablood/<id>`. You can export it
 | `build.sh`, `Dockerfile` | Build it on a computer or in a container | If you host it yourself |
 | `AGENTS.md` | What a coding agent needs to know to work here | If you like |
 
-Lovablood itself writes only in `app/`. When you edit other files by hand, that is up to you, but someone who opens your exported file in Lovablood gets only what is in `app/`.
+Lovablood itself writes only in `app/`, except when you bring an older project up to date: that replaces its own files outside `app/` with the current ones. When you edit those by hand, that is up to you. An update keeps your changes unless you take the new file. But someone who opens your exported file in Lovablood gets only what is in `app/`.
 
 ## Versions
 
@@ -27,6 +27,8 @@ Each version is one commit that passed the type and ownership check, the tests a
     Built-with: Lovablood 0.1.0
     Model: Claude Code, over MCP
     Blood: 0.0.25
+
+An update to the current server and view layer also has a line `Starter:`. Lovablood reads it at the next update, to tell your changes from its own.
 
 ## Lovablood's own folder
 

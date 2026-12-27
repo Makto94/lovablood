@@ -14,7 +14,7 @@
 <tr><td><code>build.sh</code>, <code>Dockerfile</code></td><td>Build it on a computer or in a container</td><td>If you host it yourself</td></tr>
 <tr><td><code>AGENTS.md</code></td><td>What a coding agent needs to know to work here</td><td>If you like</td></tr>
 </table></div>
-<p>Lovablood itself writes only in <code>app/</code>. When you edit other files by hand, that is up to you, but someone who opens your exported file in Lovablood gets only what is in <code>app/</code>.</p>
+<p>Lovablood itself writes only in <code>app/</code>, except when you bring an older project up to date: that replaces its own files outside <code>app/</code> with the current ones. When you edit those by hand, that is up to you. An update keeps your changes unless you take the new file. But someone who opens your exported file in Lovablood gets only what is in <code>app/</code>.</p>
 <h2 id="versions">Versions</h2>
 <p>Each version is one commit that passed the type and ownership check, the tests and the build. Its message says what made it:</p>
 <pre tabindex="0"><code>Split a bill with a tip
@@ -23,6 +23,7 @@ Built-with: Lovablood 0.1.0
 Model: Claude Code, over MCP
 Blood: 0.0.25
 </code></pre>
+<p>An update to the current server and view layer also has a line <code>Starter:</code>. Lovablood reads it at the next update, to tell your changes from its own.</p>
 <h2 id="lovabloods-own-folder">Lovablood&#39;s own folder</h2>
 <p><code>.lovablood/</code> is ignored by git and never exported. It holds the conversation (<code>events.jsonl</code>), the last build (<code>out/</code>), the preview&#39;s data (<code>data/</code>), attachments (<code>files/</code>), which GitHub repository it was sent to (<code>github.json</code>), a change that doesn&#39;t pass yet (<code>draft.json</code>) and the compiler&#39;s cache (<code>db/</code>). These are not a stable format. Secrets are not in it: they are in <code>~/.config/lovablood/apps</code>.</p>
 <h2 id="build-it-without-lovablood">Build it without Lovablood</h2>
