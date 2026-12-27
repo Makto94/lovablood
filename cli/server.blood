@@ -25,18 +25,30 @@ priv fn shell(title: str, base: str, body: str) -> str {
 
 priv fn file(path: str) -> http.Response needs { std.sys.Fs } {
     let bytes = std.sys.Fs.read(path) catch { _ => return http.Response.text(404, "Not found.") }
-    let kind = if path.ends_with(".wasm") { "application/wasm" } else if path.ends_with(".js") { "text/javascript" } else if path.ends_with(".css") { "text/css" } else { "text/plain; charset=utf-8" }
+    let kind = if path.ends_with(".wasm") { "application/wasm" } else if path.ends_with(".js") { "text/javascript" } else if path.ends_with(".css") { "text/css" } else if path.ends_with(".woff2") { "font/woff2" } else if path.ends_with(".png") { "image/png" } else { "text/plain; charset=utf-8" }
     http.Response.bytes(200, move bytes).with_content_type(kind).with_header("cache-control", "no-cache")
+}
+
+/// Something a person attached. It is shown or downloaded, and can never run as a page of this site.
+priv fn attachment(path: str) -> http.Response needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(path) catch { _ => return http.Response.text(404, "No such file.") }
+    let kind = match kind_of(bytes.view_of()) ?? FileKind.Text { .Picture(t) => t, .Pdf => "application/pdf", .Text => "text/plain; charset=utf-8" }
+    http.Response.bytes(200, move bytes).with_content_type(kind).with_header("x-content-type-options", "nosniff").with_header("content-security-policy", "sandbox; default-src 'none'")
 }
 
 priv fn refuse(why: str) -> http.Response { http.Response.text(409, why.clone()) }
 
-priv fn home() -> studio.Home needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+priv fn preview_of(dir: str, id: str, token: str) -> str needs { std.sys.Fs } {
+    let stamp = read_or(own(dir, "out/stamp"), "")
+    if stamp.len() > 0 { "/preview/$token/$id/index.html?v=$stamp" } else { "" }
+}
+
+priv fn home(token: str) -> studio.Home needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let h = studio.Home { problem: problem() }
     // The most recently changed projects come first.
     for id in run(["ls", "-1t", projects_dir()], "", 10).out.lines() {
         if !valid_id(id) || !(std.sys.Fs.exists(own(dir_of(id), "info.json")) ?? false) { continue }
-        h.projects.push(studio.Card { id: id.clone(), name: name_of(dir_of(id), id) })
+        h.projects.push(studio.Card { id: id.clone(), name: name_of(dir_of(id), id), preview: preview_of(dir_of(id), id, token) })
     }
     h.sources.push(studio.Source { id: CLAUDE_CODE, label: "Claude Code", model: "opus", ready: has_claude_code(), needs_key: false, key_env: "" })
     for p in providers() {
@@ -54,25 +66,38 @@ priv fn name_of(dir: str, id: str) -> str needs { std.sys.Fs } {
 priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let dir = dir_of(id)
     let p = studio.Project { id: id.clone(), name: name_of(dir, id), running: running(dir) is .Some(_) }
-    let stamp = read_or(own(dir, "out/stamp"), "")
-    if stamp.len() > 0 { p.preview = "/preview/$token/$id/index.html?v=$stamp" }
+    p.preview = preview_of(dir, id, token)
     let all = events(dir)
     // Long records keep their latest part on screen; the file keeps everything.
     for i in (if all.len() > 300 { all.len() - 300 } else { 0 })..all.len() { p.events.push(all[i].clone()) }
     p.versions = versions(dir)
+    let live = place_of(dir)
+    p.live = live.url.clone()
+    p.live_is_latest = p.versions.len() > 0 && p.versions[0].sha == live.sha
     for f in files(dir) { if f.starts_with("app/") { p.files.push(f.clone()) } }
     for f in files(dir) { if !f.starts_with("app/") { p.files.push(f.clone()) } }
     p
 }
 
+/// Why a request can't have these attachments, or nothing.
+priv fn files_problem(names: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env } {
+    if names.len() > MAX_FILES { return "Attach up to $MAX_FILES files at a time." }
+    for f in names { if !valid_file(f) || !(std.sys.Fs.exists(waiting(f)) ?? false) { return "An attached file is gone. Attach it again." } }
+    ""
+}
+
 /// Records what was asked and starts a worker.
-priv fn accept(dir: str, a: studio.Ask) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+priv fn accept(dir: str, a: studio.Ask) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
     if running(dir) is .Some(_) { return refuse("Lovablood is still working on the last request.") }
-    let modes: Vec<str> = ["build", "plan", "chat", "text", "file"]
+    let modes: Vec<str> = ["build", "plan", "chat", "text", "file", "publish", "unpublish"]
     if !modes.contains(a.mode) { return http.Response.text(400, "Unknown mode.") }
     if a.mode == "file" && !writable(a.pick) { return refuse("Only files in app/ can be changed here.") }
-    let said = if a.mode == "text" { "Change \"${short(a.old, 60)}\" to \"${short(a.new, 60)}\"" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
-    if a.provider != "demo" { log(dir, "user", said, true) }
+    if a.mode == "publish" && !(valid_cloud_name(a.new) && valid_cloud_name(a.pick)) { return refuse("That Google Cloud project or region isn't valid.") }
+    let wrong = files_problem(a.files)
+    if wrong.len() > 0 { return refuse(wrong) }
+    if !take(dir, a.files) { return refuse("The attached files could not be kept.") }
+    let said = if a.mode == "publish" { "Publish to ${a.new} (${a.pick})" } else if a.mode == "unpublish" { "Take the app offline" } else if a.mode == "text" { "Change \"${short(a.old, 60)}\" to \"${short(a.new, 60)}\"" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
+    if a.provider != "demo" { log_with(dir, "user", said, true, a.files) }
     if start(dir, a) { http.Response.text(200, "") } else { refuse("The worker could not start.") }
 }
 
@@ -82,6 +107,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Get, "/{file}", 1)?
         b.add(.Get, "/preview/{token}/{id}/{file}", 2)?
         b.add(.Get, "/api/home", 3)?
+        b.add(.Get, "/api/cloud", 13)?
         b.add(.Get, "/api/p/{id}", 4)?
         b.add(.Get, "/api/p/{id}/file", 5)?
         b.add(.Get, "/api/p/{id}/changes/{sha}", 6)?
@@ -91,6 +117,10 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/p/{id}/stop", 10)?
         b.add(.Post, "/api/p/{id}/restore/{sha}", 11)?
         b.add(.Post, "/api/key", 12)?
+        b.add(.Post, "/api/p/{id}/answer", 14)?
+        b.add(.Post, "/api/files", 15)?
+        b.add(.Get, "/api/files/{name}", 16)?
+        b.add(.Get, "/api/p/{id}/files/{name}", 17)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -99,19 +129,21 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if host != "localhost:${gate.port}" && host != "127.0.0.1:${gate.port}" { return http.Response.text(403, "This server only answers this computer.") }
         if http.unmatched_response(req) is .Some(answer) { return answer }
         let route = req.route_id
-        if route >= 8 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
+        if route >= 8 && route != 13 && route != 16 && route != 17 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
         if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())) }
         if route == 1 {
             let name = req.param(0) ?? ""
-            if name != "app.wasm" && name != "host.js" && name != "style.css" { return http.Response.text(404, "Not found.") }
+            if name != "app.wasm" && name != "host.js" && name != "style.css" && name != "hanken-grotesk.woff2" && name != "duel.png" { return http.Response.text(404, "Not found.") }
             let dir = if name == "host.js" { "vein" } else { "studio" }
             return file(std.path.join(share_dir(), "$dir/$name"))
         }
         if route == 2 { return preview(req, gate) }
-        if route == 3 { return http.Response.json(200, home()) }
+        if route == 3 { return http.Response.json(200, home(gate.token)) }
+        if route == 13 { return http.Response.json(200, cloud()) }
         if route == 8 {
             let a = std.json.decode<studio.Ask>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
             let why = problem()
+            if why.len() == 0 { why = files_problem(a.files) }
             if why.len() > 0 { return refuse(why) }
             let id = create(a.text) catch { _ => return refuse("The project could not be created in ${projects_dir()}.") }
             let r = accept(dir_of(id), a)
@@ -122,6 +154,20 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             if provider(k.id) is .None { return http.Response.text(400, "Unknown provider.") }
             save_key(k.id, k.key) catch { _ => return refuse("The key could not be saved.") }
             return http.Response.text(200, "")
+        }
+        if route == 15 {
+            let query = std.text.from_utf8_lossy(req.query())
+            let name = ""
+            std.url.decode_component(query.strip_prefix("name=") ?? "file", mut name) ?? ()
+            let id = keep_file(name, req.body_bytes()) catch {
+                ProviderError { message } => return refuse(message)
+                std.sys.IoError { .. } => return refuse("The file could not be saved.")
+            }
+            return http.Response.text(200, id)
+        }
+        if route == 16 {
+            let name = req.param(0) ?? ""
+            return if valid_file(name) { attachment(waiting(name)) } else { http.Response.text(404, "No such file.") }
         }
         let id = req.param(0) ?? ""
         if !valid_id(id) { return http.Response.text(404, "No such project.") }
@@ -146,6 +192,20 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             9 => {
                 let a = std.json.decode<studio.Ask>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
                 accept(dir, a)
+            }
+            14 => {
+                let a = std.json.decode<studio.Answer>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+                log(dir, "answer", std.json.encode(studio.Answer { id: a.id.clone(), question: a.question.clone(), text: a.text.clone() }), true)
+                // Work in progress picks the answer up by itself. Without any, a new turn takes it in.
+                if a.text.len() > 0 && running(dir) is .None {
+                    let t = studio.Ask { text: "Change the app to match my answer, if it differs from what you built.", provider: a.provider.clone(), model: a.model.clone() }
+                    if !start(dir, t) { return refuse("The worker could not start.") }
+                }
+                http.Response.text(200, "")
+            }
+            17 => {
+                let name = req.param(1) ?? ""
+                if valid_file(name) { attachment(attached(dir, name)) } else { http.Response.text(404, "No such file.") }
             }
             10 => { stop(dir); http.Response.text(200, "") }
             11 => {
@@ -172,7 +232,7 @@ priv fn preview(req: http.Request, gate: Gate) -> http.Response needs { std.sys.
     } else if name == "host.js" { file(std.path.join(share_dir(), "vein/host.js")) }
     else if name == "app.wasm" || name == "style.css" { file(std.path.join(out, name)) }
     else { return http.Response.text(404, "Not found.") }
-    r.with_header("access-control-allow-origin", "*").with_header("content-security-policy", "sandbox allow-scripts allow-forms")
+    r.with_header("access-control-allow-origin", "*").with_header("content-security-policy", "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox")
 }
 
 /// The latest version as a project that builds without Lovablood.
@@ -201,6 +261,9 @@ pub fn serve(port: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sy
         let why = problem()
         if why.len() > 0 { std.sys.Stdio.eprintln(why) }
         std.sys.Stdio.eprintln("Lovablood is running at http://localhost:$port")
-        http.serve(port.to_u16())?
+        // In a container, "this computer" is the container itself, so it has to listen more widely there.
+        // scripts/docker.sh opens the port to the host's own loopback only, and `Host` is still checked.
+        let addr: u32 = if env_or("LOVABLOOD_CONTAINER", "") == "1" { 0 } else { http.LOOPBACK }
+        http.serve_with(port.to_u16(), http.ServeOptions { addr, config: http.Config { max_body: MAX_FILE + 100_000 } }, { _ => .Continue })?
     }
 }

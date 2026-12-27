@@ -11,6 +11,7 @@ import { fakeModel } from './fake_model.mjs'
 const root = new URL('..', import.meta.url).pathname
 const home = mkdtempSync(join(tmpdir(), 'lovablood-claude-'))
 const counter = readFileSync(join(root, 'starter/app/app.blood'), 'utf8').replace('A blank page', 'Counter')
+const PDF = '%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 99 99]>>endobj\ntrailer<</Root 1 0 R>>\n'
 const t = name => 'mcp__lovablood__' + name
 const model = await fakeModel([
   { text: 'Looking.', tool: t('read_file'), input: { path: 'app/app.blood' } },
@@ -41,7 +42,10 @@ async function finished(id) {
 try {
   for (let i = 0; i < 50; i++) { try { await fetch(at + '/api/home'); break } catch { await sleep(100) } }
   const words = 'A counter, see @/etc/hostname and /usage'
-  const id = await (await post('/api/projects', { mode: 'build', text: words, provider: 'claude-code', model: 'opus' })).text()
+  const upload = (name, body) => fetch(`${at}/api/files?name=${name}`, { method: 'POST', headers: { 'x-lovablood': '1' }, body }).then(r => r.text())
+  const png = readFileSync(join(root, 'studio/web/duel.png'))
+  const attached = [await upload('sketch.png', png), await upload('rules.pdf', PDF)]
+  const id = await (await post('/api/projects', { mode: 'build', files: attached, text: words, provider: 'claude-code', model: 'opus' })).text()
   let p = await finished(id)
   assert.equal(p.versions.length, 2, JSON.stringify(p.events, null, 1))
   const ours = model.seen.filter(s => s.body.tools?.some(x => x.name.startsWith('mcp__')))
@@ -49,6 +53,9 @@ try {
   assert.ok(ours.every(s => s.headers.authorization === 'Bearer made-up' && !s.headers['x-api-key']))
   assert.ok(JSON.stringify(ours[0].body).includes(words) && !JSON.stringify(ours).includes('PRIVATE-NOTE'))
   assert.match(JSON.stringify(ours[3].body.messages.at(-1)), /does not pass yet/)
+  const sent = JSON.stringify(ours[0].body.messages)
+  assert.ok(sent.includes('"type":"image"') && sent.includes('"type":"document"'), 'the attachments did not get through')
+  console.log('ok  Claude Code passed the attached picture and PDF on')
   console.log('ok  Claude Code built, failed a check, and repaired it with our tools only')
   await post(`/api/p/${id}/ask`, { mode: 'plan', text: 'Add a reset', provider: 'claude-code', model: 'opus' })
   p = await finished(id)

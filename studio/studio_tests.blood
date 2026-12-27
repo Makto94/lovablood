@@ -40,10 +40,56 @@ test "every pane draws" {
     m.at = Project { id: "a", name: "A", preview: "/p", events: [Event { kind: "plan", text: "# Plan\n- one" }], versions: [Version { sha: "s", title: "t" }], files: ["app/app.blood"] }
     m.models_open = true
     m.pick = Note { vein: "pick", keys: ["page", "title"], tag: "h1", text: "Hi" }
-    for p in [Pane.Preview, Pane.Code, Pane.History] {
+    for p in [Pane.Preview, Pane.Code, Pane.More, Pane.Details] {
         m.pane = p
         let v = vein.View.new<Msg>()
         draw(m, mut v)
         assert v.out.contains("Build this plan") && v.out.contains("Change text")
     }
+}
+
+test "painted code keeps every character and can't become markup" {
+    let html = paint("a.blood", "let x = \"<b>\\\"é\" // <i>\nfoo(12)")
+    assert !html.contains("<b>") && html.contains("<i class=\"k\">let</i>") && html.contains("é") && html.contains("foo(")
+    assert paint("a.css", "<").contains("&lt;")
+    assert paint("a.blood", "\"open").contains("open")
+}
+
+priv fn asked() -> Model {
+    let m = ready()
+    let q = Question { id: "7", question: "Who?", options: [Choice { label: "Me" }, Choice { label: "Us" }], pick: "Me" }
+    m.at = Project { id: "a", name: "A", running: true, events: [Event { kind: "user", text: "x", at: 1 }, Event { kind: "ask", text: std.json.encode(q), at: 2 }] }
+    m
+}
+
+test "a question is answered once, with the pick unless another option is chosen" {
+    let m = asked()
+    let c = vein.Cmds.new<Msg>()
+    assert m.open_question() is .Some(_)
+    on(mut m, .Answer(true), mut c)
+    assert m.open_question() is .None && c.wire[0].c.contains("\"text\":\"Me\"")
+    let m2 = asked()
+    on(mut m2, .Pick("Us"), mut c)
+    on(mut m2, .Answer(true), mut c)
+    assert c.wire[1].c.contains("\"text\":\"Us\"")
+    let m3 = asked()
+    on(mut m3, .Answer(false), mut c)
+    assert c.wire[2].c.contains("\"text\":\"\"")
+}
+
+test "a turn finds the version it made" {
+    let m = ready()
+    m.at.events = [Event { kind: "user", text: "a", at: 1 }, Event { kind: "version", text: "a", at: 2 }, Event { kind: "user", text: "b", at: 3 }, Event { kind: "version", text: "b", at: 4 }]
+    m.at.versions = [Version { sha: "bb", title: "b" }, Version { sha: "aa", title: "a" }, Version { sha: "00", title: "blank" }]
+    m.turn = 1
+    assert (m.turn_sha() ?? "") == "aa"
+    m.turn = 3
+    assert (m.turn_sha() ?? "") == "bb"
+}
+
+test "the conversation is alone until the first file is written" {
+    let m = asked()
+    assert m.only_talk()
+    m.at.events.push(Event { kind: "step", text: "Wrote app/app.blood" })
+    assert !m.only_talk()
 }

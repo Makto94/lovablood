@@ -12,4 +12,4 @@ It is written in [Blood](https://blood-lang.org) 0.0.25 and doesn't need Lovablo
 | `web/` | The browser build |
 | `server/` | The program that serves the app and saves its data in `app.db` |
 
-The server listens on this computer only and has no sign-in. Put a proxy with HTTPS and sign-in in front of it before other people use it.
+Started like this, the server listens on this computer only and keeps data in `app.db`. `./server --public` listens on every address at `$PORT` and leaves saved data in each visitor's browser, because the app has no accounts. The `Dockerfile` runs it that way.

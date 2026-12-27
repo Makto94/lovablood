@@ -42,6 +42,8 @@ An ordinary git repository. `app/` is the app, `vein/` its own copy of the view 
 
 **Claude Code gets our tools only.** `claude -p` runs with its built-in tools, settings, memory and connectors off, in an empty folder, and with API keys removed from its environment so that your own plan is used.
 
+**Publishing uses your own `gcloud`.** Lovablood holds no cloud credentials. Nothing is sent before Publish is pressed, and no model has a tool that leads there. Each app gets a service name of its own, so it can't replace another service. The app counts as live only after it has answered at its address.
+
 ## What isn't Blood
 
 | What | Why |
@@ -49,6 +51,7 @@ An ordinary git repository. `app/` is the app, `vein/` its own copy of the view 
 | `vein/host.js` | WebAssembly can't touch the page by itself |
 | CSS | It is how HTML is styled |
 | `curl` | Blood's TLS is unaudited. The key reaches curl on standard input |
+| `gcloud` | Publishing, with the sign-in you already have |
 | `git` | History, diffs, restore and export |
 | `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
 | `tests/*.mjs` | Development only: driving a real browser |
