@@ -90,6 +90,7 @@ priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.s
     for f in files(dir) { if f.starts_with("app/") { p.files.push(f.clone()) } }
     for f in files(dir) { if !f.starts_with("app/") { p.files.push(f.clone()) } }
     p.attached = attachments(dir)
+    p.again = again(dir, studio.Ask {}) is .Some(_)
     p
 }
 
@@ -100,11 +101,11 @@ priv fn files_problem(dir: str, names: Vec<str>) -> str needs { std.sys.Fs, std.
     ""
 }
 
-/// The last request to a model once more, with the provider chosen now. "/login" was never meant for
-/// the model, so the request before it counts.
+/// The last request to a model once more, with the provider chosen now. The bundled example never had
+/// a model. "/login" was never meant for one, so the request before it counts.
 priv fn again(dir: str, a: studio.Ask) -> Option<studio.Ask> needs { std.sys.Fs } {
     let t = std.json.decode<studio.Ask>(read_or(own(dir, "turn.json"), "")) catch { _ => return .None }
-    if t.mode != "build" && t.mode != "plan" && t.mode != "chat" { return .None }
+    if t.provider == "demo" || (t.mode != "build" && t.mode != "plan" && t.mode != "chat") { return .None }
     if t.text.trim() == "/login" {
         t.text = ""
         for e in events(dir) { if e.kind == "user" && e.text.trim() != "/login" { t.text = e.text.clone(); t.files = e.files.clone() } }
@@ -249,7 +250,8 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                 log(dir, "answer", std.json.encode(studio.Answer { id: a.id.clone(), question: a.question.clone(), text: a.text.clone() }), true)
                 // Work in progress picks the answer up by itself. Without any, a new turn takes it in.
                 if a.text.len() > 0 && running(dir) is .None {
-                    let t = studio.Ask { text: "Change the app to match my answer, if it differs from what you built.", provider: a.provider.clone(), model: a.model.clone() }
+                    // The answer is in the text too, so that it is still there when the request is sent again.
+                    let t = studio.Ask { text: "Change the app to match my answer, if it differs from what you built. You asked \"${a.question}\", and I answered: ${a.text}", provider: a.provider.clone(), model: a.model.clone() }
                     if !start(dir, t) { return refuse("The worker could not start.") }
                 }
                 http.Response.text(200, "")

@@ -35,6 +35,8 @@ pub struct Project {
     pub live: str = ""
     /// Whether the published version is the latest one.
     pub live_is_latest: bool = false
+    /// Whether the last thing asked for was a request to a model, which `again` can repeat.
+    pub again: bool = false
 }
 
 /// The cloud that this computer is signed in to.
