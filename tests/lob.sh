@@ -76,4 +76,7 @@ scripts/docker.sh start | grep -q "Lovablood is running"
 rm "$T/ran"; touch "$T/port-taken"
 scripts/docker.sh start | grep -q "Lovablood is running"
 [ "$(wc -l <"$T/ran")" = 2 ] && ! tail -n 1 "$T/ran" | grep -q 4601
+
+# In Docker the program compiles before the documents are copied, so that updating those stays quick.
+[ "$(grep -n '^RUN scripts/compile.sh' Dockerfile | cut -d: -f1)" -lt "$(grep -n '^COPY \. \.' Dockerfile | cut -d: -f1)" ]
 echo "ok: lob"
