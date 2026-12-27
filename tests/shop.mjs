@@ -454,6 +454,27 @@ try {
     u.subscription = { status: 'canceled' }
     await age(u)
     assert.equal((await list())[0], 402)
+
+    // A payment fails for good, and reading again and again doesn't ask Stripe again and again.
+    const w = await join()
+    const asked = () => looks.filter(l => l.id === w.id).length
+    w.subscription = { status: 'unpaid' }
+    await back(w)
+    const once = asked()
+    for (let i = 0; i < 5; i++) assert.equal((await list())[0], 402)
+    assert.equal(asked(), once)
+    // Paid late: the same membership opens the table again.
+    w.subscription = { status: 'active' }
+    await age(w)
+    assert.deepEqual([(await list())[0], asked()], [200, once + 1])
+    // A cancelled one is final, however old the answer is.
+    w.subscription = { status: 'canceled' }
+    await back(w)
+    await age(w)
+    const last = asked()
+    assert.deepEqual([(await list())[0], asked()], [402, last])
+    assert.equal(await visitor.evaluate(async () => (await fetch('/_data/orders', { method: 'POST', headers: { 'x-lovablood': '1' }, body: '' })).status), 200)
+    assert.equal(asked(), last)
     await open('database')
     await page.locator('[data-key=table-lessons]').click()
     await page.getByText('Only for people who paid for Membership, and admins.').waitFor()

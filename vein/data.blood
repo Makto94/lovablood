@@ -177,9 +177,10 @@ pub struct CallAsk { pub service: str = "", pub path: str = "", pub body: str = 
 pub struct BuyAsk { pub price: str = "", pub quantity: u64 = 1, pub note: str = "", pub back: str = "/" }
 
 /// What someone bought. `state` is `paid`, `waiting` while a bank is slow, `refunded` when all the
-/// money went back, or `ended` for a subscription that is over. `cents` is the total. `trial` marks a
-/// test payment, with no real money. Only the owner's own screen gets `email`, `refunded`, which is how
-/// much went back, and `blind`, when the Stripe key may not look for refunds.
+/// money went back, or `ended` for a subscription that is over or unpaid. An unpaid one is `paid` again
+/// after a late payment. `cents` is the total. `trial` marks a test payment, with no real money. Only
+/// the owner's own screen gets `email`, `refunded`, which is how much went back, and `blind`, when the
+/// Stripe key may not look for refunds.
 @derive(std.Json, Eq)
 pub struct Order { pub id: str = "", pub price: str = "", pub label: str = "", pub quantity: u64 = 1, pub cents: u64 = 0, pub currency: str = "", pub every: str = "", pub note: str = "", pub state: str = "", pub at: u64 = 0, pub email: str = "", pub trial: bool = false, pub refunded: u64 = 0, pub blind: bool = false }
 
