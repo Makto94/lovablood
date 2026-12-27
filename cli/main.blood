@@ -5,6 +5,7 @@ namespace lovablood
 const HELP: str = "Lovablood 0.1.0
 
 lovablood [PORT]     start on http://localhost:4600 (or PORT)
+lovablood mcp        let Claude Code, Cursor or another agent use Lovablood (docs/agents.md)
 lovablood doctor     say what this computer still needs
 lovablood --help     show this"
 
@@ -34,11 +35,13 @@ pub fn main() -> u8 {
             return if p.len() == 0 { 0 } else { 1 }
         }
         if first == "tools" && args.len() == 2 { serve_tools(args[1]); return 0 }
+        if first == "mcp" { serve_mcp(); return 0 }
+        if first == "clock" && args.len() == 2 { clock(std.num.parse_u64(args[1]) ?? return 2); return 0 }
         if first == "turn" && args.len() == 2 { turn(args[1]); return 0 }
         // Used by scripts/build.sh to fill the compiler cache that new projects start with.
         if first == "warm" { return if warm() { 0 } else { 1 } }
         let port = if first.len() == 0 { 4600 } else { std.num.parse_u64(first) ?? 0 }
         if port == 0 || port > 65535 { std.sys.Stdio.eprintln(HELP); return 2 }
-        try { serve(port)?; 0 } catch { _ => { std.sys.Stdio.eprintln("Could not start on port $port. Is it in use?"); 1 } }
+        try { provide { std.tasks.PoolTasks } { serve(port)? }; 0 } catch { _ => { std.sys.Stdio.eprintln("Could not start on port $port. Is it in use?"); 1 } }
     }
 }

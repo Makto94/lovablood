@@ -60,25 +60,27 @@ pub fn valid_file(s: str) -> bool {
     true
 }
 
-pub fn waiting(name: str) -> str needs { std.sys.Env } { std.path.join(std.path.join(projects_dir(), ".uploads"), name) }
+pub fn uploads() -> str needs { std.sys.Env } { std.path.join(projects_dir(), ".uploads") }
+
+pub fn waiting(name: str) -> str needs { std.sys.Env } { std.path.join(uploads(), name) }
 
 pub fn attached(dir: str, name: str) -> str { std.path.join(own(dir, "files"), name) }
 
-/// Keeps an uploaded file until its request comes. Returns its new name.
-pub fn keep_file(name: str, b: [u8]) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, ProviderError } {
+/// Keeps an uploaded file in `folder`. Returns its new name.
+pub fn keep_file(folder: str, name: str, b: [u8]) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, ProviderError } {
     if b.len() > MAX_FILE { fail ProviderError { message: "That file is too large. The limit is 3.7 MB." } }
     let kind = kind_of(b) ?? fail ProviderError { message: "Lovablood can read pictures (PNG, JPEG, GIF, WebP), PDFs and text files." }
-    std.sys.Fs.make_dir_all(std.path.join(projects_dir(), ".uploads"))?
+    std.sys.Fs.make_dir_all(folder)?
     let id = "${now_ms()}-${file_name(name, kind)}"
-    std.sys.Fs.write_atomic(waiting(id), b)?
+    std.sys.Fs.write_atomic(std.path.join(folder, id), b)?
     id
 }
 
-/// Moves the files of an accepted request into the project.
+/// Moves the files of an accepted request into the project. Those already there stay.
 pub fn take(dir: str, names: Vec<str>) -> bool needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     if names.len() == 0 { return true }
     std.sys.Fs.make_dir_all(own(dir, "files")) catch { _ => return false }
-    for n in names { if !run(["mv", waiting(n), attached(dir, n)], "", 10).ok { return false } }
+    for n in names { if !(std.sys.Fs.exists(attached(dir, n)) ?? false) && !run(["mv", waiting(n), attached(dir, n)], "", 10).ok { return false } }
     true
 }
 
@@ -111,4 +113,43 @@ pub fn message_with(dir: str, format: Format, text: str, names: Vec<str>) -> str
     }
     blocks.push("{\"type\":\"text\",\"text\":${std.json.encode(words)}}")
     "{\"role\":\"user\",\"content\":[${std.text.join(blocks, ",")}]}"
+}
+
+/// The project's attachments, newest first: their names begin with the time.
+pub fn attachments(dir: str) -> Vec<str> needs { std.sys.Process } {
+    let out: Vec<str> = []
+    for n in run(["ls", "-1r", own(dir, "files")], "", 10).out.lines() { if valid_file(n) { out.push(n.clone()) } }
+    out
+}
+
+/// Makes a project from a file that someone exported. Only the app's own source is taken from it, by
+/// name and as text: its scripts and server never run here, and nothing in it can choose a path.
+pub fn open_shared(b: [u8]) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, ProviderError } {
+    std.sys.Fs.make_dir_all(uploads())?
+    let from = waiting("${now_ms()}.tar.gz")
+    std.sys.Fs.write_atomic(from, b)?
+    defer std.sys.Fs.remove(from) ?? ()
+    let root = ""
+    let found: Vec<(str, str)> = []
+    for line in run(["sh", "-c", "tar -tzf \"$$0\" | head -n 3000", from.clone()], "", 20).out.lines() {
+        let cut = line.find("/") ?? continue
+        let top = line[0..cut].clone()
+        let path = line[cut + 1..line.len()].clone()
+        if !valid_id(top) || !writable(path) || found.len() >= 60 { continue }
+        root = top
+        let r = run(["sh", "-c", "tar -xzOf \"$$0\" -- \"$$1\" | head -c 1000000", from.clone(), line.clone()], "", 20)
+        if r.out.len() > 0 { found.push((path, r.out.clone())) }
+    }
+    let has_app = false
+    for f in found { if f.0 == "app/app.blood" { has_app = true } }
+    if !has_app { fail ProviderError { message: "That isn't a Lovablood project. Use the file that Share or Download made." } }
+    let name = root.replace("-", " ")
+    let id = create("${name[0..1].upper()}${name[1..name.len()]}")?
+    let dir = dir_of(id)
+    for f in files(dir) { if writable(f) { std.sys.Fs.remove(std.path.join(dir, f))? } }
+    for f in found { std.sys.write_text(std.path.join(dir, f.0), f.1)? }
+    let _ = commit(dir, "Opened from a file")
+    log(dir, "version", "Opened from a file", true)
+    let _ = start(dir, studio.Ask { mode: "rebuild" })
+    id
 }

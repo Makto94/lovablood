@@ -23,6 +23,14 @@ pub enum Msg {
     Draft(str)
     Attached(str)
     Detach(u64)
+    Heard(str)
+    Added(str)
+    AskAbout(str)
+    RemoveFile(str)
+    FileRemoved
+    ShowShare(bool)
+    CopyLink
+    Opened(str)
     Send
     Example(str)
     TryDemo
@@ -40,6 +48,7 @@ pub enum Msg {
     ShowWidth(Width)
     Picking(bool)
     FromPreview(str)
+    GoTo(str)
     ClearPick
     NewText(str)
     SaveText
@@ -70,6 +79,8 @@ pub enum Msg {
     FindFile(str)
     Fold(str)
     Section(str)
+    Data(DataMsg)
+    Page(PageMsg)
     Turn
     Reload
     Pick(str)
@@ -100,6 +111,9 @@ pub struct Model {
     pub width: Width = .Desktop
     pub picking: bool = false
     pub pick: Note = Note {}
+    /// The pages that the app in the preview has, and the open one.
+    pub app_pages: Vec<vein.Page> = []
+    pub app_page: str = "/"
     pub new_text: str = ""
     pub crash: str = ""
     pub path: str = ""
@@ -107,6 +121,9 @@ pub struct Model {
     pub file_saved: str = ""
     pub changes_of: str = ""
     pub publish_open: bool = false
+    pub share_open: bool = false
+    pub copied: bool = false
+    pub listening: bool = false
     pub cloud_loaded: bool = false
     pub cloud: Cloud = Cloud {}
     pub changes: str = ""
@@ -122,6 +139,8 @@ pub struct Model {
     pub find_file: str = ""
     pub folded: Vec<str> = ["server", "vein", "web"]
     pub section: str = "versions"
+    pub vault: Vault = Vault {}
+    pub pages: Pages = Pages {}
     pub reloads: u64 = 0
     /// The option chosen for the open question; empty means the model's own pick.
     pub choice: str = ""
@@ -195,18 +214,24 @@ priv fn refresh(m: Model, mut cmds: vein.Cmds<Msg>) {
 priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.visit += 1
     m.at = Project { id: id.clone() }
+    m.pages = Pages {}
     for p in m.home.projects { if p.id == id { m.at.name = p.name.clone(); m.at.preview = p.preview.clone() } }
     m.pane = .Preview
+    m.app_pages = []
+    m.app_page = "/"
     m.pick = Note {}
     m.picking = false
     m.crash = ""
     m.path = ""
     m.changes_of = ""
     m.publish_open = false
+    m.share_open = false
     m.menu = ""
     m.choice = ""
     m.own_answer = ""
     m.reloads = 0
+    m.vault = Vault {}
+    m.section = "versions"
     m.draft = ""
     m.files.clear()
     m.note = ""
@@ -281,6 +306,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.menu = ""
             m.shelf = false
             m.browse = false
+            m.pages = Pages {}
             cmds.save("place", "")
             cmds.fetch("GET", "/api/home", "", .HomeLoaded)
         }
@@ -335,6 +361,40 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             for f in m.files { if f.id != id { left.push(f.clone()) } }
             m.files = left
         }
+        .Heard(line) => {
+            let s = std.json.decode<vein.Speech>(line) catch { _ => return }
+            m.listening = s.on
+            if s.text.len() > 0 { m.draft = if m.draft.trim().len() == 0 { s.text.clone() } else { "${m.draft.trim()} ${s.text}" } }
+            if s.problem.len() > 0 { m.note = if s.problem == "not-allowed" { "Allow the microphone for this page in your browser, then try again." } else { "Your browser couldn't turn that into text." } }
+        }
+        .Added(line) => {
+            let u = std.json.decode<vein.Upload>(line) catch { _ => return }
+            if !u.done { m.note = ""; return }
+            if u.status == 200 { m.visit += 1; refresh(m, mut cmds) } else { m.note = why(vein.Reply { status: u.status, body: u.body.clone() }) }
+        }
+        .AskAbout(name) => {
+            for f in m.files { if f.body == name { return } }
+            if m.files.len() >= 5 { m.note = "Attach up to 5 files at a time."; return }
+            // Uploads count up from 1, so numbers from the top never meet them.
+            m.files.push(vein.Upload { id: 1_000_000 + m.files.len(), name: shown_name(name), status: 200, body: name.clone(), done: true })
+            m.talk_hidden = false
+        }
+        .RemoveFile(name) => {
+            let left: Vec<vein.Upload> = []
+            for f in m.files { if f.body != name { left.push(f.clone()) } }
+            m.files = left
+            cmds.fetch("POST", "/api/p/${m.at.id}/files/$name/remove", "", .FileRemoved)
+        }
+        .FileRemoved => { m.visit += 1; refresh(m, mut cmds) }
+        .ShowShare(open) => { m.share_open = open; m.copied = false }
+        .CopyLink => { cmds.to_clipboard(m.at.live); m.copied = true }
+        .Opened(line) => {
+            let u = std.json.decode<vein.Upload>(line) catch { _ => return }
+            m.busy = !u.done
+            if !u.done { m.note = ""; m.menu = ""; return }
+            if u.status == 200 { let id = u.body.clone(); open_project(mut m, id, mut cmds); cmds.fetch("GET", "/api/home", "", .HomeLoaded) }
+            else { m.note = why(vein.Reply { status: u.status, body: u.body.clone() }) }
+        }
         .Send => send_draft(mut m, mut cmds)
         .Example(text) => { m.draft = text; send_draft(mut m, mut cmds) }
         .TryDemo => {
@@ -381,9 +441,15 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.menu = ""
             cmds.post("preview", if on_now { "pick:on" } else { "pick:off" })
         }
+        .GoTo(path) => cmds.post("preview", "go:$path")
         .FromPreview(text) => {
             let note = std.json.decode<Note>(text) catch { _ => return }
             if note.vein == "crash" { m.crash = note.text.clone() }
+            if note.vein == "pages" {
+                m.app_pages = note.pages.clone()
+                // A new version starts at the first page, so go back to where the person was.
+                if note.first && note.at != m.app_page { cmds.post("preview", "go:${m.app_page}") } else { m.app_page = note.at.clone() }
+            }
             if note.vein == "pick" && m.picking {
                 m.new_text = note.text.clone()
                 m.pick = move note
@@ -426,6 +492,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Export => { m.menu = ""; cmds.open("/api/p/${m.at.id}/export") }
         .ShowPublish(open) => {
             m.publish_open = open
+            m.share_open = false
             m.cloud_loaded = false
             if open { cmds.fetch("GET", "/api/cloud", "", .CloudLoaded) }
         }
@@ -460,7 +527,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Menu(name) => m.menu = if m.menu == name { "" } else { name }
         .ShowShelf => m.shelf = !m.shelf
         .ShowTalk => m.talk_hidden = !m.talk_hidden
-        .Browse(open) => { m.browse = open; m.find = "" }
+        .Browse(open) => { m.browse = open; m.find = ""; m.pages = Pages {} }
         .Tab(name) => m.tab = name
         .Find(text) => m.find = text
         .FindFile(text) => m.find_file = text
@@ -470,7 +537,14 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if left.len() == m.folded.len() { left.push(name) }
             m.folded = left
         }
-        .Section(name) => { m.section = name; m.pane = .More }
+        .Section(name) => {
+            m.section = name
+            m.pane = .More
+            m.vault = Vault { live: m.vault.live && m.at.live.len() > 0, table: m.vault.table.clone() }
+            on_data(mut m, .Look, mut cmds)
+        }
+        .Page(what) => on_page(mut m, move what, mut cmds)
+        .Data(what) => on_data(mut m, move what, mut cmds)
         .Turn => m.width = match m.width { .Desktop => .Tablet, .Tablet => .Phone, .Phone => .Desktop }
         .Reload => { m.reloads += 1; m.crash = "" }
         .Pick(label) => { m.choice = label; m.own_answer = "" }

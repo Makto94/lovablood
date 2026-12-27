@@ -50,6 +50,14 @@ No AI set up yet? Press **Duel example**. Its code is bundled, and everything af
 | **Anthropic, OpenAI, Gemini, OpenRouter** | Your API key, from the environment or a private file |
 | **Local model** | Ollama or any OpenAI-compatible server. The model must support tools |
 
+## Use it from your own agent
+
+Claude Code, Cursor, Codex and any other MCP client can do almost everything you can do here:
+
+    claude mcp add lovablood -- ~/.local/bin/lovablood mcp
+
+Then ask: *"Make me a tip splitter with Lovablood."* The agent writes the app, Lovablood proves it, and you get a preview link. Publishing waits for your yes. [Setup for other clients, all tools and the limits](docs/agents.md) · [llms.txt](llms.txt)
+
 ## What makes it different
 
 - **A change counts only when it is proven.** Every change must pass Blood's type and ownership checker, the app's tests, a test that presses every control on the first screen, and a build. If it doesn't, the model gets the errors. If it never does, you are back at the last working version.
@@ -58,6 +66,9 @@ No AI set up yet? Press **Duel example**. Its code is bundled, and everything af
 - **Point at it.** Select anything in the preview and say what should change, or edit its text directly without a model.
 - **Show it what you mean.** Pick, paste or drop screenshots, sketches, PDFs and text files into the box.
 - **One app, written once.** The same Blood code draws the page on the server and runs in the browser as WebAssembly. The only JavaScript is one [small file](vein/host.js) that never changes.
+- **Tools from elsewhere.** Connect any MCP server, and the AI can use it while it builds. Only tools that say they just read are in use until you allow the rest.
+- **Work on a schedule.** Plan a request for every hour, day or week, and it goes out by itself while Lovablood is open.
+- **Apps that remember.** Accounts, tables with rules about who sees what, file uploads, and calls to other services with your secrets. It works the same in the preview, on your computer and in your cloud. See and change it all in the Database, Users, Storage and Secrets screens.
 - **Publish to your own cloud.** One button puts the app on Google Cloud Run in your account, through your `gcloud` sign-in. Another takes it offline.
 - **You own it.** Every project is an ordinary git repository. Export it and build it with `./build.sh`. It doesn't need Lovablood.
 - **Untrusted by default.** App code is compiled and tested in a sandbox without network, your home folder or your keys.
@@ -66,6 +77,6 @@ Blood is pre-alpha and so is Lovablood. [What works and what doesn't](docs/suppo
 
 ## Join in
 
-[How it works](docs/architecture.md) · [What's next](docs/plan.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+[For AI agents](docs/agents.md) · [How it works](docs/architecture.md) · [What a project contains](docs/project.md) · [What's next](docs/plan.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 Lovablood is an independent project. It is not affiliated with Lovable, Blood or Anthropic.

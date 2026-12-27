@@ -23,7 +23,7 @@ esac
 `)
 // The address is made up, so the check that the app answers there is played as well.
 put('curl', `#!/bin/sh
-echo '<meta name="vein-store" content="browser">'
+echo '<meta name="generator" content="lovablood">'
 `)
 const port = 5100 + (process.pid % 90)
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home }, stdio: ['ignore', 'ignore', 'inherit'] })
@@ -59,7 +59,8 @@ try {
   await shot('published')
   const deploys = asked().filter(c => c.startsWith('run deploy'))
   assert.equal(new Set(deploys).size, 1, 'the service changed its name')
-  assert.match(deploys[0], /^run deploy app-duel-[a-z]{6} --source=\S+ --project=my-shop-1 --region=us-central1 --allow-unauthenticated --max-instances=2 /)
+  assert.match(deploys[0], /^run deploy app-duel-[a-z]{6} --source=\S+ --project=my-shop-1 --region=us-central1 --allow-unauthenticated .* --max-instances=2 /)
+  assert.ok(!asked().some(c => /storage|secrets|iam/.test(c)), 'an app that keeps nothing got a bucket')
   assert.ok(existsSync(join(deploys[0].match(/--source=(\S+)/)[1], 'Dockerfile')))
   console.log('ok  publishing uploads the project with its Dockerfile, under one name')
 
@@ -69,4 +70,4 @@ try {
   assert.match(asked().at(-1), /^run services delete app-duel-[a-z]{6} --project=my-shop-1 --region=us-central1 --quiet$/)
   console.log('ok  taking it offline deletes that service only')
 } catch (e) { await page.screenshot({ path: '/tmp/failed.png' }); throw e }
-finally { await browser.close(); server.kill(); rmSync(home, { recursive: true, force: true }) }
+finally { await browser.close(); server.kill(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }

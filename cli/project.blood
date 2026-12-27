@@ -151,7 +151,8 @@ pub fn start(dir: str, turn: studio.Ask) -> bool needs { std.sys.Fs, std.sys.Pro
         let me = std.sys.Process.self_path()?
         // The worker gets a session of its own, so closing the terminal doesn't end the work.
         // macOS has no `setsid` program, but both systems have Perl.
-        let script = "perl -e 'use POSIX; setsid(); exec @ARGV' \"$$0\" turn \"$$1\" >>\"$$2\" 2>&1 </dev/null & echo $$!"
+        // Blood refuses a cache that others can write to, which a umask of 002 would make.
+        let script = "umask 022; chmod -R go-w \"$$1/.lovablood/db\"; perl -e 'use POSIX; setsid(); exec @ARGV' \"$$0\" turn \"$$1\" >>\"$$2\" 2>&1 </dev/null & echo $$!"
         let r = run(["sh", "-c", script, me, dir.clone(), own(dir, "worker.log")], "", 10)
         std.sys.write_text(own(dir, "run"), r.out.trim())?
         r.ok

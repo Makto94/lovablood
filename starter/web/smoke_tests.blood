@@ -35,3 +35,19 @@ test "a failed or empty answer to a command is survived" {
         }
     }
 }
+
+test "every page opens, and so does an address that isn't one" {
+    let paths: Vec<str> = ["/nothing-here"]
+    for p in Session.new().cmds.routes { paths.push(p.0.replace("*", "1")) }
+    for path in paths {
+        let s = Session.new()
+        let _ = s.event(3, 0, 0, path)
+        assert s.view.out.len() > 0
+        let count = std.num.min(s.view.clicks.len(), 40)
+        for i in 0..count {
+            let t = Session.new()
+            let _ = t.event(3, 0, 0, path)
+            let _ = t.event(0, i, 0, "")
+        }
+    }
+}

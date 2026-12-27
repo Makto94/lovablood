@@ -64,4 +64,4 @@ try {
   assert.match(JSON.stringify(model.seen.at(-1).body.messages), /can't change files/)
   assert.match(JSON.stringify(model.seen.at(-1).body.messages), /Your counter is ready/)
   console.log('ok  a plan went on with the same conversation and changed nothing')
-} finally { server.kill(); model.close(); rmSync(home, { recursive: true, force: true }) }
+} finally { server.kill(); model.close(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }

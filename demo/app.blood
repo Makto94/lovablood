@@ -5,6 +5,9 @@ namespace app
 /// The name in the browser tab.
 pub const TITLE: str = "Duel"
 
+/// Everything stays in the browser of whoever is choosing.
+pub fn data() -> vein.Data { vein.Data {} }
+
 /// More would make the questions tiring.
 const MOST: u64 = 16
 

@@ -1,6 +1,8 @@
 #!/bin/sh
 # Builds everything into dist/: the program, and the files it uses in dist/share.
 set -eu
+# Blood refuses a cache that others can write to.
+umask 022
 cd "$(dirname "$0")/.."
 VERSION=0.0.25
 BLOOD=${BLOOD:-"$HOME/.blood/toolchains/v$VERSION/blood"}

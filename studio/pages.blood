@@ -1,0 +1,236 @@
+/// The Connectors and Automations pages, which belong to the whole studio and not to one project.
+namespace studio
+
+pub struct Pages {
+    /// The open page: `connectors`, `automations`, or empty for home.
+    pub open: str = ""
+    pub loaded: bool = false
+    pub busy: bool = false
+    pub note: str = ""
+    pub connectors: Vec<ConnectorInfo> = []
+    pub url: str = ""
+    pub name: str = ""
+    pub token: str = ""
+    pub automations: Vec<Automation> = []
+    /// The automation in the form.
+    pub new: Automation = Automation {}
+}
+
+@derive(Eq)
+pub enum PageMsg {
+    Open(str)
+    Connectors
+    Automations
+    Url(str)
+    Name(str)
+    Token(str)
+    Connect(str, str)
+    Disconnect(str)
+    AllowChanges(str, bool)
+    Project(str)
+    Text(str)
+    Every(str)
+    Mode(str)
+    Schedule
+    Pause(str, bool)
+    Unschedule(str)
+}
+
+@derive(std.Json)
+struct ConnectorAsk { op: str, id: str = "", name: str = "", url: str = "", token: str = "", changes: bool = false }
+
+@derive(std.Json)
+struct AutomationAsk { op: str, id: str = "", on: bool = true, new: Automation = Automation {} }
+
+/// Servers that answer without an account, tried with Lovablood on 2026-12-27.
+const READY: Vec<(str, str, str)> = [
+    ("DeepWiki", "Answers questions about any public GitHub repository", "https://mcp.deepwiki.com/mcp")
+    ("Microsoft Learn", "Searches Microsoft's official documentation", "https://learn.microsoft.com/api/mcp")
+    ("Cloudflare docs", "Searches Cloudflare's documentation", "https://docs.mcp.cloudflare.com/mcp")
+]
+
+const TIMES: Vec<(str, str)> = [("hour", "Every hour"), ("day", "Every day"), ("week", "Every week")]
+
+priv fn ask_connectors(mut m: Model, a: ConnectorAsk, mut cmds: vein.Cmds<Msg>) {
+    if m.pages.busy { return }
+    m.pages.busy = true
+    m.pages.note = ""
+    cmds.fetch("POST", "/api/connectors", std.json.encode(a), .Page(.Connectors))
+}
+
+priv fn ask_automations(mut m: Model, a: AutomationAsk, mut cmds: vein.Cmds<Msg>) {
+    if m.pages.busy { return }
+    m.pages.busy = true
+    m.pages.note = ""
+    cmds.fetch("POST", "/api/automations", std.json.encode(a), .Page(.Automations))
+}
+
+pub fn on_page(mut m: Model, move msg: PageMsg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Open(name) => {
+            on(mut m, .GoHome, mut cmds)
+            m.pages = Pages { open: name.clone() }
+            if m.home.projects.len() > 0 { m.pages.new.project = m.home.projects[0].id.clone() }
+            if name == "connectors" { ask_connectors(mut m, ConnectorAsk { op: "list" }, mut cmds) } else { ask_automations(mut m, AutomationAsk { op: "list" }, mut cmds) }
+        }
+        .Connectors => {
+            m.pages.busy = false
+            m.pages.loaded = true
+            if !cmds.reply.ok() { m.pages.note = why(cmds.reply); return }
+            let before = m.pages.connectors.len()
+            m.pages.connectors = std.json.decode<Vec<ConnectorInfo>>(cmds.reply.body) ?? []
+            if m.pages.connectors.len() > before { m.pages.url = ""; m.pages.name = ""; m.pages.token = "" }
+        }
+        .Automations => {
+            m.pages.busy = false
+            m.pages.loaded = true
+            if !cmds.reply.ok() { m.pages.note = why(cmds.reply); return }
+            let before = m.pages.automations.len()
+            m.pages.automations = std.json.decode<Vec<Automation>>(cmds.reply.body) ?? []
+            if m.pages.automations.len() > before { m.pages.new.text = "" }
+        }
+        .Url(text) => m.pages.url = text
+        .Name(text) => m.pages.name = text
+        .Token(text) => m.pages.token = text
+        .Connect(name, url) => if url.trim().len() > 0 {
+            let token = if url == m.pages.url { m.pages.token.trim() } else { "" }
+            ask_connectors(mut m, ConnectorAsk { op: "add", name: name.trim(), url: url.trim(), token }, mut cmds)
+        }
+        .Disconnect(id) => ask_connectors(mut m, ConnectorAsk { op: "remove", id }, mut cmds)
+        .AllowChanges(id, changes) => ask_connectors(mut m, ConnectorAsk { op: "changes", id, changes }, mut cmds)
+        .Project(id) => m.pages.new.project = id
+        .Text(text) => m.pages.new.text = text
+        .Every(every) => m.pages.new.every = every
+        .Mode(mode) => m.pages.new.mode = mode
+        .Schedule => {
+            if !m.can_build() { m.models_open = true; return }
+            if m.pages.new.text.trim().len() == 0 { return }
+            let a = m.pages.new.clone()
+            // The form may be up before the projects arrive, and then shows the first one.
+            if a.project.len() == 0 && m.home.projects.len() > 0 { a.project = m.home.projects[0].id.clone() }
+            a.text = a.text.trim()
+            a.provider = m.source.clone()
+            a.model = m.model.trim()
+            ask_automations(mut m, AutomationAsk { op: "add", new: a }, mut cmds)
+        }
+        .Pause(id, on_now) => ask_automations(mut m, AutomationAsk { op: "on", id, on: on_now }, mut cmds)
+        .Unschedule(id) => ask_automations(mut m, AutomationAsk { op: "remove", id }, mut cmds)
+    }
+}
+
+priv fn connectors_page(m: Model, mut v: vein.View<Msg>) {
+    let p = m.pages
+    v.text("h1", "h", "", "Connectors")
+    v.text("p", "about", "hint", "Give the AI tools from other places while it builds: documentation, your issue tracker, your design files. Any MCP server with a web address works. The AI you chose sees what they return.")
+    note(p.note, mut v)
+    if p.connectors.len() > 0 {
+        v.el("ul", "connected", "file-list") { mut v =>
+            for c in p.connectors {
+                v.el("li", c.id, "") { mut v =>
+                    v.text("b", "letter", "letter", c.name[0..c.name.floor_char_boundary(1)].upper())
+                    v.el("span", "what", "open") { mut v =>
+                        v.text("strong", "name", "", c.name)
+                        v.text("span", "tools", "hint block", if c.changes || c.reads == c.tools { "${c.tools} tools in use" } else if c.reads == 0 { "No tools in use yet. None of its ${c.tools} says that it only reads, so it needs your OK." } else { "${c.reads} of ${c.tools} tools in use. The others don't say that they only read." })
+                    }
+                    if c.reads < c.tools { v.toggle("changes", "pill small", "Allow all tools", c.changes, .Page(.AllowChanges(c.id.clone(), !c.changes))) }
+                    v.button("disconnect", "quiet", "Remove", .Page(.Disconnect(c.id.clone())))
+                }
+            }
+        }
+    }
+    let first = true
+    for r in READY {
+        let have = false
+        for c in p.connectors { if c.url == r.2 { have = true } }
+        if have { continue }
+        if first { v.text("h2", "ready-title", "", "Ready to use, no account needed"); first = false }
+        v.el("div", "ready-${r.0}", "ready") { mut v =>
+            v.text("b", "letter", "letter", r.0[0..1])
+            v.el("span", "what", "open") { mut v =>
+                v.text("strong", "name", "", r.0)
+                v.text("span", "does", "hint block", r.1)
+            }
+            v.button("connect-ready", "pill", if p.busy { "..." } else { "Connect" }, .Page(.Connect(r.0.clone(), r.2.clone())))
+        }
+    }
+    v.text("h2", "own-title", "", "Add your own")
+    v.form("own", "row-form", .Page(.Connect(p.name.clone(), p.url.clone()))) { mut v =>
+        v.text("span", "l-url", "label", "Address")
+        v.field("url", "", "text", "https://example.com/mcp", p.url, { move s => .Page(.Url(s)) })
+        v.text("span", "l-name", "label", "Name (optional)")
+        v.field("name", "", "text", "What to call it", p.name, { move s => .Page(.Name(s)) })
+        v.text("span", "l-token", "label", "Token, if it needs one")
+        v.field("token", "", "password", "Paste an access token", p.token, { move s => .Page(.Token(s)) })
+        v.text("p", "token-hint", "hint", "The token stays in a private file on this computer and goes only to this address. The AI never sees it.")
+        v.el("div", "own-end", "row") { mut v =>
+            v.text("span", "gap", "", "")
+            v.button("connect-own", "pill dark", if p.busy { "Connecting..." } else { "Connect" }, .Page(.Connect(p.name.clone(), p.url.clone())))
+        }
+    }
+}
+
+/// How long until the next run, in words.
+pub fn wait_words(ms: u64) -> str {
+    let minutes = (ms + 30_000) / 60_000
+    if ms < 60_000 { "in less than a minute" }
+    else if minutes < 59 { if minutes == 1 { "in 1 minute" } else { "in $minutes minutes" } }
+    else if minutes < 2880 { let h = (minutes + 30) / 60; if h == 1 { "in 1 hour" } else { "in $h hours" } }
+    else { "in ${(minutes + 720) / 1440} days" }
+}
+
+priv fn automations_page(m: Model, mut v: vein.View<Msg>) {
+    let p = m.pages
+    v.text("h1", "h", "", "Automations")
+    v.text("p", "about", "hint", "Requests that go out by themselves. They run while Lovablood is open on this computer. One that was missed runs once when you open it again. Each run uses your own AI account.")
+    note(p.note, mut v)
+    if p.automations.len() > 0 {
+        v.el("ul", "scheduled", "file-list") { mut v =>
+            for a in p.automations {
+                let project = a.project.clone()
+                for x in m.home.projects { if x.id == a.project { project = x.name.clone() } }
+                let every = ""
+                for t in TIMES { if t.0 == a.every { every = t.1.clone() } }
+                v.el("li", a.id, "") { mut v =>
+                    v.el("span", "what", "open") { mut v =>
+                        v.text("strong", "text", "", a.text)
+                        v.text("span", "when", "hint block", "$project · $every, ${if a.on { "next ${wait_words(a.wait)}" } else { "paused" }} · ${a.model}")
+                    }
+                    v.button("open-project", "quiet", "Open", .OpenProject(a.project.clone()))
+                    v.toggle("active", "pill small", if a.on { "On" } else { "Paused" }, a.on, .Page(.Pause(a.id.clone(), !a.on)))
+                    v.button("unschedule", "quiet", "Remove", .Page(.Unschedule(a.id.clone())))
+                }
+            }
+        }
+    }
+    if m.home.projects.len() == 0 { v.text("p", "none", "hint", "Build an app first. Then you can plan requests for it here."); return }
+    v.text("h2", "new-title", "", "New automation")
+    v.form("new-automation", "row-form", .Page(.Schedule)) { mut v =>
+        v.text("span", "l-text", "label", "What should it do?")
+        v.area("text", "", "Look for anything confusing on the first screen and fix one thing", p.new.text, { move s => .Page(.Text(s)) })
+        v.text("span", "l-project", "label", "Project")
+        let projects: Vec<(str, str)> = []
+        for x in m.home.projects { projects.push((x.id.clone(), x.name.clone())) }
+        v.select("project", "", "Project", p.new.project, projects, { move s => .Page(.Project(s)) })
+        v.text("span", "l-every", "label", "How often, starting one round from now")
+        v.select("every", "", "How often", p.new.every, TIMES, { move s => .Page(.Every(s)) })
+        v.text("span", "l-mode", "label", "What it may do")
+        v.select("mode", "", "What it may do", p.new.mode, [("build", "Change the app"), ("plan", "Only suggest a plan"), ("chat", "Only answer")], { move s => .Page(.Mode(s)) })
+        v.el("div", "auto-end", "row") { mut v =>
+            v.text("span", "who", "hint", if m.can_build() { "Runs with ${m.model}" } else { "Connect a model first" })
+            v.button("schedule", "pill dark", "Schedule", .Page(.Schedule))
+        }
+    }
+}
+
+pub fn page(m: Model, mut v: vein.View<Msg>) {
+    v.el("div", "front", "front") { mut v =>
+        shelf(m, mut v)
+        v.el("main", "page", "home page") { mut v =>
+            v.el("div", "page-in", "page-in") { mut v =>
+                if !m.pages.loaded { v.text("p", "loading", "hint", "Loading...") }
+                else if m.pages.open == "connectors" { connectors_page(m, mut v) }
+                else { automations_page(m, mut v) }
+            }
+        }
+    }
+}

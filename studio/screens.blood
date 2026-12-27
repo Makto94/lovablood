@@ -16,10 +16,11 @@ const EXAMPLES: Vec<(str, str)> = [
 priv fn icon(name: str, mut v: vein.View<Msg>) { v.trusted("<i class=\"i i-$name\" aria-hidden=\"true\"></i>") }
 
 pub fn draw(m: Model, mut v: vein.View<Msg>) {
-    if m.at.id.len() == 0 { home(m, mut v) } else { workspace(m, mut v) }
+    if m.pages.open.len() > 0 { page(m, mut v) } else if m.at.id.len() == 0 { home(m, mut v) } else { workspace(m, mut v) }
     if m.menu.len() > 0 { v.press("veil", "veil", "Close the menu", .Menu("")) { mut _v => } }
     if m.models_open { models(m, mut v) }
     if m.publish_open { publish(m, mut v) }
+    if m.share_open { share(m, mut v) }
 }
 
 priv fn side_item(key: str, sign: str, label: str, on_now: bool, move msg: Msg, mut v: vein.View<Msg>) {
@@ -34,8 +35,10 @@ priv fn shelf(m: Model, mut v: vein.View<Msg>) {
             v.text("span", "word", "word", "Lovablood")
         }
         v.el("nav", "places", "places") { mut v =>
-            side_item("new", "new", "New", m.at.id.len() == 0 && !m.browse, .GoHome, mut v)
-            if m.at.id.len() == 0 { side_item("all-projects", "grid", "Projects", m.browse, .Browse(true), mut v) }
+            side_item("new", "new", "New", m.at.id.len() == 0 && !m.browse && m.pages.open.len() == 0, .GoHome, mut v)
+            if m.at.id.len() == 0 { side_item("all-projects", "grid", "Projects", m.browse && m.pages.open.len() == 0, .Browse(true), mut v) }
+            side_item("connectors-item", "plug", "Connectors", m.pages.open == "connectors", .Page(.Open("connectors")), mut v)
+            side_item("automations-item", "clock", "Automations", m.pages.open == "automations", .Page(.Open("automations")), mut v)
             side_item("models-item", "spark", "Models", false, .ShowModels(true), mut v)
         }
         if m.home.projects.len() > 0 {
@@ -79,7 +82,7 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
             v.el("div", "attached", "attached") { mut v =>
                 for f in m.files {
                     v.el("span", "file-${f.id}", if f.done { "file" } else { "file waiting" }) { mut v =>
-                        file_face(f.name, if f.done && is_picture(f.body) { "/api/files/${f.body}" } else { "" }, mut v)
+                        file_face(f.name, if f.done && is_picture(f.body) { if m.at.attached.contains(f.body) { "/api/p/${m.at.id}/files/${f.body}" } else { "/api/files/${f.body}" } } else { "" }, mut v)
                         v.press("detach", "detach", "Remove ${f.name}", .Detach(f.id)) { mut v => icon("close", mut v) }
                     }
                 }
@@ -97,6 +100,7 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
                 }
             }
             v.files("attach", "round attach i i-clip", "Attach pictures, PDFs or text files", "/api/files", "", { move s => .Attached(s) })
+            v.voice("voice", if m.listening { "round voice i i-mic on" } else { "round voice i i-mic" }, if m.listening { "Stop listening" } else { "Speak. Your browser turns it into text, and may use an online service to do it." }, { move s => .Heard(s) })
             if m.loaded && !m.can_build() { v.button("connect", "connect", "Connect a model", .ShowModels(true)) }
             v.el("span", "mode-spot", "spot end") { mut v =>
                 for x in MODES { if x.0 == m.mode { v.button("mode", "mode", x.1, .Menu("mode")) } }
@@ -136,6 +140,7 @@ priv fn home(m: Model, mut v: vein.View<Msg>) {
                     note(m.home.problem, mut v)
                     v.el("div", "chips", "chips") { mut v =>
                         v.button("demo", "chip i i-play", if m.busy { "Starting..." } else { "Try the Duel example, no AI needed" }, .TryDemo)
+                        v.files("open-file", "chip attach i i-out", "Open a project file", "/api/open", ".gz,.tgz", { move s => .Opened(s) })
                     }
                 }
             }
@@ -164,7 +169,7 @@ priv fn my_cards(m: Model, mut v: vein.View<Msg>) {
         v.el("article", "card-${p.id}", "card") { mut v =>
             v.el("div", "thumb", "thumb") { mut v =>
                 // The app itself, small. Only the first ones run, so a long list stays light.
-                if p.preview.len() > 0 && shown <= 9 { v.frame("live-${p.id}", "", p.preview, p.name, { move _s => .Find("") }) } else { v.trusted(DROP) }
+                if p.preview.len() > 0 && shown <= 9 { v.frame("live-${p.id}", "", p.preview, p.name, { move _s => .Find(m.find.clone()) }) } else { v.trusted(DROP) }
             }
             v.button("open-card", "card-name", p.name, .OpenProject(p.id.clone()))
         }
@@ -261,7 +266,12 @@ priv fn stage_bar(m: Model, mut v: vein.View<Msg>) {
                 v.press("turn", "bare", match m.width { .Desktop => "Desktop view, switch to tablet", .Tablet => "Tablet view, switch to phone", .Phone => "Phone view, switch to desktop" }, .Turn) { mut v => icon(match m.width { .Desktop => "desktop", .Tablet => "tablet", .Phone => "phone" }, mut v) }
                 v.el("span", "place", "place") { mut v =>
                     v.press("reload", "bare", "Reload the app", .Reload) { mut v => icon("reload", mut v) }
-                    v.text("span", "page", "page", "Homepage")
+                    if m.app_pages.len() < 2 { v.text("span", "page", "page", "Homepage") } else {
+                        let list: Vec<(str, str)> = []
+                        for p in m.app_pages { if !p.path.ends_with("*") { list.push((p.path.clone(), p.name.clone())) } }
+                        if !list.any({ x => x.0 == m.app_page }) { list.push((m.app_page.clone(), m.app_page.clone())) }
+                        v.select("page-menu", "page-menu", "Page", m.app_page, list, { move s => .GoTo(s) })
+                    }
                 }
                 let url = ""
                 vein.escape_into(mut url, m.at.preview)
@@ -270,7 +280,7 @@ priv fn stage_bar(m: Model, mut v: vein.View<Msg>) {
         }
         v.el("span", "ship", "ship") { mut v =>
             if m.at.live.len() > 0 { v.link("live", "quiet live", m.at.live, "Open live app") }
-            v.button("export", "pill", "Export", .Export)
+            v.button("share", "pill", "Share", .ShowShare(true))
             v.button("publish", "pill blood", "Publish", .ShowPublish(true))
         }
     }
@@ -358,12 +368,6 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
         if m.pick.keys.len() > 0 { picked(m, mut v) }
         composer(m, "composer", if m.at.running { "Send a follow-up when this is done" } else if m.mode == "chat" { "Ask about this app..." } else if m.mode == "plan" { "What should we plan?" } else { "Ask for a change..." }, mut v)
     }
-}
-
-/// An attachment's name without the number that keeps it unique.
-priv fn shown_name(f: str) -> str {
-    let p = f.splitn("-", 2)
-    if p.len() == 2 { p[1].clone() } else { f.clone() }
 }
 
 priv fn last_turn(m: Model) -> u64 {
@@ -549,6 +553,11 @@ priv fn more(m: Model, mut v: vein.View<Msg>) {
     v.el("div", "more-pane", "more") { mut v =>
         v.el("nav", "sections", "sections") { mut v =>
             side_item("s-versions", "history", "Versions", m.section == "versions", .Section("versions"), mut v)
+            side_item("s-database", "database", "Database", m.section == "database", .Section("database"), mut v)
+            side_item("s-users", "people", "Users", m.section == "users", .Section("users"), mut v)
+            side_item("s-storage", "layers", "Storage", m.section == "storage", .Section("storage"), mut v)
+            side_item("s-secrets", "key", "Secrets", m.section == "secrets", .Section("secrets"), mut v)
+            side_item("s-files", "file", "Files", m.section == "files", .Section("files"), mut v)
             side_item("s-publishing", "globe", "Publishing", m.section == "publishing", .Section("publishing"), mut v)
             side_item("s-ai", "spark", "AI", m.section == "ai", .Section("ai"), mut v)
             side_item("s-usage", "chart", "Usage", m.section == "usage", .Section("usage"), mut v)
@@ -566,12 +575,68 @@ priv fn more(m: Model, mut v: vein.View<Msg>) {
                 v.text("p", "now", "hint", if m.can_build() { if m.chosen() is .Some(s) { "${s.label} writes the code, with the model ${m.model}. It runs on your own account." } else { "" } } else { "No model is connected yet." })
                 v.button("section-model", "pill", "Choose the model", .ShowModels(true))
             } else if m.section == "usage" { usage(m, mut v) }
+            else if m.section == "files" { shared_files(m, mut v) }
+            else if m.section == "database" { database(m, mut v) }
+            else if m.section == "users" { people(m, mut v) }
+            else if m.section == "storage" { storage(m, mut v) }
+            else if m.section == "secrets" { secret_list(m, mut v) }
             else { v.text("h2", "h", "", "Versions"); history(m, mut v) }
         }
     }
 }
 
 /// Totals of what each turn reported. Lovablood doesn't know prices, so it shows tokens only.
+priv fn shared_files(m: Model, mut v: vein.View<Msg>) {
+    v.el("div", "files-head", "row") { mut v =>
+        v.text("h2", "h", "", "Files")
+        v.files("add-file", "pill attach i i-plus", "Add files", "/api/p/${m.at.id}/files", "", { move s => .Added(s) })
+    }
+    if m.at.attached.len() == 0 { v.text("p", "none", "hint", "Screenshots, sketches, PDFs and text files that you attach are kept here. Use one in a request to show the model what you mean.") }
+    v.el("ul", "file-list", "file-list") { mut v =>
+        for f in m.at.attached {
+            let at = "/api/p/${m.at.id}/files/$f"
+            v.el("li", "file-$f", "") { mut v =>
+                v.el("span", "face", "face") { mut v => if is_picture(f) { v.image("picture", "", at, "") } else { icon("file", mut v) } }
+                let url = ""
+                vein.escape_into(mut url, at)
+                v.trusted("<a class=\"open\" href=\"$url\" target=\"_blank\" rel=\"noopener\">")
+                v.text("span", "label", "", shown_name(f))
+                v.trusted("</a>")
+                v.button("ask-about", "pill", "Use in a request", .AskAbout(f.clone()))
+                v.press("remove", "bare", "Delete ${shown_name(f)}", .RemoveFile(f.clone())) { mut v => icon("close", mut v) }
+            }
+        }
+    }
+}
+
+priv fn share(m: Model, mut v: vein.View<Msg>) {
+    v.el("div", "share-back", "back corner") { mut v =>
+        v.el("section", "share-box", "models share") { mut v =>
+            v.trusted("<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"share-title\">")
+            v.trusted("<h2 id=\"share-title\">Share this project</h2>")
+            v.text("h3", "h-link", "", "The app")
+            if m.at.live.len() > 0 {
+                v.el("div", "link-row", "row") { mut v =>
+                    v.link("link", "live", m.at.live, m.at.live)
+                    v.button("copy", "pill", if m.copied { "Copied" } else { "Copy link" }, .CopyLink)
+                }
+                v.text("p", "reach", "hint", if m.at.live_is_latest { "Anyone with the link can open it." } else { "Anyone with the link can open it. It shows an older version until you publish again." })
+            } else {
+                v.text("p", "off", "hint", "Publish it first, and you get a link that anyone can open.")
+                v.button("share-publish", "pill blood", "Publish...", .ShowPublish(true))
+            }
+            v.text("h3", "h-file", "", "The project")
+            v.text("p", "about", "hint", "One file with all the code. Someone else can open it in their own Lovablood and keep building. Your conversation, attached files and keys are not in it.")
+            v.button("download", "pill i i-down", "Download the project", .Export)
+            v.el("div", "share-end", "row") { mut v =>
+                v.text("span", "gap", "", "")
+                v.button("share-done", "pill dark", "Done", .ShowShare(false))
+            }
+            v.trusted("</div>")
+        }
+    }
+}
+
 priv fn usage(m: Model, mut v: vein.View<Msg>) {
     v.text("h2", "h", "", "Usage")
     let any = false

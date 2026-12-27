@@ -29,6 +29,17 @@ priv fn file(path: str) -> http.Response needs { std.sys.Fs } {
     http.Response.bytes(200, move bytes).with_content_type(kind).with_header("cache-control", "no-cache")
 }
 
+priv fn upload(folder: str, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
+    let query = std.text.from_utf8_lossy(req.query())
+    let name = ""
+    std.url.decode_component(query.strip_prefix("name=") ?? "file", mut name) ?? ()
+    let id = keep_file(folder, name, req.body_bytes()) catch {
+        ProviderError { message } => return refuse(message)
+        std.sys.IoError { .. } => return refuse("The file could not be saved.")
+    }
+    http.Response.text(200, id)
+}
+
 /// Something a person attached. It is shown or downloaded, and can never run as a page of this site.
 priv fn attachment(path: str) -> http.Response needs { std.sys.Fs } {
     let bytes = std.sys.Fs.read(path) catch { _ => return http.Response.text(404, "No such file.") }
@@ -76,13 +87,14 @@ priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.s
     p.live_is_latest = p.versions.len() > 0 && p.versions[0].sha == live.sha
     for f in files(dir) { if f.starts_with("app/") { p.files.push(f.clone()) } }
     for f in files(dir) { if !f.starts_with("app/") { p.files.push(f.clone()) } }
+    p.attached = attachments(dir)
     p
 }
 
 /// Why a request can't have these attachments, or nothing.
-priv fn files_problem(names: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env } {
+priv fn files_problem(dir: str, names: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env } {
     if names.len() > MAX_FILES { return "Attach up to $MAX_FILES files at a time." }
-    for f in names { if !valid_file(f) || !(std.sys.Fs.exists(waiting(f)) ?? false) { return "An attached file is gone. Attach it again." } }
+    for f in names { if !valid_file(f) || !((std.sys.Fs.exists(waiting(f)) ?? false) || (dir.len() > 0 && (std.sys.Fs.exists(attached(dir, f)) ?? false))) { return "An attached file is gone. Attach it again." } }
     ""
 }
 
@@ -93,7 +105,7 @@ priv fn accept(dir: str, a: studio.Ask) -> http.Response needs { std.sys.Fs, std
     if !modes.contains(a.mode) { return http.Response.text(400, "Unknown mode.") }
     if a.mode == "file" && !writable(a.pick) { return refuse("Only files in app/ can be changed here.") }
     if a.mode == "publish" && !(valid_cloud_name(a.new) && valid_cloud_name(a.pick)) { return refuse("That Google Cloud project or region isn't valid.") }
-    let wrong = files_problem(a.files)
+    let wrong = files_problem(dir, a.files)
     if wrong.len() > 0 { return refuse(wrong) }
     if !take(dir, a.files) { return refuse("The attached files could not be kept.") }
     let said = if a.mode == "publish" { "Publish to ${a.new} (${a.pick})" } else if a.mode == "unpublish" { "Take the app offline" } else if a.mode == "text" { "Change \"${short(a.old, 60)}\" to \"${short(a.new, 60)}\"" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
@@ -121,6 +133,10 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/files", 15)?
         b.add(.Get, "/api/files/{name}", 16)?
         b.add(.Get, "/api/p/{id}/files/{name}", 17)?
+        b.add(.Post, "/api/p/{id}/files", 18)?
+        b.add(.Post, "/api/p/{id}/files/{name}/remove", 19)?
+        b.add(.Post, "/api/open", 20)?
+        b.add(.Post, "/api/automations", 21)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -143,7 +159,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if route == 8 {
             let a = std.json.decode<studio.Ask>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
             let why = problem()
-            if why.len() == 0 { why = files_problem(a.files) }
+            if why.len() == 0 { why = files_problem("", a.files) }
             if why.len() > 0 { return refuse(why) }
             let id = create(a.text) catch { _ => return refuse("The project could not be created in ${projects_dir()}.") }
             let r = accept(dir_of(id), a)
@@ -155,13 +171,14 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             save_key(k.id, k.key) catch { _ => return refuse("The key could not be saved.") }
             return http.Response.text(200, "")
         }
-        if route == 15 {
-            let query = std.text.from_utf8_lossy(req.query())
-            let name = ""
-            std.url.decode_component(query.strip_prefix("name=") ?? "file", mut name) ?? ()
-            let id = keep_file(name, req.body_bytes()) catch {
+        if route == 15 { return upload(uploads(), req) }
+        if route == 21 { return automation_panel(std.text.from_utf8_lossy(req.body_bytes())) }
+        if route == 20 {
+            let why = problem()
+            if why.len() > 0 { return refuse(why) }
+            let id = open_shared(req.body_bytes()) catch {
                 ProviderError { message } => return refuse(message)
-                std.sys.IoError { .. } => return refuse("The file could not be saved.")
+                std.sys.IoError { .. } => return refuse("The project could not be opened.")
             }
             return http.Response.text(200, id)
         }
@@ -195,6 +212,10 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             }
             14 => {
                 let a = std.json.decode<studio.Answer>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+                if is_approval(a.id) {
+                    let wrong = decide(dir, a)
+                    return if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
+                }
                 log(dir, "answer", std.json.encode(studio.Answer { id: a.id.clone(), question: a.question.clone(), text: a.text.clone() }), true)
                 // Work in progress picks the answer up by itself. Without any, a new turn takes it in.
                 if a.text.len() > 0 && running(dir) is .None {
@@ -206,6 +227,13 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             17 => {
                 let name = req.param(1) ?? ""
                 if valid_file(name) { attachment(attached(dir, name)) } else { http.Response.text(404, "No such file.") }
+            }
+            18 => upload(own(dir, "files"), req)
+            19 => {
+                let name = req.param(1) ?? ""
+                if !valid_file(name) { return http.Response.text(404, "No such file.") }
+                std.sys.Fs.remove(attached(dir, name)) catch { _ => return http.Response.text(404, "No such file.") }
+                http.Response.text(200, "")
             }
             10 => { stop(dir); http.Response.text(200, "") }
             11 => {
@@ -254,7 +282,7 @@ priv fn restore(dir: str, sha: str) -> http.Response needs { std.sys.Fs, std.sys
     if start(dir, studio.Ask { mode: "rebuild" }) { http.Response.text(200, "") } else { refuse("The worker could not start.") }
 }
 
-pub fn serve(port: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Poll } fails { std.sys.IoError, http.RouteConflict } {
+pub fn serve(port: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError, http.RouteConflict } {
     let token = ""
     for b in std.sys.Random.bytes(16) catch { std.os.Errno { .. } => fail std.sys.io(.NotFound, "random numbers") } { token.push("$b-") }
     provide { At(port, token), Api } {
@@ -264,6 +292,7 @@ pub fn serve(port: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sy
         // In a container, "this computer" is the container itself, so it has to listen more widely there.
         // scripts/docker.sh opens the port to the host's own loopback only, and `Host` is still checked.
         let addr: u32 = if env_or("LOVABLOOD_CONTAINER", "") == "1" { 0 } else { http.LOOPBACK }
-        http.serve_with(port.to_u16(), http.ServeOptions { addr, config: http.Config { max_body: MAX_FILE + 100_000 } }, { _ => .Continue })?
+        start_clock()
+        if !serve_studio(Gate { port, token: token.clone() }, addr) { fail std.sys.io(.Exists, "listening on port $port") }
     }
 }

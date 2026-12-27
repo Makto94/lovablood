@@ -8,6 +8,8 @@ WORKDIR /src
 RUN BLOOD_CPU=generic BLOOD=/root/.blood/bin/blood ./build.sh
 
 FROM ubuntu:24.04
+# The server speaks HTTPS through curl.
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
 COPY --from=build /src/dist /app
 WORKDIR /app
 USER nobody

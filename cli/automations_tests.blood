@@ -1,0 +1,7 @@
+namespace lovablood
+
+test "a missed run happens once and the rhythm stays" {
+    assert after(100, 10, 95) == 100
+    assert after(100, 10, 100) == 110
+    assert after(100, 10, 134) == 140
+}

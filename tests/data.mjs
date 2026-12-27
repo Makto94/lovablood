@@ -1,0 +1,281 @@
+// The data of a built app: in the preview, in the panels, and published. Google Cloud is played by a
+// stand-in that runs the published server here on a made-up bucket. It proves what Lovablood asks
+// for and that the app works on what a bucket promises, not what Google answers.
+//   node tests/data.mjs [FOLDER FOR SCREENSHOTS]
+import assert from 'node:assert/strict'
+import { spawn, execFileSync } from 'node:child_process'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fakeModel } from './fake_model.mjs'
+const { chromium } = createRequire(import.meta.url)('playwright')
+
+const root = new URL('..', import.meta.url).pathname
+const shots = process.argv[2]
+if (shots) mkdirSync(shots, { recursive: true })
+const home = mkdtempSync(join(tmpdir(), 'lovablood-data-'))
+const bin = join(home, 'bin')
+mkdirSync(bin)
+const SECRET = 'weather-key-do-not-leak'
+const TOKEN = 'token-of-the-server'
+const port = 5300 + (process.pid % 90), live = port + 100
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+
+// A bucket with the one promise that everything rests on: with ifGenerationMatch=0, a name is made once.
+const blobs = new Map()
+let loseNext = false, bucketDown = false
+const bucket = createServer(async (req, res) => {
+  const chunks = []
+  for await (const c of req) chunks.push(c)
+  const u = new URL(req.url, 'http://x'), say = (status, body = '') => res.writeHead(status, { 'content-type': 'application/json' }).end(body)
+  if (u.pathname.startsWith('/computeMetadata/')) return req.headers['metadata-flavor'] === 'Google' ? say(200, JSON.stringify({ access_token: TOKEN, expires_in: 3600 })) : say(403)
+  if (req.headers.authorization !== 'Bearer ' + TOKEN) return say(401)
+  if (bucketDown) return say(503)
+  const list = u.pathname.match(/^\/storage\/v1\/b\/[^/]+\/o$/), one = u.pathname.match(/^\/storage\/v1\/b\/[^/]+\/o\/([^/]+)$/)
+  if (u.pathname.startsWith('/upload/')) {
+    const name = u.searchParams.get('name')
+    if (u.searchParams.get('ifGenerationMatch') !== '0') return say(400)
+    if (blobs.has(name)) return say(412)
+    blobs.set(name, Buffer.concat(chunks))
+    // It was kept, but the server never hears so.
+    if (loseNext) { loseNext = false; return res.destroy() }
+    return say(200, '{}')
+  }
+  if (list) {
+    // Two names at a time, so that later pages are read too.
+    const all = [...blobs.keys()].filter(n => n.startsWith(u.searchParams.get('prefix'))).sort(), from = Number(u.searchParams.get('pageToken') || 0)
+    return say(200, JSON.stringify({ items: all.slice(from, from + 2).map(name => ({ name })), nextPageToken: from + 2 < all.length ? String(from + 2) : undefined }))
+  }
+  const name = one && decodeURIComponent(one[1])
+  if (!name || !blobs.has(name)) return say(404)
+  if (req.method === 'DELETE') { blobs.delete(name); return say(204) }
+  res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(blobs.get(name))
+})
+await new Promise(r => bucket.listen(0, '127.0.0.1', r))
+const google = `http://127.0.0.1:${bucket.address().port}`
+
+// gcloud builds the uploaded project and starts it with what the deployment says.
+const put = (name, text) => { writeFileSync(join(bin, name), text); chmodSync(join(bin, name), 0o755) }
+const calls = join(home, 'calls'), given = join(home, 'given')
+put('gcloud', `#!/bin/bash
+echo "$*" >> ${calls}
+case "$*" in
+  "config list"*) echo '{"core":{"account":"someone@example.com","project":"my-club-1"}}' ;;
+  *" describe "*) grep -q "$2 $3 create\\|$1 $2 create" ${calls} ;;
+  "secrets versions add"*) cat > ${given} ;;
+  "run deploy"*)
+    for a in "$@"; do case "$a" in --source=*) cd "\${a#--source=}" ;; --set-env-vars=*) export "\${a#--set-env-vars=}" ;; esac; done
+    BLOOD=$HOME/.blood/toolchains/v0.0.25/blood ./build.sh > ${home}/build.log 2>&1 || { echo "ERROR: build failed" >&2; exit 1; }
+    cd dist
+    PORT=${live} HEART_SECRETS="$(cat ${given})" HEART_GOOGLE=${google} HEART_GOOGLE_META=${google} setsid ./server --public > ${home}/live.log 2>&1 < /dev/null &
+    echo $! > ${home}/live.pid
+    echo "$PWD" > ${home}/live.dir
+    echo "https://club.example.run.app" ;;
+esac
+`)
+// Addresses that don't exist here lead to the published server, or to a weather service that echoes its key.
+const real = execFileSync('which', ['curl'], { encoding: 'utf8' }).trim()
+put('curl', `#!/bin/bash
+args=()
+for a in "$@"; do a="\${a/https:\\/\\/club.example.run.app/http://127.0.0.1:${live}}"; args+=("\${a/=https/=http}"); done
+case " $* " in *" -K - "*) ;; *) exec ${real} "\${args[@]}" ;; esac
+config="$(cat)"
+case "$config" in *weather.example.com*) for ((i = 1; i <= $#; i++)); do [ "\${!i}" = -o ] && { j=$((i + 1)); out="\${!j}"; }; done
+  case "$config" in *"https://weather.example.com/v1/today"*"Bearer ${SECRET}"*) printf Sunny > "$out"; printf '200 text/plain' ;; *) printf 'Wrong key' > "$out"; printf '401 text/plain' ;; esac; exit ;; esac
+printf %s "$config" | sed 's#https://club.example.run.app#http://127.0.0.1:${live}#' | ${real} "\${args[@]}"
+`)
+
+const club = readFileSync(join(root, 'tests/club.blood'), 'utf8')
+const model = await fakeModel([
+  { tool: 'write_file', input: { path: 'app/app_tests.blood', content: 'namespace app\n\ntest "it has a name" { assert TITLE == "Club" }\n' } },
+  // Private rows without accounts: the proof has to refuse that in words the model can act on.
+  { tool: 'write_file', input: { path: 'app/app.blood', content: club.replace('accounts: .Open', 'accounts: .Off') } },
+  { text: 'Done.' },
+  { tool: 'write_file', input: { path: 'app/app.blood', content: club } },
+  { text: 'Your club is open.' },
+])
+const at = `http://localhost:${port}`
+const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_LOCAL_URL: model.url }
+const studio = spawn(join(root, 'dist/lovablood'), [String(port)], { env, stdio: ['ignore', 'ignore', 'inherit'] })
+const post = (path, body = {}, headers = { 'x-lovablood': '1' }) => fetch(at + path, { method: 'POST', headers, body: JSON.stringify(body) })
+const project = async id => (await fetch(`${at}/api/p/${id}`)).json()
+async function finished(id) { for (let i = 0; i < 600; i++) { const p = await project(id); if (!p.running) return p; await sleep(200) } throw new Error('the turn never finished') }
+async function until(check, what) { for (let i = 0; i < 100; i++) { if (await check().catch(() => false)) return; await sleep(100) } throw new Error('never happened: ' + what) }
+const browser = await chromium.launch()
+const step = async (name, run) => { const t = Date.now(); await run(); console.log(`ok  ${name} (${((Date.now() - t) / 1000).toFixed(1)} s)`) }
+
+// The same visit to the app, wherever it runs.
+async function visit(page, app, email) {
+  await app.getByLabel('Email').fill(email)
+  await app.getByLabel('Password').fill('correct horse')
+  await app.getByRole('button', { name: 'Sign up' }).click()
+  await app.getByText('Signed in as ' + email).waitFor()
+  await app.locator('input[type=file]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64') })
+  await app.getByText('Photo ready').waitFor()
+  await app.getByLabel('Say something').fill('Hello from ' + email)
+  await app.getByRole('button', { name: 'Post' }).click()
+  await app.getByText('Hello from ' + email).waitFor()
+  await until(() => app.locator('.post img').first().evaluate(i => i.complete && i.naturalWidth === 1), 'the photo shows')
+  await app.getByLabel('Say something').fill('A secret plan')
+  await app.getByRole('button', { name: 'Keep as a note' }).click()
+  await app.locator('.note').getByText('A secret plan').waitFor()
+}
+let id
+const data = async (where, body, status = 200) => {
+  const r = await post(`/api/p/${id}/data/${where}`, body), text = await r.text()
+  assert.equal(r.status, status, text)
+  return r.headers.get('content-type').startsWith('application/json') ? JSON.parse(text) : text
+}
+
+try {
+  await until(async () => (await fetch(at + '/api/home')).ok, 'the studio starts')
+  let page, app
+
+  await step('a declaration that makes no sense is sent back to the model', async () => {
+    id = await (await post('/api/projects', { mode: 'build', text: 'A club page', provider: 'local', model: 'scripted' })).text()
+    const p = await finished(id)
+    assert.equal(p.versions.length, 2, JSON.stringify(p.events, null, 1))
+    assert.match(JSON.stringify(model.seen[3].body.messages.at(-1)), /set accounts to/)
+  })
+
+  await step('the preview keeps accounts, rows and photos through a reload', async () => {
+    page = await browser.newPage({ viewport: { width: 1360, height: 850 }, deviceScaleFactor: shots ? 2 : 1 })
+    page.setDefaultTimeout(15000)
+    await page.goto(at)
+    await page.getByRole('button', { name: /A club page/ }).first().click()
+    app = page.frameLocator('iframe[data-key=preview]')
+    await visit(page, app, 'sam@example.com')
+    if (shots) await page.screenshot({ path: join(shots, 'data-preview.png') })
+    await page.frames().find(f => f.url().includes('/preview/') && f.url().includes(id)).evaluate(() => location.reload())
+    await app.getByText('Signed in as sam@example.com').waitFor()
+    await app.locator('.note').getByText('A secret plan').waitFor()
+    await app.getByRole('button', { name: 'Sign out' }).click()
+    await app.getByLabel('Email').waitFor()
+    assert.equal(await app.locator('.note').count(), 0)
+    assert.equal(await app.locator('.post').count(), 1)
+  })
+
+  await step('the panels show and change the data of the preview', async () => {
+    const o = await data('preview', { op: 'overview' })
+    assert.deepEqual(o.tables.map(t => [t.name, t.rule, t.rows]), [['posts', 'Posts', 1], ['notes', 'Private', 1]])
+    assert.deepEqual([o.accounts, o.users, o.files], ['Open', 1, 1])
+    const [user] = await data('preview', { op: 'users' })
+    assert.equal(user.email, 'sam@example.com')
+    const [row] = await data('preview', { op: 'rows', table: 'posts' })
+    await data('preview', { op: 'update', table: 'posts', id: row.id, row: JSON.stringify({ text: 'Edited', photo: '' }) })
+    assert.equal((await data('preview', { op: 'rows', table: 'posts' }))[0].text, 'Edited')
+    const made = await data('preview', { op: 'add-user', email: 'riley@example.com' })
+    assert.ok(made.password.length >= 12)
+    assert.ok(!JSON.stringify(await data('preview', { op: 'users' })).includes('hash'))
+  })
+
+  await step('neither another site nor the app itself reaches the panels', async () => {
+    assert.equal((await post(`/api/p/${id}/data/preview`, { op: 'overview' }, {})).status, 403)
+    for (const bad of ['..%2Fx', 'missing']) assert.ok((await post(`/api/p/${bad}/data/preview`, { op: 'overview' })).status >= 400)
+    const base = (await project(id)).preview.replace(/index\.html.*$/, '')
+    const own = path => new URL(base + path, at)
+    assert.equal((await fetch(own('_manage'), { method: 'POST', headers: { 'x-lovablood': '1' }, body: '{"op":"overview"}' })).status, 403)
+    assert.equal((await fetch(new URL(`/preview/guess/${id}/_data/list`, at), { method: 'POST', headers: { 'x-lovablood': '1' }, body: '{"table":"posts"}' })).status, 404)
+    assert.equal((await fetch(own('_data/list'), { method: 'POST', headers: { 'x-lovablood': '1' }, body: '{"table":"notes"}' })).status, 401)
+    assert.equal((await fetch(own('_data/list'), { method: 'POST', body: '{"table":"posts"}' })).status, 403)
+  })
+
+  await step('a secret is kept outside the project and used only on the server', async () => {
+    assert.deepEqual(await data('secrets', { op: 'list' }), [{ name: 'WEATHER_KEY', service: 'weather', host: 'weather.example.com', is_set: false }])
+    await data('secrets', { op: 'set', name: 'OTHER', value: 'x' }, 404)
+    await app.getByLabel('Email').fill('sam@example.com')
+    await app.getByLabel('Password').fill('correct horse')
+    await app.getByRole('button', { name: 'Sign in' }).click()
+    await app.getByRole('button', { name: 'Weather' }).click()
+    await app.getByText(/WEATHER_KEY|secret for weather/).waitFor()
+    await data('secrets', { op: 'set', name: 'WEATHER_KEY', value: SECRET })
+    assert.ok(!JSON.stringify(await data('secrets', { op: 'list' })).includes(SECRET))
+    await app.getByRole('button', { name: 'Weather' }).click()
+    await app.getByText('Sunny').waitFor()
+    assert.throws(() => execFileSync('grep', ['-rlF', SECRET, join(home, 'projects')]), { status: 1 })
+    const where = execFileSync('grep', ['-rlF', SECRET, join(home, 'config')], { encoding: 'utf8' }).trim()
+    assert.equal(statSync(where).mode & 0o077, 0, 'others on this computer can read the secret')
+  })
+
+  await step('publishing makes a private bucket and an account that reaches little else', async () => {
+    await data('live', { op: 'overview' }, 409)
+    await page.getByRole('button', { name: 'Publish', exact: true }).click()
+    await page.getByText('someone@example.com').waitFor()
+    await page.locator('[data-key=publish-now]').click()
+    await page.getByText('Open live app').waitFor({ timeout: 120000 })
+    const asked = readFileSync(calls, 'utf8')
+    const name = asked.match(/run deploy (\S+)/)[1]
+    assert.match(asked, new RegExp(`storage buckets create gs://${name}-data --location=us-central1 --uniform-bucket-level-access --public-access-prevention --project=my-club-1`))
+    const roles = [...asked.matchAll(/^(.*) --member=serviceAccount:(\S+) --role=(\S+)/gm)].map(m => [m[1].split(' ').at(-1), m[3]])
+    assert.deepEqual(roles, [[`gs://${name}-data`, 'roles/storage.objectUser'], [name, 'roles/secretmanager.secretAccessor']])
+    assert.match(asked, new RegExp(`run deploy .* --max-instances=1 .*--service-account=lb-[a-z]{6}@my-club-1.iam.gserviceaccount.com --set-env-vars=HEART_BUCKET=${name}-data --set-secrets=HEART_SECRETS=${name}:latest`))
+    assert.ok(!asked.includes(SECRET) && !asked.includes(JSON.parse(readFileSync(given)).key), 'a secret was in an argument')
+  })
+
+  const site = `http://127.0.0.1:${live}`
+  const pid = () => Number(readFileSync(join(home, 'live.pid'), 'utf8'))
+  await step('the published app keeps everything in the bucket', async () => {
+    const context = await browser.newContext()
+    const visitor = await context.newPage()
+    visitor.setDefaultTimeout(15000)
+    // The session's cookie is for HTTPS only, and browsers count this address as safe.
+    await visitor.goto(`http://localhost:${live}`)
+    assert.equal(await visitor.locator('.post').count(), 0, 'the preview\'s data was published')
+    await visit(visitor, visitor, 'kim@example.com')
+    const cookie = (await context.cookies()).find(c => c.name === 'session')
+    assert.ok(cookie.httpOnly && cookie.secure && cookie.sameSite === 'Lax')
+    await visitor.getByRole('button', { name: 'Weather' }).click()
+    await visitor.getByText('Sunny').waitFor()
+    loseNext = true
+    await visitor.getByLabel('Say something').fill('Said once')
+    await visitor.getByRole('button', { name: 'Post' }).click()
+    await visitor.getByText('Said once').waitFor()
+    assert.equal(await visitor.getByText('Said once').count(), 1, 'a lost answer made two posts')
+    process.kill(pid())
+    await until(async () => { try { await fetch(site); return false } catch { return true } }, 'the server stops')
+    const again = spawn('./server', ['--public'], { cwd: readFileSync(join(home, 'live.dir'), 'utf8').trim(), env: { ...env, PORT: String(live), HEART_BUCKET: 'any', HEART_SECRETS: readFileSync(given, 'utf8'), HEART_GOOGLE: google, HEART_GOOGLE_META: google }, stdio: 'ignore' })
+    writeFileSync(join(home, 'live.pid'), String(again.pid))
+    await until(async () => (await fetch(site)).ok, 'the server starts again')
+    await visitor.reload()
+    await visitor.getByText('Signed in as kim@example.com').waitFor()
+    await visitor.locator('.note').getByText('A secret plan').waitFor()
+    assert.equal(await visitor.locator('.post').count(), 2)
+    if (shots) await visitor.screenshot({ path: join(shots, 'data-live.png') })
+  })
+
+  await step('the panels reach the published data, and nobody else does', async () => {
+    const o = await data('live', { op: 'overview' })
+    assert.deepEqual([o.users, o.files, o.tables[0].rows], [1, 1, 2])
+    const ask = headers => fetch(site + '/_manage', { method: 'POST', headers: { 'x-lovablood': '1', ...headers }, body: '{"op":"overview"}' })
+    assert.equal((await ask({})).status, 403)
+    assert.equal((await ask({ 'x-manage-key': 'x'.repeat(64) })).status, 403)
+  })
+
+  await step('an unreachable bucket is said, and nothing is lost', async () => {
+    bucketDown = true
+    assert.match(await data('live', { op: 'insert', table: 'posts', row: '{"text":"never"}' }, 503), /Nothing was changed/)
+    bucketDown = false
+    await data('live', { op: 'insert', table: 'posts', row: '{"text":"after"}' })
+    assert.deepEqual((await data('live', { op: 'rows', table: 'posts' })).map(r => r.text).slice(0, 2), ['after', 'Said once'])
+  })
+
+  await step('taking it offline leaves the bucket alone', async () => {
+    await page.getByRole('button', { name: 'Publish', exact: true }).click()
+    await page.getByRole('button', { name: 'Take it offline' }).click()
+    await page.getByText(/Its data is still in your bucket/).waitFor()
+    assert.ok(!/(buckets|secrets|service-accounts) delete/.test(readFileSync(calls, 'utf8')))
+  })
+  console.log('all passed')
+} catch (error) {
+  for (const c of browser.contexts()) for (const [i, p] of c.pages().entries()) await p.screenshot({ path: `/tmp/data-failed-${i}.png` }).catch(() => {})
+  for (const f of ['build.log', 'live.log']) if (existsSync(join(home, f))) console.error(readFileSync(join(home, f), 'utf8').slice(-1500))
+  throw error
+} finally {
+  await browser.close()
+  studio.kill()
+  if (existsSync(join(home, 'live.pid'))) try { process.kill(Number(readFileSync(join(home, 'live.pid'), 'utf8'))) } catch {}
+  bucket.closeAllConnections(); bucket.close(); model.close()
+  rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+}

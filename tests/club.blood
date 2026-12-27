@@ -1,0 +1,123 @@
+/// A club's page: members sign in, post with a photo, and keep notes only they can see. The tests
+/// publish it, so it uses everything an app can keep on its server.
+namespace app
+
+pub const TITLE: str = "Club"
+
+pub fn data() -> vein.Data {
+    vein.Data {
+        accounts: .Open
+        tables: [vein.Table { name: "posts", rule: .Posts }, vein.Table { name: "notes", rule: .Private }]
+        uploads: .Members
+        services: [vein.Service { name: "weather", url: "https://weather.example.com/v1/", headers: ["authorization: Bearer {WEATHER_KEY}"], who: .Members }]
+    }
+}
+
+@derive(std.Json, Eq)
+pub struct Post { pub id: str = "", pub text: str = "", pub photo: str = "" }
+
+@derive(Eq)
+pub enum Msg {
+    Email(str)
+    Password(str)
+    Draft(str)
+    Photo(str)
+    SignUp
+    SignIn
+    SignOut
+    Signed
+    SignedOut
+    Listed
+    Noted
+    Send
+    Note
+    Sent
+    Ask
+    Answered
+}
+
+pub struct Model {
+    email: str = ""
+    password: str = ""
+    me: vein.User = vein.User {}
+    draft: str = ""
+    photo: str = ""
+    posts: Vec<Post> = []
+    notes: Vec<Post> = []
+    said: str = ""
+    weather: str = ""
+}
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
+    cmds.me(.Signed)
+    cmds.list("posts", .Listed)
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "The club")
+        if m.me.id.len() == 0 {
+            v.field("email", "", "email", "Email", m.email, { move s => Msg.Email(s) })
+            v.field("password", "", "password", "Password", m.password, { move s => Msg.Password(s) })
+            v.button("up", "", "Sign up", .SignUp)
+            v.button("in", "", "Sign in", .SignIn)
+        } else {
+            v.text("p", "me", "", "Signed in as ${m.me.email}")
+            v.button("out", "", "Sign out", .SignOut)
+            v.field("draft", "", "text", "Say something", m.draft, { move s => Msg.Draft(s) })
+            v.files("photo", "photo", "Add a photo", "_files", "image/*", { move s => Msg.Photo(s) })
+            if m.photo.len() > 0 { v.text("p", "ready", "", "Photo ready") }
+            v.button("send", "", "Post", .Send)
+            v.button("note", "", "Keep as a note", .Note)
+            v.button("ask", "", "Weather", .Ask)
+            for n in m.notes { v.text("p", "note-${n.id}", "note", n.text) }
+        }
+        v.text("p", "said", "", m.said)
+        v.text("p", "weather", "", m.weather)
+        for p in m.posts {
+            v.el("article", p.id, "post") { mut v =>
+                v.text("p", "text", "", p.text)
+                if p.photo.len() > 0 { v.image("photo", "", p.photo, "") }
+            }
+        }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    let ok = cmds.reply.status == 200
+    match msg {
+        .Email(s) => m.email = s
+        .Password(s) => m.password = s
+        .Draft(s) => m.draft = s
+        .Photo(s) => {
+            let u = std.json.decode<vein.Upload>(s) ?? return
+            if !u.done { return }
+            if u.status != 200 { m.said = if u.status == 0 { "There was no answer." } else { u.body.clone() }; return }
+            m.photo = (std.json.decode<vein.File>(u.body) ?? vein.File {}).url.clone()
+        }
+        .SignUp => cmds.sign_up(m.email, m.password, .Signed)
+        .SignIn => cmds.sign_in(m.email, m.password, .Signed)
+        .SignOut => cmds.sign_out(.SignedOut)
+        .Signed => {
+            if !ok { if cmds.reply.status != 401 || m.email.len() > 0 { m.said = cmds.reply.body.clone() }; return }
+            m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}
+            m.password = ""
+            m.said = ""
+            cmds.list("notes", .Noted)
+        }
+        .SignedOut => { m.me = vein.User {}; m.notes = [] }
+        .Listed => { if ok { m.posts = std.json.decode<Vec<Post>>(cmds.reply.body) ?? [] } else { m.said = cmds.reply.body.clone() } }
+        .Noted => { if ok { m.notes = std.json.decode<Vec<Post>>(cmds.reply.body) ?? [] } }
+        .Send => cmds.insert("posts", std.json.encode(Post { text: m.draft.clone(), photo: m.photo.clone() }), .Sent)
+        .Note => cmds.insert("notes", std.json.encode(Post { text: m.draft.clone() }), .Sent)
+        .Sent => {
+            if !ok { m.said = cmds.reply.body.clone(); return }
+            m.draft = ""
+            m.photo = ""
+            cmds.list("posts", .Listed)
+            cmds.list("notes", .Noted)
+        }
+        .Ask => cmds.call("weather", "today", "", .Answered)
+        .Answered => m.weather = cmds.reply.body.clone()
+    }
+}

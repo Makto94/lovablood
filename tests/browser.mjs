@@ -87,8 +87,10 @@ try {
   await page.getByRole('button', { name: /switch to phone/ }).click()
   await shot('phone-preview')
   const download = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export' }).click()
+  await page.getByRole('button', { name: 'Share' }).click()
+  await page.getByRole('button', { name: 'Download the project' }).click()
   assert.equal((await download).suggestedFilename(), 'duel.tar.gz')
+  await page.getByRole('button', { name: 'Done' }).click()
   ok('history, code and export')
 
   await page.reload()
@@ -110,4 +112,4 @@ try {
   ok('reload, small screens and no errors in the console')
 } catch (e) {
   await page.screenshot({ path: '/tmp/failed.png' }); console.log(errors); throw e
-} finally { await browser.close(); server.kill(); rmSync(home, { recursive: true, force: true }) }
+} finally { await browser.close(); server.kill(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }

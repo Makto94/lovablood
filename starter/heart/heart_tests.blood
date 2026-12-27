@@ -1,0 +1,153 @@
+/// The rules, tried as different people against data in a folder that disappears.
+namespace heart
+
+const KEY: str = "sk-only-for-the-server"
+
+priv fn table(name: str, rule: vein.Rule) -> vein.Table { vein.Table { name: name.clone(), rule: rule.clone() } }
+
+priv fn rules() -> Rules {
+    Rules { data: vein.Data { accounts: .Open, uploads: .Members, tables: [table("notes", .Private), table("tasks", .Team), table("posts", .Posts), table("wall", .Wall), table("inbox", .Inbox), table("site", .Site)] } }
+}
+
+struct Browser { session: str = "", from: str = "1.1.1.1" }
+
+priv fn Browser.ask(mut b: Browser, db: std.sync.Shared<std.sync.Mutex<State>>, op: str, text: str) -> Reply
+    needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
+{
+    let r = answer(db, rules(), Ask { op: op.clone(), text: text.clone(), session: b.session.clone(), from: b.from.clone() }, [])
+    if r.session is .Some(s) { b.session = s.clone() }
+    r
+}
+
+priv fn said(r: Reply) -> str { std.text.from_utf8_lossy(r.body) }
+
+priv fn person(email: str) -> str { std.json.encode(vein.PersonAsk { email: email.clone(), password: "correct horse" }) }
+
+priv fn insert(table: str) -> str { "{\"table\":\"$table\",\"row\":\"{\\\"text\\\":\\\"hello\\\"}\"}" }
+
+priv fn id_in(r: Reply) -> str { text_at(std.json.decode<std.json.Value>(said(r)) ?? std.json.Value.Null, "id") }
+
+test "each rule lets in exactly who it names" {
+    provide { std.sys.Host } {
+        let dir = "/tmp/heart-test-${random_hex(6)?}"
+        defer std.sys.Fs.remove_tree(dir) ?? ()
+        provide { Folder(dir) } {
+        let db = new_store()
+        defer std.sync.Shared.release_mutex(move db)
+        let (visitor, ann, bob, boss) = (Browser {}, Browser {}, Browser {}, Browser {})
+        assert ann.ask(db, "sign-up", person("ann@example.com")).status == 200
+        assert bob.ask(db, "sign-up", person("bob@example.com")).status == 200
+        let made = boss.ask(db, "sign-up", person("boss@example.com"))
+        assert manage(db, rules(), "{\"op\":\"set-admin\",\"id\":\"${id_in(made)}\",\"admin\":true}").status == 200
+
+        // For each table: may insert, then may read, then may delete Ann's or the admin's row.
+        let expected: Vec<(str, str, str, str)> = [
+            // visitor, ann, bob, boss
+            ("notes", "-+++", "-+--", "-+--")
+            ("tasks", "-+++", "-+++", "-+++")
+            ("posts", "-+++", "++++", "-+-+")
+            ("wall", "++++", "++++", "---+")
+            ("inbox", "++++", "---+", "---+")
+            ("site", "---+", "++++", "---+")
+        ]
+        for e in expected {
+            let (inserts, reads, deletes) = ("", "", "")
+            for i in 0..4u64 {
+                let r = if i == 0 { visitor.ask(db, "insert", insert(e.0)) } else if i == 1 { ann.ask(db, "insert", insert(e.0)) } else if i == 2 { bob.ask(db, "insert", insert(e.0)) } else { boss.ask(db, "insert", insert(e.0)) }
+                inserts.push(if r.status == 200 { "+" } else { "-" })
+            }
+            for i in 0..4u64 {
+                let row = if e.0 == "site" { id_in(boss.ask(db, "insert", insert(e.0))) } else { id_in(ann.ask(db, "insert", insert(e.0))) }
+                let q = "{\"table\":\"${e.0}\"}"
+                let d = "{\"table\":\"${e.0}\",\"id\":\"$row\"}"
+                let (l, r) = if i == 0 { (visitor.ask(db, "list", q), visitor.ask(db, "delete", d)) } else if i == 1 { (ann.ask(db, "list", q), ann.ask(db, "delete", d)) } else if i == 2 { (bob.ask(db, "list", q), bob.ask(db, "delete", d)) } else { (boss.ask(db, "list", q), boss.ask(db, "delete", d)) }
+                reads.push(if said(l).contains(row) { "+" } else { "-" })
+                deletes.push(if r.status == 200 { "+" } else { "-" })
+            }
+            assert "${e.0} $inserts $reads $deletes" == "${e.0} ${e.1} ${e.2} ${e.3}"
+        }
+        assert visitor.ask(db, "list", "{\"table\":\"_users\"}").status == 404
+        assert boss.ask(db, "list", "{\"table\":\"_users\"}").status == 404
+        }
+    }
+}
+
+test "a row can't pretend to be someone else's" {
+    provide { std.sys.Host } {
+        let dir = "/tmp/heart-test-${random_hex(6)?}"
+        defer std.sys.Fs.remove_tree(dir) ?? ()
+        provide { Folder(dir) } {
+        let db = new_store()
+        defer std.sync.Shared.release_mutex(move db)
+        let ann = Browser {}
+        let _ = ann.ask(db, "sign-up", person("ann@example.com"))
+        let r = ann.ask(db, "insert", "{\"table\":\"posts\",\"row\":\"{\\\"owner\\\":\\\"bob\\\",\\\"id\\\":\\\"1\\\",\\\"at\\\":5,\\\"n\\\":1}\"}")
+        assert r.status == 200 && !said(r).contains("bob") && said(r).ends_with(",\"n\":1}")
+        assert ann.ask(db, "insert", "{\"table\":\"posts\",\"row\":\"[1]\"}").status == 400
+        }
+    }
+}
+
+test "passwords, sessions and hashes" {
+    provide { std.sys.Host } {
+        let dir = "/tmp/heart-test-${random_hex(6)?}"
+        defer std.sys.Fs.remove_tree(dir) ?? ()
+        provide { Folder(dir) } {
+        let db = new_store()
+        defer std.sync.Shared.release_mutex(move db)
+        let (a, b) = (Browser {}, Browser {})
+        assert a.ask(db, "sign-up", "{\"email\":\"a@b.co\",\"password\":\"short\"}").status == 400
+        assert a.ask(db, "sign-up", "{\"email\":\"nobody\",\"password\":\"long enough\"}").status == 400
+        assert a.ask(db, "sign-up", person(" Ann@Example.com ")).status == 200
+        assert b.ask(db, "sign-up", person("ann@example.com")).status == 409
+        assert b.ask(db, "sign-in", "{\"email\":\"ann@example.com\",\"password\":\"wrong horse\"}").status == 401
+        assert b.ask(db, "sign-in", person("ann@example.com")).status == 200
+        assert b.ask(db, "me", "").status == 200
+        // A new password ends every other session.
+        assert a.ask(db, "password", "{\"password\":\"correct horse\",\"next\":\"battery staple\"}").status == 200
+        assert a.ask(db, "me", "").status == 200
+        assert b.ask(db, "me", "").status == 401
+        let held = a.session.clone()
+        assert a.ask(db, "sign-out", "").status == 200
+        a.session = held.clone()
+        assert a.ask(db, "me", "").status == 401
+        let all = look(db, { s => std.json.encode(s.shelves) })?
+        assert !all.contains("battery staple") && !all.contains(held)
+        let tries: u64 = 0
+        for _i in 0..12u64 { if b.ask(db, "sign-in", "{\"email\":\"ann@example.com\",\"password\":\"guess guess\"}").status == 429 { tries += 1 } }
+        assert tries >= 2
+        }
+    }
+}
+
+test "two servers on one bucket never lose a change, and a new one starts from it" {
+    provide { std.sys.Host } {
+        let dir = "/tmp/heart-test-${random_hex(6)?}"
+        defer std.sys.Fs.remove_tree(dir) ?? ()
+        provide { Folder(dir) } {
+        let (one, two) = (new_store(), new_store())
+        defer std.sync.Shared.release_mutex(move one)
+        defer std.sync.Shared.release_mutex(move two)
+        let v = Browser {}
+        for i in 0..60u64 {
+            v.from = "$i"
+            let r = if i % 2 == 0 { v.ask(one, "insert", insert("wall")) } else { v.ask(two, "insert", insert("wall")) }
+            assert r.status == 200
+        }
+        assert (Bucket.last("snap/") ?? "") == "snap/00000000000000000050"
+        let three = new_store()
+        defer std.sync.Shared.release_mutex(move three)
+        assert look(three, { s => s.count("wall") })? == 60
+        assert look(three, { s => s.seq })? == 60
+        }
+    }
+}
+
+test "a secret goes to its own host only" {
+    let secrets: Vec<Secret> = [Secret { name: "KEY", host: "api.example.com", value: KEY }]
+    assert (filled("Bearer {KEY}", secrets, "api.example.com") ?? "") == "Bearer $KEY"
+    assert filled("Bearer {KEY}", secrets, "evil.example") is .None
+    assert filled("Bearer {OTHER}", secrets, "api.example.com") is .None
+    for bad in ["/x", "../x", "a b", "a\\b", "a#b", "x\ny"] { assert !safe_path(bad) }
+    assert safe_path("v1/models?limit=5&q=a%20b")
+}

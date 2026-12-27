@@ -3,6 +3,9 @@ namespace app
 /// The name in the browser tab.
 pub const TITLE: str = "Untitled"
 
+/// What the app keeps on its server, and who may see it. Nothing yet.
+pub fn data() -> vein.Data { vein.Data {} }
+
 @derive(Eq)
 pub enum Msg { Start }
 
