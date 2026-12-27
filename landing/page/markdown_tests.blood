@@ -1,0 +1,32 @@
+namespace page
+
+test "headings get the anchors that GitHub gives them" {
+    assert html_of("# What isn't Blood\n\n## Being found, and counting visits") == "<h1 id=\"what-isnt-blood\">What isn&#39;t Blood</h1>\n<h2 id=\"being-found-and-counting-visits\">Being found, and counting visits</h2>\n"
+    assert html_of("## Same\n## Same").contains("id=\"same-1\"")
+}
+
+test "code stays as written" {
+    assert html_of("```blood\nif a < b { **x** }\n```") == "<pre tabindex=\"0\"><code>if a &lt; b { **x** }\n</code></pre>\n"
+    assert html_of("Run:\n\n    lob\n\n    lob stop\n") == "<p>Run:</p>\n<pre tabindex=\"0\"><code>lob\n\nlob stop\n</code></pre>\n"
+}
+
+test "text has code, links, bold and italic" {
+    let out = ""
+    inline(mut out, "**Your AI.** Use `a*b*`, *\"now\"* or [the `x` page](/docs/x#y) at <http://localhost:4600>. 2 * 3 < 7")
+    assert out == "<strong>Your AI.</strong> Use <code>a*b*</code>, <em>&quot;now&quot;</em> or <a href=\"/docs/x#y\">the <code>x</code> page</a> at <a href=\"http://localhost:4600\">http://localhost:4600</a>. 2 * 3 &lt; 7"
+}
+
+test "a link can't run a script" {
+    let out = ""
+    inline(mut out, "[x](javascript:alert)")
+    assert out == "<a href=\"#\">x</a>"
+}
+
+test "a bar in a cell is not a new cell" {
+    assert cells("| `curl x \\| bash` | Installs it |") == ["`curl x | bash`", "Installs it"]
+}
+
+test "lists and tables" {
+    assert html_of("1. One\n2. Two\n\n- A") == "<ol>\n<li>One</li>\n<li>Two</li>\n</ol>\n<ul>\n<li>A</li>\n</ul>\n"
+    assert html_of("| A |\n|---|\n| b |") == "<div class=\"table\"><table>\n<tr><th>A</th></tr>\n<tr><td>b</td></tr>\n</table></div>\n"
+}

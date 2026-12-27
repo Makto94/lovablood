@@ -1,4 +1,4 @@
-/// Writes the page as a static file.
+/// Writes the pages as static files.
 Package {
     name: "page"
     entry: "page.main"
