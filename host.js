@@ -67,7 +67,8 @@ function children(from, to) {
 }
 function patch(have, want) {
   if (have.nodeType !== 1) { if (have.data !== want.data) have.data = want.data; return }
-  for (const a of [...have.attributes]) if (!want.hasAttribute(a.name)) have.removeAttribute(a.name)
+  // Whether a <details> is open is up to the reader, so a redraw leaves it alone.
+  for (const a of [...have.attributes]) if (!want.hasAttribute(a.name) && !(a.name === 'open' && have.localName === 'details')) have.removeAttribute(a.name)
   for (const a of want.attributes) if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value)
   if (have.tagName === 'TEXTAREA') { if (have.value !== want.value) have.value = want.value; return }
   if (have.tagName === 'INPUT') { if (have.value !== want.value) have.value = want.value; return }
@@ -161,7 +162,8 @@ async function run(c) {
     let value
     try { value = localStorage.getItem('vein:' + c.a) } catch { value = memory.get(c.a) }
     queueMicrotask(() => answer(200, value ?? ''))
-  } else if (c.op === 'post') root.querySelector(`iframe[data-key="${CSS.escape(c.a)}"]`)?.contentWindow?.postMessage(c.b, '*')
+  } else if (c.op === 'zone') queueMicrotask(() => answer(200, Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''))
+  else if (c.op === 'post') root.querySelector(`iframe[data-key="${CSS.escape(c.a)}"]`)?.contentWindow?.postMessage(c.b, '*')
   else if (c.op === 'copy') {
     try { await navigator.clipboard.writeText(c.a); answer(200, '') } catch { answer(0, '') }
   }
