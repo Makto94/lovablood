@@ -157,5 +157,5 @@ try {
 } finally {
   server.kill()
   model.close()
-  rmSync(home, { recursive: true, force: true })
+  rmSync(home, { recursive: true, force: true, maxRetries: 5 })
 }

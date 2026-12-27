@@ -70,4 +70,4 @@ try {
   assert.match(asked().at(-1), /^run services delete app-duel-[a-z]{6} --project=my-shop-1 --region=us-central1 --quiet$/)
   console.log('ok  taking it offline deletes that service only')
 } catch (e) { await page.screenshot({ path: '/tmp/failed.png' }); throw e }
-finally { await browser.close(); server.kill(); rmSync(home, { recursive: true, force: true }) }
+finally { await browser.close(); server.kill(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }

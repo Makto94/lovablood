@@ -86,4 +86,4 @@ try {
   await finished(id)
   assert.match(model.seen.at(-1).body.messages.at(-1).content[0].image_url.url, /^data:image\/png;base64,/)
   console.log('ok  other providers get pictures, and a clear answer about PDFs')
-} catch (error) { await page.screenshot({ path: '/tmp/files-failed.png' }); throw error } finally { await browser.close(); server.kill(); model.close(); rmSync(home, { recursive: true, force: true }) }
+} catch (error) { await page.screenshot({ path: '/tmp/files-failed.png' }); throw error } finally { await browser.close(); server.kill(); model.close(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }

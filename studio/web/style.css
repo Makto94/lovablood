@@ -313,6 +313,7 @@ button.option:hover { background: var(--chrome); }
   .front .shelf { flex-direction: row; align-items: center; gap: 4px; padding: 8px; }
   .front .shelf h2, .front .shelf ul, .gift, .front [data-key=new] { display: none; }
   .front .places { display: flex; margin: 0 0 0 auto; } .front .side-item { width: auto; }
+  .front .side-item { font-size: 0; gap: 0; }
   .home { margin: 0; border: 0; border-radius: 0; }
   .center { padding-inline: 14px; min-height: calc(100vh - 210px); }
   .panel { width: 100%; padding: 16px 14px; }

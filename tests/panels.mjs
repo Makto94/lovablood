@@ -88,4 +88,4 @@ try {
   assert.ok(!(await page.content()).includes('a-weather-key'))
   await shot('panel-secrets')
   console.log('ok  uploads are shown, and a key is set without coming back')
-} catch (error) { await page.screenshot({ path: '/tmp/panels-failed.png' }); throw error } finally { await browser.close(); server.kill(); model.close(); rmSync(home, { recursive: true, force: true }) }
+} catch (error) { await page.screenshot({ path: '/tmp/panels-failed.png' }); throw error } finally { await browser.close(); server.kill(); model.close(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }

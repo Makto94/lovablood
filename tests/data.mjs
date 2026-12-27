@@ -277,5 +277,5 @@ try {
   studio.kill()
   if (existsSync(join(home, 'live.pid'))) try { process.kill(Number(readFileSync(join(home, 'live.pid'), 'utf8'))) } catch {}
   bucket.closeAllConnections(); bucket.close(); model.close()
-  rmSync(home, { recursive: true, force: true })
+  rmSync(home, { recursive: true, force: true, maxRetries: 5 })
 }

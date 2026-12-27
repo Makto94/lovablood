@@ -106,6 +106,8 @@ pub fn on_page(mut m: Model, move msg: PageMsg, mut cmds: vein.Cmds<Msg>) {
             if !m.can_build() { m.models_open = true; return }
             if m.pages.new.text.trim().len() == 0 { return }
             let a = m.pages.new.clone()
+            // The form may be up before the projects arrive, and then shows the first one.
+            if a.project.len() == 0 && m.home.projects.len() > 0 { a.project = m.home.projects[0].id.clone() }
             a.text = a.text.trim()
             a.provider = m.source.clone()
             a.model = m.model.trim()

@@ -61,4 +61,4 @@ try {
   await page.getByText('Asked: Who adds the options?').waitFor()
   await shot('details')
   console.log('ok  the timeline shows the whole turn')
-} catch (e) { await page.screenshot({ path: '/tmp/failed-q.png' }); throw e } finally { await browser.close(); server.kill(); model.close(); rmSync(home, { recursive: true, force: true }) }
+} catch (e) { await page.screenshot({ path: '/tmp/failed-q.png' }); throw e } finally { await browser.close(); server.kill(); model.close(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }

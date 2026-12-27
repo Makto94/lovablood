@@ -81,4 +81,4 @@ try {
   assert.equal(p.versions[0].title, 'Opened from a file')
   await shot('opened')
   console.log('ok  a project went to someone else through a file, and only its source came along')
-} catch (error) { await page.screenshot({ path: '/tmp/share-failed.png' }); throw error } finally { await browser.close(); server.kill(); rmSync(home, { recursive: true, force: true }) }
+} catch (error) { await page.screenshot({ path: '/tmp/share-failed.png' }); throw error } finally { await browser.close(); server.kill(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
