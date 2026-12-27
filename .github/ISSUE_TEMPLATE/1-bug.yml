@@ -1,0 +1,36 @@
+name: Something is broken
+description: Lovablood, or an app it made, doesn't do what it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Issues are public. Don't paste keys, tokens or passwords**, and look for them in screenshots and logs too.
+        Found a security problem? [Report it privately](https://github.com/adirbenyossef/lovablood/security/advisories/new) instead.
+        [What works and what doesn't](https://github.com/adirbenyossef/lovablood/blob/HEAD/docs/support.md) lists the known limits.
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can someone else see it?
+      description: The steps, from the start. If a request to the AI led to it, add the request and which AI you use.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of lob version and lob doctor
+      description: Run both in a terminal and paste what they print. No `lob` command? Run `scripts/lob.sh version` and `scripts/lob.sh doctor` in Lovablood's folder. Remove anything private.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: computer
+    attributes:
+      label: Your computer
+      placeholder: "Example: Intel Mac, macOS 15, Docker Desktop, Chrome"
