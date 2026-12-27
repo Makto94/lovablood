@@ -1,5 +1,5 @@
 /// A yoga studio: anyone books, the owner gets an email, members pay. The tests publish it, so it
-/// uses each kind of email and price.
+/// uses each kind of email and price, and a table that only members read.
 namespace app
 
 pub const TITLE: str = "Low Tide Yoga"
@@ -8,7 +8,8 @@ pub fn data() -> vein.Data {
     vein.Data {
         accounts: .Open
         resets: true
-        tables: [vein.Table { name: "bookings", rule: .Inbox }, vein.Table { name: "waitlist", rule: .Private }]
+        confirms: true
+        tables: [vein.Table { name: "bookings", rule: .Inbox }, vein.Table { name: "waitlist", rule: .Private }, vein.Table { name: "lessons", rule: .Site, paid: ["member"] }]
         emails: [
             vein.Email { name: "booked", table: "bookings", subject: "{name} booked a class", text: "{name} is coming on {day}." }
             vein.Email { name: "waiting", table: "waitlist", to: .Member, subject: "You're on the list for {day}", text: "We'll write when a place opens." }
@@ -24,9 +25,9 @@ pub fn data() -> vein.Data {
 pub struct Booking { pub id: str = "", pub name: str = "", pub day: str = "" }
 
 @derive(Eq)
-pub enum Msg { Moved, Name(str), Email(str), Password(str), Code(str), Book, Wait, SignUp, Forgot, Reset, Sent, Signed, Class, Member, Buying, Bought }
+pub enum Msg { Moved, Name(str), Email(str), Password(str), Code(str), Book, Wait, SignUp, Forgot, Reset, Confirm, Again, Sent, Signed, Class, Member, Buying, Bought, Lessons }
 
-pub struct Model { page: str = "/", name: str = "", email: str = "", password: str = "", code: str = "", me: vein.User = vein.User {}, said: str = "", bought: Vec<vein.Order> = [] }
+pub struct Model { page: str = "/", name: str = "", email: str = "", password: str = "", code: str = "", me: vein.User = vein.User {}, said: str = "", bought: Vec<vein.Order> = [], lessons: str = "" }
 
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
     cmds.pages([("/", "Home"), ("/thanks", "Thanks")], .Moved)
@@ -47,10 +48,16 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
         v.button("reset", "", "Set password", .Reset)
         if m.me.id.len() > 0 {
             v.text("p", "me", "", "Signed in as ${m.me.email}")
+            if m.me.unconfirmed {
+                v.text("p", "ask", "", "We sent a code to ${m.me.email}.")
+                v.button("confirm", "", "Confirm", .Confirm)
+                v.button("again", "", "Send a new code", .Again)
+            }
             v.button("wait", "", "Join the list", .Wait)
             v.button("member", "", "Become a member", .Member)
         }
         v.text("p", "said", "", m.said)
+        v.text("p", "lessons", "", m.lessons)
         for o in m.bought { v.text("p", o.id, "order", "${o.label}: ${o.state}") }
     }
 }
@@ -67,14 +74,21 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .SignUp => cmds.sign_up(m.email, m.password, .Signed)
         .Forgot => cmds.forgot_password(m.email, .Sent)
         .Reset => cmds.reset_password(m.email, m.code, m.password, .Signed)
+        .Confirm => cmds.confirm_email(m.code, .Signed)
+        .Again => cmds.new_code(.Sent)
         .Sent => m.said = if cmds.reply.ok() { "Done" } else { cmds.reply.body.clone() }
         .Signed => if cmds.reply.ok() {
             m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}
             cmds.orders(.Bought)
+            cmds.list("lessons", .Lessons)
         } else if cmds.reply.status != 401 || m.email.len() > 0 { m.said = cmds.reply.body.clone() }
         .Class => cmds.buy("class", 2, "Monday", "/thanks", .Buying)
         .Member => cmds.buy("member", 1, "", "/thanks", .Buying)
         .Buying => if !cmds.reply.ok() { m.said = cmds.reply.body.clone() }
+        .Lessons => m.lessons = if cmds.reply.ok() {
+            let all = std.json.decode<Vec<Booking>>(cmds.reply.body) ?? []
+            if all.len() == 0 { "No lessons yet" } else { "Lesson: ${all[0].name}" }
+        } else if cmds.reply.status == 402 { "Members only. ${cmds.reply.body}" } else { cmds.reply.body.clone() }
         .Bought => m.bought = std.json.decode<Vec<vein.Order>>(cmds.reply.body) ?? []
     }
 }

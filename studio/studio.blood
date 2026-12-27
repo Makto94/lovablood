@@ -31,6 +31,12 @@ pub enum Msg {
     ShowShare(bool)
     CopyLink
     Opened(str)
+    /// Opens the field for a git address, or closes it.
+    ShowGit(bool)
+    GitAddress(str)
+    OpenGit
+    /// The answer to an opening, with the visit that asked for it.
+    GitOpened(u64)
     Send
     Example(str)
     TryDemo
@@ -58,6 +64,11 @@ pub enum Msg {
     NewName(str)
     SaveName
     NameSaved
+    Duplicate
+    /// Asks whether to delete the project, or stops asking.
+    AskDelete(bool)
+    Delete
+    Deleted(str)
     SendNow
     ShowPane(Pane)
     ShowWidth(Width)
@@ -116,8 +127,14 @@ pub struct Model {
     pub model: str = ""
     pub key: str = ""
     pub models_open: bool = false
+    pub git_open: bool = false
+    pub git_address: str = ""
+    /// A project is on its way from a git address.
+    pub getting: bool = false
     pub renaming: bool = false
     pub new_name: str = ""
+    pub delete_open: bool = false
+    pub delete_note: str = ""
     pub signin: SignIn = SignIn {}
     pub signin_open: bool = false
     pub signin_code: str = ""
@@ -220,6 +237,9 @@ pub fn Model.can_repeat(m: Model) -> bool {
     if m.outcome() is .Some(e) { e.kind == "fail" || e.kind == "stop" } else { false }
 }
 
+/// Whether the open project can be deleted now. The server decides again.
+pub fn Model.can_delete(m: Model) -> bool { m.at.id.len() > 0 && !m.at.running && m.at.live.len() == 0 }
+
 /// The oldest question that nobody has answered or skipped.
 pub fn Model.open_question(m: Model) -> Option<Question> {
     for e in m.at.events {
@@ -272,6 +292,9 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.at = Project { id: id.clone() }
     m.pages = Pages {}
     m.renaming = false
+    m.delete_open = false
+    m.git_open = false
+    m.getting = false
     for p in m.home.projects { if p.id == id { m.at.name = p.name.clone(); m.at.preview = p.preview.clone() } }
     m.pane = .Preview
     m.app_pages = []
@@ -375,7 +398,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             let p = cmds.reply.body.splitn(" ", 2)
             if p.len() == 2 { m.source = p[0].clone(); m.model = p[1].clone() }
         }
-        .PlaceLoaded => if cmds.reply.body.len() > 0 { let id = cmds.reply.body.clone(); open_project(mut m, id, mut cmds) }
+        .PlaceLoaded => if cmds.reply.body == CONNECTORS_PLACE { on_page(mut m, .Open("connectors"), mut cmds) } else if cmds.reply.body.len() > 0 { let id = cmds.reply.body.clone(); open_project(mut m, id, mut cmds) }
         .GoHome => {
             m.visit += 1
             m.at = Project {}
@@ -383,10 +406,13 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.files.clear()
             m.note = ""
             m.busy = false
+            m.git_open = false
+            m.getting = false
             m.mode = "build"
             m.menu = ""
             m.shelf = false
             m.browse = false
+            m.delete_open = false
             m.pages = Pages {}
             cmds.save("place", "")
             cmds.fetch("GET", "/api/home", "", .HomeLoaded)
@@ -481,6 +507,20 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if u.status == 200 { let id = u.body.clone(); open_project(mut m, id, mut cmds); cmds.fetch("GET", "/api/home", "", .HomeLoaded) }
             else { m.note = why(vein.Reply { status: u.status, body: u.body.clone() }) }
         }
+        .ShowGit(open) => if !m.getting { m.git_open = open; m.git_address = ""; m.note = "" }
+        .GitAddress(text) => m.git_address = text
+        .OpenGit => if !m.busy && m.git_address.trim().len() > 0 {
+            m.busy = true
+            m.getting = true
+            m.note = ""
+            cmds.fetch("POST", "/api/open-git", m.git_address.trim(), .GitOpened(m.visit))
+        }
+        .GitOpened(visit) => {
+            // Someone who went on meanwhile isn't taken away from there. The project is in the list.
+            if visit != m.visit { if cmds.reply.ok() { cmds.fetch("GET", "/api/home", "", .HomeLoaded) }; return }
+            m.getting = false
+            on(mut m, .Created, mut cmds)
+        }
         .Send => send_draft(mut m, mut cmds)
         .SendNow => { m.signin_open = false; send_draft(mut m, mut cmds) }
         .Example(text) => { m.draft = text; send_draft(mut m, mut cmds) }
@@ -557,6 +597,31 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             refresh(m, mut cmds)
             cmds.fetch("GET", "/api/home", "", .HomeLoaded)
         } else { m.note = why(cmds.reply) }
+        .Duplicate => {
+            m.menu = ""
+            if m.busy { return }
+            m.busy = true
+            m.note = ""
+            cmds.fetch("POST", "/api/p/${m.at.id}/duplicate", "", .Created)
+        }
+        .AskDelete(open) => { m.delete_open = open; m.delete_note = ""; m.menu = "" }
+        .Delete => {
+            if m.busy || !m.can_delete() { return }
+            m.busy = true
+            m.delete_note = ""
+            cmds.fetch("POST", "/api/p/${m.at.id}/delete", m.at.name, .Deleted(m.at.id.clone()))
+        }
+        .Deleted(id) => {
+            let failed = !cmds.reply.ok()
+            let text = if failed { why(cmds.reply) } else { cmds.reply.body.clone() }
+            if m.at.id == id {
+                m.busy = false
+                if failed { m.delete_note = text; return }
+                on(mut m, .GoHome, mut cmds)
+            } else { cmds.fetch("GET", "/api/home", "", .HomeLoaded) }
+            // Some of its files may still be there.
+            if text.len() > 0 { m.note = text }
+        }
         .AgainAsked => {
             m.busy = false
             if cmds.reply.ok() { m.at.running = true; m.visit += 1; refresh(m, mut cmds) } else { m.note = why(cmds.reply) }

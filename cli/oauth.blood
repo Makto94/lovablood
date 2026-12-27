@@ -1,0 +1,408 @@
+/// Signing in to a connector through the browser, as the MCP authorization specification describes it.
+///
+/// A server that wants a sign-in says where its metadata is. That names an authorization server, which
+/// names a page for the person and an address for tokens. Lovablood registers itself there, opens the
+/// page, and gets a code back on this computer. Only a sign-in that Lovablood began, and that hasn't
+/// come back yet, can finish: its `state` works once.
+///
+/// All of it is kept with the connector in `connectors.json`. Codes and tokens reach curl on its
+/// standard input and come back on its output, so they are in no argument list and no other file.
+namespace lovablood
+
+/// Where a sign-in comes back to. It is a plain link from another site, so it can't have our header.
+pub const BACK: str = "/connectors/back"
+const SIGNIN_TIME: u64 = 900_000
+
+/// What keeps a connector signed in. The token itself is `Connector.token`, like one that was pasted.
+@derive(std.Json)
+pub struct Grant {
+    pub issuer: str = ""
+    pub token_url: str = ""
+    /// The server that the token is for, in the words of its own metadata.
+    pub resource: str = ""
+    pub client: str = ""
+    pub secret: str = ""
+    /// How the token address wants the client named: `none`, `client_secret_post` or `client_secret_basic`.
+    pub how: str = "none"
+    pub refresh: str = ""
+    /// When the token should be replaced, in milliseconds since 1970, or 0 when nobody said.
+    pub until: u64 = 0
+    /// The sign-in is over, and only the person can begin another.
+    pub ended: bool = false
+}
+
+/// A sign-in that hasn't come back yet.
+@derive(std.Json)
+pub struct Pending {
+    pub state: str = ""
+    pub verifier: str = ""
+    pub redirect: str = ""
+    pub at: u64 = 0
+    /// Whether the authorization server promised to name itself when it sends the person back.
+    pub names_itself: bool = false
+    pub grant: Grant = Grant {}
+}
+
+/// The server answered 401 or 403. `challenge` is what it said about signing in.
+pub struct Refused { status: u64, challenge: str }
+
+/// `name` in a `WWW-Authenticate` header, or an empty text.
+pub fn challenge_part(header: str, name: str) -> str {
+    let b = std.bytes.of_str(header)
+    let i: u64 = 0
+    loop {
+        while i < b.len() && (b[i] == ' ' || b[i] == ',' || b[i] == '\t') { i += 1 }
+        if i >= b.len() { return "" }
+        let from = i
+        while i < b.len() && b[i] != ' ' && b[i] != ',' && b[i] != '=' && b[i] != '\t' { i += 1 }
+        let word = header[from..i].lower()
+        if i >= b.len() || b[i] != '=' { continue }
+        i += 1
+        let value: std.bytes.Bytes = std.bytes.Bytes.new()
+        if i < b.len() && b[i] == '"' {
+            i += 1
+            while i < b.len() && b[i] != '"' {
+                if b[i] == '\\' && i + 1 < b.len() { i += 1 }
+                value.push_byte(b[i])
+                i += 1
+            }
+            i += 1
+        } else { while i < b.len() && b[i] != ' ' && b[i] != ',' { value.push_byte(b[i]); i += 1 } }
+        if word == name { return value.to_str() ?? "" }
+    }
+}
+
+/// An address as its origin and the rest. A lone `/` is no rest.
+pub fn split_address(url: str) -> (str, str) {
+    let p = url.splitn("//", 2)
+    if p.len() < 2 { return (url.clone(), "") }
+    let b = std.bytes.of_str(p[1])
+    let end: u64 = 0
+    while end < b.len() && b[end] != '/' && b[end] != '?' && b[end] != '#' { end += 1 }
+    let rest = p[1][end..p[1].len()].clone()
+    ("${p[0]}//${p[1][0..end]}", if rest == "/" { "" } else { rest })
+}
+
+priv fn without(s: str, end: str) -> str { (s.strip_suffix(end) ?? s).clone() }
+
+/// Whether metadata about `resource` speaks for the server at `url`: the same origin, and the same
+/// path or one above it. Many servers name only their origin.
+pub fn speaks_for(resource: str, url: str) -> bool {
+    let r = split_address(resource)
+    let u = split_address(url)
+    if !safe_address(resource) || without(r.0.lower(), ":443") != without(u.0.lower(), ":443") { return false }
+    let above = without(r.1, "/")
+    u.1 == r.1 || above.len() == 0 || u.1 == above || u.1.starts_with("$above/") || u.1.starts_with("$above?")
+}
+
+/// Whether Lovablood may go to `url` because the connector at `from` led there. It has to be as safe
+/// as a connector's own address, and a server on the internet can't lead to this computer.
+pub fn safe_next(url: str, from: str) -> bool { safe_address(url) && (url.starts_with("https://") || from.starts_with("http://")) }
+
+/// Where the metadata of an authorization server can be, in the order that the specification gives.
+pub fn issuer_places(issuer: str) -> Vec<str> {
+    let p = split_address(issuer)
+    let path = without(p.1, "/")
+    let all: Vec<str> = ["${p.0}/.well-known/oauth-authorization-server$path", "${p.0}/.well-known/openid-configuration$path"]
+    if path.len() > 0 { all.push("${p.0}$path/.well-known/openid-configuration") }
+    all
+}
+
+pub fn pkce(verifier: str) -> str { std.enc.base64_str(std.crypto.sha256(std.bytes.of_str(verifier)), .UrlNoPad) }
+
+priv fn texts_at(v: std.json.Value, key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in items_at(v, key) { if x is .Str(s) { out.push(s.clone()) } }
+    out
+}
+
+priv fn form(fields: Vec<(str, str)>) -> str {
+    let out = ""
+    for f in fields {
+        if out.len() > 0 { out.push("&") }
+        std.url.push_query(mut out, f.0, f.1)
+    }
+    out
+}
+
+/// One request, whose secrets travel only on curl's standard input and output. Redirects aren't followed.
+/// The status is 0 when there was no answer.
+priv fn ask_web(url: str, headers: Vec<str>, body: str) -> (u64, str) needs { std.sys.Process } {
+    let config = "header = \"accept: application/json\"\n"
+    for h in headers { config.push("header = ${std.json.encode(h)}\n") }
+    if body.len() > 0 { config.push("data-raw = ${std.json.encode(body)}\n") }
+    let cmd = std.sys.argv_command(["curl", "-sS", "--globoff", "--max-time", "20", "--max-filesize", "1000000", "--proto", if url.starts_with("https:") { "=https" } else { "=http" }, "-w", "\n%{http_code}", "-K", "-", url.clone()])
+    std.sys.timeout(mut cmd, 25_000_000_000)
+    try {
+        let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+        let sent = try { c.write_all(config)?; true } catch { std.sys.IoError { .. } => false }
+        let o = std.sys.IoChild.close(move c)?
+        let cut = o.stdout.rfind("\n") ?? return (0, "")
+        if !sent { return (0, "") }
+        (std.num.parse_u64(o.stdout[cut + 1..o.stdout.len()].trim()) ?? 0, o.stdout[0..cut].clone())
+    } catch { std.sys.IoError { .. } => (0, "") }
+}
+
+/// The JSON object at `url`, or nothing.
+priv fn metadata(url: str) -> std.json.Value needs { std.sys.Process } {
+    let r = ask_web(url, [], "")
+    if r.0 == 200 { json_in(r.1) } else { std.json.Value.Null }
+}
+
+/// Prepares a sign-in to `c` that comes back to `origin`, and answers with the page for the person.
+priv fn begin(mut c: Connector, challenge: str, origin: str) -> str needs { std.sys.Process, std.sys.Random, std.sys.Clock } fails { ProviderError } {
+    let named = challenge_part(challenge, "resource_metadata")
+    let at = split_address(c.url)
+    let places: Vec<str> = if named.len() > 0 { [named] } else { ["${at.0}/.well-known/oauth-protected-resource${at.1}", "${at.0}/.well-known/oauth-protected-resource"] }
+    let about = std.json.Value.Null
+    for p in places {
+        if about.is_object() { break }
+        if !safe_next(p, c.url) { fail ProviderError { message: "${c.name} leads to an address that isn't safe, so Lovablood didn't go there." } }
+        about = metadata(p)
+    }
+    if !about.is_object() { fail ProviderError { message: "${c.name} wants a token. Paste one that it gives for API access." } }
+    let resource = at_str(about, "resource")
+    if !speaks_for(resource, c.url) { fail ProviderError { message: "${c.name} describes the sign-in of another server, so Lovablood didn't go on." } }
+    let issuers = texts_at(about, "authorization_servers")
+    if issuers.len() == 0 { fail ProviderError { message: "${c.name} doesn't say where to sign in. Paste a token if it gives one." } }
+    let issuer = issuers[0].clone()
+    if !safe_next(issuer, c.url) || issuer.contains("?") { fail ProviderError { message: "${c.name} leads to an address that isn't safe, so Lovablood didn't go there." } }
+    let server = std.json.Value.Null
+    for p in issuer_places(issuer) {
+        let v = metadata(p)
+        // Metadata that names another issuer could be somebody else's, so it doesn't count.
+        if at_str(v, "issuer") == issuer { server = v; break }
+    }
+    if !server.is_object() { fail ProviderError { message: "The sign-in of ${c.name} can't be found. Try again later, or paste a token." } }
+    let page = at_str(server, "authorization_endpoint")
+    let g = Grant { issuer, token_url: at_str(server, "token_endpoint"), resource }
+    let join = at_str(server, "registration_endpoint")
+    for x in [page.clone(), g.token_url.clone(), join.clone()] { if x.len() > 0 && !safe_next(x, c.url) { fail ProviderError { message: "${c.name} leads to an address that isn't safe, so Lovablood didn't go there." } } }
+    if page.len() == 0 || g.token_url.len() == 0 { fail ProviderError { message: "The sign-in of ${c.name} doesn't say how it works. Paste a token if it gives one." } }
+    if !texts_at(server, "code_challenge_methods_supported").contains("S256") { fail ProviderError { message: "The sign-in of ${c.name} lacks a protection that Lovablood needs (PKCE). Paste a token if it gives one." } }
+    if join.len() == 0 { fail ProviderError { message: "${c.name} only lets apps sign in that it knows already, and Lovablood isn't one of them. Paste a token if it gives one." } }
+
+    let scope = challenge_part(challenge, "scope")
+    if scope.len() == 0 { for x in texts_at(about, "scopes_supported") { if scope.len() > 0 { scope.push(" ") }; scope.push(x) } }
+    // Asks for a sign-in that lasts, where that has to be asked for.
+    if scope.len() > 0 && !scope.split(" ").contains("offline_access") && texts_at(server, "scopes_supported").contains("offline_access") { scope.push(" offline_access") }
+    let redirect = "$origin$BACK"
+    register(mut g, join, redirect, scope, texts_at(server, "token_endpoint_auth_methods_supported")) catch {
+        ProviderError { message } => fail ProviderError { message: "${c.name} $message" }
+    }
+    let state = heart.random_hex(32) catch { heart.Down { .. } => fail ProviderError { message: "The sign-in could not start." } }
+    let verifier = heart.random_hex(32) catch { heart.Down { .. } => fail ProviderError { message: "The sign-in could not start." } }
+    let ask: Vec<(str, str)> = [("response_type", "code"), ("client_id", g.client.clone()), ("redirect_uri", redirect.clone()), ("state", state.clone()), ("code_challenge", pkce(verifier)), ("code_challenge_method", "S256"), ("resource", g.resource.clone())]
+    if scope.len() > 0 { ask.push(("scope", scope)) }
+    let names_itself = (server.get("authorization_response_iss_parameter_supported") ?? std.json.Value.Null).as_bool() ?? false
+    c.pending = Pending { state, verifier, redirect, at: now_ms(), names_itself, grant: g }
+    c.note = ""
+    "$page${if page.contains("?") { "&" } else { "?" }}${form(ask)}"
+}
+
+/// Makes Lovablood known to an authorization server. It does that for each sign-in, so nothing breaks
+/// when the server has forgotten the last one, or when Lovablood has moved to another port.
+priv fn register(mut g: Grant, url: str, redirect: str, scope: str, methods: Vec<str>) needs { std.sys.Process } fails { ProviderError } {
+    // A program on someone's computer can't keep a secret from them, so it asks for none if it may.
+    let how = "none"
+    if methods.len() > 0 && !methods.contains("none") { how = if methods.contains("client_secret_post") { "client_secret_post" } else { "client_secret_basic" } }
+    let body = "{\"client_name\":\"Lovablood\",\"application_type\":\"native\",\"redirect_uris\":[${std.json.encode(redirect)}],\"grant_types\":[\"authorization_code\",\"refresh_token\"],\"response_types\":[\"code\"],\"token_endpoint_auth_method\":\"$how\"${if scope.len() > 0 { ",\"scope\":${std.json.encode(scope)}" } else { "" }}}"
+    let r = ask_web(url, ["content-type: application/json"], body)
+    if r.0 == 0 || r.0 >= 500 { fail ProviderError { message: "can't be reached for a sign-in. Try again later." } }
+    let v = json_in(r.1)
+    g.client = at_str(v, "client_id")
+    if (r.0 != 200 && r.0 != 201) || g.client.len() == 0 { fail ProviderError { message: "didn't accept Lovablood as an app to sign in with (${r.0}). Paste a token if it gives one." } }
+    g.secret = at_str(v, "client_secret")
+    let said = at_str(v, "token_endpoint_auth_method")
+    // Without a word about it, a client with a secret uses the standard's default.
+    g.how = if g.secret.len() == 0 { "none" } else if said.len() > 0 { said } else { "client_secret_basic" }
+    if g.how != "none" && g.how != "client_secret_post" && g.how != "client_secret_basic" { fail ProviderError { message: "wants a kind of sign-in that Lovablood doesn't have. Paste a token if it gives one." } }
+}
+
+/// What a token address answered: a token, a refusal that is final, or neither.
+enum Tokens { Fresh(str, str, u64), No, Later }
+
+priv fn ask_tokens(g: Grant, move fields: Vec<(str, str)>) -> Tokens needs { std.sys.Process, std.sys.Clock } {
+    fields.push(("resource", g.resource.clone()))
+    let headers: Vec<str> = ["content-type: application/x-www-form-urlencoded"]
+    if g.how == "client_secret_basic" {
+        let who = ""
+        std.url.encode_form(mut who, g.client)
+        who.push(":")
+        std.url.encode_form(mut who, g.secret)
+        headers.push("authorization: Basic ${std.enc.base64_str(std.bytes.of_str(who), .Standard)}")
+    } else {
+        fields.push(("client_id", g.client.clone()))
+        if g.how == "client_secret_post" { fields.push(("client_secret", g.secret.clone())) }
+    }
+    let r = ask_web(g.token_url, headers, form(fields))
+    if r.0 == 400 || r.0 == 401 { return .No }
+    let v = json_in(r.1)
+    let token = at_str(v, "access_token")
+    if r.0 != 200 || !plain_token(token) || at_str(v, "token_type").lower() != "bearer" { return .Later }
+    let span = v.get("expires_in") ?? std.json.Value.Null
+    let seconds = std.num.min(span.as_u64() ?? (std.num.parse_u64(span.as_str() ?? "") ?? 0), 315_360_000)
+    // Replaced a little early, so that it doesn't run out on the way.
+    let until = if seconds == 0 { 0 } else { now_ms() + seconds * 1000 - std.num.min(seconds * 250, 60_000) }
+    .Fresh(token, at_str(v, "refresh_token"), until)
+}
+
+/// A token becomes part of a header, so nothing in it may end one.
+priv fn plain_token(t: str) -> bool {
+    let b = std.bytes.of_str(t)
+    if b.len() == 0 || b.len() > 32_000 { return false }
+    for i in 0..b.len() { if b[i] <= 32 || b[i] >= 127 { return false } }
+    true
+}
+
+priv fn find(list: Vec<Connector>, id: str) -> Option<u64> {
+    for i in 0..list.len() { if list[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// The connector with a token that should work. `refused` says that the server didn't take the one in
+/// `c`. The server and the workers can get here at the same moment, and most refresh tokens work once.
+/// So one asks while the others wait, and then use what it got.
+priv fn fresh(home: str, c: Connector, refused: bool) -> Connector needs { std.sys.Fs, std.sys.Process, std.sys.Clock } fails { ProviderError } {
+    if c.grant.issuer.len() == 0 { return c.clone() }
+    if !c.grant.ended && !refused && (c.grant.until == 0 || now_ms() < c.grant.until) { return c.clone() }
+    let lock = hold(home, "connectors-refresh", 60) catch { std.sys.IoError { .. } => fail ProviderError { message: "The sign-in to ${c.name} could not be renewed." } }
+    defer std.sys.Fs.Lock.release(move lock)
+    let list = connectors(home)
+    let i = find(list, c.id) ?? fail ProviderError { message: "${c.name} is no longer connected." }
+    let now = list[i].clone()
+    if now.grant.ended { fail ProviderError { message: over(c.name) } }
+    if now.token != c.token { return now }
+    let got = if now.grant.refresh.len() == 0 { Tokens.No } else { ask_tokens(now.grant, [("grant_type", "refresh_token"), ("refresh_token", now.grant.refresh.clone())]) }
+    match got {
+        .Later => fail ProviderError { message: "The sign-in to ${c.name} could not be renewed just now. Try again later." }
+        .No => { end_signin(home, now); fail ProviderError { message: over(c.name) } }
+        .Fresh(token, refresh, until) => {
+            let old = now.token.clone()
+            now.token = token
+            if refresh.len() > 0 { now.grant.refresh = refresh }
+            now.grant.until = until
+            // Kept before it is used: the old refresh token may be worth nothing already.
+            if !replace_token(home, old, now) { fail ProviderError { message: "The renewed sign-in to ${c.name} could not be saved." } }
+            now
+        }
+    }
+}
+
+priv fn over(name: str) -> str { "The sign-in to $name has ended. The person can sign in again on Lovablood's Connectors screen." }
+
+/// Keeps the sign-in in `c`, unless the connector is gone or has got another one since it had `old`.
+priv fn replace_token(home: str, old: str, c: Connector) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let lock = hold(home, "connectors.json", 10) catch { std.sys.IoError { .. } => return false }
+    defer std.sys.Fs.Lock.release(move lock)
+    let list = connectors(home)
+    let i = find(list, c.id) ?? return false
+    if list[i].token != old { return false }
+    list[i].token = c.token.clone()
+    list[i].grant = c.grant.clone()
+    save_connectors(home, list)
+}
+
+/// Notes that only the person can go on, and forgets the tokens.
+priv fn end_signin(home: str, c: Connector) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let gone = c.clone()
+    gone.token = ""
+    gone.grant.refresh = ""
+    gone.grant.ended = true
+    let _ = replace_token(home, c.token, gone)
+}
+
+/// One request to a connector, with a renewed token when it has a sign-in that needs one.
+priv fn call_signed(home: str, c: Connector, method: str, name: str, params: str) -> std.json.Value needs { std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.Clock } fails { ProviderError } {
+    let first = fresh(home, c, false)?
+    call(first, method, name, params) catch {
+        ProviderError { message } => fail ProviderError { message }
+        Refused { status, .. } => {
+            if first.grant.issuer.len() == 0 { fail ProviderError { message: if c.token.len() > 0 { "${c.name} refused the token." } else { "${c.name} wants a sign-in or a token now. Remove it on the Connectors screen and add it again." } } }
+            if status == 403 { fail ProviderError { message: "The sign-in to ${c.name} doesn't allow this." } }
+            let second = fresh(home, first, true)?
+            call(second, method, name, params) catch {
+                ProviderError { message } => fail ProviderError { message }
+                Refused { .. } => { end_signin(home, second); fail ProviderError { message: over(c.name) } }
+            }
+        }
+    }
+}
+
+/// Why an authorization server sent the person back without a code, in our words and never in its own.
+pub fn denied(error: str) -> str {
+    match error {
+        "access_denied" => "The sign-in was refused or cancelled."
+        "invalid_scope" => "The sign-in failed, because the server didn't accept what it had asked for itself."
+        "temporarily_unavailable" | "server_error" => "The server has a problem right now. Try again later."
+        _ => "The server didn't accept the sign-in."
+    }
+}
+
+/// What a sign-in brought back, before its code is used: the code, or what went wrong. Who answers is
+/// checked first, because nothing that another server says counts.
+pub fn code_in(p: Pending, query: str, now: u64) -> Result<str, str> {
+    let iss = std.url.query_param(query, "iss") ?? ""
+    if (iss.len() > 0 || p.names_itself) && iss != p.grant.issuer { return .Err("The answer came from another server than the one you signed in to, so it wasn't used.") }
+    if now > p.at + SIGNIN_TIME { return .Err("That sign-in took too long. Start again.") }
+    let error = std.url.query_param(query, "error") ?? ""
+    if error.len() > 0 { return .Err(denied(error)) }
+    let code = std.url.query_param(query, "code") ?? ""
+    if code.len() == 0 { return .Err("The server sent no code back. Start again.") }
+    .Ok(code)
+}
+
+/// The end of a sign-in: the browser is back with a code. Answers by leading to the studio, which shows
+/// how it went. Without the `state` of a sign-in that is under way, nothing happens at all.
+pub fn come_back(home: str, query: str) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
+    let c = take_pending(home, std.url.query_param(query, "state") ?? "") ?? return heart.refuse(400, "Lovablood isn't waiting for this sign-in. Go back to Lovablood and start again from the Connectors screen.")
+    let p = c.pending.clone()
+    let note = match code_in(p, query, now_ms()) {
+        .Err(why) => why
+        .Ok(code) => match ask_tokens(p.grant, [("grant_type", "authorization_code"), ("code", code), ("redirect_uri", p.redirect.clone()), ("code_verifier", p.verifier.clone())]) {
+            .No => "The server didn't accept the sign-in. Start again."
+            .Later => "The server didn't finish the sign-in. Try again later."
+            .Fresh(token, refresh, until) => {
+                let old = c.token.clone()
+                c.token = token
+                c.grant = p.grant.clone()
+                c.grant.refresh = refresh
+                c.grant.until = until
+                if !replace_token(home, old, c) { "The sign-in could not be saved." } else {
+                    try { discover(mut c)?; "" } catch {
+                        ProviderError { message } => message
+                        Refused { .. } => "You signed in, but ${c.name} doesn't accept it."
+                    }
+                }
+            }
+        }
+    }
+    end_wait(home, c, note)
+    heart.Reply { status: 303, go: "/" }
+}
+
+/// The connector that waits for `state`. It stops waiting in the same step, so a second answer finds nothing.
+priv fn take_pending(home: str, state: str) -> Option<Connector> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if state.len() != 64 { return .None }
+    let lock = hold(home, "connectors.json", 10) catch { std.sys.IoError { .. } => return .None }
+    defer std.sys.Fs.Lock.release(move lock)
+    let list = connectors(home)
+    for i in 0..list.len() {
+        if list[i].pending.state != state { continue }
+        let c = list[i].clone()
+        list[i].pending = Pending {}
+        return if save_connectors(home, list) { .Some(c) } else { .None }
+    }
+    .None
+}
+
+/// Keeps how a sign-in ended, and the tools that it opened.
+priv fn end_wait(home: str, c: Connector, note: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let lock = hold(home, "connectors.json", 10) catch { std.sys.IoError { .. } => return }
+    defer std.sys.Fs.Lock.release(move lock)
+    let list = connectors(home)
+    let i = find(list, c.id) ?? return
+    list[i].note = note.clone()
+    if note.len() == 0 { list[i].tools = c.tools.clone(); list[i].old = c.old }
+    let _ = save_connectors(home, list)
+}

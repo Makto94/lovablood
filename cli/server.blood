@@ -1,7 +1,9 @@
 /// The local server: the interface, a small JSON API and the previews.
 ///
 /// It listens on 127.0.0.1 only. Other sites can't reach it: the `Host` must be this computer, and
-/// everything that changes something needs a header that a browser won't send across sites.
+/// everything that changes something needs a header that a browser won't send across sites. The one
+/// exception is the way back from a connector's sign-in, which needs a `state` that works once
+/// (`cli/oauth.blood`).
 namespace lovablood
 
 struct Gate { port: u64, token: str }
@@ -86,6 +88,7 @@ priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.s
     p.versions = versions(dir)
     let live = place_of(dir)
     p.live = live.url.clone()
+    p.stays = left_in_cloud(live)
     p.live_is_latest = p.versions.len() > 0 && p.versions[0].sha == live.sha
     for f in files(dir) { if f.starts_with("app/") { p.files.push(f.clone()) } }
     for f in files(dir) { if !f.starts_with("app/") { p.files.push(f.clone()) } }
@@ -162,6 +165,8 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Get, "/api/claude", 22)?
         b.add(.Post, "/api/p/{id}/name", 24)?
         b.add(.Post, "/api/claude", 23)?
+        b.add(.Post, "/api/p/{id}/duplicate", 28)?
+        b.add(.Post, "/api/p/{id}/delete", 27)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -276,6 +281,16 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                 let wrong = rename(dir, std.text.from_utf8_lossy(req.body_bytes()))
                 if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
             }
+            28 => {
+                let why = problem()
+                if why.len() > 0 { return refuse(why) }
+                http.Response.text(200, duplicate(id) catch {
+                    ProviderError { message } => return refuse(message)
+                    std.sys.IoError { .. } => return refuse("The project could not be copied.")
+                })
+            }
+            // The body is the name that the person confirmed.
+            27 => http.Response.text(200, delete_project(id, std.text.from_utf8_lossy(req.body_bytes())) catch { ProviderError { message } => return refuse(message) })
             10 => { stop(dir); http.Response.text(200, "") }
             11 => {
                 let sha = req.param(1) ?? ""

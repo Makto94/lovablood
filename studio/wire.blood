@@ -35,6 +35,8 @@ pub struct Project {
     pub live: str = ""
     /// Whether the published version is the latest one.
     pub live_is_latest: bool = false
+    /// What would stay in the person's cloud if the project were deleted, in a sentence.
+    pub stays: str = ""
     /// Whether the last thing asked for was a request to a model, which `again` can repeat.
     pub again: bool = false
 }
@@ -112,7 +114,13 @@ pub struct Answer { pub id: str, pub question: str, pub text: str, pub provider:
 
 /// Tools from outside that the model may use. `reads` counts those that say they only read.
 @derive(std.Json)
-pub struct ConnectorInfo { pub id: str, pub name: str, pub url: str, pub changes: bool, pub tools: u64, pub reads: u64 }
+pub struct ConnectorInfo {
+    pub id: str, pub name: str, pub url: str, pub changes: bool, pub tools: u64, pub reads: u64
+    /// The sign-in it needs from the person: its `first`, one `again`, or none. `note` says how the last one failed.
+    pub signin: str = "", pub note: str = ""
+    /// The page where the person signs in, only in the answer that begins it.
+    pub page: str = ""
+}
 
 /// The names that `Automation.day` can have, Monday first.
 pub const WEEKDAYS: Vec<str> = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
@@ -167,6 +175,7 @@ pub struct Finding { pub level: str, pub title: str, pub about: str, pub ask: st
 @derive(std.Json)
 pub struct Setup {
     pub resets: bool = false
+    pub confirms: bool = false
     pub accounts: bool = false
     pub mail: bool = false
     pub from: str = ""

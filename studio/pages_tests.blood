@@ -43,3 +43,18 @@ test "the form asks for a weekday and a time only where they mean something" {
         assert v.out.contains("type=\"time\"") == s.2
     }
 }
+
+test "a connector that needs a sign-in offers one, and only then" {
+    let shown: Vec<(str, str)> = [("", ""), ("first", ">Sign in<"), ("again", ">Sign in again<")]
+    for s in shown {
+        let m = Model {}
+        let c = vein.Cmds.new<Msg>()
+        on_page(mut m, .Open("connectors"), mut c)
+        m.pages.loaded = true
+        m.pages.connectors = [ConnectorInfo { id: "a", name: "A", url: "https://a", changes: false, tools: 2, reads: 1, signin: s.0.clone() }]
+        let v = vein.View.new<Msg>()
+        draw(m, mut v)
+        assert v.out.contains("Sign in") == (s.1.len() > 0)
+        assert v.out.contains(s.1)
+    }
+}

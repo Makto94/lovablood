@@ -61,6 +61,8 @@ clang_ok() {
 need_linux_tools() {
   local missing="" sudo="" tool
   for tool in git perl pgrep clang wasm-ld bwrap; do has "$tool" || missing="$missing $tool"; done
+  # Automations at a set time need the rules of every time zone.
+  [ -e /usr/share/zoneinfo/America/New_York ] || missing="$missing tzdata"
   if [ -n "$missing" ]; then
     has apt-get || die "This computer needs:$missing.
 Install them with your package manager and run this line again, or use Docker instead:

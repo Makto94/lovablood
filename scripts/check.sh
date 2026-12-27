@@ -18,10 +18,13 @@ node tests/question.mjs
 node tests/files.mjs
 node tests/pictures.mjs
 node tests/share.mjs
+node tests/git.mjs
 node tests/panels.mjs
 node tests/pages.mjs
+node tests/oauth.mjs
 node tests/routes.mjs
 node tests/publish.mjs
+node tests/remove.mjs
 node tests/mcp.mjs
 node tests/examples.mjs
 node tests/data.mjs

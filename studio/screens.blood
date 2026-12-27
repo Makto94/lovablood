@@ -22,6 +22,7 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
     if m.signin_open { signin(m, mut v) }
     if m.publish_open { publish(m, mut v) }
     if m.share_open { share(m, mut v) }
+    if m.delete_open { confirm_delete(m, mut v) }
 }
 
 priv fn side_item(key: str, sign: str, label: str, on_now: bool, move msg: Msg, mut v: vein.View<Msg>) {
@@ -141,9 +142,11 @@ priv fn home(m: Model, mut v: vein.View<Msg>) {
                     note(m.note, mut v)
                     note(m.home.problem, mut v)
                     v.el("div", "chips", "chips") { mut v =>
-                        v.button("demo", "chip i i-play", if m.busy { "Starting..." } else { "Try the Duel example, no AI needed" }, .TryDemo)
+                        v.button("demo", "chip i i-play", if m.busy && !m.getting { "Starting..." } else { "Try the Duel example, no AI needed" }, .TryDemo)
                         v.files("open-file", "chip attach i i-out", "Open a project file", "/api/open", ".gz,.tgz", { move s => .Opened(s) })
+                        v.toggle("open-git", "chip i i-code", "Open a git address", m.git_open, .ShowGit(!m.git_open))
                     }
+                    if m.git_open { git_form(m, mut v) }
                 }
             }
             v.el("section", "panel", "panel") { mut v =>
@@ -159,6 +162,19 @@ priv fn home(m: Model, mut v: vein.View<Msg>) {
                 v.el("div", "cards", "cards") { mut v => if mine { my_cards(m, mut v) } else { idea_cards(m, mut v) } }
             }
         }
+    }
+}
+
+/// Where a project's git address goes.
+priv fn git_form(m: Model, mut v: vein.View<Msg>) {
+    v.form("git-form", "git-form row", .OpenGit) { mut v =>
+        v.field("git-address", "", "text", "https://github.com/someone/their-app", m.git_address, { move s => .GitAddress(s) })
+        v.button("git-go", "pill dark", if m.getting { "Getting it..." } else { "Open" }, .OpenGit)
+    }
+    v.el("p", "git-hint", "hint git-hint") { mut v =>
+        v.trusted("<span role=\"status\">")
+        v.text("span", "why", "", if m.getting { "Getting the project. This can take up to a minute." } else { "A public project made with Lovablood. You get a copy of its app." })
+        v.trusted("</span>")
     }
 }
 
@@ -218,7 +234,9 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
                         v.button("menu-new", "menu-item i i-plus", "New project", .GoHome)
                         v.button("menu-rename", "menu-item i i-new", "Rename", .Rename(true))
                         v.button("menu-export", "menu-item i i-down", "Download the code", .Export)
+                        v.button("menu-duplicate", "menu-item i i-copy", "Duplicate", .Duplicate)
                         v.button("menu-model", "menu-item i i-spark", "Choose the model", .ShowModels(true))
+                        v.button("menu-delete", "menu-item i i-trash", "Delete", .AskDelete(true))
                     }
                 }
             }
@@ -684,6 +702,30 @@ priv fn share(m: Model, mut v: vein.View<Msg>) {
             v.el("div", "share-end", "row") { mut v =>
                 v.text("span", "gap", "", "")
                 v.button("share-done", "pill dark", "Done", .ShowShare(false))
+            }
+            v.trusted("</div>")
+        }
+    }
+}
+
+/// Asks before a project is deleted, or says why it can't be now.
+priv fn confirm_delete(m: Model, mut v: vein.View<Msg>) {
+    v.el("div", "delete-back", "back") { mut v =>
+        v.el("section", "delete-box", "models") { mut v =>
+            let name = ""
+            vein.escape_into(mut name, m.at.name)
+            v.trusted("<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"delete-title\">")
+            v.trusted("<h2 id=\"delete-title\">Delete $name?</h2>")
+            if m.at.running { v.text("p", "busy", "note", "Lovablood is working on this project. Stop the work or wait until it ends, then delete it.") }
+            else if m.at.live.len() > 0 { v.text("p", "online", "note", "This app is live at ${m.at.live}. Take it offline first: press Publish, then Take it offline.") }
+            else {
+                v.text("p", "goes", "", "This deletes the app with all its versions, the conversation, attached files and preview data. Its automations and the keys saved for it on this computer go too. It can't be undone.")
+                v.text("p", "stays", "hint", if m.at.stays.len() > 0 { m.at.stays.clone() } else { "Copies you made or downloaded stay." })
+            }
+            note(m.delete_note, mut v)
+            v.el("div", "delete-row", "row") { mut v =>
+                v.button("delete-cancel", "quiet", "Cancel", .AskDelete(false))
+                if m.can_delete() { v.button("delete-project", "pill blood", if m.busy { "Deleting..." } else { "Delete" }, .Delete) }
             }
             v.trusted("</div>")
         }

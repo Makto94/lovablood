@@ -47,17 +47,23 @@ priv fn found(level: str, title: str, about: str, ask: str) -> studio.Finding {
 pub fn data_findings(d: vein.Data) -> Vec<studio.Finding> {
     let out: Vec<studio.Finding> = []
     for t in d.tables {
-        if t.rule == .Team && d.accounts == .Open {
+        if t.rule == .Team && t.paid.len() > 0 {
+            out.push(found("warning", "Anyone who pays can change everything in ${t.name}", "Paying opens the table, and its rule lets everyone in it change every row.", "Keep the table ${t.name} for people who paid, but let only admins change its rows."))
+        } else if t.rule == .Team && d.accounts == .Open {
             out.push(found("critical", "Anyone who signs up can read and change everything in ${t.name}", "The table is shared by everyone who is signed in, and anyone can sign up.", "Protect the table ${t.name}: either only people I add can sign in, or each person sees only their own rows."))
         }
-        if t.rule == .Wall { out.push(found("warning", "Anyone can write to ${t.name} without signing in", "What they write shows to everyone at once. That suits a guest book, and invites spam.", "Let only people who signed in write to ${t.name}.")) }
+        if t.rule == .Wall && t.paid.len() == 0 { out.push(found("warning", "Anyone can write to ${t.name} without signing in", "What they write shows to everyone at once. That suits a guest book, and invites spam.", "Let only people who signed in write to ${t.name}.")) }
     }
     if d.uploads == .Everyone { out.push(found("warning", "Anyone can upload files without signing in", "Strangers can fill your storage, and you pay for it.", "Let only people who signed in upload files.")) }
     for s in d.services {
         if s.who == .Everyone { out.push(found("warning", "Anyone can use ${s.name} on your account without signing in", "There is a limit for each visitor, but many visitors together can still run up a bill at ${s.host()}.", "Let only people who signed in use the service ${s.name}.")) }
     }
     if d.uploads != .Nobody { out.push(found("info", "Whoever has a file's address can open the file", "Addresses can't be guessed, but people can pass them on.", "")) }
-    if d.prices.len() > 0 { out.push(found("info", "Paying doesn't lock anything by itself", "The app shows more to someone who paid, but the tables' rules alone decide who can read a row.", "")) }
+    let locked: Vec<str> = []
+    for t in d.tables { if t.paid.len() > 0 { locked.push(t.name.clone()) } }
+    if locked.len() > 0 {
+        out.push(found("info", "Only people who paid can read ${std.text.join(locked, " and ")}", "Access ends when a subscription ends or a payment is refunded in full. That can take an hour to notice, or a day for a payment older than 30 days. Files that someone opened before stay open to whoever has their address.", ""))
+    } else if d.prices.len() > 0 { out.push(found("info", "Paying doesn't lock any data in this app", "No table asks for a payment, so the tables' rules alone decide who can read a row.", "")) }
     out
 }
 

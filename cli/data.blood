@@ -49,6 +49,28 @@ priv fn keep_secrets(dir: str, home: str, k: heart.Kept) -> bool needs { std.sys
     } catch { _ => false }
 }
 
+/// The number that `secrets_path` gave a project, or nothing when it has none.
+priv fn secrets_id(dir: str) -> str needs { std.sys.Fs } {
+    let id = read_or(own(dir, "secrets-id"), "").trim()
+    let b = std.bytes.of_str(id)
+    if b.len() != 32 { return "" }
+    for i in 0..32u64 { if !std.text.is_ascii_hexdigit(b[i]) { return "" } }
+    id
+}
+
+/// Deletes a project's secrets on this computer.
+pub fn drop_secrets(dir: str, home: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let id = secrets_id(dir)
+    if id.len() == 0 { return true }
+    // Someone who copied a project's folder by hand has two projects with one number.
+    for x in std.sys.Fs.list(projects_dir()) catch { _ => return false } {
+        let other = std.path.join(projects_dir(), x.name)
+        if other != dir && secrets_id(other) == id { return true }
+    }
+    // It is fine if there was nothing to delete.
+    try { std.sys.Fs.remove_tree(std.path.join(home, id))?; true } catch { std.sys.IoError { .. } => false }
+}
+
 // The studio's panels
 
 @derive(std.Json)
@@ -96,6 +118,8 @@ priv fn live(dir: str, home: str, text: str) -> heart.Reply needs { std.sys.Fs, 
 
 const PANEL: u32 = 9100
 const CONNECTORS: u32 = 9101
+const OPEN_GIT: u32 = 9102
+const CONNECTOR_BACK: u32 = 9103
 
 /// The studio's own addresses, the data of previews, and the panels.
 layer Front: http.Exchange needs { http.App } {
@@ -104,28 +128,43 @@ layer Front: http.Exchange needs { http.App } {
         heart.add_routes(mut b, "/preview/{token}/{id}")?
         b.add_with_plan(.Post, "/api/p/{id}/data/{where}", PANEL, .Worker { max_bytes: .Some(200_000) })?
         b.add_with_plan(.Post, "/api/connectors", CONNECTORS, .Worker { max_bytes: .Some(20_000) })?
+        b.add_with_plan(.Post, "/api/open-git", OPEN_GIT, .Worker { max_bytes: .Some(2_000) })?
+        b.add_with_plan(.Get, BACK, CONNECTOR_BACK, .Worker {})?
     }
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome { .Reply(http.App.handle(mut req)) }
 }
 
-/// Answers on worker threads, so that a slow one never holds up the studio.
-layer Backend(gate: Gate, projects: str, home: str): http.WorkerHandler
+/// Answers on worker threads, so that a slow one never holds up the studio. Threads can't share the
+/// environment itself, so they get it as it was at the start.
+layer Backend(gate: Gate, projects: str, home: str, env: std.sys.EnvMap): http.WorkerHandler
     needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock }
 {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         if req.route_id == CONNECTORS {
             if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
-            return .Reply(heart.response(connector_panel(home, std.text.from_utf8_lossy(req.body_bytes()))))
+            return .Reply(heart.response(connector_panel(home, "http://${req.header("host") ?? ""}", std.text.from_utf8_lossy(req.body_bytes()))))
+        }
+        if req.route_id == CONNECTOR_BACK {
+            // A link from another site can't carry our header. The `state` of a sign-in that is under way stands in for it.
+            if !at_home(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
+            return .Reply(heart.response(come_back(home, std.text.from_utf8_lossy(req.query()))).with_header("referrer-policy", "no-referrer"))
+        }
+        if req.route_id == OPEN_GIT {
+            if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
+            return .Reply(provide { std.sys.Env.Fixed(env.clone()) } { opened_git(std.text.from_utf8_lossy(req.body_bytes())) })
         }
         .Reply(if req.route_id == PANEL { panel(req, gate, projects, home) } else { preview_data(req, gate, projects, home) })
     }
 }
 
-/// Whether a request comes from the studio's own page and not from another site.
-priv fn from_studio(req: http.Request, gate: Gate) -> bool {
+/// Whether a request was meant for this computer, by one of the names it has here.
+priv fn at_home(req: http.Request, gate: Gate) -> bool {
     let host = req.header("host") ?? ""
-    (host == "localhost:${gate.port}" || host == "127.0.0.1:${gate.port}") && !(req.header("x-lovablood") is .None)
+    host == "localhost:${gate.port}" || host == "127.0.0.1:${gate.port}"
 }
+
+/// Whether a request comes from the studio's own page and not from another site.
+priv fn from_studio(req: http.Request, gate: Gate) -> bool { at_home(req, gate) && !(req.header("x-lovablood") is .None) }
 
 priv fn panel(req: http.Request, gate: Gate, projects: str, home: str) -> http.Response
     needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock }
@@ -264,5 +303,5 @@ pub fn serve_studio(gate: Gate, addr: u32) -> bool
     needs { http.App, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock, std.sys.Net, std.sys.Poll, std.tasks.Tasks }
 {
     let port = gate.port.to_u16()
-    provide { Front, Backend(gate, projects_dir(), secrets_home()) } { heart.serve(port, addr) }
+    provide { Front, Backend(gate, projects_dir(), secrets_home(), std.sys.Env.snapshot()) } { heart.serve(port, addr) }
 }

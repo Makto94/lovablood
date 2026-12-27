@@ -16,9 +16,11 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. |
 | An attached picture inside the app: in the preview, its versions, the exported server at every address, and a shared project | `tests/pictures.mjs`, in Chromium with a scripted model, and through the real Claude Code in `tests/claude_code.mjs`. The published server is the same program, run here with `--public`; its container has not been built with a picture yet |
 | The Files screen, speech, Share, and opening someone's project file | `tests/share.mjs`. Speech uses the browser's own recognition, played by a stand-in there; Firefox has none, so the button is hidden |
+| Opening a project from a git address, and refusing one that moved, asks for a sign-in, is over 50 MB or isn't a Lovablood project | `tests/git.mjs`, in Chromium, against a git server on the same computer without HTTPS. By hand over HTTPS with GitHub: a public repository was fetched and refused, because it holds no app |
 | Database, Users, Storage and Secrets screens | `tests/panels.mjs` on a preview; the server behind them in `tests/data.mjs`, with stand-ins for `gcloud` and the bucket |
 | Connectors and Automations, also at a chosen weekday and time | `tests/pages.mjs`, with stand-ins for the model and for MCP servers in both forms of the protocol. `cli/automations_tests.blood` covers the end of a week and both daylight saving changes, on Linux. The list of tools was also read from three real servers: DeepWiki, Microsoft Learn and Cloudflare docs |
-| Agents over MCP: building, a failed change and its fix, data, and steps that wait for the person | `tests/mcp.mjs`, with stand-ins for `gcloud` and the published app. By hand, with the official MCP SDK 1.32.3, also through `scripts/docker.sh mcp` on Linux, and with Claude Code against a scripted model |
+| Signing in to a connector through the browser: a wrong and a used `state`, an answer from another server, a token renewed while two workers need it, and a sign-in that ended for good | `tests/oauth.mjs`, in Chromium, with stand-ins on this computer for the MCP server and its authorization server |
+| Agents over MCP: building, a failed change and its fix, pictures up to 3.6 MB in one message, data, and steps that wait for the person | `tests/mcp.mjs`, with stand-ins for `gcloud` and the published app. By hand, with the official MCP SDK 1.32.3, also through `scripts/docker.sh mcp` on Linux, and with Claude Code against a scripted model |
 | `lob` and `lob stop` where Lovablood runs without Docker | By hand on Linux |
 | "Set up lovablood.dev for me" | By hand on Linux, once: an agent that knew nothing about Lovablood got only that sentence and a copy of the site. It installed Lovablood and built a working app with accounts, in 5 minutes. Not tried on a Mac |
 | The example apps, in the browser, and the pages that `blood_guide` serves | `tests/examples.mjs` and `tests/mcp.mjs`. Resend, Stripe and the AI service are not called |
@@ -27,9 +29,10 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | SEO: descriptions, shared-link previews, `sitemap.xml`, `robots.txt`, `llms.txt`, and the screen that reads every page | `tests/routes.mjs`. No search engine has been asked |
 | The website: every link, the Markdown copies, the catalogs for agents, and its WebMCP tools | `tests/site.mjs`, in Chromium, with a stand-in for WebMCP. No browser that has WebMCP has been tried |
 | Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
-| Emails, password codes, Stripe checkout for one payment or a subscription, refunds in full and in part, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
+| Emails, password codes, codes that confirm a new person's address, Stripe checkout for one payment or a subscription, refunds in full and in part, a table that opens only to people who paid, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
+| Duplicating a project, and deleting one: what a copy has, what goes, what stays, and when it is refused | `tests/remove.mjs`, in Chromium. The published app is only its record there |
 | Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
 | The published container | Built from its `Dockerfile` and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once |
 | Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
@@ -45,6 +48,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - **Publishing has not reached the real Google Cloud yet**, and neither have the bucket, the secrets and the service account that an app with data gets.
 - **Resend, Stripe and a real domain.** The requests follow their documentation, but none of the three has answered one yet.
 - **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. On 2026-12-27 it started and built one app inside Docker Desktop on an Intel Mac; the other tests of the image ran on Linux x86-64. Apple silicon hasn't been tried.
+- **Signing in to a real connector.** It follows the MCP authorization specification of 2026-07-28, but no real server has been signed in to yet, and it has not been tried in Docker.
 - **`install.sh` from start to end on a real Mac.** On an Intel Mac with Docker Desktop it built Lovablood, then failed to start it because an old container still had the name. That is fixed, and tested on Linux only.
 - **macOS without Docker.** The code is there, including a `sandbox-exec` sandbox, but nobody has run it on a Mac.
 - Cursor, Codex and Claude Desktop have not been connected yet. They use the same protocol as the clients above.
@@ -53,17 +57,20 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 ## Known limits
 
 - Web apps only. Apps have no server code of their own and no scheduled jobs. They can't read the clock or make random numbers of their own.
-- Only projects made with Lovablood can be opened from a file. Other code can't be imported yet.
+- Only projects made with Lovablood can be opened, from a file or a git address. Other code can't be imported yet.
+- A git address must be public, start with `https://` and lead to the open internet: not to a private network, and not through a proxy. Redirects aren't followed, so a renamed repository needs its new address. `app/` has to be at the top of it, and you get the newest version without its history. It needs git 2.37 or newer.
 - An app holds up to 30 pictures, 8 MB together: PNG, JPEG, GIF or WebP. SVG files stay out, because they can hold scripts.
 - Only projects begun with this version or later can hold pictures, because a project keeps the server it began with. To move an older one, download it with Share and open that file.
-- Connectors take a token or nothing. Signing in to one through a browser isn't supported, and tools that need their input copied into headers are left out.
-- Outside agents reach Lovablood on the same computer only. They can't attach pictures, open a project file, or manage connectors, keys and secrets.
+- A connector's sign-in works only where Lovablood can register itself (dynamic client registration). Servers that want an app they know already, or a client ID metadata document, need a token instead. When a tool needs more rights than the sign-in gave, it fails: remove the connector and add it again.
+- Stopping a request in the moment that a connector's token is renewed can end its sign-in. The Connectors screen then offers to sign in again.
+- Connector tools that need their input copied into headers are left out.
+- Outside agents reach Lovablood on the same computer only. They can send pictures for an app, but no PDFs or text files to read, and they can't open a project file or a git address, copy or delete an app, or manage connectors, keys and secrets.
 - Automations run only while Lovablood is open. A time belongs to the time zone of the browser that chose it, and stays there when you travel. A time that the clock skips when daylight saving starts, such as 2:30, runs an hour later that day. One that comes twice when it ends runs the first time. Automations from before there were times keep counting from when you made them.
 - An app's data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.
 - What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.
-- Emails go to you or to the signed-in person who caused them, and nobody has checked that a person's address is really theirs. The app sends at most 300 an hour, and 20 to one address.
+- Emails go to you or to the signed-in person who caused them, and a person's address is only checked when the app asks for that with `confirms`. Until someone who signs up enters the code from the email, they can read what signed-in people may read, but not add, change, upload, buy or use a service. Without Resend a published app can send no code, so nobody new gets further there. Whoever signs up first holds an address, also unconfirmed: its real owner gets it with a password code, if the app has `resets`, or after you delete the account under Users. The app sends at most 300 an hour, and 20 to one address.
 - Payments use Stripe's own page. There is no webhook: Lovablood asks Stripe when the buyer comes back, and when you or the buyer look at the orders. So a refund or a cancelled subscription shows late: an order is asked about at most once an hour, or once a day when a single payment is older than 30 days, and one look asks about five orders at most. A full refund makes a single payment `refunded`. A refund of a part shows only to you, and the purchase stays `paid`. Refunding a subscription's payment doesn't show: the order stays `paid` until the subscription ends. A restricted Stripe key needs to read PaymentIntents and Charges for this.
-- A paid subscription doesn't lock data. The rules of the tables decide who reads what.
+- A table can be only for people who paid. Whether they still have it is asked at the same pace, an hour or a day, and only when they use the table. While Stripe doesn't answer, or its key is missing or wrong, whoever was known to have paid stays in. The payment has to be made while signed in: one made without an account opens nothing. Test payments open nothing in a published app. Files aren't locked: whoever has the address can open them.
 - Connecting a domain uses Cloud Run's domain mapping, which Google calls a preview, offers in ten regions, and doesn't advise for busy sites.
 - The Security screen runs fixed checks. It can't prove that an app is safe.
 - Whoever has the address of an uploaded file can open it. The address can't be guessed.
@@ -71,7 +78,8 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - Analytics covers 30 days, in UTC. Visitors are an estimate within a few percent, and a server that stops can lose up to a minute of visits. Someone determined can send false visits.
 - Pages below an address such as `/recipes/*` are not in the sitemap. Search engines find them through links.
 - Taking an app offline leaves its bucket, secrets and service account in your Google Cloud, where storage costs a little.
-- Each project uses about 200 MB for the compiler's cache.
+- Each project uses about 200 MB for the compiler's cache, a copy too. Deleting the project frees it.
+- Deleting a project can't be undone, and leaves in your Google Cloud what publishing made there. Lovablood keeps no record of it afterwards.
 
 ## What Blood gives us
 

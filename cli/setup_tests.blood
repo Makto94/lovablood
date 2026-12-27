@@ -23,6 +23,16 @@ test "a shared table is fine when only invited people sign in" {
     assert data_findings(d)[0].level == "critical"
 }
 
+test "the Security screen knows which tables ask for a payment" {
+    let price = vein.Price { name: "member", label: "Membership", cents: 900, every: .Month }
+    let d = vein.Data { accounts: .Open, prices: [price], tables: [vein.Table { name: "lessons", rule: .Site }] }
+    assert data_findings(d)[0].title == "Paying doesn't lock any data in this app"
+    d.tables[0].paid = ["member"]
+    assert data_findings(d).len() == 1 && data_findings(d)[0].title == "Only people who paid can read lessons"
+    d.tables[0].rule = .Team
+    assert data_findings(d)[0].level == "warning" && data_findings(d)[0].title.contains("Anyone who pays")
+}
+
 test "domains and senders hold nothing else" {
     for good in ["example.com", "www.my-shop.co.uk"] { assert valid_domain(good) }
     for bad in ["example", "-a.com", "a..com", "a.com/x", "a.com --force", "A.com", ".com."] { assert !valid_domain(bad) }

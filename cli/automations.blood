@@ -46,6 +46,25 @@ priv fn knows_zone(zone: str) -> bool needs { std.sys.Fs } {
     b.len() > 4 && b[0] == 'T' && b[1] == 'Z' && b[2] == 'i' && b[3] == 'f'
 }
 
+/// Names that browsers still give, and the newer ones that every system has. Ubuntu keeps the old ones
+/// in a package of their own.
+const RENAMED: Vec<(str, str)> = [
+    ("Africa/Asmera", "Africa/Asmara"), ("America/Buenos_Aires", "America/Argentina/Buenos_Aires")
+    ("America/Catamarca", "America/Argentina/Catamarca"), ("America/Coral_Harbour", "America/Atikokan")
+    ("America/Cordoba", "America/Argentina/Cordoba"), ("America/Godthab", "America/Nuuk")
+    ("America/Indianapolis", "America/Indiana/Indianapolis"), ("America/Jujuy", "America/Argentina/Jujuy")
+    ("America/Louisville", "America/Kentucky/Louisville"), ("America/Mendoza", "America/Argentina/Mendoza")
+    ("Asia/Calcutta", "Asia/Kolkata"), ("Asia/Katmandu", "Asia/Kathmandu"), ("Asia/Rangoon", "Asia/Yangon")
+    ("Asia/Saigon", "Asia/Ho_Chi_Minh"), ("Atlantic/Faeroe", "Atlantic/Faroe"), ("Europe/Kiev", "Europe/Kyiv")
+    ("Pacific/Enderbury", "Pacific/Kanton"), ("Pacific/Ponape", "Pacific/Pohnpei"), ("Pacific/Truk", "Pacific/Chuuk")
+]
+
+/// The newer name of a renamed zone, and any other name as it is.
+pub fn newer_zone(zone: str) -> str {
+    for r in RENAMED { if r.0 == zone { return r.1.clone() } }
+    zone.clone()
+}
+
 /// What is wrong with the time that `a` asks for, or an empty text.
 pub fn time_problem(a: studio.Automation) -> str needs { std.sys.Fs } {
     if a.at.len() == 0 { return if a.day.len() > 0 { "Choose a time for that weekday." } else { "" } }
@@ -107,6 +126,7 @@ pub fn automation_panel(text: str) -> http.Response needs { std.sys.Fs, std.sys.
         if a.text.trim().len() == 0 { return http.Response.text(400, "Say what it should do.") }
         if a.mode != "build" && a.mode != "chat" && a.mode != "plan" { return http.Response.text(400, "Unknown mode.") }
         if !valid_id(a.project) || !(std.sys.Fs.exists(own(dir_of(a.project), "info.json")) ?? false) { return http.Response.text(400, "Choose a project.") }
+        a.zone = newer_zone(a.zone)
         let wrong = time_problem(a)
         if wrong.len() > 0 { return http.Response.text(400, wrong) }
         a.id = "${now_ms()}"
@@ -120,6 +140,14 @@ pub fn automation_panel(text: str) -> http.Response needs { std.sys.Fs, std.sys.
     let now = now_ms()
     for i in 0..list.len() { list[i].wait = if list[i].next > now { list[i].next - now } else { 0 } }
     http.Response.json(200, list)
+}
+
+/// Takes a deleted project's automations off the list. Its id can belong to a new project later.
+pub fn drop_automations(project: str) -> bool needs { std.sys.Fs, std.sys.Env } {
+    let list = automations()
+    if !list.any({ a => a.project == project }) { return true }
+    list.retain({ a => a.project != project })
+    try { std.sys.write_text(plan_path(), std.json.encode(list))?; true } catch { std.sys.IoError { .. } => false }
 }
 
 /// Starts what is due and works out when it is due again.

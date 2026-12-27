@@ -47,6 +47,21 @@ Restart the client if the tools don't show up. Then ask your agent: *"Make me a 
 
 It checks types and ownership, runs the tests, presses every control on the first screen, and builds. If all of that passes, the change is a new version, and the answer has the preview link, such as `http://localhost:4600/app/tip-splitter`. It stays the same, and works while Lovablood runs. If not, the answer has the errors. The app stays at its last working version, and the files that didn't pass are kept aside, so the next `change_app` sends only the fix.
 
+### Pictures
+
+A logo or a photo goes into the same call as the code that shows it:
+
+```json
+{ "path": "app/pictures/logo.png", "base64": "iVBORw0KGgo..." }
+```
+
+The app then shows it at `pictures/logo.png`. It is part of the version, so going back brings the old picture back. If the change doesn't pass, the picture is kept with the other files, and the fix doesn't send it again. `{"path": "app/pictures/logo.png", "remove": true}` takes it out.
+
+- PNG, JPEG, GIF and WebP. The first bytes decide what a file is, as for an upload in the studio, and the name has to fit. SVG files stay out, because they can hold scripts: draw inline SVG in the code instead.
+- Only the bytes themselves. A path or a web address is never followed, so an agent can't use Lovablood to read your other files.
+- The limit is 3.7 MB for one picture, and 30 pictures of 8 MB together for an app. In practice an agent writes every character of the base64 itself, which is slow and costs tokens. Make a picture smaller first, and aim for less than 20 KB. For a large photo, attach it in the studio.
+- A PNG carries checksums, so one that was copied with a mistake is refused. JPEG, GIF and WebP don't, so look at the preview.
+
 A site can have several pages with their own addresses, and descriptions for search engines and shared links. `blood_guide` shows how, under "Pages" and "Being found, and counting visits". The sitemap, `robots.txt` and the app's own `llms.txt` come by themselves.
 
 ## What an agent can read
@@ -78,7 +93,7 @@ The same steps wait for you. The exit code is 0 when it worked.
 | `list_apps` | All apps, the AI providers that are ready, and what this computer still needs |
 | `create_app` | A new blank app that already builds |
 | `read_app` | All files in `app/`, one file, or what a version changed |
-| `change_app` | Write, check, test, build and record, in one call |
+| `change_app` | Write files and pictures, check, test, build and record, in one call |
 | `app_status` | Waits for work to end, then: preview link, versions, latest events, what waits for you |
 | `ask_lovablood` | Hands the work to Lovablood's own AI, on your provider and at your cost |
 | `stop_work` | Stops it and returns to the latest version |

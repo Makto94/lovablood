@@ -26,7 +26,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
 const bucket = await fakeBucket()
 
 const letters = [], sessions = new Map(), looks = []
-let mailDown = false, noCharges = false
+let mailDown = false, noCharges = false, stripeDown = false
 const others = createServer(async (req, res) => {
   let raw = ''
   for await (const c of req) raw += c
@@ -51,6 +51,7 @@ const others = createServer(async (req, res) => {
   // Like Stripe, it gives only an id for what wasn't asked for, and refuses a key that may not read it.
   const wants = u.searchParams.getAll('expand[]'), { form, key: _, once, charge, ...shown } = s
   looks.push({ id: s.id, wants })
+  if (stripeDown) return say(503, {})
   if (charge && wants.includes('payment_intent.latest_charge')) {
     if (noCharges) return say(403, { error: { message: 'The provided key does not have the required permissions for this endpoint' } })
     shown.payment_intent = { id: 'pi_1', latest_charge: { id: 'ch_1', ...charge } }
@@ -145,11 +146,30 @@ try {
     await app.getByLabel('Password').fill('correct horse')
     await app.getByRole('button', { name: 'Sign up' }).click()
     await app.getByText('Signed in as robin@example.com').waitFor()
+    // Nobody has shown yet that this address is Robin's, so the list waits, and so does its email.
+    await app.getByRole('button', { name: 'Join the list' }).click()
+    await app.getByText('Confirm your email address first: enter the code we sent to robin@example.com, or ask for a new one.').waitFor()
+    await page.getByRole('button', { name: 'More', exact: true }).click()
+    await open('users')
+    await page.getByText("Hasn't confirmed this address yet").waitFor()
+    if (shots) await page.screenshot({ path: join(shots, 'unconfirmed.png') })
+    await open('emails')
+    await page.getByText(/^Connect Resend before you publish/).waitFor()
+    const code = (await page.getByText(/^Your code is \d{8}/).textContent()).match(/\d{8}/)[0]
+    if (shots) await page.screenshot({ path: join(shots, 'confirm.png') })
+    await back()
+    await app.getByText('We sent a code to robin@example.com.').waitFor()
+    await app.getByLabel('Code').fill(code === '00000000' ? '1' : '00000000')
+    await app.getByRole('button', { name: 'Confirm' }).click()
+    await app.getByText('That code is wrong or too old.').waitFor()
+    await app.getByLabel('Code').fill(code)
+    await app.getByRole('button', { name: 'Confirm' }).click()
+    await app.getByText('We sent a code to').waitFor({ state: 'detached' })
     await app.getByRole('button', { name: 'Join the list' }).click()
     await app.getByRole('button', { name: 'Forgot it' }).click()
-    await until(async () => (await data('preview', { op: 'mail' })).length === 3, 'three emails')
+    await until(async () => (await data('preview', { op: 'mail' })).length === 4, 'four emails')
     const mail = await data('preview', { op: 'mail' })
-    assert.deepEqual(mail.map(m => [m.to, m.subject]).reverse(), [['', 'Robin booked a class'], ['robin@example.com', "You're on the list for Friday"], ['robin@example.com', "Your code for your app's preview"]])
+    assert.deepEqual(mail.map(m => [m.to, m.subject]).reverse(), [['', 'Robin booked a class'], ['robin@example.com', "Your code for your app's preview"], ['robin@example.com', "You're on the list for Friday"], ['robin@example.com', "Your code for your app's preview"]])
     assert.ok(mail.every(m => m.state === 'preview') && letters.length === 0)
     await app.getByLabel('Password').fill('battery staple')
     await app.getByLabel('Code').fill(mail[0].text.match(/\d{8}/)[0])
@@ -249,6 +269,11 @@ try {
     await visitor.getByLabel('Password').fill('correct horse')
     await visitor.getByRole('button', { name: 'Sign up' }).click()
     await visitor.getByText('Signed in as kim@example.com').waitFor()
+    // The published app wrote to Kim before anything else can happen in Kim's name.
+    assert.deepEqual([letters.at(-1).to, /^Your code is \d{8}\./.test(letters.at(-1).text)], [['kim@example.com'], true])
+    await visitor.getByRole('button', { name: 'Become a member' }).click()
+    await visitor.getByText(/^Confirm your email address first/).waitFor()
+    assert.equal(sessions.size, 1, 'an unconfirmed person reached the checkout')
     const ask = (op, body) => fetch(`${site}/_data/${op}`, { method: 'POST', headers: { 'x-lovablood': '1' }, body: JSON.stringify(body) })
     const before = letters.length
     const [a, b] = [await ask('forgot', { email: 'nobody@example.com' }), await ask('forgot', { email: 'kim@example.com' })]
@@ -367,6 +392,72 @@ try {
     await back(member)
     await visitor.getByText('Membership: ended').waitFor()
     assert.deepEqual(looks.at(-1), { id: member.id, wants: ['subscription'] })
+  })
+
+  await step('a table opens to who paid, and closes when that ends', async () => {
+    const list = () => visitor.evaluate(async () => { const r = await fetch('/_data/list', { method: 'POST', headers: { 'x-lovablood': '1' }, body: '{"table":"lessons"}' }); return [r.status, await r.text()] })
+    const back = x => visitor.goto(site + new URL(x.form.success_url).pathname)
+    await data('live', { op: 'insert', table: 'lessons', row: '{"name":"Breathing"}' })
+    // The membership ended in the step before.
+    await visitor.reload()
+    await visitor.getByText('Members only. This is only for people who paid for Membership.').waitFor()
+    assert.equal((await list())[0], 402)
+    const stranger = await fetch(`${site}/_data/list`, { method: 'POST', headers: { 'x-lovablood': '1' }, body: '{"table":"lessons"}' })
+    assert.deepEqual([stranger.status, await stranger.text()], [401, 'Sign in first.'])
+
+    const join = async () => {
+      await visitor.goto(site)
+      await visitor.getByRole('button', { name: 'Become a member' }).click()
+      await visitor.getByText('Pay here').waitFor()
+      return Object.assign([...sessions.values()].at(-1), { status: 'complete', payment_status: 'paid', subscription: { status: 'active' } })
+    }
+    const s = await join()
+    const asks = () => looks.filter(l => l.id === s.id).length
+    await back(s)
+    await visitor.getByText('Lesson: Breathing').waitFor()
+    // What Stripe said is recent, so reading asks nothing.
+    const fresh = asks()
+    for (let i = 0; i < 5; i++) assert.equal((await list())[0], 200)
+    assert.equal(asks(), fresh)
+
+    // Two hours pass: the next entry in the bucket makes Stripe's answer that much older.
+    const age = async x => {
+      const order = new URL(x.form.success_url).pathname.split('/')[2]
+      const logs = [...bucket.blobs.keys()].filter(n => n.startsWith('log/')).sort()
+      const row = logs.flatMap(n => JSON.parse(bucket.blobs.get(n)).changes).filter(c => c.table === '_orders' && c.row.id === order).at(-1).row
+      const next = 'log/' + String(Number(logs.at(-1).slice(4)) + 1).padStart(20, '0')
+      const body = JSON.parse(row.body)
+      bucket.blobs.set(next, Buffer.from(JSON.stringify({ by: 'the test', changes: [{ table: '_orders', gone: false, row: { ...row, body: JSON.stringify({ ...body, checked: body.checked - 7200000 }) } }] })))
+      await sleep(5500) // The server looks for others' entries every five seconds.
+    }
+    stripeDown = true
+    await age(s)
+    for (let i = 0; i < 3; i++) assert.deepEqual([(await list())[0], asks()], [200, fresh + 1], 'Stripe was down')
+    stripeDown = false
+    s.subscription = { status: 'canceled' }
+    await back(s)
+    assert.equal((await list())[0], 402)
+
+    // Paid, and the page closed before it led back: reading finds out.
+    const t = await join()
+    await visitor.goto(site)
+    await sleep(5500)
+    assert.equal((await list())[0], 200)
+    t.subscription = { status: 'canceled' }
+    await back(t)
+    assert.equal((await list())[0], 402)
+
+    // Reading also finds out that a membership ended.
+    const u = await join()
+    await back(u)
+    assert.equal((await list())[0], 200)
+    u.subscription = { status: 'canceled' }
+    await age(u)
+    assert.equal((await list())[0], 402)
+    await open('database')
+    await page.locator('[data-key=table-lessons]').click()
+    await page.getByText('Only for people who paid for Membership, and admins.').waitFor()
+    await open('payments')
   })
 
   await step('a domain is connected once Google knows whose it is', async () => {

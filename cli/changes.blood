@@ -5,15 +5,20 @@
 /// the fix. A draft belongs to one version: when the app moves on, the draft is dropped.
 namespace lovablood
 
-/// One file of a change: whole `content`, or one `old` piece replaced by `new`, or `remove`.
+/// One file of a change: whole `content`, or one `old` piece replaced by `new`, or a picture's bytes
+/// as `base64`, or `remove`.
 @derive(std.Json)
-pub struct FileChange { pub path: str = "", pub content: str = "", pub old: str = "", pub new: str = "", pub remove: bool = false }
+pub struct FileChange { pub path: str = "", pub content: str = "", pub old: str = "", pub new: str = "", pub base64: str = "", pub remove: bool = false }
 
 @derive(std.Json)
 pub struct SourceFile { pub path: str, pub text: str }
 
+/// A picture of a change: a copy of the attachment `from`, or gone when `from` is empty.
 @derive(std.Json)
-pub struct Draft { pub base: str = "", pub by: str = "", pub title: str = "", pub files: Vec<SourceFile> = [] }
+pub struct DraftPicture { pub path: str, pub from: str }
+
+@derive(std.Json)
+pub struct Draft { pub base: str = "", pub by: str = "", pub title: str = "", pub files: Vec<SourceFile> = [], pub pictures: Vec<DraftPicture> = [] }
 
 @derive(std.Json)
 pub struct Outcome { pub ok: bool, pub report: str }
@@ -49,7 +54,7 @@ pub fn merge(now: Vec<SourceFile>, changes: Vec<FileChange>) -> Vec<SourceFile> 
     let out: Vec<SourceFile> = []
     for f in now { out.push(f.clone()) }
     for c in changes {
-        if !writable(c.path) { fail ProviderError { message: "\"${c.path}\" can't be changed. Only .blood, .css and .md files directly in app/ can." } }
+        if !writable(c.path) { fail ProviderError { message: "\"${c.path}\" can't be changed. Only .blood, .css and .md files directly in app/ can, and pictures in app/pictures/." } }
         let was = ""
         let there = false
         for f in out { if f.path == c.path { was = f.text.clone(); there = true } }
@@ -66,9 +71,82 @@ pub fn merge(now: Vec<SourceFile>, changes: Vec<FileChange>) -> Vec<SourceFile> 
     out
 }
 
+pub fn is_picture_change(c: FileChange) -> bool { c.base64.len() > 0 || c.path.starts_with("app/pictures/") }
+
+/// The pictures that an unfinished change puts in or takes out.
+pub fn draft_pictures(dir: str) -> Vec<DraftPicture> needs { std.sys.Fs, std.sys.Process } {
+    if draft_of(dir) is .Some(d) { d.pictures.clone() } else { [] }
+}
+
+/// The app's pictures as an agent should see them, like `app_files`, each with its size.
+pub fn pictures_with(dir: str, list: Vec<DraftPicture>) -> Vec<(str, u64)> needs { std.sys.Fs, std.sys.Process } {
+    let out = picture_sizes(dir)
+    for p in list {
+        out.retain({ x => x.0 != p.path })
+        if p.from.len() > 0 { out.push((p.path.clone(), if picture_at_named(attached(dir, p.from), p.path) is .Some(b) { b.len() } else { 0 })) }
+    }
+    out
+}
+
+/// Works the pictures of `changes` into the unfinished ones. Their bytes become attachments of the
+/// project, like a person's upload. A mistake in one of them refuses them all, and keeps nothing.
+pub fn take_pictures(dir: str, changes: Vec<FileChange>) -> Vec<DraftPicture>
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { ProviderError }
+{
+    let out = draft_pictures(dir)
+    let now = pictures_with(dir, out)
+    let sent: Vec<(str, Vec<u8>)> = []
+    for c in changes {
+        if !is_picture_change(c) { continue }
+        let path = c.path.clone()
+        if c.content.len() + c.old.len() + c.new.len() > 0 || c.remove == (c.base64.len() > 0) { fail ProviderError { message: "$path: send a picture's bytes as base64 and nothing else, or remove." } }
+        if c.remove {
+            if !now.any({ x => x.0 == path }) { fail ProviderError { message: "There is no picture $path." } }
+            now.retain({ x => x.0 != path })
+            sent.retain({ x => x.0 != path })
+            out.retain({ x => x.path != path })
+            out.push(DraftPicture { path, from: "" })
+            continue
+        }
+        // Programs that print base64 break its lines.
+        let letters = c.base64.replace("\n", "").replace("\r", "")
+        let b = std.enc.base64_decode_vec(std.bytes.of_str(letters), .Standard) catch { _ => fail ProviderError { message: "$path: that isn't valid base64. Send the bytes of the file itself: a path, an address or a data: link is never followed." } }
+        let why = picture_refusal(dir, path, b.view_of(), now)
+        if why.len() > 0 { fail ProviderError { message: "$path: $why" } }
+        // The app's code has to spell the address the same way on every computer.
+        if path != path.lower() { fail ProviderError { message: "$path: use small letters, so ${path.lower()}." } }
+        if path.ends_with(".png") && !is_whole_png(b.view_of()) { fail ProviderError { message: "$path: the picture arrived damaged or cut off (${b.len()} bytes). Encode it again and copy every character. A smaller picture is easier to copy." } }
+        now.retain({ x => x.0 != path })
+        now.push((path.clone(), b.len()))
+        sent.retain({ x => x.0 != path })
+        sent.push((path, b))
+    }
+    for s in sent {
+        let from = keep_file(own(dir, "files"), std.path.file_name(s.0) ?? "", s.1.view_of()) catch {
+            ProviderError { message } => fail ProviderError { message }
+            std.sys.IoError { .. } => fail ProviderError { message: "The picture could not be saved." }
+        }
+        out.retain({ x => x.path != s.0 })
+        out.push(DraftPicture { path: s.0.clone(), from })
+    }
+    out
+}
+
+/// Puts the draft's pictures into the app. Returns what is wrong, or an empty text.
+priv fn place_pictures(dir: str, list: Vec<DraftPicture>) -> str needs { std.sys.Fs } {
+    for p in list {
+        if !is_app_picture(p.path) { continue }
+        if p.from.len() == 0 { std.sys.Fs.remove(std.path.join(dir, p.path)) ?? (); continue }
+        // The person can delete an attachment while its change isn't finished.
+        let b = picture_at_named(attached(dir, p.from), p.path) ?? return "${p.path} is gone. Send the picture again."
+        keep_picture(dir, p.path, b.view_of()) catch { _ => return "${p.path} could not be written." }
+    }
+    ""
+}
+
 /// Writes the draft down and starts the worker that proves it.
-pub fn start_draft(dir: str, by: str, title: str, files: Vec<SourceFile>) -> bool needs { std.sys.Fs, std.sys.Process } {
-    let d = Draft { base: head(dir), by: by.clone(), title: title.clone(), files: files.clone() }
+pub fn start_draft(dir: str, by: str, title: str, files: Vec<SourceFile>, pictures: Vec<DraftPicture>) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let d = Draft { base: head(dir), by: by.clone(), title: title.clone(), files: files.clone(), pictures: pictures.clone() }
     std.sys.Fs.remove(outcome_path(dir)) ?? ()
     std.sys.write_text(draft_path(dir), std.json.encode(d)) catch { _ => return false }
     start(dir, studio.Ask { mode: "draft" })
@@ -79,7 +157,8 @@ pub fn settle_draft(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, 
     let .Some(d) = draft_of(dir) else { return }
     for f in files(dir) { if writable(f) && !d.files.any({ x => x.path == f }) { std.sys.Fs.remove(std.path.join(dir, f)) ?? () } }
     for f in d.files { if writable(f.path) { std.sys.write_text(std.path.join(dir, f.path), f.text) ?? () } }
-    let p = prove(dir)
+    let wrong = place_pictures(dir, d.pictures)
+    let p = if wrong.len() > 0 { Proof { ok: false, report: wrong } } else { prove(dir) }
     if p.ok {
         settle(dir, d.title, p, "${d.by}, over MCP")
         drop_draft(dir)

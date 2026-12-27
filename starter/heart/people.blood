@@ -2,8 +2,10 @@
 /// so neither can be read out of the data. The hashing is Blood's own and unaudited.
 namespace heart
 
+/// `unconfirmed` is someone who signed up and hasn't shown yet that the address is theirs. Accounts from
+/// before there was such a thing, and the ones the owner adds, don't have it.
 @derive(std.Json)
-pub struct Person { pub email: str, pub salt: str, pub hash: str, pub admin: bool = false }
+pub struct Person { pub email: str, pub salt: str, pub hash: str, pub admin: bool = false, pub unconfirmed: bool = false }
 
 @derive(std.Json)
 struct Session { user: str, until: u64 }
@@ -45,10 +47,13 @@ priv fn row_by_email(s: State, email: str) -> Option<Row> {
     .None
 }
 
-priv fn user_in(r: Row) -> vein.User { let p = person_in(r); vein.User { id: r.id.clone(), email: p.email, admin: p.admin } }
+priv fn user_in(rules: Rules, r: Row) -> vein.User {
+    let p = person_in(r)
+    vein.User { id: r.id.clone(), email: p.email, admin: p.admin, unconfirmed: rules.data.confirms && p.unconfirmed }
+}
 
 /// Who holds `session`. Nobody has an empty id.
-pub fn person_of(db: std.sync.Shared<std.sync.Mutex<State>>, session: str) -> vein.User needs { Bucket, std.sys.Clock } fails { Down } {
+pub fn person_of(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, session: str) -> vein.User needs { Bucket, std.sys.Clock } fails { Down } {
     if session.len() != 64 { return vein.User {} }
     let id = digest(session)
     let now = now_ms()
@@ -57,7 +62,7 @@ pub fn person_of(db: std.sync.Shared<std.sync.Mutex<State>>, session: str) -> ve
         let x = std.json.decode<Session>(r.body) catch { _ => return vein.User {} }
         if x.until < now { return vein.User {} }
         let .Some(u) = s.row("_users", x.user) else { return vein.User {} }
-        user_in(u)
+        user_in(rules, u)
     })?
 }
 
@@ -106,13 +111,16 @@ priv fn account(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask
         if why.len() > 0 { return refuse(400, why) }
         if !allow(db, "sign-up ${a.from}", 10, 3600) { return refuse(429, "Too many new accounts from here. Try again later.") }
         let salt = random_hex(16)?
-        let row = Row { id: random_hex(12)?, owner: "", at: now, body: std.json.encode(Person { email: email.clone(), salt: salt.clone(), hash: hashed(q.password, salt)? }) }
+        let row = Row { id: random_hex(12)?, owner: "", at: now, body: std.json.encode(Person { email: email.clone(), salt: salt.clone(), hash: hashed(q.password, salt)?, unconfirmed: rules.data.confirms }) }
         let (session, token) = new_session(row.id, now)?
-        let said = Reply { body: std.bytes.of_str(std.json.encode(user_in(row))), session: .Some(token) }
-        return change(db, { s =>
+        let said = Reply { body: std.bytes.of_str(std.json.encode(user_in(rules, row))), session: .Some(token) }
+        let done = change(db, { s =>
             if row_by_email(s, email) is .Some(_) { return Plan { reply: refuse(409, "That email already has an account. Sign in instead.") } }
             Plan { changes: [Change { table: "_users", row: row.clone() }, session.clone()], reply: said.clone() }
         })?
+        // The account is there whatever becomes of the email, and they can ask for another.
+        if done.status == 200 && rules.data.confirms { let _ = send_code(db, rules, row.id, email) catch { Down { .. } => false } }
+        return done
     }
     let found = if a.op == "sign-in" {
         // One address can't lock another out, and a password can't be guessed from many addresses either.
@@ -120,7 +128,7 @@ priv fn account(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask
         if !ok { return refuse(429, "Too many tries. Wait 15 minutes.") }
         look(db, { s => row_by_email(s, email) })?
     } else {
-        let who = person_of(db, a.session)?
+        let who = person_of(db, rules, a.session)?
         if who.id.len() == 0 { return refuse(401, "Sign in first.") }
         if !allow(db, "password ${who.id}", 10, 900) { return refuse(429, "Too many tries. Wait 15 minutes.") }
         look(db, { s => s.row("_users", who.id) })?
@@ -131,7 +139,7 @@ priv fn account(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask
     let .Some(row) = found else { return refuse(401, "The email or the password is wrong.") }
     if !right { return refuse(401, if a.op == "sign-in" { "The email or the password is wrong." } else { "The current password is wrong." }) }
     let (session, token) = new_session(row.id, now)?
-    let said = Reply { body: std.bytes.of_str(std.json.encode(user_in(row))), session: .Some(token) }
+    let said = Reply { body: std.bytes.of_str(std.json.encode(user_in(rules, row))), session: .Some(token) }
     if a.op == "sign-in" {
         return change(db, { s =>
             let out = end_sessions(s, row.id, false, now)
@@ -154,5 +162,16 @@ priv fn account(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask
 
 pub fn with_password(r: Row, salt: str, hash: str) -> Change {
     let p = person_in(r)
-    Change { table: "_users", row: Row { id: r.id.clone(), owner: "", at: r.at, body: std.json.encode(Person { email: p.email, salt: salt.clone(), hash: hash.clone(), admin: p.admin }) } }
+    p.salt = salt.clone()
+    p.hash = hash.clone()
+    Change { table: "_users", row: with_person(r, p) }
+}
+
+pub fn with_person(r: Row, p: Person) -> Row { Row { id: r.id.clone(), owner: "", at: r.at, body: std.json.encode(p) } }
+
+/// The same person, whose address is now known to be theirs.
+priv fn address_confirmed(r: Row) -> Row {
+    let p = person_in(r)
+    p.unconfirmed = false
+    with_person(r, p)
 }
