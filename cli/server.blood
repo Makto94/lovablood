@@ -210,7 +210,8 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if http.unmatched_response(req) is .Some(answer) { return answer }
         let route = req.route_id
         if route >= 8 && route != 13 && route != 16 && route != 17 && route != 22 && route != 25 && route != 26 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
-        if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())) }
+        // No other page may show the studio in a frame, where a click meant for that page would land here.
+        if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())).with_header("content-security-policy", "frame-ancestors 'none'") }
         if route == 1 {
             let name = req.param(0) ?? ""
             // Where Stripe sends someone who tried a payment in a preview.

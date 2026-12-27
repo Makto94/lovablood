@@ -95,6 +95,15 @@ try {
   await page.getByRole('button', { name: 'Done' }).click()
   ok('history, code and export')
 
+  // Another page, such as a second copy on the next port, can't show the studio in a frame.
+  const other = await browser.newPage()
+  const refused = other.waitForEvent('console', m => /frame-ancestors/.test(m.text()))
+  await other.setContent(`<iframe src="http://localhost:${port}/"></iframe>`)
+  await refused
+  assert.equal(await other.frameLocator('iframe').getByRole('button').count(), 0)
+  await other.close()
+  ok('the studio refuses to be framed')
+
   await page.reload()
   await app.getByText("Still can't decide?").waitFor()
   await page.setViewportSize({ width: 390, height: 800 })
