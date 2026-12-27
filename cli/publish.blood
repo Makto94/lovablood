@@ -23,7 +23,7 @@ pub fn valid_cloud_name(s: str) -> bool {
 }
 
 /// What the publish panel shows before anything is sent.
-pub fn cloud() -> studio.Cloud needs { std.sys.Process } {
+pub fn cloud() -> studio.Cloud needs { std.sys.Env, std.sys.Process } {
     if !run(["which", "gcloud"], "", 5).ok { return studio.Cloud { problem: "Google's gcloud isn't installed on this computer. Install it from cloud.google.com/sdk, run gcloud auth login, and open this again." } }
     let r = run(["gcloud", "config", "list", "--format=json", "--quiet"], "", 30)
     let v = std.json.decode<std.json.Value>(r.out) ?? std.json.Value.Null
