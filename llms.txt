@@ -62,7 +62,6 @@ Apps are web apps only. Publishing goes to the person's own Google Cloud and sta
 - [The studio](https://lovablood.dev/docs/studio.md): screens, commands and fixes, for guiding a person
 - [What a project contains](https://lovablood.dev/docs/project.md): folders, versions, and building without Lovablood
 - [What works and what doesn't](https://lovablood.dev/docs/support.md): what was tested, and the known limits
-
 - [CLI](https://lovablood.dev/cli.md): every `lob` command
 - [MCP server](https://lovablood.dev/mcp.md): connecting it, in short
 - [Pricing](https://lovablood.dev/pricing.md): free, and what others may charge
