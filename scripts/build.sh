@@ -14,7 +14,7 @@ for f in web smoke_tests; do sed 's/app\./studio./g' "starter/web/$f.blood" > "s
 mkdir -p dist/share/studio dist/share/vein dist/share/demo
 "$BLOOD" build web --cdylib --target wasm32-unknown-unknown -o dist/share/studio/app.wasm
 "$BLOOD" build cli -o dist/lovablood
-cp studio/web/style.css dist/share/studio/
+cp studio/web/style.css studio/web/hanken-grotesk* dist/share/studio/
 cp vein/*.blood vein/host.js dist/share/vein/
 cp demo/* dist/share/demo/
 cp prompts/guide.md dist/share/

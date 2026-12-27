@@ -56,6 +56,7 @@ pub enum Msg {
     Publish
     Unpublish
     FixCrash
+    ShowSteps(str)
 }
 
 pub struct Model {
@@ -88,6 +89,8 @@ pub struct Model {
     pub cloud_loaded: bool = false
     pub cloud: Cloud = Cloud {}
     pub changes: str = ""
+    /// The key of the group of steps that is open in the conversation.
+    pub steps: str = ""
 }
 
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
@@ -324,6 +327,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.publish_open = false
             ask(mut m, Ask { mode: "unpublish" }, mut cmds)
         }
+        .ShowSteps(key) => m.steps = if m.steps == key { "" } else { key }
         .FixCrash => {
             m.mode = "build"
             m.draft = "The app crashed in the preview: ${m.crash}. Find out why, add a test that catches it, and fix it."

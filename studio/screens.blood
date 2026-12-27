@@ -1,7 +1,10 @@
 /// How the interface looks. Styles are in `web/style.css`.
 namespace studio
 
+const DROP_PATH: str = "M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.200 4 4.600 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z"
 const DROP: str = "<svg viewBox=\"0 0 32 32\" aria-hidden=\"true\"><path d=\"M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.200 4 4.600 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z\"/></svg>"
+/// Two waves, each one pattern long twice over, so that moving by half repeats without a seam.
+const POOL: str = "<div class=\"pool\" aria-hidden=\"true\"><svg viewBox=\"0 0 2400 100\" preserveAspectRatio=\"none\"><path d=\"M0 50Q150 6 300 50T600 50T900 50T1200 50T1500 50T1800 50T2100 50T2400 50V100H0Z\"/></svg><svg viewBox=\"0 0 2400 100\" preserveAspectRatio=\"none\"><path d=\"M0 50Q150 94 300 50T600 50T900 50T1200 50T1500 50T1800 50T2100 50T2400 50V100H0Z\"/></svg></div>"
 const ARROW: str = "<svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"M10 16V4M5 9l5-5 5 5\"/></svg>"
 
 const EXAMPLES: Vec<(str, str)> = [
@@ -25,7 +28,7 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
 
 priv fn model_button(m: Model, mut v: vein.View<Msg>) {
     let label = if m.can_build() { if m.chosen() is .Some(s) { "${s.label}: ${m.model}" } else { m.model.clone() } } else { "Connect a model" }
-    v.button("model", if m.can_build() { "quiet model" } else { "quiet model missing" }, label, .ShowModels(true))
+    v.button("model", if m.can_build() { "model" } else { "model missing" }, label, .ShowModels(true))
 }
 
 priv fn note(text: str, mut v: vein.View<Msg>) {
@@ -39,62 +42,79 @@ priv fn note(text: str, mut v: vein.View<Msg>) {
 }
 
 priv fn home(m: Model, mut v: vein.View<Msg>) {
-    v.el("header", "top", "top") { mut v =>
-        brand(mut v)
-        v.link("source", "quiet", "https://github.com/adirbenyossef/lovablood", "Source")
-    }
-    v.el("main", "home", "home") { mut v =>
-        v.text("h1", "headline", "headline", "Give it a pulse.")
-        v.text("p", "lead", "lead", "Describe an app. Lovablood writes it in Blood, tests it and runs it, all on your machine.")
-        v.form("ask", "composer big", .Send) { mut v =>
-            v.area("draft", "draft", "What do you want to build?", m.draft, { move s => .Draft(s) })
-            v.el("div", "row", "row") { mut v =>
-                model_button(m, mut v)
-                v.press("send", "send", "Build it", .Send) { mut v => v.trusted(ARROW) }
-            }
-        }
-        note(m.note, mut v)
-        note(m.home.problem, mut v)
-        v.el("div", "examples", "examples") { mut v =>
-            for e in EXAMPLES { v.button("example-${e.0}", "chip", e.0, .Example(e.1.clone())) }
-            v.button("demo", "chip demo", if m.busy { "Starting..." } else { "No AI yet? Build the Duel example" }, .TryDemo)
-        }
-        if m.home.projects.len() > 0 {
-            v.el("section", "projects", "projects") { mut v =>
-                v.text("h2", "projects-title", "", "Your projects")
-                v.el("ul", "list", "") { mut v =>
-                    for p in m.home.projects {
-                        v.el("li", "project-${p.id}", "") { mut v =>
-                            v.press("open", "project", "", .OpenProject(p.id.clone())) { mut v =>
-                                v.text("strong", "name", "", p.name)
-                                v.text("span", "id", "", p.id)
-                            }
+    v.el("div", "front", "front") { mut v =>
+        v.el("aside", "shelf", "shelf") { mut v =>
+            brand(mut v)
+            v.text("h2", "projects-title", "", "Projects")
+            if m.loaded && m.home.projects.len() == 0 { v.text("p", "no-projects", "hint", "Yours will be here.") }
+            v.el("ul", "list", "") { mut v =>
+                for p in m.home.projects {
+                    v.el("li", "project-${p.id}", "") { mut v =>
+                        v.press("open", "project", "", .OpenProject(p.id.clone())) { mut v =>
+                            v.trusted("<i class=\"i i-app\" aria-hidden=\"true\"></i>")
+                            v.text("span", "name", "", p.name)
                         }
                     }
                 }
             }
+            v.link("source", "side-link i i-code", "https://github.com/adirbenyossef/lovablood", "Source code")
+        }
+        v.el("main", "home", if m.busy { "home busy" } else { "home" }) { mut v =>
+            v.el("div", "center", "center") { mut v =>
+                v.text("h1", "headline", "headline", "What are we making?")
+                v.form("ask", "composer big", .Send) { mut v =>
+                    v.area("draft", "draft", "Describe the app you want", m.draft, { move s => .Draft(s) })
+                    v.el("div", "row", "row") { mut v =>
+                        model_button(m, mut v)
+                        send_button(m, "Build it", mut v)
+                    }
+                }
+                note(m.note, mut v)
+                note(m.home.problem, mut v)
+                v.el("div", "examples", "examples") { mut v =>
+                    for e in EXAMPLES { v.button("example-${e.0}", "chip", e.0, .Example(e.1.clone())) }
+                    v.button("demo", "chip", if m.busy { "Starting..." } else { "Duel example, no AI needed" }, .TryDemo)
+                }
+            }
+            v.trusted(POOL)
+            v.text("p", "foot", "foot", "Your key. Your machine. Your code.")
         }
     }
-    v.text("footer", "foot", "foot", "Your key. Your machine. Your code.")
+}
+
+priv fn send_button(m: Model, label: str, mut v: vein.View<Msg>) {
+    v.press("send", if m.draft.trim().len() > 0 { "send ready" } else { "send" }, label, .Send) { mut v => v.trusted(ARROW) }
 }
 
 priv fn workspace(m: Model, mut v: vein.View<Msg>) {
     v.el("div", "space", "space") { mut v =>
         v.el("header", "bar", "bar") { mut v =>
-            brand(mut v)
-            v.text("strong", "name", "name", m.at.name)
-            v.el("span", "pulse", if m.at.running { "pulse live" } else { "pulse" }) { mut v =>
-                v.trusted("<i aria-hidden=\"true\"></i>")
-                v.text("span", "state", "", if m.at.running { "Building" } else if m.at.preview.len() > 0 { "Running" } else { "Not built" })
+            v.el("div", "who", "who") { mut v =>
+                brand(mut v)
+                v.text("strong", "name", "name", m.at.name)
+                v.el("span", "pulse", if m.at.running { "pulse live" } else if m.at.preview.len() > 0 { "pulse up" } else { "pulse" }) { mut v =>
+                    v.trusted("<i aria-hidden=\"true\"></i>")
+                    v.text("span", "state", "", if m.at.running { "Building" } else if m.at.preview.len() > 0 { "Running" } else { "Not built" })
+                }
             }
-            v.el("nav", "panes", "seg") { mut v =>
-                v.toggle("preview", "", "Preview", m.pane == .Preview, .ShowPane(.Preview))
-                v.toggle("code", "", "Code", m.pane == .Code, .ShowPane(.Code))
-                v.toggle("history", "", "History", m.pane == .History, .ShowPane(.History))
+            v.el("nav", "panes", "tabs") { mut v =>
+                v.toggle("preview", "i i-globe", "Preview", m.pane == .Preview, .ShowPane(.Preview))
+                v.toggle("code", "i i-code", "Code", m.pane == .Code, .ShowPane(.Code))
+                v.toggle("history", "i i-history", "History", m.pane == .History, .ShowPane(.History))
             }
-            if m.at.live.len() > 0 { v.link("live", "quiet live", m.at.live, "Open live app") }
-            v.button("export", "quiet", "Export", .Export)
-            v.button("publish", "primary", "Publish", .ShowPublish(true))
+            if m.pane == .Preview && m.at.preview.len() > 0 {
+                v.el("span", "widths", "tabs plain") { mut v =>
+                    v.toggle("desktop", "i i-desktop", "Desktop", m.width == .Desktop, .ShowWidth(.Desktop))
+                    v.toggle("tablet", "i i-tablet", "Tablet", m.width == .Tablet, .ShowWidth(.Tablet))
+                    v.toggle("phone", "i i-phone", "Phone", m.width == .Phone, .ShowWidth(.Phone))
+                }
+                v.toggle("pick", "pill i i-pick", if m.picking { "Click something in the app" } else { "Select" }, m.picking, .Picking(!m.picking))
+            }
+            v.el("span", "ship", "ship") { mut v =>
+                if m.at.live.len() > 0 { v.link("live", "quiet", m.at.live, "Open live app") }
+                v.button("export", "pill", "Export", .Export)
+                v.button("publish", "pill blood", "Publish", .ShowPublish(true))
+            }
         }
         talk(m, mut v)
         v.el("main", "stage", "stage") { mut v =>
@@ -107,18 +127,51 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
     }
 }
 
+priv fn is_work(e: Event) -> bool { e.kind == "step" || e.kind == "check" || e.kind == "usage" }
+
+/// The work between two messages, as one line that opens into every step.
+priv fn steps(m: Model, from: u64, to: u64, mut v: vein.View<Msg>) {
+    let key = "e$from"
+    let last = m.at.events[to - 1]
+    let now = m.at.running && to == m.at.events.len()
+    let checked = false
+    let passed = true
+    for i in from..to { if m.at.events[i].kind == "check" { checked = true; passed = m.at.events[i].ok } }
+    let count = if to - from == 1 { "1 step" } else { "${to - from} steps" }
+    let summary = if now { last.text.clone() } else if !checked { count } else if passed { "$count, every check passed" } else { "$count, a check failed" }
+    let open = m.steps == key
+    v.el("div", key, if now { "work now" } else if passed { "work" } else { "work bad" }) { mut v =>
+        v.toggle("show", "work-line", summary, open, .ShowSteps(key.clone()))
+        if open {
+            v.el("ul", "all", "") { mut v =>
+                for i in from..to {
+                    let e = m.at.events[i]
+                    v.text("li", "s$i", if e.ok { "${e.kind}" } else { "${e.kind} bad" }, e.text)
+                }
+            }
+        }
+    }
+}
+
 priv fn talk(m: Model, mut v: vein.View<Msg>) {
     v.el("aside", "side", "side") { mut v =>
         v.el("div", "talk", "talk") { mut v =>
             let last_plan: u64 = std.u64.MAX
             for i in 0..m.at.events.len() { if m.at.events[i].kind == "plan" { last_plan = i } else if m.at.events[i].kind == "user" { last_plan = std.u64.MAX } }
-            for i in 0..m.at.events.len() {
+            let i: u64 = 0
+            while i < m.at.events.len() {
                 let e = m.at.events[i]
+                if is_work(e) {
+                    let from = i
+                    while i < m.at.events.len() && is_work(m.at.events[i]) { i += 1 }
+                    steps(m, from, i, mut v)
+                    continue
+                }
                 let class = if e.ok { "event ${e.kind}" } else { "event ${e.kind} bad" }
                 if e.kind == "say" || e.kind == "plan" {
                     v.el("div", "e$i", class) { mut v =>
                         prose(e.text, mut v)
-                        if i == last_plan && !m.at.running { v.button("build-plan", "primary", "Build this plan", .BuildPlan) }
+                        if i == last_plan && !m.at.running { v.button("build-plan", "pill dark", "Build this plan", .BuildPlan) }
                     }
                 } else if e.kind == "live" {
                     v.el("p", "e$i", class) { mut v =>
@@ -126,24 +179,21 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
                         v.link("address", "", e.text, e.text)
                     }
                 } else { v.text("p", "e$i", class, e.text) }
+                i += 1
             }
-            if m.at.running { v.text("p", "working", "event working", "Working on it") }
+            if m.at.running && (m.at.events.len() == 0 || !is_work(m.at.events[m.at.events.len() - 1])) { v.text("p", "working", "working", "Working on it") }
         }
         note(m.note, mut v)
         if m.pick.keys.len() > 0 { picked(m, mut v) }
         v.form("ask", "composer", .Send) { mut v =>
             v.area("draft", "draft", if m.mode == "chat" { "Ask about this app" } else if m.mode == "plan" { "What should we plan?" } else { "What should change?" }, m.draft, { move s => .Draft(s) })
             v.el("div", "row", "row") { mut v =>
-                v.el("span", "modes", "seg small") { mut v =>
-                    for x in [("build", "Build"), ("plan", "Plan"), ("chat", "Chat")] {
-                        v.toggle("mode-${x.0}", "", x.1, m.mode == x.0, .Mode(x.0.clone()))
-                    }
-                }
-                if m.at.running { v.press("stop", "send stop", "Stop", .Stop) { mut v => v.trusted("<i aria-hidden=\"true\"></i>") } }
-                else { v.press("send", "send", "Send", .Send) { mut v => v.trusted(ARROW) } }
+                v.select("mode", "mode", "What to do", m.mode, [("build", "Build"), ("plan", "Plan"), ("chat", "Chat")], { move s => .Mode(s) })
+                model_button(m, mut v)
+                if m.at.running { v.press("stop", "send ready stop", "Stop", .Stop) { mut v => v.trusted("<i aria-hidden=\"true\"></i>") } }
+                else { send_button(m, "Send", mut v) }
             }
         }
-        model_button(m, mut v)
     }
 }
 
@@ -164,37 +214,34 @@ priv fn picked(m: Model, mut v: vein.View<Msg>) {
     v.el("section", "picked", "picked") { mut v =>
         v.el("div", "head", "row") { mut v =>
             v.text("strong", "what", "", "Selected: $last")
-            v.button("clear", "quiet", "Clear", .ClearPick)
+            v.button("clear", "pill", "Clear", .ClearPick)
         }
         if m.pick.text.len() > 0 {
             v.form("edit", "row", .SaveText) { mut v =>
                 v.field("new-text", "", "text", "New text", m.new_text, { move s => .NewText(s) })
-                v.button("save-text", "quiet", "Change text", .SaveText)
+                v.button("save-text", "pill", "Change text", .SaveText)
             }
         } else { v.text("p", "hint", "", "Describe what should change about it.") }
     }
 }
 
+/// Nothing to show yet: a drop that fills a little with every step the build really takes.
+priv fn waiting(m: Model, mut v: vein.View<Msg>) {
+    let done: u64 = 0
+    for e in m.at.events { if e.kind == "user" { done = 0 } else if is_work(e) { done += 1 } }
+    if done > 8 { done = 8 }
+    v.el("div", "empty", "empty") { mut v =>
+        v.trusted("<svg class=\"vial f$done\" viewBox=\"0 0 32 32\" aria-hidden=\"true\"><defs><clipPath id=\"drop\"><path d=\"$DROP_PATH\"/></clipPath></defs><path class=\"glass\" d=\"$DROP_PATH\"/><g clip-path=\"url(#drop)\"><g class=\"fill\"><path class=\"wave\" d=\"M-32 2Q-24 0-16 2T0 2T16 2T32 2T48 2T64 2V40H-32Z\"/></g></g></svg>")
+        v.text("p", "empty-text", "", if m.at.running { "The first version is on its way." } else { "Nothing to show yet. Describe what you want to build." })
+    }
+}
+
 priv fn preview(m: Model, mut v: vein.View<Msg>) {
-    if m.at.preview.len() == 0 {
-        v.el("div", "empty", "empty") { mut v =>
-            v.trusted(DROP)
-            v.text("p", "empty-text", "", if m.at.running { "The first version is on its way." } else { "Nothing to show yet. Describe what you want to build." })
-        }
-        return
-    }
-    v.el("div", "tools", "tools") { mut v =>
-        v.toggle("pick", "quiet", if m.picking { "Click something in the app" } else { "Select" }, m.picking, .Picking(!m.picking))
-        v.el("span", "widths", "seg small") { mut v =>
-            v.toggle("desktop", "", "Desktop", m.width == .Desktop, .ShowWidth(.Desktop))
-            v.toggle("tablet", "", "Tablet", m.width == .Tablet, .ShowWidth(.Tablet))
-            v.toggle("phone", "", "Phone", m.width == .Phone, .ShowWidth(.Phone))
-        }
-    }
+    if m.at.preview.len() == 0 { waiting(m, mut v); return }
     if m.crash.len() > 0 {
         v.el("div", "crash", "crash") { mut v =>
             v.text("p", "crash-text", "", "The app crashed: ${m.crash}")
-            v.button("fix", "primary", "Fix it", .FixCrash)
+            v.button("fix", "pill dark", "Fix it", .FixCrash)
         }
     }
     v.el("div", "screen", match m.width { .Desktop => "screen", .Tablet => "screen tablet", .Phone => "screen phone" }) { mut v =>
@@ -214,7 +261,7 @@ priv fn code(m: Model, mut v: vein.View<Msg>) {
                 if m.path.starts_with("app/") {
                     v.el("div", "save-row", "row") { mut v =>
                         v.text("span", "save-hint", "", "Saving checks, tests and rebuilds the app.")
-                        if m.file != m.file_saved && !m.at.running { v.button("save-file", "primary", "Save", .SaveFile) }
+                        if m.file != m.file_saved && !m.at.running { v.button("save-file", "pill dark", "Save", .SaveFile) }
                     }
                 }
             }
@@ -228,6 +275,7 @@ priv fn history(m: Model, mut v: vein.View<Msg>) {
             let x = m.at.versions[i]
             v.el("li", x.sha, "") { mut v =>
                 v.el("div", "line", "row") { mut v =>
+                    v.trusted("<i class=\"bead\" aria-hidden=\"true\"></i>")
                     v.text("strong", "title", "", x.title)
                     v.button("changes", "quiet", if m.changes_of == x.sha { "Hide changes" } else { "Changes" }, .ShowChanges(x.sha.clone()))
                     if i > 0 { v.button("restore", "quiet", "Restore", .Restore(x.sha.clone())) } else { v.text("span", "now", "now", "Now") }
@@ -262,14 +310,14 @@ priv fn models(m: Model, mut v: vein.View<Msg>) {
                     v.text("label", "key-label", "", if s.ready { "Key (one is already set)" } else { "Key" })
                     v.form("key-form", "row", .SaveKey) { mut v =>
                         v.field("key", "", "password", "Paste your ${s.label} key", m.key, { move t => .KeyText(t) })
-                        v.button("save-key", "quiet", "Save", .SaveKey)
+                        v.button("save-key", "pill", "Save", .SaveKey)
                     }
                     v.text("p", "key-hint", "hint", if m.key_note.len() > 0 { m.key_note.clone() } else { "It stays in a private file on this computer and goes only to ${s.label}. You can also set ${s.key_env}." })
                 } else if s.id == "claude-code" {
                     v.text("p", "claude-hint", "hint", if s.ready { "Uses the Claude Code on this computer and its sign-in. No key needed. A model is opus, sonnet, haiku or a full name." } else { "Claude Code isn't installed on this computer. Install it, run claude once to sign in, and reload this page." })
                 } else { v.text("p", "local-hint", "hint", "Runs through Ollama or any OpenAI-compatible server on this computer. The model must support tool use.") }
             }
-            v.button("done", "primary", "Done", .ShowModels(false))
+            v.button("done", "pill dark", "Done", .ShowModels(false))
             v.trusted("</div>")
         }
     }
@@ -281,7 +329,7 @@ const REGIONS: Vec<(str, str)> = [
 ]
 
 priv fn publish(m: Model, mut v: vein.View<Msg>) {
-    v.el("div", "publish-back", "back") { mut v =>
+    v.el("div", "publish-back", "back corner") { mut v =>
         v.el("section", "publish-box", "models") { mut v =>
             v.trusted("<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"publish-title\">")
             v.trusted("<h2 id=\"publish-title\">Put it on your Google Cloud</h2>")
@@ -304,7 +352,7 @@ priv fn publish(m: Model, mut v: vein.View<Msg>) {
                 if m.at.running { v.text("span", "wait", "hint", "Waiting for the current work to finish") }
                 if m.at.live.len() > 0 && !m.at.running { v.button("unpublish", "quiet", "Take it offline", .Unpublish) }
                 if m.cloud_loaded && m.cloud.problem.len() == 0 && !m.at.running {
-                    v.button("publish-now", "primary", if m.at.live.len() == 0 { "Publish" } else if m.at.live_is_latest { "Publish again" } else { "Publish latest version" }, .Publish)
+                    v.button("publish-now", "pill blood", if m.at.live.len() == 0 { "Publish" } else if m.at.live_is_latest { "Publish again" } else { "Publish latest version" }, .Publish)
                 }
             }
             v.trusted("</div>")

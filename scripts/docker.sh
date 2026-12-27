@@ -1,0 +1,36 @@
+#!/bin/sh
+# Runs Lovablood in Docker. Projects and sign-ins stay in the Docker volume "lovablood".
+#   scripts/docker.sh          build it if needed, start it, and open http://localhost:4600
+#   scripts/docker.sh claude   sign in to Claude Code inside it
+#   scripts/docker.sh gcloud   sign in to Google Cloud inside it
+#   scripts/docker.sh update   build it again after a git pull
+#   scripts/docker.sh stop
+set -eu
+cd "$(dirname "$0")/.."
+command -v docker >/dev/null || { echo "Install Docker Desktop first: https://www.docker.com/products/docker-desktop/" >&2; exit 1; }
+docker info >/dev/null 2>&1 || { echo "Docker is installed but not running. Start it and try again." >&2; exit 1; }
+
+start() {
+  docker image inspect lovablood >/dev/null 2>&1 || docker build -t lovablood .
+  # The two options let bubblewrap make its own sandbox for app code inside the container. The
+  # container gets no extra privileges and no folder of yours, and only this computer reaches it.
+  docker run -d --rm --init --name lovablood \
+    --security-opt seccomp=unconfined --security-opt systempaths=unconfined \
+    -p 127.0.0.1:4600:4600 -v lovablood:/home/lovablood \
+    -e ANTHROPIC_API_KEY -e OPENAI_API_KEY -e GEMINI_API_KEY -e OPENROUTER_API_KEY \
+    -e LOVABLOOD_LOCAL_URL=http://host.docker.internal:11434/v1 --add-host host.docker.internal:host-gateway \
+    lovablood >/dev/null
+}
+running() { [ -n "$(docker ps -q -f name='^lovablood$')" ]; }
+
+case "${1:-start}" in
+  start)
+    running || start
+    echo "Lovablood is running at http://localhost:4600"
+    command -v open >/dev/null && open http://localhost:4600 || true ;;
+  claude) running || start; docker exec -it lovablood claude ;;
+  gcloud) running || start; docker exec -it lovablood gcloud init --console-only --skip-diagnostics ;;
+  update) docker build -t lovablood . && { running && docker stop lovablood >/dev/null || true; } && start && echo "Updated: http://localhost:4600" ;;
+  stop) docker stop lovablood >/dev/null; echo "Stopped. Your projects are kept." ;;
+  *) sed -n '2,7p' "$0"; exit 2 ;;
+esac

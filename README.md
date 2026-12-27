@@ -9,7 +9,20 @@ Describe an app. Lovablood writes it in [Blood](https://blood-lang.org), type-ch
 
 ## Try it
 
-You need Linux, or macOS 15+ on Apple Silicon ([not tested there yet](docs/support.md)).
+### With Docker: any Mac, Intel included
+
+Install [Docker Desktop](https://www.docker.com/products/docker-desktop/), then:
+
+    git clone https://github.com/adirbenyossef/lovablood && cd lovablood
+    scripts/docker.sh            # the first time takes several minutes, then http://localhost:4600
+    scripts/docker.sh claude     # sign in to Claude Code, once
+    scripts/docker.sh gcloud     # sign in to Google Cloud, once, only if you want Publish
+
+Your projects and sign-ins stay in a Docker volume on your computer. `scripts/docker.sh stop` stops it, and `scripts/docker.sh update` rebuilds it after a `git pull`.
+
+### Without Docker
+
+You need Linux, or macOS 15+ on Apple Silicon ([not tested there yet](docs/support.md)). Blood has no compiler for Intel Macs.
 
     # Ubuntu / Debian
     sudo apt install git curl perl procps clang lld bubblewrap
@@ -21,7 +34,7 @@ You need Linux, or macOS 15+ on Apple Silicon ([not tested there yet](docs/suppo
     scripts/build.sh
     dist/lovablood               # http://localhost:4600
 
-No AI set up yet? Press **Build the Duel example**. Its code is bundled, and everything after that is real: the checks, the tests, the build and the running app.
+No AI set up yet? Press **Duel example**. Its code is bundled, and everything after that is real: the checks, the tests, the build and the running app.
 
 ## Bring your own AI
 

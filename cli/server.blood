@@ -25,7 +25,7 @@ priv fn shell(title: str, base: str, body: str) -> str {
 
 priv fn file(path: str) -> http.Response needs { std.sys.Fs } {
     let bytes = std.sys.Fs.read(path) catch { _ => return http.Response.text(404, "Not found.") }
-    let kind = if path.ends_with(".wasm") { "application/wasm" } else if path.ends_with(".js") { "text/javascript" } else if path.ends_with(".css") { "text/css" } else { "text/plain; charset=utf-8" }
+    let kind = if path.ends_with(".wasm") { "application/wasm" } else if path.ends_with(".js") { "text/javascript" } else if path.ends_with(".css") { "text/css" } else if path.ends_with(".woff2") { "font/woff2" } else { "text/plain; charset=utf-8" }
     http.Response.bytes(200, move bytes).with_content_type(kind).with_header("cache-control", "no-cache")
 }
 
@@ -108,7 +108,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())) }
         if route == 1 {
             let name = req.param(0) ?? ""
-            if name != "app.wasm" && name != "host.js" && name != "style.css" { return http.Response.text(404, "Not found.") }
+            if name != "app.wasm" && name != "host.js" && name != "style.css" && name != "hanken-grotesk.woff2" { return http.Response.text(404, "Not found.") }
             let dir = if name == "host.js" { "vein" } else { "studio" }
             return file(std.path.join(share_dir(), "$dir/$name"))
         }
@@ -207,6 +207,9 @@ pub fn serve(port: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sy
         let why = problem()
         if why.len() > 0 { std.sys.Stdio.eprintln(why) }
         std.sys.Stdio.eprintln("Lovablood is running at http://localhost:$port")
-        http.serve(port.to_u16())?
+        // In a container, "this computer" is the container itself, so it has to listen more widely there.
+        // scripts/docker.sh opens the port to the host's own loopback only, and `Host` is still checked.
+        let addr: u32 = if env_or("LOVABLOOD_CONTAINER", "") == "1" { 0 } else { http.LOOPBACK }
+        http.serve_with(port.to_u16(), http.ServeOptions { addr }, { _ => .Continue })?
     }
 }

@@ -74,6 +74,6 @@ There is no JavaScript and there are no event handlers. State lives in `Model`; 
 
 - The app does the whole job that was asked for, with real behavior behind every control. If something can't work here, say so in your last message; never fake it.
 - The first screen is useful at once, with a helpful empty state. No marketing copy around a tool.
-- Design it for this subject. Choose a palette, a type style and a layout that fit, in `app/style.css`. No purple gradients, no glass, no grid of identical cards. Body text is 16px or more. It works at 360px wide, with a keyboard, and with contrast of at least 4.5 to 1.
+- Design it for this subject. Choose a palette, a type style and a layout that fit, in `app/style.css`. Avoid the look that every generated app has: cream paper with a serif headline and a rust or red accent, purple gradients, glass, a grid of identical cards, a small label above every heading, emoji as icons. Never borrow Lovablood's own look. Think of the best product in this field and match its restraint. Body text is 16px or more. It works at 360px wide, with a keyboard, and with contrast of at least 4.5 to 1.
 - Put rules and arithmetic in functions, and test them in `app/app_tests.blood` with `test "what must be true" { assert ... }`. Turn each thing the person asked for into a test when a test can prove it. Never weaken a test to make it pass.
 - Read the files you were given, change what the request needs, and leave the rest alone.
