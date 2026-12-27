@@ -16,7 +16,9 @@ Your projects, conversations and keys stay on your computer. Some things go out,
 - **To an agent you connect:** what it reads through Lovablood, including the data of your apps, goes to that agent's AI provider.
 - **To Google Cloud:** an app that you publish, and its data, in your own account.
 - **To Resend, Stripe and connectors:** only if you connect them.
-- **To GitHub:** installing, updating and `lob doctor` ask it for the newest version.
+- **To your browser's speech service:** what you say, if you use the microphone button. Some browsers, such as Chrome, send the sound to their maker.
+- **To the sites your apps call:** an app you make can reach other sites, in its preview too.
+- **To where Lovablood comes from:** installing and updating download from GitHub, and from Ubuntu or Debian. In Docker they also download from Docker, Google and Anthropic. `lob doctor` asks GitHub for the newest version.
 
 Keys that you save are in a file that only you can read. They are not encrypted.
 
