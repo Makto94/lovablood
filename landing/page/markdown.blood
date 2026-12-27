@@ -1,0 +1,227 @@
+/// Turns the documentation's Markdown into HTML. It knows the parts that our own pages use: headings,
+/// paragraphs, flat lists, tables, code, links, bold and italic. The text is ours, not a visitor's.
+namespace page
+
+/// The HTML of a whole document.
+pub fn html_of(md: str) -> str {
+    let out = ""
+    let lines: Vec<str> = []
+    for l in md.split("\n") { lines.push(l.trim_end()) }
+    let ids: Vec<str> = []
+    let i: u64 = 0
+    while i < lines.len() {
+        let l = lines[i].clone()
+        if l.len() == 0 { i += 1; continue }
+        if l.starts_with("```") {
+            let code = ""
+            i += 1
+            while i < lines.len() && !lines[i].starts_with("```") { code.push(lines[i]); code.push("\n"); i += 1 }
+            i += 1
+            block_of_code(mut out, code)
+            continue
+        }
+        if l.starts_with("    ") {
+            let code = ""
+            while i < lines.len() && (lines[i].starts_with("    ") || (lines[i].len() == 0 && i + 1 < lines.len() && lines[i + 1].starts_with("    "))) {
+                if lines[i].len() > 4 { code.push(lines[i][4..lines[i].len()]) }
+                code.push("\n")
+                i += 1
+            }
+            block_of_code(mut out, code)
+            continue
+        }
+        let level = heading(l)
+        if level > 0 {
+            let words = l[level + 1..l.len()].clone()
+            let id = anchor(words)
+            // A second heading with the same words gets a number, as on GitHub.
+            let same: u64 = 0
+            for known in ids { if known == id { same += 1 } }
+            ids.push(id.clone())
+            out.push("<h$level id=\"$id")
+            if same > 0 { out.push("-$same") }
+            out.push("\">")
+            inline(mut out, words)
+            out.push("</h$level>\n")
+            i += 1
+            continue
+        }
+        if l.starts_with("|") {
+            let rows: Vec<str> = []
+            while i < lines.len() && lines[i].starts_with("|") { rows.push(lines[i].clone()); i += 1 }
+            table(mut out, rows)
+            continue
+        }
+        let mark = bullet(l)
+        if mark > 0 {
+            let tag = if l.starts_with("- ") { "ul" } else { "ol" }
+            out.push("<$tag>\n")
+            while i < lines.len() && bullet(lines[i]) > 0 {
+                out.push("<li>")
+                inline(mut out, lines[i][bullet(lines[i])..lines[i].len()])
+                out.push("</li>\n")
+                i += 1
+            }
+            out.push("</$tag>\n")
+            continue
+        }
+        let words = l.clone()
+        i += 1
+        while i < lines.len() && plain(lines[i]) { words.push(" "); words.push(lines[i]); i += 1 }
+        out.push("<p>")
+        inline(mut out, words)
+        out.push("</p>\n")
+    }
+    out
+}
+
+priv fn block_of_code(mut out: str, code: str) {
+    out.push("<pre tabindex=\"0\"><code>")
+    vein.escape_into(mut out, code)
+    out.push("</code></pre>\n")
+}
+
+/// The level of a heading line, or 0.
+priv fn heading(l: str) -> u64 {
+    let n: u64 = 0
+    while n < l.len() && l.byte(n) == '#' { n += 1 }
+    if n > 0 && n < 7 && n < l.len() && l.byte(n) == ' ' { n } else { 0 }
+}
+
+/// How many letters the mark of a list item takes, or 0 when the line isn't one.
+priv fn bullet(l: str) -> u64 {
+    if l.starts_with("- ") { return 2 }
+    let n: u64 = 0
+    while n < l.len() && l.byte(n) >= '0' && l.byte(n) <= '9' { n += 1 }
+    if n > 0 && l[n..l.len()].starts_with(". ") { n + 2 } else { 0 }
+}
+
+/// Whether the line goes on with the paragraph above it.
+priv fn plain(l: str) -> bool {
+    l.len() > 0 && !l.starts_with("```") && !l.starts_with("|") && heading(l) == 0 && bullet(l) == 0
+}
+
+/// The address of a heading, made the way GitHub makes it, so that links to our files work here too.
+pub fn anchor(words: str) -> str {
+    let out = ""
+    let low = words.lower()
+    let b = std.bytes.of_str(low)
+    for i in 0..b.len() {
+        let c = b[i]
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-' || c == '_' { out.push(low[i..i + 1]) }
+        if c == ' ' { out.push("-") }
+    }
+    out
+}
+
+priv fn table(mut out: str, rows: Vec<str>) {
+    out.push("<div class=\"table\"><table>\n")
+    for r in 0..rows.len() {
+        // The second row only draws the line below the head.
+        if r == 1 { continue }
+        let tag = if r == 0 { "th" } else { "td" }
+        out.push("<tr>")
+        for cell in cells(rows[r]) {
+            out.push("<$tag>")
+            inline(mut out, cell)
+            out.push("</$tag>")
+        }
+        out.push("</tr>\n")
+    }
+    out.push("</table></div>\n")
+}
+
+/// The cells of a row. `\|` is a bar inside a cell.
+pub fn cells(row: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let cell = ""
+    let b = std.bytes.of_str(row)
+    let from: u64 = 1
+    for i in 1..b.len() {
+        if b[i] != '|' { continue }
+        if b[i - 1] == '\\' {
+            cell.push(row[from..i - 1])
+            from = i
+            continue
+        }
+        cell.push(row[from..i])
+        out.push(cell.trim())
+        cell = ""
+        from = i + 1
+    }
+    out
+}
+
+/// Where `mark` comes next at or after `from`, or 0.
+priv fn next(s: str, mark: str, from: u64) -> u64 {
+    if from >= s.len() { return 0 }
+    let at = s[from..s.len()].find(mark) ?? return 0
+    from + at
+}
+
+/// Text with its code, links, bold and italic.
+pub fn inline(mut out: str, s: str) {
+    let b = std.bytes.of_str(s)
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < b.len() {
+        let c = b[i]
+        if c == '`' {
+            let end = next(s, "`", i + 1)
+            if end > 0 {
+                vein.escape_into(mut out, s[from..i])
+                out.push("<code>")
+                vein.escape_into(mut out, s[i + 1..end])
+                out.push("</code>")
+                i = end + 1
+                from = i
+                continue
+            }
+        }
+        if c == '*' {
+            let mark = if s[i..s.len()].starts_with("**") { "**" } else { "*" }
+            let end = next(s, mark, i + mark.len())
+            if end > i + mark.len() && b[i + mark.len()] != ' ' {
+                vein.escape_into(mut out, s[from..i])
+                let tag = if mark.len() == 2 { "strong" } else { "em" }
+                out.push("<$tag>")
+                inline(mut out, s[i + mark.len()..end])
+                out.push("</$tag>")
+                i = end + mark.len()
+                from = i
+                continue
+            }
+        }
+        if c == '[' {
+            let mid = next(s, "](", i + 1)
+            let end = if mid > 0 { next(s, ")", mid + 2) } else { 0 }
+            if end > 0 {
+                vein.escape_into(mut out, s[from..i])
+                link(mut out, s[mid + 2..end], s[i + 1..mid])
+                i = end + 1
+                from = i
+                continue
+            }
+        }
+        if c == '<' && s[i..s.len()].starts_with("<http") {
+            let end = next(s, ">", i)
+            if end > 0 {
+                vein.escape_into(mut out, s[from..i])
+                link(mut out, s[i + 1..end], s[i + 1..end])
+                i = end + 1
+                from = i
+                continue
+            }
+        }
+        i += 1
+    }
+    vein.escape_into(mut out, s[from..s.len()])
+}
+
+priv fn link(mut out: str, url: str, words: str) {
+    out.push("<a href=\"")
+    vein.escape_into(mut out, if vein.safe_url(url) { url } else { "#" })
+    out.push("\">")
+    if words.starts_with("http") { vein.escape_into(mut out, words) } else { inline(mut out, words) }
+    out.push("</a>")
+}

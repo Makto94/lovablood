@@ -25,6 +25,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Apps with several pages: the page menu, links, Back, reload, and each address drawn by the exported server | `tests/routes.mjs` |
 | Analytics: visits counted by the published app, without bots, cookies or addresses | `tests/data.mjs`, with a stand-in for the bucket |
 | SEO: descriptions, shared-link previews, `sitemap.xml`, `robots.txt`, `llms.txt`, and the screen that reads every page | `tests/routes.mjs`. No search engine has been asked |
+| The website: every link, the Markdown copies, the catalogs for agents, and its WebMCP tools | `tests/site.mjs`, in Chromium, with a stand-in for WebMCP. No browser that has WebMCP has been tried |
 | Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
 | Emails, password codes, Stripe checkout for one payment or a subscription, refunds in full and in part, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |

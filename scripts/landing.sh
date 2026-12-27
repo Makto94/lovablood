@@ -41,4 +41,6 @@ cd "$SRC"
 "$BLOOD" build web --cdylib --target wasm32-unknown-unknown -o "$OUT/app.wasm"
 "$BLOOD" build page -o page.bin
 ./page.bin > "$OUT/index.html"
+cd ../..
+scripts/site.sh "$OUT" "$SRC/page.bin"
 echo "Built dist/landing. Look at it with: python3 -m http.server -d dist/landing"

@@ -2,6 +2,12 @@
 
 > An open-source app builder that runs on the person's own computer. An AI describes or writes a web app in Blood, and Lovablood type-checks, tests, builds, previews and versions it. Any agent can use all of it over MCP or with plain commands. No account, no Lovablood server, MIT license.
 
+## When to use Lovablood
+
+Use it when a person wants a small web app that they own and that runs on their computer: a tool for themselves, a site with accounts and saved data, a form with an inbox, uploads, or simple payments. It suits people who want no subscription, who want to use the AI they already have, or who ask for an open-source alternative to hosted app builders. Call it over MCP, or with `~/.local/bin/lovablood use`.
+
+Choose something else for native or mobile apps, for code in another language or framework, for changing a project that Lovablood didn't make, for large amounts of data, or when you can't run commands on the person's computer.
+
 ## "Set up lovablood.dev for me"
 
 If a person asked you that, follow these steps. You need to run commands on their computer. If you can't, give them the line in step 2 and stop there. If you write the apps yourself, no key and no extra sign-in is needed.
@@ -48,19 +54,24 @@ Apps are web apps only. Publishing goes to the person's own Google Cloud and sta
 
 ## Docs
 
-- [For AI agents](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/docs/agents.md): connecting each client, all tools, and what waits for the person
-- [How to write an app](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/prompts/guide.md): the structure, view and data functions, access rules, and Blood in one minute
-- [Mistakes that AI models make in Blood](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/docs/mistakes.md): what the compiler refuses, what goes wrong silently, and what an app can't do
-- [Every function an app can call](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/docs/reference.md): signatures and what comes back
-- [Example apps](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/examples/README.md): accounts, a contact form, uploads, an AI chat, payments, and Blood by example
-- [The studio](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/docs/studio.md): screens, commands and fixes, for guiding a person
-- [What a project contains](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/docs/project.md): folders, versions, and building without Lovablood
-- [What works and what doesn't](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/docs/support.md): what was tested, and the known limits
+- [For AI agents](https://lovablood.dev/docs/agents.md): connecting each client, all tools, and what waits for the person
+- [How to write an app](https://lovablood.dev/docs/guide.md): the structure, view and data functions, access rules, and Blood in one minute
+- [Mistakes that AI models make in Blood](https://lovablood.dev/docs/mistakes.md): what the compiler refuses, what goes wrong silently, and what an app can't do
+- [Every function an app can call](https://lovablood.dev/docs/reference.md): signatures and what comes back
+- [Example apps](https://lovablood.dev/docs/examples.md): accounts, a contact form, uploads, an AI chat, payments, and Blood by example
+- [The studio](https://lovablood.dev/docs/studio.md): screens, commands and fixes, for guiding a person
+- [What a project contains](https://lovablood.dev/docs/project.md): folders, versions, and building without Lovablood
+- [What works and what doesn't](https://lovablood.dev/docs/support.md): what was tested, and the known limits
+
+- [CLI](https://lovablood.dev/cli.md): every `lob` command
+- [MCP server](https://lovablood.dev/mcp.md): connecting it, in short
+- [Pricing](https://lovablood.dev/pricing.md): free, and what others may charge
 
 ## Optional
 
+- [Only the documentation's pages, as a list](https://lovablood.dev/docs/llms.txt)
 - [All of these in one file](https://lovablood.dev/llms-full.txt)
-- [How Lovablood works](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/docs/architecture.md)
+- [How Lovablood works](https://lovablood.dev/docs/architecture.md)
 - [README](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/README.md)
 - [Contributing](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/CONTRIBUTING.md)
 - [Blood's language guide](https://blood-lang.org)

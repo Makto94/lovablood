@@ -4,7 +4,7 @@ namespace app
 
 /// The name in the browser tab.
 pub const TITLE: str = "Lovablood: vibe coding with a little blood"
-pub const ABOUT: str = "Describe an app and Lovablood builds it on your computer, with the AI you already have. Open source, and written in Blood."
+pub const ABOUT: str = "An open-source AI app builder. Describe an app and Lovablood builds it on your computer, with the AI you already have."
 
 const REPO: str = "https://github.com/adirbenyossef/lovablood"
 const INSTALL: str = "curl -fsSL https://lovablood.dev/install.sh | bash"
@@ -121,16 +121,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
 }
 
 pub fn draw(m: Model, mut v: vein.View<Msg>) {
-    v.el("header", "top", "top") { mut v =>
-        v.el("span", "brand", "brand") { mut v =>
-            v.trusted(DROP)
-            v.text("span", "word", "", "Lovablood")
-        }
-        v.el("nav", "nav", "") { mut v =>
-            v.link("github", "", REPO, "GitHub")
-            v.link("get", "solid", "#install", "Install")
-        }
-    }
+    top(mut v)
     v.el("main", "main", "") { mut v =>
         v.el("section", "hero", "hero") { mut v =>
             v.el("h1", "title", "") { mut v =>
@@ -145,9 +136,34 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
         install(m, mut v)
         machines(mut v)
     }
+    foot(mut v)
+}
+
+/// The top of every page.
+pub fn top(mut v: vein.View<Msg>) {
+    v.el("header", "top", "top") { mut v =>
+        v.trusted("<a class=\"brand\" href=\"/\">$DROP")
+        v.text("span", "word", "", "Lovablood")
+        v.trusted("</a>")
+        v.el("nav", "nav", "") { mut v =>
+            v.link("docs", "", "/docs/", "Docs")
+            v.link("github", "", REPO, "GitHub")
+            v.link("get", "solid", "/#install", "Install")
+        }
+    }
+}
+
+/// The bottom of every page.
+pub fn foot(mut v: vein.View<Msg>) {
     v.el("footer", "foot", "foot") { mut v =>
-        v.text("p", "legal", "", "MIT licensed. Not affiliated with Lovable, Blood or Anthropic.")
-        v.el("div", "links", "links") { mut v =>
+        v.text("p", "legal", "", "An open-source AI app builder, MIT licensed. Not affiliated with Lovable, Blood or Anthropic.")
+        v.el("nav", "links", "links") { mut v =>
+            v.link("developers", "", "/developers", "Developers")
+            v.link("mcp", "", "/mcp", "MCP server")
+            v.link("cli", "", "/cli", "CLI")
+            v.link("pricing", "", "/pricing", "Pricing")
+            v.link("about", "", "/about", "About")
+            v.link("privacy", "", "/privacy", "Privacy")
             v.link("source", "", REPO, "Read the source")
             v.link("maker", "", "https://abagraph.com/contact", "Made by Ash")
         }
@@ -279,7 +295,7 @@ priv fn install(m: Model, mut v: vein.View<Msg>) {
             v.trusted("<pre tabindex=\"0\">")
             v.text("code", "connect", "", "claude mcp add --scope user lovablood -- ~/.local/bin/lovablood mcp")
             v.trusted("</pre>")
-            v.link("agents-more", "read", "$REPO/blob/HEAD/docs/agents.md", "Connect Claude Code, Cursor or Codex")
+            v.link("agents-more", "read", "/mcp", "Connect Claude Code, Cursor or Codex")
         }
     }
 }

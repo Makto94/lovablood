@@ -6,7 +6,7 @@ Read `docs/architecture.md` first. It says where everything is and why.
 
 - Build: `scripts/build.sh`. Check: `scripts/check.sh`. Both need Blood 0.0.25 exactly; `scripts/install-blood.sh` installs it.
 - The compiler is the authority on Blood. Use `blood show NAME`, `blood map --sig 'std.text.*'` and `blood guide TOPIC` instead of guessing.
-- Lovablood and the apps it makes are Blood. The only JavaScript that ships is `vein/host.js`, and no app logic goes there. `tests/*.mjs` is for development only.
+- Lovablood and the apps it makes are Blood. The only JavaScript that ships is `vein/host.js`, and no app logic goes there. The website adds `landing/public/tools.js`, because Blood can't reach the browser's API for agents. `tests/*.mjs` is for development only.
 - `studio/web/web.blood` is generated from `starter/web` by the build. Change it there.
 - State has one home: a project's git history and its `.lovablood/` folder. Don't add a second one.
 - Whatever a model or an app wrote is untrusted. It is compiled only through `blood_in` in `cli/machine.blood`.
@@ -14,3 +14,4 @@ Read `docs/architecture.md` first. It says where everything is and why.
 - What an outside agent can do is `offers()` in `cli/mcp.blood`, and `docs/agents.md` lists the same tools; `tests/mcp.mjs` compares them. A step that costs money, reaches other people or can't be undone goes through `cli/approvals.blood`.
 - `docs/reference.md` is written by `node scripts/reference.mjs` from the comments in `vein/`. Run it after a change there. A change to the app API also belongs in `prompts/guide.md` and, if agents will trip over it, in `docs/mistakes.md`.
 - A new rule comes with a test that fails without it. Don't claim support that nobody has run: update `docs/support.md`.
+- lovablood.dev is built by `scripts/landing.sh`: the first page from `landing/app.blood`, the others from the Markdown files listed in `landing/pages.txt`. A new page goes in that list and in `landing/public/tools.js`; `tests/site.mjs` compares them. `landing/pages/index.md` and `skills/` repeat facts from the first page and from `llms.txt`, so change them together.

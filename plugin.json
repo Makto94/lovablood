@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "name": "lovablood",
+  "displayName": "Lovablood",
+  "version": "0.1.0",
+  "description": "Build web apps with Lovablood, the open-source AI app builder that runs on your own computer. Lovablood has to be installed.",
+  "author": { "name": "Ash", "url": "https://abagraph.com/contact" },
+  "homepage": "https://lovablood.dev/mcp",
+  "repository": "https://github.com/adirbenyossef/lovablood",
+  "license": "MIT",
+  "privacyPolicyUrl": "https://lovablood.dev/privacy",
+  "keywords": ["app-builder", "vibe-coding", "mcp", "blood"]
+}

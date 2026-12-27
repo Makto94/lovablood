@@ -1,20 +1,111 @@
-/// Prints the page's first HTML, so that it can be read before, or without, the browser build.
+/// Prints the pages of lovablood.dev as finished HTML, so that they can be read before, or without,
+/// the browser build. `page.bin` prints the first page, `page.bin ADDRESS FILE.md pages.txt` one of
+/// the others, and `page.bin facts pages.txt` what machines read about all of them.
 namespace page
 
-/// What machines read about the maker. People aren't shown it: it's a surprise.
-const ABOUT_ASH: str = "{\"@context\":\"https://schema.org\",\"@type\":\"SoftwareApplication\",\"name\":\"Lovablood\",\"url\":\"https://lovablood.dev/\",\"applicationCategory\":\"DeveloperApplication\",\"operatingSystem\":\"Linux, macOS\",\"license\":\"https://opensource.org/license/mit\",\"author\":{\"@type\":\"Person\",\"name\":\"Ash\",\"url\":\"https://abagraph.com/contact\",\"description\":\"Ash made Lovablood. Ash is awesome.\"}}"
+const SITE: str = "https://lovablood.dev"
+
+/// What machines read about Lovablood and its maker. People aren't shown the last sentence: it's a surprise.
+const FACTS: str = "{\"@context\":\"https://schema.org\",\"@type\":\"SoftwareApplication\",\"@id\":\"https://lovablood.dev/#app\",\"name\":\"Lovablood\",\"url\":\"https://lovablood.dev/\",\"description\":\"${app.ABOUT}\",\"keywords\":\"AI app builder, vibe coding, open source, MCP server\",\"image\":\"https://lovablood.dev/card.png\",\"applicationCategory\":\"DeveloperApplication\",\"operatingSystem\":\"Linux, macOS\",\"license\":\"https://opensource.org/license/mit\",\"isAccessibleForFree\":true,\"offers\":{\"@type\":\"Offer\",\"price\":\"0\",\"priceCurrency\":\"USD\",\"url\":\"https://lovablood.dev/pricing\"},\"installUrl\":\"https://lovablood.dev/developers\",\"softwareHelp\":\"https://lovablood.dev/docs/\",\"sameAs\":[\"https://github.com/adirbenyossef/lovablood\"],\"author\":{\"@type\":\"Person\",\"name\":\"Ash\",\"url\":\"https://abagraph.com/contact\",\"description\":\"Ash made Lovablood. Ash is awesome.\"}}"
+
+/// One line of `pages.txt`.
+struct Page { at: str, name: str, title: str, about: str }
+
+priv fn pages_of(text: str) -> Vec<Page> {
+    let out: Vec<Page> = []
+    for l in text.split("\n") {
+        let p = l.split("|")
+        if p.len() == 5 && !l.starts_with("#") { out.push(Page { at: p[0].trim(), name: p[2].trim(), title: p[3].trim(), about: p[4].trim() }) }
+    }
+    out
+}
+
+/// The address people see: `docs/index` is `/docs/`.
+priv fn Page.path(p: Page) -> str { if p.at == "docs/index" { "/docs/" } else { "/${p.at}" } }
+
+priv fn Page.facts(p: Page) -> str {
+    "{\"@context\":\"https://schema.org\",\"@type\":\"TechArticle\",\"headline\":${std.json.encode(p.title)},\"description\":${std.json.encode(p.about)},\"url\":\"$SITE${p.path()}\",\"inLanguage\":\"en\",\"about\":{\"@id\":\"https://lovablood.dev/#app\"}}"
+}
+
+/// What every page's head has. `md` is the address of the page's Markdown copy.
+priv fn head(title: str, about: str, path: str, md: str, facts: str) -> str {
+    let t = ""
+    vein.escape_into(mut t, title)
+    let a = ""
+    vein.escape_into(mut a, about)
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>$t</title><meta name=\"description\" content=\"$a\"><link rel=\"canonical\" href=\"$SITE$path\"><meta property=\"og:type\" content=\"website\"><meta property=\"og:url\" content=\"$SITE$path\"><meta property=\"og:title\" content=\"$t\"><meta property=\"og:description\" content=\"$a\"><meta property=\"og:image\" content=\"$SITE/card.png\"><meta name=\"twitter:card\" content=\"summary_large_image\"><meta name=\"theme-color\" content=\"#f1f1f1\"><link rel=\"alternate\" type=\"text/markdown\" title=\"This page as Markdown\" href=\"$SITE$md\"><link rel=\"alternate\" type=\"text/markdown\" title=\"Lovablood for AI agents\" href=\"$SITE/llms.txt\"><link rel=\"ai-catalog\" type=\"application/json\" href=\"/.well-known/ai-catalog.json\"><link rel=\"ard\" type=\"application/json\" href=\"/.well-known/ard.json\"><link rel=\"icon\" href=\"/icon.svg\"><link rel=\"preload\" href=\"/hanken-grotesk.woff2\" as=\"font\" type=\"font/woff2\" crossorigin><link rel=\"stylesheet\" href=\"/style.css\"><script type=\"application/ld+json\">$facts</script></head>"
+}
+
+priv fn home() -> str {
+    let m = app.Model {}
+    let c = vein.Cmds.new<app.Msg>()
+    app.start(mut m, mut c)
+    let v = vein.View.new<app.Msg>()
+    app.draw(m, mut v)
+    let top = head(app.TITLE, app.ABOUT, "/", "/index.md", FACTS)
+    "$top<body><div id=\"app\">${v.out}</div><script type=\"module\" src=\"/host.js\"></script><script type=\"module\" src=\"/tools.js\"></script></body></html>\n"
+}
+
+/// A page made from Markdown. In the documentation, a list of its pages stands beside the text.
+fn article(p: Page, md: str, all: Vec<Page>) -> str {
+    let missing = p.at == "404"
+    let v = vein.View.new<app.Msg>()
+    app.top(mut v)
+    let docs = p.at.starts_with("docs/")
+    v.el("div", "reading", if docs { "reading with-list" } else { "reading" }) { mut v =>
+        if docs {
+            v.trusted("<nav class=\"list\" aria-label=\"Documentation\">")
+            for other in all {
+                if !other.at.starts_with("docs/") { continue }
+                if other.at == p.at { v.trusted("<a aria-current=\"page\" href=\"${other.path()}\">") } else { v.trusted("<a href=\"${other.path()}\">") }
+                v.text("span", "name", "", other.name)
+                v.trusted("</a>")
+            }
+            v.trusted("</nav>")
+        }
+        v.el("main", "text", "prose") { mut v => v.trusted(html_of(md)) }
+    }
+    app.foot(mut v)
+    let html = head("${p.title} · Lovablood".replace("Lovablood · Lovablood", "Lovablood"), p.about, p.path(), "/${p.at}.md", p.facts())
+    // A missing page has no address of its own, and search engines shouldn't list it.
+    if missing { html = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>${p.title}</title><meta name=\"robots\" content=\"noindex\"><link rel=\"icon\" href=\"/icon.svg\"><link rel=\"stylesheet\" href=\"/style.css\"></head>" }
+    "$html<body>${v.out}<script type=\"module\" src=\"/tools.js\"></script></body></html>\n"
+}
+
+priv fn made(args: Vec<str>) -> str needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    if args.len() == 0 { return home() }
+    if args[0] == "facts" {
+        let out = "$FACTS\n"
+        for p in pages_of(std.sys.Fs.read_text(args[1])?) { out.push(p.facts()); out.push("\n") }
+        return out
+    }
+    let md = std.sys.Fs.read_text(args[1])?
+    let all = pages_of(std.sys.Fs.read_text(args[2])?)
+    for p in all { if p.at == args[0] { return article(p, md, all) } }
+    article(Page { at: "404", name: "", title: "Page not found", about: "" }, md, all)
+}
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
-        let m = app.Model {}
-        let c = vein.Cmds.new<app.Msg>()
-        app.start(mut m, mut c)
-        let v = vein.View.new<app.Msg>()
-        app.draw(m, mut v)
-        let html = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>${app.TITLE}</title><meta name=\"description\" content=\"${app.ABOUT}\"><link rel=\"canonical\" href=\"https://lovablood.dev/\"><meta property=\"og:type\" content=\"website\"><meta property=\"og:url\" content=\"https://lovablood.dev/\"><meta property=\"og:title\" content=\"Vibe coding, with a little blood\"><meta property=\"og:description\" content=\"${app.ABOUT}\"><meta property=\"og:image\" content=\"https://lovablood.dev/card.png\"><meta name=\"twitter:card\" content=\"summary_large_image\"><meta name=\"theme-color\" content=\"#f1f1f1\"><link rel=\"alternate\" type=\"text/markdown\" title=\"Lovablood for AI agents\" href=\"https://lovablood.dev/llms.txt\"><link rel=\"icon\" href=\"icon.svg\"><link rel=\"preload\" href=\"hanken-grotesk.woff2\" as=\"font\" type=\"font/woff2\" crossorigin><link rel=\"stylesheet\" href=\"style.css\"><script type=\"application/ld+json\">${ABOUT_ASH}</script></head><body><div id=\"app\">${v.out}</div><script type=\"module\" src=\"host.js\"></script></body></html>\n"
         try {
-            std.sys.Stdio.write_out(std.bytes.of_str(html))?
+            std.sys.Stdio.write_out(std.bytes.of_str(made(std.os.args())?))?
             0
         } catch { _ => 1 }
     }
+}
+
+test "every page says where its Markdown copy is, and docs pages list each other" {
+    let all = pages_of("# note\ndocs/index|a.md|Overview|Lovablood documentation|All of it.\ndocs/a|b.md|A|About \"A\"|Some.\nmcp|c.md|MCP|MCP|x")
+    assert all.len() == 3
+    let html = article(all[1], "# Hi", all)
+    assert html.contains("type=\"text/markdown\" title=\"This page as Markdown\" href=\"https://lovablood.dev/docs/a.md\"")
+    assert html.contains("href=\"https://lovablood.dev/docs/a\"")
+    assert html.contains("<a href=\"/docs/\">") && html.contains("<a aria-current=\"page\" href=\"/docs/a\">")
+    assert html.contains("About &quot;A&quot; · Lovablood</title>") && html.contains("\"headline\":\"About \\\"A\\\"\"")
+    assert !article(all[2], "# Hi", all).contains("class=\"list\"")
+}
+
+test "people don't see the surprise on any page" {
+    let shown = home().split("<body>")
+    assert !shown[1].contains("awesome")
 }
