@@ -1,0 +1,6 @@
+/// Writes the page as a static file.
+Package {
+    name: "page"
+    entry: "page.main"
+    deps: [Dep { name: "app" }, Dep { name: "vein" }]
+}

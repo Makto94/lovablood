@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 BLOOD=${BLOOD:-"$HOME/.blood/toolchains/v0.0.25/blood"}
 export BLOOD_TOOLCHAIN=local
 scripts/build.sh
+scripts/landing.sh
 "$BLOOD" check
 "$BLOOD" test
 node tests/harness.mjs

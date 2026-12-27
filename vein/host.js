@@ -155,10 +155,12 @@ async function run(c) {
     try { value = localStorage.getItem('vein:' + c.a) } catch { value = memory.get(c.a) }
     queueMicrotask(() => answer(200, value ?? ''))
   } else if (c.op === 'post') root.querySelector(`iframe[data-key="${CSS.escape(c.a)}"]`)?.contentWindow?.postMessage(c.b, '*')
+  else if (c.op === 'copy') {
+    try { await navigator.clipboard.writeText(c.a); answer(200, '') } catch { answer(0, '') }
+  }
   else if (c.op === 'open') location.assign(new URL(c.a, location.href))
   else if (c.op === 'pages') { routes = JSON.parse(c.a); arrive(here, true) }
   else if (c.op === 'go') go(c.a)
-  else if (c.op === 'copy') navigator.clipboard?.writeText(c.a).catch(() => {})
   else if (c.op === 'scroll') { const n = byKey(c.a); if (n) n.scrollTop = n.scrollHeight }
 }
 

@@ -1,0 +1,202 @@
+/// The three small apps on the page. A line that starts with `// App:` begins the part that the
+/// page shows as that app's code.
+namespace app
+
+// App: tips
+const FRIENDS: Vec<str> = ["Maya", "Jo", "Sam", "Priya"]
+
+pub struct Tips {
+    pub bill: str = "86.40"
+    pub percent: u64 = 20
+    pub shares: Vec<u64> = [1, 2, 1]
+}
+
+/// `text` as cents, when it is an amount below a million with at most two decimals.
+pub fn cents(text: str) -> Option<u64> {
+    let t = text.trim()
+    let dot = t.find(".") ?? t.len()
+    let whole = t[0..dot].clone()
+    let part = if dot < t.len() { t[dot + 1..t.len()].clone() } else { "" }
+    if whole.len() == 0 || whole.len() > 6 || part.len() > 2 { return .None }
+    let n: u64 = 0
+    let digits = "$whole$part"
+    let b = std.bytes.of_str(digits)
+    for i in 0..b.len() {
+        if b[i] < '0' || b[i] > '9' { return .None }
+        n = n * 10 + (b[i] - '0').to_u64()
+    }
+    for _i in part.len()..2 { n = n * 10 }
+    .Some(n)
+}
+
+pub fn money(n: u64) -> str {
+    let c = n % 100
+    if c < 10 { "$$${n / 100}.0$c" } else { "$$${n / 100}.$c" }
+}
+
+pub fn Tips.share(mut t: Tips, who: u64, more: bool) {
+    if who >= t.shares.len() { return }
+    let n = t.shares[who]
+    if more && n < 9 { t.shares[who] = n + 1 }
+    if !more && n > 0 { t.shares[who] = n - 1 }
+}
+
+/// What each friend pays, in cents. The parts always add up to the whole bill with its tip.
+pub fn Tips.owed(t: Tips) -> Vec<u64> {
+    let total = ((cents(t.bill) ?? 0) * (100 + t.percent) + 50) / 100
+    let sum: u64 = 0
+    for s in t.shares { sum += s }
+    let out: Vec<u64> = []
+    let before: u64 = 0
+    let paid: u64 = 0
+    for s in t.shares {
+        before += s
+        let upto = if sum == 0 { 0 } else { total * before / sum }
+        out.push(upto - paid)
+        paid = upto
+    }
+    out
+}
+
+pub fn Tips.draw(t: Tips, mut v: vein.View<Msg>) {
+    v.el("section", "tips-app", "mini tips") { mut v =>
+        v.el("div", "ask-bill", "bill") { mut v =>
+            v.text("h2", "name", "", "Fair share")
+            v.field("bill", "", "text", "The bill, in dollars", t.bill, { move s => .Bill(s) })
+            v.el("div", "percent", "choices") { mut v =>
+                for p in [15u64, 18, 20, 25] { v.toggle("p$p", "", "$p%", t.percent == p, .Tip(p)) }
+            }
+            if cents(t.bill) is .None { v.text("p", "bad", "", "Type an amount like 86.40.") }
+        }
+        let owed = t.owed()
+        v.el("ul", "people", "people") { mut v =>
+            for i in 0..t.shares.len() {
+                v.el("li", FRIENDS[i], "") { mut v =>
+                    v.text("span", "who", "", FRIENDS[i])
+                    v.el("span", "shares", "count") { mut v =>
+                        v.press("less", "", "Smaller share for ${FRIENDS[i]}", .Share(i, false)) { mut v => v.text("span", "s", "", "−") }
+                        v.text("span", "n", "", if t.shares[i] == 1 { "1 share" } else { "${t.shares[i]} shares" })
+                        v.press("more", "", "Bigger share for ${FRIENDS[i]}", .Share(i, true)) { mut v => v.text("span", "s", "", "+") }
+                    }
+                    v.text("strong", "owes", "", money(owed[i]))
+                }
+            }
+        }
+    }
+}
+
+// App: pour
+/// When the last of the water should be through, in seconds.
+const DONE: u64 = 180
+
+pub struct Pour {
+    pub grams: u64 = 20
+    /// Grams of water for each gram of coffee.
+    pub ratio: u64 = 16
+    pub at: u64 = 0
+    pub running: bool = false
+    /// Counts starts and stops, so that a tick from an earlier run is ignored.
+    pub run: u64 = 0
+}
+
+pub fn Pour.grams_step(mut p: Pour, more: bool) {
+    if p.running { return }
+    if more && p.grams < 40 { p.grams += 1 }
+    if !more && p.grams > 10 { p.grams -= 1 }
+}
+
+/// Starts or stops. A start returns the number of its run.
+pub fn Pour.toggle(mut p: Pour) -> Option<u64> {
+    p.run += 1
+    p.at = 0
+    p.running = !p.running
+    if p.running { .Some(p.run) } else { .None }
+}
+
+/// One second passed. Whether to go on counting.
+pub fn Pour.tick(mut p: Pour, run: u64) -> bool {
+    if !p.running || run != p.run { return false }
+    p.at += 1
+    if p.at >= DONE { p.running = false }
+    p.running
+}
+
+/// The step at this second: its number, the water that should be on the scale, and when it ends.
+pub fn Pour.step(p: Pour) -> (u64, u64, u64) {
+    let water = p.grams * p.ratio
+    if p.at < 45 { (1, p.grams * 3, 45) }
+    else if p.at < 75 { (2, water * 6 / 10, 75) }
+    else if p.at < 105 { (3, water, 105) }
+    else { (4, water, DONE) }
+}
+
+pub fn clock(s: u64) -> str {
+    let r = s % 60
+    if r < 10 { "${s / 60}:0$r" } else { "${s / 60}:$r" }
+}
+
+pub fn Pour.draw(p: Pour, mut v: vein.View<Msg>) {
+    let (n, water, ends) = p.step()
+    let finished = p.at >= DONE
+    v.el("section", "pour-app", "mini pour") { mut v =>
+        v.el("div", "glass", if finished { "glass step-4" } else if p.running { "glass step-$n" } else { "glass" }) { mut v =>
+            v.trusted("<i aria-hidden=\"true\"></i>")
+        }
+        v.el("div", "now", "now") { mut v =>
+            if finished {
+                v.text("h2", "do", "", "Drink up")
+                v.text("p", "until", "", "Three minutes, ${p.grams * p.ratio} g of water.")
+            } else if p.running {
+                v.text("h2", "do", "", if n == 4 { "Let it drip" } else { "Pour to $water g" })
+                v.text("p", "until", "", if n == 4 { "Ready in ${clock(ends - p.at)}" } else if n == 3 { "Then wait, in ${clock(ends - p.at)}" } else { "Next pour in ${clock(ends - p.at)}" })
+            } else {
+                v.text("h2", "do", "", "${p.grams} g of coffee")
+                v.text("p", "until", "", "${p.grams * p.ratio} g of water, three minutes")
+            }
+            v.el("div", "controls", "count") { mut v =>
+                if !p.running {
+                    v.press("less", "", "Less coffee", .Grams(false)) { mut v => v.text("span", "s", "", "−") }
+                    v.press("more", "", "More coffee", .Grams(true)) { mut v => v.text("span", "s", "", "+") }
+                }
+                v.button("brew", "act", if p.running { "Stop" } else if finished { "Brew again" } else { "Start" }, .Brew)
+            }
+        }
+    }
+}
+
+// App: dinner
+const FOOD: Vec<str> = ["Tacos", "Ramen", "Pizza", "Curry", "Burgers", "Sushi"]
+const MORE_FOOD: Vec<str> = ["Tacos", "Ramen", "Pizza", "Curry", "Burgers", "Sushi", "Pho", "Falafel"]
+
+pub struct Dinner {
+    pub foods: Vec<str> = FOOD
+    /// The food that has won so far, and the one it meets next, as places in `foods`.
+    pub best: u64 = 0
+    pub next: u64 = 1
+}
+
+pub fn Dinner.pick(mut d: Dinner, newcomer: bool) {
+    if d.next >= d.foods.len() { return }
+    if newcomer { d.best = d.next }
+    d.next += 1
+}
+
+/// The food that won, once every option has had its turn.
+pub fn Dinner.winner(d: Dinner) -> Option<str> { if d.next >= d.foods.len() { .Some(d.foods[d.best].clone()) } else { .None } }
+
+pub fn Dinner.draw(d: Dinner, mut v: vein.View<Msg>) {
+    v.el("section", "dinner-app", "mini dinner") { mut v =>
+        if d.winner() is .Some(food) {
+            v.text("h2", "won", "", "$food it is.")
+            v.button("again", "act", "Ask us again", .DinnerAgain)
+        } else {
+            v.text("h2", "which", "", "Which one tonight?")
+            v.el("div", "pair", "pair") { mut v =>
+                v.button("old-${d.best}", "food", d.foods[d.best], .Dinner(false))
+                v.button("new-${d.next}", "food", d.foods[d.next], .Dinner(true))
+            }
+            let left = d.foods.len() - d.next
+            v.text("p", "left", "", if left == 1 { "Last question" } else { "$left questions left" })
+        }
+    }
+}

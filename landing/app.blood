@@ -1,0 +1,279 @@
+/// The page at lovablood.dev: a prompt, and the small app that it asks for, running in the page.
+/// The apps are in `apps.blood`.
+namespace app
+
+/// The name in the browser tab.
+pub const TITLE: str = "Lovablood: vibe coding with a little blood"
+pub const ABOUT: str = "Describe an app and Lovablood builds it on your computer, with the AI you already have. Open source, and written in Blood."
+
+const REPO: str = "https://github.com/adirbenyossef/lovablood"
+const INSTALL: str = "curl -fsSL https://lovablood.dev/install.sh | bash"
+const DROP: str = "<svg viewBox=\"0 0 32 32\" aria-hidden=\"true\"><path d=\"M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.200 4 4.600 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z\"/></svg>"
+const ARROW: str = "<svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"M10 16V4M5 9l5-5 5 5\"/></svg>"
+
+/// The full stop of the headline.
+const STOP: str = "<svg class=\"stop\" viewBox=\"0 0 20 30\" role=\"img\" aria-label=\".\"><path d=\"M10 0c1.500 7 9 12 9 20a9 9 0 0 1-18 0C1 12 8.500 7 10 0Z\"/></svg>"
+
+const TIPS: str = "Split a dinner bill with friends. Let me pick the tip, and let someone who ate more pay more."
+const POUR: str = "A pour-over coffee timer. I set the grams of coffee, and it tells me how much water to pour and when."
+const DINNER: str = "We can never pick dinner. Show us two options at a time until one is left."
+
+@derive(Eq)
+pub enum Show { Tips, Pour, Dinner, Own(str) }
+
+@derive(Eq)
+pub enum Copied { No, Yes, Refused }
+
+@derive(Eq)
+pub enum Msg {
+    Copy
+    CopyAnswered
+    CopyRested
+    Draft(str)
+    Send
+    Pick(Show)
+    Extend
+    Darken
+    ShowCode(bool)
+    Bill(str)
+    Tip(u64)
+    Share(u64, bool)
+    Grams(bool)
+    Brew
+    Tick(u64)
+    Dinner(bool)
+    DinnerAgain
+}
+
+pub struct Model {
+    pub draft: str = ""
+    pub show: Show = .Tips
+    /// The changes asked for in the conversation: more in the app, and a dark look. A new prompt clears them.
+    pub extended: bool = false
+    pub dark: bool = false
+    pub code: bool = false
+    pub copied: Copied = .No
+    pub tips: Tips = Tips {}
+    pub pour: Pour = Pour {}
+    pub dinner: Dinner = Dinner {}
+}
+
+/// Nothing is kept on a server.
+pub fn data() -> vein.Data { vein.Data {} }
+
+pub fn start(mut _m: Model, mut _cmds: vein.Cmds<Msg>) {}
+
+priv fn prompt_of(show: Show) -> str {
+    match show { .Tips => TIPS, .Pour => POUR, .Dinner => DINNER, .Own(text) => text.clone() }
+}
+
+/// Starts over with the app that `show` names.
+priv fn open(mut m: Model, move show: Show) {
+    m.show = show
+    m.draft = ""
+    m.extended = false
+    m.dark = false
+    m.code = false
+    m.tips = Tips {}
+    m.dinner = Dinner {}
+    // The number of the run stays, so that a tick on its way to the old timer is still ignored.
+    m.pour = Pour { run: m.pour.run + 1 }
+}
+
+priv fn extend(mut m: Model) {
+    if m.extended { return }
+    m.extended = true
+    m.code = false
+    match m.show {
+        .Tips => m.tips.shares.push(1)
+        .Pour => m.pour.ratio = 14
+        .Dinner => m.dinner = Dinner { foods: MORE_FOOD }
+        .Own(_) => {}
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Copy => cmds.to_clipboard_then(INSTALL, .CopyAnswered)
+        .CopyAnswered => {
+            m.copied = if cmds.reply.ok() { .Yes } else { .Refused }
+            cmds.after(2500, .CopyRested)
+        }
+        .CopyRested => m.copied = .No
+        .Draft(text) => m.draft = text
+        .Send => {
+            let text = m.draft.trim().clone()
+            if text.len() > 0 { open(mut m, .Own(text)) }
+        }
+        .Pick(show) => open(mut m, show)
+        .Extend => extend(mut m)
+        .Darken => { m.dark = true; m.code = false }
+        .ShowCode(on) => m.code = on
+        .Bill(text) => m.tips.bill = text
+        .Tip(percent) => m.tips.percent = percent
+        .Share(who, more) => m.tips.share(who, more)
+        .Grams(more) => m.pour.grams_step(more)
+        .Brew => if m.pour.toggle() is .Some(run) { cmds.after(1000, .Tick(run)) }
+        .Tick(run) => if m.pour.tick(run) { cmds.after(1000, .Tick(run)) }
+        .Dinner(newcomer) => m.dinner.pick(newcomer)
+        .DinnerAgain => m.dinner = Dinner { foods: m.dinner.foods.clone() }
+    }
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("header", "top", "top") { mut v =>
+        v.el("span", "brand", "brand") { mut v =>
+            v.trusted(DROP)
+            v.text("span", "word", "", "Lovablood")
+        }
+        v.el("nav", "nav", "") { mut v =>
+            v.link("github", "", REPO, "GitHub")
+            v.link("get", "solid", "#install", "Install")
+        }
+    }
+    v.el("main", "main", "") { mut v =>
+        v.el("section", "hero", "hero") { mut v =>
+            v.el("h1", "title", "") { mut v =>
+                v.text("span", "words", "", "Vibe coding, with a little blood")
+                v.trusted(STOP)
+            }
+            v.text("p", "lead", "lead", "Describe an app and get one that works, built on your own computer with the AI you already use.")
+            composer(m, mut v)
+            workspace(m, mut v)
+        }
+        facts(mut v)
+        install(m, mut v)
+    }
+    v.el("footer", "foot", "foot") { mut v =>
+        v.text("p", "legal", "", "MIT licensed. Not affiliated with Lovable, Blood or Anthropic.")
+        v.el("div", "links", "links") { mut v =>
+            v.link("source", "", REPO, "Read the source")
+            v.link("maker", "", "https://abagraph.com/contact", "Made by Ash")
+        }
+    }
+}
+
+priv fn composer(m: Model, mut v: vein.View<Msg>) {
+    v.form("ask", "composer", .Send) { mut v =>
+        v.area("draft", "", "What do you want to build?", m.draft, { move s => .Draft(s) })
+        v.press("send", "send", "Build it", .Send) { mut v => v.trusted(ARROW) }
+    }
+    v.el("div", "examples", "examples") { mut v =>
+        v.toggle("tips", "chip", "Split a bill", m.show == .Tips, .Pick(.Tips))
+        v.toggle("pour", "chip", "Brew coffee", m.show == .Pour, .Pick(.Pour))
+        v.toggle("dinner", "chip", "Pick dinner", m.show == .Dinner, .Pick(.Dinner))
+    }
+}
+
+/// The conversation on one side and the app it is about on the other, as in Lovablood itself.
+priv fn workspace(m: Model, mut v: vein.View<Msg>) {
+    let (name, source) = match m.show {
+        .Tips => ("Fair share", TIPS_SOURCE)
+        .Pour => ("Pour-over", POUR_SOURCE)
+        .Dinner => ("Dinner", DINNER_SOURCE)
+        .Own(_) => ("New app", "")
+    }
+    v.el("div", "space", "space") { mut v =>
+        v.el("div", "bar", "bar") { mut v =>
+            v.text("strong", "app-name", "", name)
+            if source.len() > 0 {
+                v.el("div", "panes", "panes") { mut v =>
+                    v.toggle("preview", "", "Preview", !m.code, .ShowCode(false))
+                    v.toggle("code", "", "Code", m.code, .ShowCode(true))
+                }
+            }
+        }
+        v.el("div", "talk", "talk") { mut v => talk(m, mut v) }
+        if m.code {
+            v.el("div", "source-$name", "source") { mut v =>
+                v.trusted("<pre tabindex=\"0\">")
+                v.text("code", "text", "", source)
+                v.trusted("</pre>")
+            }
+            return
+        }
+        v.el("div", "stage", if m.dark { "stage dark" } else { "stage" }) { mut v =>
+            match m.show {
+                .Tips => m.tips.draw(mut v)
+                .Pour => m.pour.draw(mut v)
+                .Dinner => m.dinner.draw(mut v)
+                .Own(_) => v.el("div", "nothing", "mini nothing") { mut v =>
+                    v.trusted(DROP)
+                    v.text("p", "where", "", "Your app would be running here.")
+                    v.link("set-up", "solid", "#install", "Install Lovablood")
+                }
+            }
+        }
+    }
+}
+
+priv fn talk(m: Model, mut v: vein.View<Msg>) {
+    v.text("p", "asked", "asked", prompt_of(m.show))
+    let (made, more, added) = match m.show {
+        .Tips => ("Here it is. Each person has a number of shares, and the amounts always add up to the full bill.", "Add a fourth friend", "Priya is in, with one share.")
+        .Pour => ("Here it is. It takes three minutes: a small first pour, two bigger ones, then the wait.", "Make it stronger", "Same coffee, less water: 14 g for each gram now, down from 16.")
+        .Dinner => ("Here it is. The one you like better stays, and meets the next.", "Add more options", "Added pho and falafel. You start over with eight.")
+        .Own(_) => ("This page has no AI behind it, so it can't build that. Lovablood on your computer is where that happens.", "", "")
+    }
+    v.text("p", "made", "", made)
+    if more.len() == 0 { return }
+    if m.extended {
+        v.text("p", "asked-more", "asked", more)
+        v.text("p", "did-more", "", added)
+    }
+    if m.dark {
+        v.text("p", "asked-dark", "asked", "Give it a dark look")
+        v.text("p", "did-dark", "", "Done.")
+    }
+    v.el("div", "next", "next") { mut v =>
+        if !m.extended { v.button("extend", "chip", more, .Extend) }
+        if !m.dark { v.button("darken", "chip", "Give it a dark look", .Darken) }
+        v.text("p", "note", "note", "We prepared this conversation. The app is real, so try it.")
+    }
+}
+
+priv fn facts(mut v: vein.View<Msg>) {
+    v.el("section", "facts", "band") { mut v =>
+        v.text("h2", "facts-title", "", "Like the app builders you know, except it's yours")
+        v.el("dl", "list", "") { mut v =>
+            fact("ai", "Your AI", "Claude Code with the sign-in you have, an API key, or a model on your own machine.", mut v)
+            fact("checks", "Checked first", "A change has to pass the compiler and the app's tests before you see it. If it can't, you keep the last version that worked.", mut v)
+            fact("code", "Your code", "Every app is an ordinary git repository. It builds and runs without Lovablood.", mut v)
+            fact("blood", "All Blood", "Lovablood is written in the Blood language. So are the apps it makes, and so is this page.", mut v)
+        }
+    }
+}
+
+priv fn fact(key: str, name: str, text: str, mut v: vein.View<Msg>) {
+    v.el("div", key, "") { mut v =>
+        v.text("dt", "name", "", name)
+        v.text("dd", "text", "", text)
+    }
+}
+
+priv fn install(m: Model, mut v: vein.View<Msg>) {
+    v.trusted("<div id=\"install\"></div>")
+    v.el("section", "install", "install") { mut v =>
+        v.text("h2", "install-title", "", "Install it with one line")
+        v.el("div", "line", "line") { mut v =>
+            v.trusted("<pre tabindex=\"0\">")
+            v.text("code", "command", "", INSTALL)
+            v.trusted("</pre>")
+            v.button("copy", "solid", match m.copied { .No => "Copy", .Yes => "Copied", .Refused => "Select it instead" }, .Copy)
+        }
+        v.el("dl", "systems", "") { mut v =>
+            fact("linux", "Ubuntu, Debian", "It gets the tools it needs and builds on your computer.", mut v)
+            fact("mac", "Mac", "Install Docker Desktop first, and Lovablood runs inside it. We haven't tried this on a real Mac yet.", mut v)
+            fact("early", "Early days", "This is a first version. It makes web apps. You can read the script before you run it.", mut v)
+        }
+        v.link("script", "read", "$REPO/blob/gh-pages/install.sh", "Read the install script")
+        v.el("div", "agents", "agents") { mut v =>
+            v.text("h3", "agents-title", "", "Already work with an agent?")
+            v.text("p", "agents-text", "", "Once Lovablood is installed, Claude Code can build apps with it too.")
+            v.trusted("<pre tabindex=\"0\">")
+            v.text("code", "connect", "", "claude mcp add lovablood -- ~/.local/bin/lovablood mcp")
+            v.trusted("</pre>")
+            v.link("agents-more", "read", "$REPO/blob/HEAD/docs/agents.md", "Connect Claude Code, Cursor or Codex")
+        }
+    }
+}
