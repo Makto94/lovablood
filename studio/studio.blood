@@ -49,6 +49,12 @@ pub enum Msg {
     ChangesLoaded(str)
     Restore(str)
     Export
+    ShowPublish(bool)
+    CloudLoaded
+    CloudProject(str)
+    CloudRegion(str)
+    Publish
+    Unpublish
     FixCrash
 }
 
@@ -78,6 +84,9 @@ pub struct Model {
     pub file: str = ""
     pub file_saved: str = ""
     pub changes_of: str = ""
+    pub publish_open: bool = false
+    pub cloud_loaded: bool = false
+    pub cloud: Cloud = Cloud {}
     pub changes: str = ""
 }
 
@@ -111,6 +120,7 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.crash = ""
     m.path = ""
     m.changes_of = ""
+    m.publish_open = false
     m.draft = ""
     m.note = ""
     m.busy = false
@@ -294,6 +304,26 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             cmds.fetch("POST", "/api/p/${m.at.id}/restore/$sha", "", .Asked)
         }
         .Export => cmds.open("/api/p/${m.at.id}/export")
+        .ShowPublish(open) => {
+            m.publish_open = open
+            m.cloud_loaded = false
+            if open { cmds.fetch("GET", "/api/cloud", "", .CloudLoaded) }
+        }
+        .CloudLoaded => {
+            m.cloud_loaded = true
+            m.cloud = if cmds.reply.ok() { std.json.decode<Cloud>(cmds.reply.body) ?? Cloud {} } else { Cloud { problem: why(cmds.reply) } }
+        }
+        .CloudProject(name) => m.cloud.project = name
+        .CloudRegion(name) => m.cloud.zone = name
+        .Publish => if m.cloud.project.trim().len() > 0 && !m.at.running {
+            m.publish_open = false
+            let a = Ask { mode: "publish", pick: m.cloud.zone.clone(), new: m.cloud.project.trim() }
+            ask(mut m, move a, mut cmds)
+        }
+        .Unpublish => if !m.at.running {
+            m.publish_open = false
+            ask(mut m, Ask { mode: "unpublish" }, mut cmds)
+        }
         .FixCrash => {
             m.mode = "build"
             m.draft = "The app crashed in the preview: ${m.crash}. Find out why, add a test that catches it, and fix it."

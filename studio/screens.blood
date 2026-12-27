@@ -20,6 +20,7 @@ priv fn brand(mut v: vein.View<Msg>) {
 pub fn draw(m: Model, mut v: vein.View<Msg>) {
     if m.at.id.len() == 0 { home(m, mut v) } else { workspace(m, mut v) }
     if m.models_open { models(m, mut v) }
+    if m.publish_open { publish(m, mut v) }
 }
 
 priv fn model_button(m: Model, mut v: vein.View<Msg>) {
@@ -91,7 +92,9 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
                 v.toggle("code", "", "Code", m.pane == .Code, .ShowPane(.Code))
                 v.toggle("history", "", "History", m.pane == .History, .ShowPane(.History))
             }
-            v.button("export", "primary", "Export", .Export)
+            if m.at.live.len() > 0 { v.link("live", "quiet live", m.at.live, "Open live app") }
+            v.button("export", "quiet", "Export", .Export)
+            v.button("publish", "primary", "Publish", .ShowPublish(true))
         }
         talk(m, mut v)
         v.el("main", "stage", "stage") { mut v =>
@@ -116,6 +119,11 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
                     v.el("div", "e$i", class) { mut v =>
                         prose(e.text, mut v)
                         if i == last_plan && !m.at.running { v.button("build-plan", "primary", "Build this plan", .BuildPlan) }
+                    }
+                } else if e.kind == "live" {
+                    v.el("p", "e$i", class) { mut v =>
+                        v.text("span", "said", "", "Your app is live: ")
+                        v.link("address", "", e.text, e.text)
                     }
                 } else { v.text("p", "e$i", class, e.text) }
             }
@@ -262,6 +270,43 @@ priv fn models(m: Model, mut v: vein.View<Msg>) {
                 } else { v.text("p", "local-hint", "hint", "Runs through Ollama or any OpenAI-compatible server on this computer. The model must support tool use.") }
             }
             v.button("done", "primary", "Done", .ShowModels(false))
+            v.trusted("</div>")
+        }
+    }
+}
+
+const REGIONS: Vec<(str, str)> = [
+    ("us-central1", "Iowa (us-central1)"), ("us-east1", "South Carolina (us-east1)"), ("us-west1", "Oregon (us-west1)")
+    ("europe-west1", "Belgium (europe-west1)"), ("asia-northeast1", "Tokyo (asia-northeast1)")
+]
+
+priv fn publish(m: Model, mut v: vein.View<Msg>) {
+    v.el("div", "publish-back", "back") { mut v =>
+        v.el("section", "publish-box", "models") { mut v =>
+            v.trusted("<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"publish-title\">")
+            v.trusted("<h2 id=\"publish-title\">Put it on your Google Cloud</h2>")
+            if !m.cloud_loaded { v.text("p", "looking", "hint", "Looking for your Google Cloud sign-in...") }
+            else if m.cloud.problem.len() > 0 { v.text("p", "cloud-problem", "note", m.cloud.problem) }
+            else {
+                v.text("p", "who", "hint", "Signed in as ${m.cloud.account}")
+                v.text("label", "project-label", "", "Google Cloud project")
+                v.field("cloud-project", "", "text", "The project's id", m.cloud.project, { move s => .CloudProject(s) })
+                v.text("label", "region-label", "", "Where it runs")
+                let known = false
+                for r in REGIONS { if r.0 == m.cloud.zone { known = true } }
+                let regions = REGIONS.clone()
+                if !known { regions.push((m.cloud.zone.clone(), m.cloud.zone.clone())) }
+                v.select("cloud-region", "", "Region", m.cloud.zone, regions, { move s => .CloudRegion(s) })
+                v.text("p", "cloud-hint", "hint", "Anyone with the link will be able to open the app. It runs in your account on Cloud Run and stops when nobody uses it. Google may charge you for building and traffic. The first time takes several minutes.")
+            }
+            v.el("div", "publish-row", "row") { mut v =>
+                v.button("publish-cancel", "quiet", "Cancel", .ShowPublish(false))
+                if m.at.running { v.text("span", "wait", "hint", "Waiting for the current work to finish") }
+                if m.at.live.len() > 0 && !m.at.running { v.button("unpublish", "quiet", "Take it offline", .Unpublish) }
+                if m.cloud_loaded && m.cloud.problem.len() == 0 && !m.at.running {
+                    v.button("publish-now", "primary", if m.at.live.len() == 0 { "Publish" } else if m.at.live_is_latest { "Publish again" } else { "Publish latest version" }, .Publish)
+                }
+            }
             v.trusted("</div>")
         }
     }

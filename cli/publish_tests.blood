@@ -1,0 +1,10 @@
+namespace lovablood
+
+test "a cloud name can't become an option or a second argument" {
+    for bad in ["", "--impersonate", "a b", "A", "a/b", "a$$b", "1abc"] { assert !valid_cloud_name(bad) }
+    for good in ["my-project-123", "example.com:shop", "us-central1"] { assert valid_cloud_name(good) }
+}
+
+test "a gcloud failure is told by its last error" {
+    assert reason("Building...\nERROR: one\nmore\nERROR: (gcloud.run) Permission denied\n") == "ERROR: (gcloud.run) Permission denied"
+}

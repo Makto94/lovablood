@@ -1,0 +1,106 @@
+/// Publishing to the person's own Google Cloud, through the `gcloud` on this computer and its
+/// sign-in. Only a press of Publish starts it: models have no tool that leads here.
+///
+/// The exported project goes up as it is, and Google builds its `Dockerfile` for Cloud Run.
+namespace lovablood
+
+/// Where a project is published, in `.lovablood/publish.json`. The service keeps its name forever.
+@derive(std.Json)
+pub struct Place { service: str = "", project: str = "", zone: str = "", url: str = "", sha: str = "" }
+
+pub fn place_of(dir: str) -> Place needs { std.sys.Fs } {
+    std.json.decode<Place>(read_or(own(dir, "publish.json"), "")) catch { _ => Place {} }
+}
+
+priv fn keep(dir: str, p: Place) needs { std.sys.Fs } { std.sys.write_text(own(dir, "publish.json"), std.json.encode(p)) ?? () }
+
+/// Project ids and regions become arguments, so they hold nothing but letters, digits and `-.:`.
+pub fn valid_cloud_name(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    if b.len() == 0 || b.len() > 80 || !std.text.is_ascii_lower(b[0]) { return false }
+    for i in 0..b.len() { if !(std.text.is_ascii_lower(b[i]) || std.text.is_ascii_digit(b[i]) || b[i] == '-' || b[i] == '.' || b[i] == ':') { return false } }
+    true
+}
+
+/// What the publish panel shows before anything is sent.
+pub fn cloud() -> studio.Cloud needs { std.sys.Process } {
+    if !run(["which", "gcloud"], "", 5).ok { return studio.Cloud { problem: "Google's gcloud isn't installed on this computer. Install it from cloud.google.com/sdk, run gcloud auth login, and open this again." } }
+    let r = run(["gcloud", "config", "list", "--format=json", "--quiet"], "", 30)
+    let v = std.json.decode<std.json.Value>(r.out) ?? std.json.Value.Null
+    let core = v.get("core") ?? std.json.Value.Null
+    let account = at_str(core, "account")
+    if account.len() == 0 { return studio.Cloud { problem: "gcloud isn't signed in. Run gcloud auth login in a terminal and open this again." } }
+    let zone = at_str(v.get("run") ?? std.json.Value.Null, "region")
+    studio.Cloud { account, project: at_str(core, "project"), zone: if zone.len() > 0 { zone } else { "us-central1" } }
+}
+
+/// gcloud's reason for a failure, without its progress output.
+pub fn reason(err: str) -> str {
+    let at = err.rfind("ERROR:") ?? return short(err, 500)
+    short(err[at..err.len()], 500)
+}
+
+/// Uploads the latest version, waits for it to answer, and records its address.
+pub fn publish(dir: str, project: str, zone: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
+    if !valid_cloud_name(project) || !valid_cloud_name(zone) { return }
+    let place = place_of(dir)
+    let moved = place.url.len() > 0 && (place.project != project || place.zone != zone)
+    if moved { log(dir, "fail", "This app is already live in ${place.project} (${place.zone}). Take it offline there first.", false); return }
+    if place.service.len() == 0 {
+        // A name of its own, so that it can never replace another service in the same account.
+        let tail = ""
+        for b in std.sys.Random.bytes(6) catch { _ => return } { tail.push_byte(97u8 + b % 26u8) }
+        place.service = "app-${short_name(name_of_dir(dir))}-$tail"
+    }
+    place.project = project.clone()
+    place.zone = zone.clone()
+    let sha = git(dir, ["rev-parse", "HEAD"]).out.trim()
+    if !is_sha(sha) { log(dir, "fail", "There is no version to publish yet.", false); return }
+    let source = own(dir, "publish/$sha")
+    let tar = own(dir, "publish.tar")
+    std.sys.Fs.make_dir_all(source) ?? ()
+    if !git(dir, ["archive", "-o", tar.clone(), sha.clone()]).ok || !run(["tar", "-xf", tar.clone(), "-C", source.clone()], "", 60).ok {
+        log(dir, "fail", "The latest version could not be packed.", false)
+        return
+    }
+    keep(dir, place)
+    log(dir, "step", "Turning on Cloud Run in $project", true)
+    let on = run(["gcloud", "services", "enable", "run.googleapis.com", "cloudbuild.googleapis.com", "artifactregistry.googleapis.com", "--project=$project", "--quiet"], "", 300)
+    if !on.ok { log(dir, "fail", "Google Cloud refused: ${reason(on.err)}", false); return }
+    log(dir, "step", "Uploading and building in your account. This takes several minutes the first time.", true)
+    let up = run([
+        "gcloud", "run", "deploy", place.service.clone(), "--source=$source", "--project=$project", "--region=$zone"
+        "--allow-unauthenticated", "--max-instances=2", "--memory=256Mi", "--port=8080", "--labels=made-with=lovablood"
+        "--format=value(status.url)", "--quiet"
+    ], "", 1800)
+    if !up.ok { log(dir, "fail", "Publishing failed: ${reason(up.err)}", false); return }
+    let url = up.out.trim()
+    if !url.starts_with("https://") { log(dir, "fail", "Google Cloud finished but gave no address.", false); return }
+    place.url = url.clone()
+    place.sha = sha
+    keep(dir, place)
+    // The address counts as live only once the app itself has answered there.
+    for wait in [0i64, 3, 6, 12] {
+        std.sys.Clock.sleep(std.time.seconds(wait))
+        let page = run(["curl", "-sS", "--max-time", "30", url.clone()], "", 40)
+        if page.ok && page.out.contains("name=\"vein-store\"") { log(dir, "live", url, true); return }
+    }
+    log(dir, "fail", "The app was uploaded, but $url doesn't show it. Your organization may not allow public services.", false)
+}
+
+/// Deletes the service that `publish` made, and nothing else.
+pub fn unpublish(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let place = place_of(dir)
+    if place.url.len() == 0 { return }
+    let r = run(["gcloud", "run", "services", "delete", place.service.clone(), "--project=${place.project}", "--region=${place.zone}", "--quiet"], "", 300)
+    if !r.ok { log(dir, "fail", "It is still online: ${reason(r.err)}", false); return }
+    place.url = ""
+    place.sha = ""
+    keep(dir, place)
+    log(dir, "stop", "The app is offline.", true)
+}
+
+/// A folder's name, short enough for a service name.
+priv fn name_of_dir(dir: str) -> str { std.path.file_name(dir) ?? "app" }
+
+priv fn short_name(s: str) -> str { slug(if s.len() > 24 { s[0..24].clone() } else { s.clone() }) }

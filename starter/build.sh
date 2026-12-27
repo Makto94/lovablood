@@ -3,6 +3,7 @@
 set -eu
 cd "$(dirname "$0")"
 BLOOD=${BLOOD:-blood}
+"$BLOOD" pkg fetch
 "$BLOOD" test
 mkdir -p dist/public
 "$BLOOD" build web --cdylib --target wasm32-unknown-unknown -o dist/public/app.wasm

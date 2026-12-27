@@ -144,6 +144,13 @@ try {
       assert.equal(await (await fetch(own + '/_store/a')).text(), 'kept')
       assert.equal((await fetch(own + '/app.wasm')).headers.get('content-type'), 'application/wasm')
     } finally { run.kill() }
+    const open = spawn('./server', ['--public'], { cwd: join(app, 'dist'), stdio: 'ignore', env: { PORT: String(port + 2) } })
+    try {
+      const own = `http://localhost:${port + 2}`
+      for (let i = 0; i < 50; i++) { try { await fetch(own); break } catch { await sleep(100) } }
+      assert.match(await (await fetch(own)).text(), /vein-store" content="browser"/)
+      assert.equal((await fetch(own + '/_store/a', { method: 'PUT', headers: { 'x-lovablood': '1' }, body: 'x' })).status, 404, 'visitors could write shared data')
+    } finally { open.kill() }
   })
   console.log('all passed')
 } finally {

@@ -60,6 +60,9 @@ priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.s
     // Long records keep their latest part on screen; the file keeps everything.
     for i in (if all.len() > 300 { all.len() - 300 } else { 0 })..all.len() { p.events.push(all[i].clone()) }
     p.versions = versions(dir)
+    let live = place_of(dir)
+    p.live = live.url.clone()
+    p.live_is_latest = p.versions.len() > 0 && p.versions[0].sha == live.sha
     for f in files(dir) { if f.starts_with("app/") { p.files.push(f.clone()) } }
     for f in files(dir) { if !f.starts_with("app/") { p.files.push(f.clone()) } }
     p
@@ -68,10 +71,11 @@ priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.s
 /// Records what was asked and starts a worker.
 priv fn accept(dir: str, a: studio.Ask) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if running(dir) is .Some(_) { return refuse("Lovablood is still working on the last request.") }
-    let modes: Vec<str> = ["build", "plan", "chat", "text", "file"]
+    let modes: Vec<str> = ["build", "plan", "chat", "text", "file", "publish", "unpublish"]
     if !modes.contains(a.mode) { return http.Response.text(400, "Unknown mode.") }
     if a.mode == "file" && !writable(a.pick) { return refuse("Only files in app/ can be changed here.") }
-    let said = if a.mode == "text" { "Change \"${short(a.old, 60)}\" to \"${short(a.new, 60)}\"" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
+    if a.mode == "publish" && !(valid_cloud_name(a.new) && valid_cloud_name(a.pick)) { return refuse("That Google Cloud project or region isn't valid.") }
+    let said = if a.mode == "publish" { "Publish to ${a.new} (${a.pick})" } else if a.mode == "unpublish" { "Take the app offline" } else if a.mode == "text" { "Change \"${short(a.old, 60)}\" to \"${short(a.new, 60)}\"" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
     if a.provider != "demo" { log(dir, "user", said, true) }
     if start(dir, a) { http.Response.text(200, "") } else { refuse("The worker could not start.") }
 }
@@ -82,6 +86,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Get, "/{file}", 1)?
         b.add(.Get, "/preview/{token}/{id}/{file}", 2)?
         b.add(.Get, "/api/home", 3)?
+        b.add(.Get, "/api/cloud", 13)?
         b.add(.Get, "/api/p/{id}", 4)?
         b.add(.Get, "/api/p/{id}/file", 5)?
         b.add(.Get, "/api/p/{id}/changes/{sha}", 6)?
@@ -99,7 +104,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if host != "localhost:${gate.port}" && host != "127.0.0.1:${gate.port}" { return http.Response.text(403, "This server only answers this computer.") }
         if http.unmatched_response(req) is .Some(answer) { return answer }
         let route = req.route_id
-        if route >= 8 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
+        if route >= 8 && route != 13 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
         if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())) }
         if route == 1 {
             let name = req.param(0) ?? ""
@@ -109,6 +114,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         }
         if route == 2 { return preview(req, gate) }
         if route == 3 { return http.Response.json(200, home()) }
+        if route == 13 { return http.Response.json(200, cloud()) }
         if route == 8 {
             let a = std.json.decode<studio.Ask>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
             let why = problem()
@@ -172,7 +178,7 @@ priv fn preview(req: http.Request, gate: Gate) -> http.Response needs { std.sys.
     } else if name == "host.js" { file(std.path.join(share_dir(), "vein/host.js")) }
     else if name == "app.wasm" || name == "style.css" { file(std.path.join(out, name)) }
     else { return http.Response.text(404, "Not found.") }
-    r.with_header("access-control-allow-origin", "*").with_header("content-security-policy", "sandbox allow-scripts allow-forms")
+    r.with_header("access-control-allow-origin", "*").with_header("content-security-policy", "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox")
 }
 
 /// The latest version as a project that builds without Lovablood.

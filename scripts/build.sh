@@ -6,6 +6,7 @@ VERSION=0.0.25
 BLOOD=${BLOOD:-"$HOME/.blood/toolchains/v$VERSION/blood"}
 [ -x "$BLOOD" ] || { echo "Blood $VERSION is missing. Run scripts/install-blood.sh first." >&2; exit 1; }
 export BLOOD_TOOLCHAIN=local
+"$BLOOD" pkg fetch
 
 # The interface uses the same browser glue as every app, with its own package name.
 for f in web smoke_tests; do sed 's/app\./studio./g' "starter/web/$f.blood" > "studio/web/$f.blood"; done

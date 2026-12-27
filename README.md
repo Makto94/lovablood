@@ -36,6 +36,7 @@ No AI set up yet? Press **Build the Duel example**. Its code is bundled, and eve
 - **A change counts only when it is proven.** Every change must pass Blood's type and ownership checker, the app's tests, a test that presses every control on the first screen, and a build. If it doesn't, the model gets the errors. If it never does, you are back at the last working version.
 - **Point at it.** Select anything in the preview and say what should change, or edit its text directly without a model.
 - **One app, written once.** The same Blood code draws the page on the server and runs in the browser as WebAssembly. The only JavaScript is one [small file](vein/host.js) that never changes.
+- **Publish to your own cloud.** One button puts the app on Google Cloud Run in your account, through your `gcloud` sign-in. Another takes it offline.
 - **You own it.** Every project is an ordinary git repository. Export it and build it with `./build.sh`. It doesn't need Lovablood.
 - **Untrusted by default.** App code is compiled and tested in a sandbox without network, your home folder or your keys.
 

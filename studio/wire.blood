@@ -11,7 +11,7 @@ pub struct Source { pub id: str, pub label: str, pub model: str, pub ready: bool
 pub struct Home { pub projects: Vec<Card> = [], pub sources: Vec<Source> = [], pub problem: str = "" }
 
 /// One line of a project's record. `kind`: `user`, `say`, `plan`, `step`, `check`, `fail`,
-/// `version`, `stop` or `usage`.
+/// `version`, `live`, `stop` or `usage`.
 @derive(std.Json)
 pub struct Event { pub kind: str, pub text: str, pub ok: bool = true, pub at: u64 = 0 }
 
@@ -27,12 +27,21 @@ pub struct Project {
     pub events: Vec<Event> = []
     pub versions: Vec<Version> = []
     pub files: Vec<str> = []
+    /// The public address, once the app is published.
+    pub live: str = ""
+    /// Whether the published version is the latest one.
+    pub live_is_latest: bool = false
 }
+
+/// The cloud that this computer is signed in to.
+@derive(std.Json)
+pub struct Cloud { pub problem: str = "", pub account: str = "", pub project: str = "", pub zone: str = "" }
 
 /// One request to a project.
 @derive(std.Json)
 pub struct Ask {
-    /// `build`, `plan`, `chat`, `text` (edit one text) or `file` (save one file).
+    /// `build`, `plan`, `chat`, `text` (edit one text), `file` (save one file), `publish` (to the
+    /// cloud project in `new` and the region in `pick`) or `unpublish`.
     pub mode: str = "build"
     pub text: str = ""
     pub provider: str = ""

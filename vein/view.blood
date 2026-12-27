@@ -139,6 +139,8 @@ pub fn View.toggle<Msg>(mut v: View<Msg>, key: str, class: str, label: str, on: 
 pub fn View.link<Msg>(mut v: View<Msg>, key: str, class: str, href: str, label: str) {
     v.open("a", key, class)
     v.attr("href", if safe_url(href) { href.clone() } else { "#" })
+    // Another site opens beside the app, so nobody loses what they were doing.
+    if href.starts_with("http") { v.attr("target", "_blank"); v.attr("rel", "noopener noreferrer") }
     v.out.push(">")
     escape_into(mut v.out, label)
     v.close("a")
@@ -208,7 +210,7 @@ pub fn View.frame<Msg>(mut v: View<Msg>, key: str, class: str, src: str, title: 
     v.open("iframe", key, class)
     v.attr("src", if safe_url(src) { src.clone() } else { "about:blank" })
     v.attr("title", title)
-    v.attr("sandbox", "allow-scripts allow-forms")
+    v.attr("sandbox", "allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox")
     v.input_attr(send)
     v.out.push(">")
     v.close("iframe")
