@@ -119,6 +119,7 @@ priv fn live(dir: str, home: str, text: str) -> heart.Reply needs { std.sys.Fs, 
 const PANEL: u32 = 9100
 const CONNECTORS: u32 = 9101
 const OPEN_GIT: u32 = 9102
+const CONNECTOR_BACK: u32 = 9103
 
 /// The studio's own addresses, the data of previews, and the panels.
 layer Front: http.Exchange needs { http.App } {
@@ -128,6 +129,7 @@ layer Front: http.Exchange needs { http.App } {
         b.add_with_plan(.Post, "/api/p/{id}/data/{where}", PANEL, .Worker { max_bytes: .Some(200_000) })?
         b.add_with_plan(.Post, "/api/connectors", CONNECTORS, .Worker { max_bytes: .Some(20_000) })?
         b.add_with_plan(.Post, "/api/open-git", OPEN_GIT, .Worker { max_bytes: .Some(2_000) })?
+        b.add_with_plan(.Get, BACK, CONNECTOR_BACK, .Worker {})?
     }
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome { .Reply(http.App.handle(mut req)) }
 }
@@ -140,7 +142,12 @@ layer Backend(gate: Gate, projects: str, home: str, env: std.sys.EnvMap): http.W
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         if req.route_id == CONNECTORS {
             if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
-            return .Reply(heart.response(connector_panel(home, std.text.from_utf8_lossy(req.body_bytes()))))
+            return .Reply(heart.response(connector_panel(home, "http://${req.header("host") ?? ""}", std.text.from_utf8_lossy(req.body_bytes()))))
+        }
+        if req.route_id == CONNECTOR_BACK {
+            // A link from another site can't carry our header. The `state` of a sign-in that is under way stands in for it.
+            if !at_home(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
+            return .Reply(heart.response(come_back(home, std.text.from_utf8_lossy(req.query()))).with_header("referrer-policy", "no-referrer"))
         }
         if req.route_id == OPEN_GIT {
             if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
@@ -150,11 +157,14 @@ layer Backend(gate: Gate, projects: str, home: str, env: std.sys.EnvMap): http.W
     }
 }
 
-/// Whether a request comes from the studio's own page and not from another site.
-priv fn from_studio(req: http.Request, gate: Gate) -> bool {
+/// Whether a request was meant for this computer, by one of the names it has here.
+priv fn at_home(req: http.Request, gate: Gate) -> bool {
     let host = req.header("host") ?? ""
-    (host == "localhost:${gate.port}" || host == "127.0.0.1:${gate.port}") && !(req.header("x-lovablood") is .None)
+    host == "localhost:${gate.port}" || host == "127.0.0.1:${gate.port}"
 }
+
+/// Whether a request comes from the studio's own page and not from another site.
+priv fn from_studio(req: http.Request, gate: Gate) -> bool { at_home(req, gate) && !(req.header("x-lovablood") is .None) }
 
 priv fn panel(req: http.Request, gate: Gate, projects: str, home: str) -> http.Response
     needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock }

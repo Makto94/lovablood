@@ -114,7 +114,13 @@ pub struct Answer { pub id: str, pub question: str, pub text: str, pub provider:
 
 /// Tools from outside that the model may use. `reads` counts those that say they only read.
 @derive(std.Json)
-pub struct ConnectorInfo { pub id: str, pub name: str, pub url: str, pub changes: bool, pub tools: u64, pub reads: u64 }
+pub struct ConnectorInfo {
+    pub id: str, pub name: str, pub url: str, pub changes: bool, pub tools: u64, pub reads: u64
+    /// The sign-in it needs from the person: its `first`, one `again`, or none. `note` says how the last one failed.
+    pub signin: str = "", pub note: str = ""
+    /// The page where the person signs in, only in the answer that begins it.
+    pub page: str = ""
+}
 
 /// The names that `Automation.day` can have, Monday first.
 pub const WEEKDAYS: Vec<str> = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]

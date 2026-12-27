@@ -398,7 +398,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             let p = cmds.reply.body.splitn(" ", 2)
             if p.len() == 2 { m.source = p[0].clone(); m.model = p[1].clone() }
         }
-        .PlaceLoaded => if cmds.reply.body.len() > 0 { let id = cmds.reply.body.clone(); open_project(mut m, id, mut cmds) }
+        .PlaceLoaded => if cmds.reply.body == CONNECTORS_PLACE { on_page(mut m, .Open("connectors"), mut cmds) } else if cmds.reply.body.len() > 0 { let id = cmds.reply.body.clone(); open_project(mut m, id, mut cmds) }
         .GoHome => {
             m.visit += 1
             m.at = Project {}

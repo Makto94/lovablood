@@ -1,0 +1,52 @@
+namespace lovablood
+
+test "what a server says about its sign-in is read from its header" {
+    let h = "Basic realm=\"a, scope=wrong\", Bearer error=\"invalid_token\", Resource_Metadata=\"https://a.example/x?y=1\",scope=\"read write\", x=1"
+    assert challenge_part(h, "resource_metadata") == "https://a.example/x?y=1"
+    assert challenge_part(h, "scope") == "read write"
+    assert challenge_part(h, "x") == "1"
+    assert challenge_part(h, "y") == ""
+    assert challenge_part("Bearer scope=\"open", "scope") == "open"
+    assert challenge_part("", "scope") == ""
+}
+
+test "a server can't lead Lovablood anywhere it wouldn't go by itself" {
+    assert !safe_address("http://localhost:1@evil.example/mcp")
+    assert !safe_address("https://good.example@evil.example/mcp")
+    assert safe_address("https://a.example/@me")
+    assert safe_next("https://sign.example/in", "https://mcp.example/mcp")
+    assert !safe_next("http://sign.example/in", "https://mcp.example/mcp")
+    assert !safe_next("http://localhost:4600/api/home", "https://mcp.example/mcp")
+    assert !safe_next("javascript:alert(1)", "http://localhost:3000/mcp")
+    assert safe_next("http://localhost:3001/in", "http://localhost:3000/mcp")
+}
+
+test "metadata counts only for the server it is about" {
+    assert speaks_for("https://a.example/mcp", "https://a.example/mcp")
+    assert speaks_for("https://A.example:443", "https://a.example/mcp")
+    assert speaks_for("https://a.example/", "https://a.example/mcp?x=1")
+    assert !speaks_for("https://b.example/mcp", "https://a.example/mcp")
+    assert !speaks_for("https://a.example/mc", "https://a.example/mcp")
+    assert !speaks_for("https://a.example/mcp/more", "https://a.example/mcp")
+    assert !speaks_for("", "https://a.example/mcp")
+}
+
+test "an authorization server is looked for where the specification says" {
+    assert issuer_places("https://a.example/") == ["https://a.example/.well-known/oauth-authorization-server", "https://a.example/.well-known/openid-configuration"]
+    assert issuer_places("https://a.example/t1") == ["https://a.example/.well-known/oauth-authorization-server/t1", "https://a.example/.well-known/openid-configuration/t1", "https://a.example/t1/.well-known/openid-configuration"]
+    // The example in RFC 7636.
+    assert pkce("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") == "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+}
+
+test "a code counts only from the server that was asked, and only for a while" {
+    let p = Pending { at: 1000, grant: Grant { issuer: "https://a.example" } }
+    assert code_in(p, "code=c1&state=s", 2000) is .Ok("c1")
+    assert code_in(p, "code=c1&iss=https%3A%2F%2Fa.example", 2000) is .Ok("c1")
+    assert code_in(p, "code=c1&iss=https%3A%2F%2Fa.example%2F", 2000) is .Err(_)
+    assert code_in(p, "code=c1", 1000 + SIGNIN_TIME + 1) is .Err(_)
+    assert code_in(p, "state=s", 2000) is .Err(_)
+    let .Err(why) = code_in(p, "error=c1-secret&error_description=c1-secret", 2000) else { assert false; return }
+    assert !why.contains("secret")
+    p.names_itself = true
+    assert code_in(p, "code=c1", 2000) is .Err(_)
+}

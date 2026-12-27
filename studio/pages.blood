@@ -25,6 +25,7 @@ pub enum PageMsg {
     Name(str)
     Token(str)
     Connect(str, str)
+    SignInTo(str)
     Disconnect(str)
     AllowChanges(str, bool)
     Project(str)
@@ -51,6 +52,9 @@ const READY: Vec<(str, str, str)> = [
     ("Microsoft Learn", "Searches Microsoft's official documentation", "https://learn.microsoft.com/api/mcp")
     ("Cloudflare docs", "Searches Cloudflare's documentation", "https://docs.mcp.cloudflare.com/mcp")
 ]
+
+/// Stands for the Connectors page where the browser remembers an open project. No project has a "/".
+const CONNECTORS_PLACE: str = "/connectors"
 
 const TIMES: Vec<(str, str)> = [("hour", "Every hour"), ("day", "Every day"), ("week", "Every week")]
 
@@ -83,6 +87,13 @@ pub fn on_page(mut m: Model, move msg: PageMsg, mut cmds: vein.Cmds<Msg>) {
             if !cmds.reply.ok() { m.pages.note = why(cmds.reply); return }
             let before = m.pages.connectors.len()
             m.pages.connectors = std.json.decode<Vec<ConnectorInfo>>(cmds.reply.body) ?? []
+            for c in m.pages.connectors {
+                if c.page.len() == 0 { continue }
+                // The sign-in comes back to the front page, which then opens this one.
+                cmds.save("place", CONNECTORS_PLACE)
+                cmds.open(c.page)
+                return
+            }
             if m.pages.connectors.len() > before { m.pages.url = ""; m.pages.name = ""; m.pages.token = "" }
         }
         .Automations => {
@@ -100,6 +111,7 @@ pub fn on_page(mut m: Model, move msg: PageMsg, mut cmds: vein.Cmds<Msg>) {
             let token = if url == m.pages.url { m.pages.token.trim() } else { "" }
             ask_connectors(mut m, ConnectorAsk { op: "add", name: name.trim(), url: url.trim(), token }, mut cmds)
         }
+        .SignInTo(id) => ask_connectors(mut m, ConnectorAsk { op: "signin", id }, mut cmds)
         .Disconnect(id) => ask_connectors(mut m, ConnectorAsk { op: "remove", id }, mut cmds)
         .AllowChanges(id, changes) => ask_connectors(mut m, ConnectorAsk { op: "changes", id, changes }, mut cmds)
         .Project(id) => m.pages.new.project = id
@@ -140,8 +152,10 @@ priv fn connectors_page(m: Model, mut v: vein.View<Msg>) {
                     v.text("b", "letter", "letter", c.name[0..c.name.floor_char_boundary(1)].upper())
                     v.el("span", "what", "open") { mut v =>
                         v.text("strong", "name", "", c.name)
-                        v.text("span", "tools", "hint block", if c.changes || c.reads == c.tools { "${c.tools} tools in use" } else if c.reads == 0 { "No tools in use yet. None of its ${c.tools} says that it only reads, so it needs your OK." } else { "${c.reads} of ${c.tools} tools in use. The others don't say that they only read." })
+                        v.text("span", "tools", "hint block", if c.signin == "again" { "The sign-in has ended, so its tools don't work now." } else if c.signin.len() > 0 { "Not signed in yet." } else if c.changes || c.reads == c.tools { "${c.tools} tools in use" } else if c.reads == 0 { "No tools in use yet. None of its ${c.tools} says that it only reads, so it needs your OK." } else { "${c.reads} of ${c.tools} tools in use. The others don't say that they only read." })
+                        if c.note.len() > 0 { v.text("span", "why", "unset block", c.note) }
                     }
+                    if c.signin.len() > 0 { v.button("signin", "pill blood", if c.signin == "again" { "Sign in again" } else { "Sign in" }, .Page(.SignInTo(c.id.clone()))) }
                     if c.reads < c.tools { v.toggle("changes", "pill small", "Allow all tools", c.changes, .Page(.AllowChanges(c.id.clone(), !c.changes))) }
                     v.button("disconnect", "quiet", "Remove", .Page(.Disconnect(c.id.clone())))
                 }
@@ -169,9 +183,9 @@ priv fn connectors_page(m: Model, mut v: vein.View<Msg>) {
         v.field("url", "", "text", "https://example.com/mcp", p.url, { move s => .Page(.Url(s)) })
         v.text("span", "l-name", "label", "Name (optional)")
         v.field("name", "", "text", "What to call it", p.name, { move s => .Page(.Name(s)) })
-        v.text("span", "l-token", "label", "Token, if it needs one")
+        v.text("span", "l-token", "label", "Token, if it has no sign-in page")
         v.field("token", "", "password", "Paste an access token", p.token, { move s => .Page(.Token(s)) })
-        v.text("p", "token-hint", "hint", "The token stays in a private file on this computer and goes only to this address. The AI never sees it.")
+        v.text("p", "token-hint", "hint", "If the server has a sign-in page, leave this empty and Lovablood takes you there. A token stays in a private file on this computer and goes only to this address. The AI never sees it.")
         v.el("div", "own-end", "row") { mut v =>
             v.text("span", "gap", "", "")
             v.button("connect-own", "pill dark", if p.busy { "Connecting..." } else { "Connect" }, .Page(.Connect(p.name.clone(), p.url.clone())))

@@ -27,6 +27,8 @@ const TOOLS = [
   { name: 'erase', description: 'Erases a note', inputSchema: { type: 'object', properties: {} } },
 ]
 const mcp = createServer(async (req, res) => {
+  // It has no sign-in page, and so nothing to say about one.
+  if (req.method === 'GET') { res.writeHead(404).end(); return }
   let raw = ''
   for await (const c of req) raw += c
   const m = JSON.parse(raw)

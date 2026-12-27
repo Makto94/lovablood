@@ -21,6 +21,7 @@ node tests/share.mjs
 node tests/git.mjs
 node tests/panels.mjs
 node tests/pages.mjs
+node tests/oauth.mjs
 node tests/routes.mjs
 node tests/publish.mjs
 node tests/remove.mjs

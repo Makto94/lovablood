@@ -1,7 +1,9 @@
 /// The local server: the interface, a small JSON API and the previews.
 ///
 /// It listens on 127.0.0.1 only. Other sites can't reach it: the `Host` must be this computer, and
-/// everything that changes something needs a header that a browser won't send across sites.
+/// everything that changes something needs a header that a browser won't send across sites. The one
+/// exception is the way back from a connector's sign-in, which needs a `state` that works once
+/// (`cli/oauth.blood`).
 namespace lovablood
 
 struct Gate { port: u64, token: str }
