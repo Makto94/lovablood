@@ -80,7 +80,7 @@ pub fn code_findings(path: str, text: str) -> Vec<studio.Finding> {
 /// The worst first.
 pub fn findings(dir: str) -> Vec<studio.Finding> needs { std.sys.Fs, std.sys.Process } {
     let all = data_findings(plan_of(dir))
-    for f in files(dir) { if f.starts_with("app/") { for x in code_findings(f, read_or(std.path.join(dir, f), "")) { all.push(x.clone()) } } }
+    for f in files(dir) { if f.starts_with("app/") && !is_app_picture(f) { for x in code_findings(f, read_or(std.path.join(dir, f), "")) { all.push(x.clone()) } } }
     let out: Vec<studio.Finding> = []
     for level in ["critical", "warning", "info"] { for x in all { if x.level == level { out.push(x.clone()) } } }
     out

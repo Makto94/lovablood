@@ -1,0 +1,20 @@
+namespace lovablood
+
+test "a picture's address can't leave its folder or hold a script" {
+    for bad in ["app/pictures/", "app/pictures/logo.svg", "app/pictures/logo", "app/pictures/../logo.png", "app/pictures/a/b.png", "app/pictures/.png", "app/logo.png", "pictures/logo.png", "/app/pictures/logo.png", "app/pictures/a b.png", "app/pictures/x.png.html"] {
+        assert !is_app_picture(bad)
+    }
+    for good in ["app/pictures/logo.png", "app/pictures/17-Team.JPG", "app/pictures/a.webp"] {
+        assert is_app_picture(good)
+        // A model puts pictures there with a tool of its own, never as text.
+        assert !writable(good)
+    }
+}
+
+test "a picture's name has to fit its bytes" {
+    assert is_picture_as_named("logo.png", [0x89, 'P', 'N', 'G', 13])
+    assert is_picture_as_named("photo.jpeg", [0xff, 0xd8, 0xff, 0])
+    assert !is_picture_as_named("photo.jpg", [0x89, 'P', 'N', 'G', 13])
+    assert !is_picture_as_named("logo.png", ['<', 's', 'v', 'g', '>'])
+    assert !is_picture_as_named("logo.svg", ['<', 's', 'v', 'g', '>'])
+}

@@ -19,6 +19,7 @@ const model = await fakeModel([
   { tool: t('write_file'), input: { path: 'app/app.blood', content: counter.replace('m.started = true', 'm.missing = true') } },
   { text: 'Done.' },
   { tool: t('write_file'), input: { path: 'app/app.blood', content: counter } },
+  { tool: t('use_picture'), get input() { return { attachment: JSON.stringify(model.seen).match(/\d+-sketch\.png/)[0], name: 'sketch.png' } } },
   { text: 'Your counter is ready.' },
   { tool: t('write_file'), input: { path: 'app/app.blood', content: 'x' } },
   { text: '# Plan\n- Add a reset button' },
@@ -54,6 +55,7 @@ try {
   assert.ok(ours.every(s => s.headers.authorization === 'Bearer made-up' && !s.headers['x-api-key']))
   assert.ok(JSON.stringify(ours[0].body).includes(words) && !JSON.stringify(ours).includes('PRIVATE-NOTE'))
   assert.match(JSON.stringify(ours[3].body.messages.at(-1)), /does not pass yet/)
+  assert.ok(p.files.includes('app/pictures/sketch.png'), JSON.stringify(p.events, null, 1))
   const sent = JSON.stringify(ours[0].body.messages)
   assert.ok(sent.includes('"type":"image"') && sent.includes('"type":"document"'), 'the attachments did not get through')
   console.log('ok  Claude Code passed the attached picture and PDF on')

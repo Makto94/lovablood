@@ -12,7 +12,8 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Signing in to Claude Code from the window, and sending the request again | `tests/signin.mjs`, with a stand-in for `claude`. The real program, in the container, gave its link and refused a wrong code. Whether someone has finished a real sign-in this way isn't recorded |
 | The interface, the preview, selecting, phone width | `tests/browser.mjs`, in Chromium |
 | Questions that don't stop the work, and the timeline | `tests/question.mjs`, with a scripted model |
-| Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. An attached picture shows the model what you want; it can't be placed inside the app yet |
+| Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. |
+| An attached picture inside the app: in the preview, its versions, the exported server at every address, and a shared project | `tests/pictures.mjs`, in Chromium with a scripted model, and through the real Claude Code in `tests/claude_code.mjs`. The published server is the same program, run here with `--public`; its container has not been built with a picture yet |
 | The Files screen, speech, Share, and opening someone's project file | `tests/share.mjs`. Speech uses the browser's own recognition, played by a stand-in there; Firefox has none, so the button is hidden |
 | Database, Users, Storage and Secrets screens | `tests/panels.mjs` on a preview; the server behind them in `tests/data.mjs`, with stand-ins for `gcloud` and the bucket |
 | Connectors and Automations | `tests/pages.mjs`, with stand-ins for the model and for MCP servers in both forms of the protocol. The list of tools was also read from three real servers: DeepWiki, Microsoft Learn and Cloudflare docs |
@@ -48,6 +49,8 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 
 - Web apps only. Apps have no server code of their own and no scheduled jobs.
 - Only projects made with Lovablood can be opened from a file. Other code can't be imported yet.
+- An app holds up to 30 pictures, 8 MB together: PNG, JPEG, GIF or WebP. SVG files stay out, because they can hold scripts.
+- Only projects begun with this version or later can hold pictures, because a project keeps the server it began with. To move an older one, download it with Share and open that file.
 - Connectors take a token or nothing. Signing in to one through a browser isn't supported, and tools that need their input copied into headers are left out.
 - Outside agents reach Lovablood on the same computer only. They can't attach pictures, open a project file, or manage connectors, keys and secrets.
 - Automations run only while Lovablood is open. They count from when you made them, so there is no "every Monday at 9" yet.
