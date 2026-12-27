@@ -44,6 +44,21 @@ pub enum Msg {
     KeyText(str)
     SaveKey
     KeySaved
+    ShowSignIn(bool)
+    SignInLoaded
+    SignInTick
+    SignInStep(str)
+    SignInStepped
+    SignInCode(str)
+    CopyCommand
+    Again
+    AgainAsked
+    /// Opens the field for a new name, or closes it.
+    Rename(bool)
+    NewName(str)
+    SaveName
+    NameSaved
+    SendNow
     ShowPane(Pane)
     ShowWidth(Width)
     Picking(bool)
@@ -101,6 +116,14 @@ pub struct Model {
     pub model: str = ""
     pub key: str = ""
     pub models_open: bool = false
+    pub renaming: bool = false
+    pub new_name: str = ""
+    pub signin: SignIn = SignIn {}
+    pub signin_open: bool = false
+    pub signin_code: str = ""
+    pub signin_note: str = ""
+    /// The code is on its way to Claude Code.
+    pub signin_sent: bool = false
     pub key_note: str = ""
     /// The open project; its id is empty on the home screen.
     pub at: Project = Project {}
@@ -169,6 +192,15 @@ pub fn Model.can_build(m: Model) -> bool {
     if m.chosen() is .Some(s) { s.ready && m.model.trim().len() > 0 } else { false }
 }
 
+/// Claude Code is chosen and installed, but known to have no sign-in.
+pub fn Model.needs_signin(m: Model) -> bool { m.source == "claude-code" && m.signin.known && m.signin.installed && !m.signin.signed_in }
+
+/// Whether this line of the record is Claude Code asking for a sign-in, in our words or its own.
+pub fn asks_signin(e: Event) -> bool { e.kind == "fail" && (e.text == SIGN_IN_FIRST || e.text.contains("Please run /login")) }
+
+/// Whether the last request got no answer because of the sign-in.
+pub fn Model.stopped_at_signin(m: Model) -> bool { m.at.events.len() > 0 && !m.at.running && asks_signin(m.at.events[m.at.events.len() - 1]) }
+
 /// The oldest question that nobody has answered or skipped.
 pub fn Model.open_question(m: Model) -> Option<Question> {
     for e in m.at.events {
@@ -220,6 +252,7 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.visit += 1
     m.at = Project { id: id.clone() }
     m.pages = Pages {}
+    m.renaming = false
     for p in m.home.projects { if p.id == id { m.at.name = p.name.clone(); m.at.preview = p.preview.clone() } }
     m.pane = .Preview
     m.app_pages = []
@@ -270,11 +303,33 @@ priv fn send_draft(mut m: Model, mut cmds: vein.Cmds<Msg>) {
     if text.len() == 0 && files.len() > 0 { text = if m.at.id.len() == 0 { "Build what the attached file shows" } else { "See the attached file" } }
     if text.len() == 0 || m.busy || m.at.running { return }
     if !m.can_build() { m.models_open = true; return }
+    if m.source == "claude-code" && text == "/login" { m.draft = ""; open_signin(mut m, mut cmds); return }
+    if m.needs_signin() { open_signin(mut m, mut cmds); return }
     let a = Ask { mode: m.mode.clone(), text, provider: m.source.clone(), model: m.model.trim(), pick: std.text.join(m.pick.keys, " > "), files }
     if m.at.id.len() == 0 {
         m.busy = true
         cmds.fetch("POST", "/api/projects", std.json.encode(a), .Created)
     } else { ask(mut m, move a, mut cmds) }
+}
+
+/// Shows the sign-in and starts one, unless there is nothing to do.
+priv fn open_signin(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    m.signin_open = true
+    m.models_open = false
+    m.menu = ""
+    m.signin_code = ""
+    m.signin_note = ""
+    m.signin_sent = false
+    m.copied = false
+    if !m.signin.signed_in && !m.signin.working { signin_step(mut m, "start", mut cmds) }
+}
+
+priv fn signin_step(mut m: Model, op: str, mut cmds: vein.Cmds<Msg>) {
+    if op == "start" { m.signin.working = true; m.signin.link = ""; m.signin.note = "" }
+    m.signin_note = ""
+    m.signin_sent = op == "code"
+    cmds.fetch("POST", "/api/claude", std.json.encode(SignInStep { op: op.clone(), code: if op == "code" { m.signin_code.trim() } else { "" } }), .SignInStepped)
+    if op == "code" { m.signin_code = "" }
 }
 
 priv fn stop_picking(mut m: Model, mut cmds: vein.Cmds<Msg>) {
@@ -295,6 +350,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 m.source = m.home.sources[0].id.clone()
                 m.model = m.home.sources[0].model.clone()
             }
+            if !m.signin.known { cmds.fetch("GET", "/api/claude", "", .SignInLoaded) }
         }
         .ChoiceLoaded => {
             let p = cmds.reply.body.splitn(" ", 2)
@@ -328,6 +384,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 m.at = std.json.decode<Project>(cmds.reply.body) ?? return
                 // What these two show may have changed with the work that just ended.
                 if worked && !m.at.running && m.pane == .More && (m.section == "domains" || m.section == "security") { on_data(mut m, .Look, mut cmds) }
+                if worked && m.stopped_at_signin() { cmds.fetch("GET", "/api/claude", "", .SignInLoaded) }
                 m.note = ""
                 if m.at.events.len() != before { cmds.scroll_end("talk") }
                 if m.at.preview != old_preview { m.crash = ""; m.picking = false }
@@ -405,6 +462,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             else { m.note = why(vein.Reply { status: u.status, body: u.body.clone() }) }
         }
         .Send => send_draft(mut m, mut cmds)
+        .SendNow => { m.signin_open = false; send_draft(mut m, mut cmds) }
         .Example(text) => { m.draft = text; send_draft(mut m, mut cmds) }
         .TryDemo => {
             if m.busy { return }
@@ -438,6 +496,49 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .KeySaved => {
             m.key_note = if cmds.reply.ok() { "Key saved on this computer." } else { why(cmds.reply) }
             cmds.fetch("GET", "/api/home", "", .HomeLoaded)
+        }
+        .ShowSignIn(open) => if open { open_signin(mut m, mut cmds) } else {
+            m.signin_open = false
+            if m.signin.working { m.signin.working = false; signin_step(mut m, "stop", mut cmds) }
+        }
+        .SignInLoaded => {
+            if !cmds.reply.ok() { return }
+            m.signin = std.json.decode<SignIn>(cmds.reply.body) ?? return
+            if !m.signin.working { m.signin_sent = false }
+            if m.signin_open && m.signin.working { cmds.after(1000, .SignInTick) }
+        }
+        .SignInTick => if m.signin_open { cmds.fetch("GET", "/api/claude", "", .SignInLoaded) }
+        .SignInStep(op) => signin_step(mut m, op, mut cmds)
+        .SignInStepped => {
+            if !cmds.reply.ok() { m.signin_note = why(cmds.reply); m.signin_sent = false }
+            // The timer that is already running brings the news, except right after the start.
+            if m.signin_open && !m.signin_sent { cmds.fetch("GET", "/api/claude", "", .SignInLoaded) }
+        }
+        .SignInCode(code) => m.signin_code = code
+        .CopyCommand => { cmds.to_clipboard(signin_command(m)); m.copied = true }
+        .Again => {
+            m.signin_open = false
+            if !m.can_build() { m.models_open = true; return }
+            if m.busy || m.at.running { return }
+            let a = Ask { mode: "again", provider: m.source.clone(), model: m.model.trim() }
+            // What someone is writing meanwhile stays.
+            m.busy = true
+            cmds.fetch("POST", "/api/p/${m.at.id}/ask", std.json.encode(a), .AgainAsked)
+        }
+        .Rename(open) => { m.renaming = open; m.new_name = m.at.name.clone(); m.menu = "" }
+        .NewName(name) => m.new_name = name
+        .SaveName => if m.new_name.trim().len() > 0 {
+            cmds.fetch("POST", "/api/p/${m.at.id}/name", m.new_name.trim(), .NameSaved)
+        }
+        .NameSaved => if cmds.reply.ok() {
+            m.renaming = false
+            m.visit += 1
+            refresh(m, mut cmds)
+            cmds.fetch("GET", "/api/home", "", .HomeLoaded)
+        } else { m.note = why(cmds.reply) }
+        .AgainAsked => {
+            m.busy = false
+            if cmds.reply.ok() { m.at.running = true; m.visit += 1; refresh(m, mut cmds) } else { m.note = why(cmds.reply) }
         }
         .ShowPane(pane) => {
             if m.picking { stop_picking(mut m, mut cmds) }

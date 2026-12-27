@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
@@ -61,4 +61,23 @@ try {
   await page.getByText('Asked: Who adds the options?').waitFor()
   await shot('details')
   console.log('ok  the timeline shows the whole turn')
+
+  // The app called itself "Duel" and nobody chose another name, so the project took it.
+  const name = page.locator('[data-key=name]').first()
+  assert.equal(await name.innerText(), 'Duel')
+  await name.click(); await press('Rename')
+  await page.locator('[data-key=new-name]').fill('Friday fights'); await press('Save')
+  await page.getByRole('button', { name: 'Friday fights' }).first().waitFor()
+  // Two projects from before, named after the start of the same request.
+  const old = '{"name":"Build \\"Who\'s buying coffee?\\", a wheel that picks...","demo":false}'
+  const post = body => fetch(`http://localhost:${port}/api/projects`, { method: 'POST', headers: { 'x-lovablood': '1' }, body: JSON.stringify(body) }).then(r => r.text())
+  for (let i = 0; i < 2; i++) writeFileSync(join(home, 'projects', await post({ mode: 'chat', text: 'Hello', provider: 'nobody' }), '.lovablood/info.json'), old)
+  const names = (await (await fetch(`http://localhost:${port}/api/home`)).json()).projects.map(p => p.name).sort()
+  assert.deepEqual(names, ['Friday fights', "Who's buying coffee?", "Who's buying coffee? 2"])
+  await page.goto(`http://localhost:${port}`)
+  await page.setViewportSize({ width: 1920, height: 900 })
+  await page.getByRole('button', { name: 'More', exact: true }).click(); await page.getByRole('button', { name: 'Usage' }).click()
+  await press('Show or hide the sidebar')
+  await shot('names')
+  console.log('ok  projects have short names of their own, and can be renamed')
 } catch (e) { await page.screenshot({ path: '/tmp/failed-q.png' }); throw e } finally { await browser.close(); server.kill(); model.close(); await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }

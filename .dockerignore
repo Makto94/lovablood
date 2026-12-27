@@ -1,3 +1,9 @@
 .git
 dist
 **/.db
+COMMIT
+install.sh
+/*.md
+docs
+landing
+tests

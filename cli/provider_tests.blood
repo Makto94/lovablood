@@ -43,3 +43,11 @@ test "a key can't inject curl options" {
     assert c.lines().len() == 2
     assert c.contains("Bearer abcurl=http://evil")
 }
+
+test "what Claude Code says between its steps is told, and its answer is not told twice" {
+    let a = Aside {}
+    assert(a.read("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"First the wheel.\"}]}}").len() == 0)
+    let said = a.read("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\",\"name\":\"x\"}]}}")
+    assert(said.len() == 1 && said[0] == "First the wheel.")
+    assert(a.read("{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":\"Done.\"}]}}").len() == 0)
+}

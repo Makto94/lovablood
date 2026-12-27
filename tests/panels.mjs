@@ -33,7 +33,7 @@ try {
   for (let i = 0; i < 50; i++) { try { await fetch(at + '/api/home'); break } catch { await new Promise(r => setTimeout(r, 100)) } }
   const id = await (await post('/api/projects', { mode: 'build', text: 'A club page', provider: 'local', model: 'scripted' })).text()
   await page.goto(at)
-  await page.getByRole('button', { name: /A club page/ }).first().click()
+  await page.getByRole('button', { name: /Club/ }).first().click()
   await page.locator('.event.version').waitFor({ timeout: 60000 })
   console.log('ok  an app is built under a umask of 002')
   for (const [text, photo] of [['Bring snacks on Friday', ''], ['New court booked', '']]) assert.equal((await post(`/api/p/${id}/data/preview`, { op: 'insert', table: 'posts', row: JSON.stringify({ text, photo }) })).status, 200)

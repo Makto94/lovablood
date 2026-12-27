@@ -2,7 +2,8 @@
 namespace lovablood
 
 @derive(std.Json)
-pub struct Info { name: str, demo: bool = false }
+/// `auto` means that nobody chose the name, so it follows the app's own title.
+pub struct Info { name: str, demo: bool = false, auto: bool = false }
 
 /// Project ids name folders, so only lowercase letters, digits and single dashes are allowed.
 pub fn valid_id(id: str) -> bool {
@@ -36,6 +37,105 @@ pub fn short(text: str, max: u64) -> str {
     "${line[0..end].trim()}..."
 }
 
+/// `text` up to `max` bytes, cut between words.
+priv fn words_of(text: str, max: u64) -> str {
+    let t = text.trim()
+    if t.len() <= max { return t }
+    let out = ""
+    for w in t.split(" ") {
+        if out.len() + 1 + w.len() > max { break }
+        if out.len() > 0 { out.push(" ") }
+        out.push(w)
+    }
+    if out.len() == 0 { t[0..t.floor_char_boundary(max)].clone() } else { out }
+}
+
+/// A short name from the way someone asked: what they put in quotes, or what comes first.
+pub fn name_from(text: str) -> str {
+    let line = text.trim().replace("\n", " ").replace("\u{201c}", "\"").replace("\u{201d}", "\"")
+    let q = line.splitn("\"", 3)
+    if q.len() == 3 && q[1].trim().len() >= 2 && q[1].trim().len() <= 40 { return q[1].trim() }
+    let openings: Vec<str> = ["please ", "can you ", "could you ", "i want ", "i need ", "i'd like ", "build ", "create ", "make ", "design ", "write ", "me ", "an ", "a ", "the ", "app that ", "app to ", "app for ", "app where "]
+    let again = true
+    while again {
+        again = false
+        for o in openings { if line.lower().starts_with(o) { line = line[o.len()..line.len()].trim(); again = true } }
+    }
+    for stop in [", ", ". ", ": ", "; ", " that ", " where ", " which ", " with "] {
+        let head = line.splitn(stop, 2)
+        if head.len() == 2 && head[0].trim().len() >= 3 { line = head[0].trim() }
+    }
+    line = words_of(line.trim_matches(".").trim_matches(","), 40)
+    if line.len() == 0 { return "New app" }
+    let first: u64 = 1
+    while first < line.len() && line.floor_char_boundary(first) != first { first += 1 }
+    "${line[0..first].upper()}${line[first..line.len()]}"
+}
+
+/// A request in one line, for the version that it made: its first sentence.
+pub fn headline(text: str) -> str {
+    let line = text.trim().replace("\n", " ")
+    let head = line.splitn(". ", 2)
+    if head.len() == 2 && head[0].len() >= 8 { line = head[0].clone() }
+    let cut = words_of(line, 64)
+    if cut.len() < line.trim().len() { "$cut..." } else { cut }
+}
+
+/// The title that the app gives itself, or nothing while it is still blank.
+priv fn title_in(dir: str) -> str needs { std.sys.Fs } {
+    for line in read_or(std.path.join(dir, "app/app.blood"), "").lines() {
+        if !line.contains("const TITLE") { continue }
+        let p = line.splitn("\"", 3)
+        if p.len() < 3 || p[1] == "Untitled" || p[1].contains("\\") || p[1].contains("$$") { return "" }
+        return words_of(p[1], 60)
+    }
+    ""
+}
+
+/// `name`, or with a number after it when another project has it already.
+priv fn free_name(name: str, id: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let taken: Vec<str> = []
+    for other in run(["ls", "-1", projects_dir()], "", 10).out.lines() {
+        if !valid_id(other) || other == id { continue }
+        let info = std.json.decode<Info>(read_or(own(dir_of(other), "info.json"), "")) catch { _ => continue }
+        taken.push(info.name)
+    }
+    let out = name.clone()
+    let n: u64 = 2
+    while taken.contains(out) { out = "$name $n"; n += 1 }
+    out
+}
+
+pub fn info_of(dir: str) -> Info needs { std.sys.Fs } {
+    std.json.decode<Info>(read_or(own(dir, "info.json"), "")) catch { _ => Info { name: "" } }
+}
+
+/// Renames a project to what its app calls itself, unless a person chose the name.
+pub fn follow_title(dir: str, id: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let info = info_of(dir)
+    // Earlier versions kept the start of the request as the name.
+    let old = !info.auto && !info.demo && info.name.ends_with("...")
+    if !info.auto && !old { return }
+    let title = title_in(dir)
+    if title.len() == 0 {
+        if !old { return }
+        title = name_from(info.name.strip_suffix("...") ?? info.name.clone())
+    }
+    let same = info.name == title || (info.name.starts_with("$title ") && (std.num.parse_u64(info.name[title.len() + 1..info.name.len()]) ?? 0) > 1)
+    if same && !old { return }
+    std.sys.write_text(own(dir, "info.json"), std.json.encode(Info { name: free_name(title, id), auto: true })) ?? ()
+}
+
+/// Gives a project the name that a person chose.
+pub fn rename(dir: str, name: str) -> str needs { std.sys.Fs } {
+    let n = name.trim().replace("\n", " ")
+    if n.len() == 0 { return "Give it a name." }
+    if n.len() > 80 { return "That name is too long." }
+    let info = info_of(dir)
+    std.sys.write_text(own(dir, "info.json"), std.json.encode(Info { name: n, demo: info.demo })) catch { _ => return "The name could not be saved." }
+    ""
+}
+
 pub fn dir_of(id: str) -> str needs { std.sys.Env } { std.path.join(projects_dir(), id) }
 
 pub fn own(dir: str, name: str) -> str { std.path.join(std.path.join(dir, ".lovablood"), name) }
@@ -56,6 +156,17 @@ pub fn log(dir: str, kind: str, text: str, ok: bool) needs { std.sys.Fs, std.sys
 pub fn log_with(dir: str, kind: str, text: str, ok: bool, files: Vec<str>) needs { std.sys.Fs, std.sys.Clock } {
     let line = std.json.encode(studio.Event { kind: kind.clone(), text: text.clone(), ok, at: now_ms(), files: files.clone() })
     append(own(dir, "events.jsonl"), "$line\n")
+}
+
+/// A number with a comma after every three digits.
+pub fn grouped(n: u64) -> str {
+    let d = "$n"
+    let out = ""
+    for i in 0..d.len() {
+        if i > 0 && (d.len() - i) % 3 == 0 { out.push(",") }
+        out.push(d[i..i + 1])
+    }
+    out
 }
 
 pub fn now_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns / 1_000_000, 0).to_u64() }
@@ -79,7 +190,8 @@ pub fn events(dir: str) -> Vec<studio.Event> needs { std.sys.Fs } {
 }
 
 /// Makes a project from the starter and records its first version.
-pub fn create(name: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+/// `auto` says that the name is only a guess from the request.
+pub fn create(name: str, auto: bool) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(projects_dir())?
     let base = slug(name)
     let id = base.clone()
@@ -97,7 +209,7 @@ pub fn create(name: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env
     // A warmed compiler cache makes the first build take about a second. It is only a cache.
     let seed = std.path.join(share, "seed-db")
     if std.sys.Fs.exists(seed)? { let _ = run(["cp", "-R", "$seed/.", own(dir, "db")], "", 120) }
-    std.sys.write_text(own(dir, "info.json"), std.json.encode(Info { name: short(name, 48) }))?
+    std.sys.write_text(own(dir, "info.json"), std.json.encode(Info { name: free_name(short(name, 48), id), auto }))?
     let _ = git(dir, ["init", "-q", "-b", "main"])
     let _ = commit(dir, "A blank page")
     id

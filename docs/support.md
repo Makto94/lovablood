@@ -9,6 +9,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Build, repair, plan, stop, restore, edit a file, edit a text | `tests/harness.mjs`, with a scripted model |
 | Anthropic and OpenAI-compatible request formats | The same, against a stand-in server |
 | Claude Code through `claude -p` | `tests/claude_code.mjs`: the real program 2.1.358, against a stand-in API |
+| Signing in to Claude Code from the window, and sending the request again | `tests/signin.mjs`, with a stand-in for `claude`. The real program, in the container, gave its link and refused a wrong code. Whether someone has finished a real sign-in this way isn't recorded |
 | The interface, the preview, selecting, phone width | `tests/browser.mjs`, in Chromium |
 | Questions that don't stop the work, and the timeline | `tests/question.mjs`, with a scripted model |
 | Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. An attached picture shows the model what you want; it can't be placed inside the app yet |
@@ -27,13 +28,14 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | The published container | Built from its `Dockerfile` and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once |
 | Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
 | Lovablood builds on a clean Ubuntu 24.04 | By hand, in a container |
+| `lob` and `lob doctor` | `tests/lob.sh`, with stand-ins for Docker and the network, and by hand on Linux |
 | `install.sh`: install, update, uninstall, and what it says when something is missing | By hand: on a clean Ubuntu 24.04 container, and through Docker on Linux with stand-ins for a Mac's `uname` and `open` |
 
 The Duel example takes 6 to 8 seconds from the click to a running app. The program is 2.2 MB.
 
 ## Not verified
 
-- **No real model has built an app with it yet.** The loop is proven; how good the apps are is not.
+- **One real build so far.** On 2026-12-27 Claude Code (opus) built a working app, a wheel that picks who buys coffee, from one request on an Intel Mac through Docker. It used 411,035 tokens in and 34,602 out. How good apps are in general is not known yet.
 - **Publishing has not reached the real Google Cloud yet**, and neither have the bucket, the secrets and the service account that an app with data gets.
 - **Resend, Stripe and a real domain.** The requests follow their documentation, but none of the three has answered one yet.
 - **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. The image was built and used on Linux x86-64, the same processor type, but not yet inside Docker Desktop on a Mac.

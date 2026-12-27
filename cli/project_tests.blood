@@ -31,3 +31,15 @@ test "macOS rules quote paths and open only this project's folders" {
     assert r.contains("(deny network*)(deny file-write*)")
     assert r.contains("x\\\"y/.lovablood/db") && !r.contains("(subpath \"/Users/a/L\")")
 }
+
+test "a project gets a short name from the request" {
+    assert(name_from("Build \"Who's buying coffee?\", a wheel that picks who pays. Add names") == "Who's buying coffee?")
+    assert(name_from("Build \"Who's buying coffee?\", a wheel that picks") == "Who's buying coffee?")
+    assert(name_from("A reading log for one person: add books, mark progress") == "Reading log for one person")
+    assert(name_from("can you make me an app that settles arguments with friends") == "Settles arguments")
+    assert(name_from("  ") == "New app")
+    assert(name_from("émile") == "Émile" || name_from("émile") == "émile")
+    assert(headline("Make the wheel bigger. Also slower.") == "Make the wheel bigger")
+    assert(headline("Add names, spin a big wheel with a suspenseful slowdown and a lot of confetti everywhere").ends_with("..."))
+    assert(grouped(411035) == "411,035" && grouped(12) == "12" && grouped(1000000) == "1,000,000")
+}

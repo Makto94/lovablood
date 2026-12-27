@@ -127,7 +127,7 @@ pub fn use_offer(name: str, x: std.json.Value, by: str) -> (str, bool)
         if title.len() == 0 { return ("Give the app a name.", false) }
         let why = problem()
         if why.len() > 0 { return (why, false) }
-        let id = create(title) catch { _ => return ("The app could not be created in ${projects_dir()}.", false) }
+        let id = create(title, false) catch { _ => return ("The app could not be created in ${projects_dir()}.", false) }
         return ("Created the app \"$id\". Its files:\n\n${listed_files(app_files(dir_of(id)))}\nWrite app/app.blood, app/style.css and app/app_tests.blood with change_app.", true)
     }
     let id = at_str(x, "app")

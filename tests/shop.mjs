@@ -128,7 +128,7 @@ try {
     page = await browser.newPage({ viewport: { width: 1360, height: 850 }, deviceScaleFactor: shots ? 2 : 1 })
     page.setDefaultTimeout(15000)
     await page.goto(at)
-    await page.getByRole('button', { name: /A yoga studio/ }).first().click()
+    await page.getByRole('button', { name: /Low Tide Yoga/ }).first().click()
     app = page.frameLocator('iframe[data-key=preview]')
     await app.getByLabel('Your name').fill('Robin')
     await app.getByRole('button', { name: 'Book Monday' }).click()

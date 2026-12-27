@@ -112,7 +112,7 @@ try {
     page = await browser.newPage({ viewport: { width: 1360, height: 850 }, deviceScaleFactor: shots ? 2 : 1 })
     page.setDefaultTimeout(15000)
     await page.goto(at)
-    await page.getByRole('button', { name: /A club page/ }).first().click()
+    await page.getByRole('button', { name: /Club/ }).first().click()
     app = page.frameLocator('iframe[data-key=preview]')
     await visit(page, app, 'sam@example.com')
     if (shots) await page.screenshot({ path: join(shots, 'data-preview.png') })
