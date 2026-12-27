@@ -63,7 +63,7 @@ try {
   await code('bad')
   await dialog.getByText("That code wasn't accepted.").waitFor()
   await dialog.getByText('Or do it in a terminal').click()
-  await dialog.getByText('docker exec -it lovablood claude auth login').waitFor()
+  await dialog.getByText('lob claude').waitFor()
   console.log('ok  a request without a sign-in opens the sign-in, and a wrong code says so')
 
   await press('Not now')

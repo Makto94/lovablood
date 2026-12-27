@@ -69,18 +69,20 @@ priv fn home(token: str) -> studio.Home needs { std.sys.Fs, std.sys.Process, std
     h
 }
 
-priv fn name_of(dir: str, id: str) -> str needs { std.sys.Fs } {
+priv fn name_of(dir: str, id: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if info_of(dir).name.ends_with("...") { follow_title(dir, id) }
     let info = std.json.decode<Info>(read_or(own(dir, "info.json"), "")) catch { _ => return id.clone() }
     info.name
 }
 
-priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let dir = dir_of(id)
     let p = studio.Project { id: id.clone(), name: name_of(dir, id), running: running(dir) is .Some(_) }
     p.preview = preview_of(dir, id, token)
     let all = events(dir)
     // Long records keep their latest part on screen; the file keeps everything.
     for i in (if all.len() > 300 { all.len() - 300 } else { 0 })..all.len() { p.events.push(all[i].clone()) }
+    if p.running && all.len() > 0 { p.quiet = now_ms() - std.num.min(all[all.len() - 1].at, now_ms()) }
     p.versions = versions(dir)
     let live = place_of(dir)
     p.live = live.url.clone()
@@ -155,6 +157,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/open", 20)?
         b.add(.Post, "/api/automations", 21)?
         b.add(.Get, "/api/claude", 22)?
+        b.add(.Post, "/api/p/{id}/name", 24)?
         b.add(.Post, "/api/claude", 23)?
     }
 
@@ -188,7 +191,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             let why = problem()
             if why.len() == 0 { why = files_problem("", a.files) }
             if why.len() > 0 { return refuse(why) }
-            let id = create(a.text) catch { _ => return refuse("The project could not be created in ${projects_dir()}.") }
+            let id = create(if a.provider == "demo" { a.text.clone() } else { name_from(a.text) }, a.provider != "demo") catch { _ => return refuse("The project could not be created in ${projects_dir()}.") }
             let r = accept(dir_of(id), a)
             return if r.status == 200 { http.Response.text(200, id) } else { r }
         }
@@ -261,6 +264,10 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                 if !valid_file(name) { return http.Response.text(404, "No such file.") }
                 std.sys.Fs.remove(attached(dir, name)) catch { _ => return http.Response.text(404, "No such file.") }
                 http.Response.text(200, "")
+            }
+            24 => {
+                let wrong = rename(dir, std.text.from_utf8_lossy(req.body_bytes()))
+                if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
             }
             10 => { stop(dir); http.Response.text(200, "") }
             11 => {

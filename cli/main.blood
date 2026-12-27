@@ -20,7 +20,7 @@ if sandbox() == .Missing { return "Lovablood needs bubblewrap (bwrap) to run app
 }
 
 priv fn warm() -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
-    let id = create("seed") catch { _ => return false }
+    let id = create("seed", false) catch { _ => return false }
     prove(dir_of(id)).ok
 }
 

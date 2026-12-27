@@ -373,7 +373,7 @@ button.option:hover { background: var(--chrome); }
 .file-list .open { flex: 1; min-width: 0; color: inherit; text-decoration: none; overflow-wrap: anywhere; } .file-list :is(a, button).open:hover { text-decoration: underline; }
 .share h3 { margin: 18px 0 4px; font-size: 15px; font-weight: 600; } .share .pill { margin-top: 10px; } .share .link-row .pill { margin-top: 0; flex: none; } .share .live { overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .voice.on { animation: none; } }
-.section { max-width: 860px; }
+.section { max-width: 860px; margin: 0; }
 .section .hint + .pill, .suggest .pill, .section > .grid, .tables { margin-top: 12px; } .suggest { max-width: 520px; }
 .tables { flex-wrap: wrap; white-space: pre; } .tables + .hint { margin-top: 10px; }
 .grid { overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
@@ -409,3 +409,5 @@ button.option:hover { background: var(--chrome); }
 .look .grid { margin-top: 10px; } .look td { user-select: all; } .look .row .live { font-size: 17px; font-weight: 600; margin-right: auto; } .look .row strong { margin-right: auto; } .unsafe { background: var(--wash); }
 .sections { overflow-y: auto; }
 .section .file-list + .hint, .section .row-form + .hint, .section .row + .hint, .section .look + .hint, .section .pill + .hint { margin-top: 14px; }
+
+.rename { gap: 6px; } .rename input { width: 220px; min-height: 32px; padding: 0 11px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); }

@@ -144,7 +144,7 @@ pub fn open_shared(b: [u8]) -> str needs { std.sys.Fs, std.sys.Process, std.sys.
     for f in found { if f.0 == "app/app.blood" { has_app = true } }
     if !has_app { fail ProviderError { message: "That isn't a Lovablood project. Use the file that Share or Download made." } }
     let name = root.replace("-", " ")
-    let id = create("${name[0..1].upper()}${name[1..name.len()]}")?
+    let id = create("${name[0..1].upper()}${name[1..name.len()]}", false)?
     let dir = dir_of(id)
     for f in files(dir) { if writable(f) { std.sys.Fs.remove(std.path.join(dir, f))? } }
     for f in found { std.sys.write_text(std.path.join(dir, f.0), f.1)? }

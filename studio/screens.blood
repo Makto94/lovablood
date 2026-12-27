@@ -206,10 +206,17 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
         v.el("header", "who", "who") { mut v =>
             v.press("menu", "bare", "Show or hide the sidebar", .ShowShelf) { mut v => icon("menu", mut v) }
             v.el("span", "name-spot", "spot") { mut v =>
-                v.button("name", "name", m.at.name, .Menu("project"))
+                if m.renaming {
+                    v.form("rename", "rename row", .SaveName) { mut v =>
+                        v.field("new-name", "", "text", "The project's name", m.new_name, { move s => .NewName(s) })
+                        v.button("save-name", "pill dark", "Save", .SaveName)
+                        v.button("keep-name", "quiet", "Cancel", .Rename(false))
+                    }
+                } else { v.button("name", "name", m.at.name, .Menu("project")) }
                 if m.menu == "project" {
                     v.el("div", "project-menu", "menu") { mut v =>
                         v.button("menu-new", "menu-item i i-plus", "New project", .GoHome)
+                        v.button("menu-rename", "menu-item i i-new", "Rename", .Rename(true))
                         v.button("menu-export", "menu-item i i-down", "Download the code", .Export)
                         v.button("menu-model", "menu-item i i-spark", "Choose the model", .ShowModels(true))
                     }
@@ -373,7 +380,7 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
         }
         if m.at.running {
             let last = if m.at.events.len() > 0 { m.at.events[m.at.events.len() - 1].clone() } else { Event { kind: "user", text: "" } }
-            v.button("working", "working", if last.kind == "step" || last.kind == "check" { last.text.clone() } else { "Thinking..." }, .ShowDetails(last_turn(m)))
+            v.button("working", "working", doing(last, m.at.quiet), .ShowDetails(last_turn(m)))
         }
         note(m.note, mut v)
         if !m.stopped_at_signin() { signin_note(m, mut v) }
@@ -381,6 +388,14 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
         if m.pick.keys.len() > 0 { picked(m, mut v) }
         composer(m, "composer", if m.at.running { "Send a follow-up when this is done" } else if m.mode == "chat" { "Ask about this app..." } else if m.mode == "plan" { "What should we plan?" } else { "Ask for a change..." }, mut v)
     }
+}
+
+/// The line above the box: the latest step, or how long the model has been thinking since.
+pub fn doing(last: Event, quiet: u64) -> str {
+    let step = last.kind == "step" || last.kind == "check"
+    if quiet < 5000 { return if step { last.text.clone() } else { "Thinking..." } }
+    // These are written down when they are done, so what comes after is thought.
+    if !step || last.kind == "check" || last.text.starts_with("Read ") || last.text.starts_with("Looked up") || last.text.starts_with("Wrote") { "Thinking for ${clock(quiet)}" } else { "${last.text} (${clock(quiet)})" }
 }
 
 priv fn last_turn(m: Model) -> u64 {
@@ -731,7 +746,7 @@ priv fn models(m: Model, mut v: vein.View<Msg>) {
 }
 
 /// The same sign-in in a terminal, for when the window can't do it.
-pub fn signin_command(m: Model) -> str { if m.signin.container { "docker exec -it lovablood claude auth login" } else { "claude auth login" } }
+pub fn signin_command(m: Model) -> str { if m.signin.container { "lob claude" } else { "claude auth login" } }
 
 /// A line above the box while the chosen Claude Code can't work yet.
 priv fn signin_note(m: Model, mut v: vein.View<Msg>) {

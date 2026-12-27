@@ -34,7 +34,7 @@ try {
   await up(at)
   const id = await (await post('/api/projects', { mode: 'build', text: 'A cookbook', provider: 'local', model: 'scripted' })).text()
   await page.goto(at)
-  await page.getByRole('button', { name: /A cookbook/ }).first().click()
+  await page.getByRole('button', { name: /Cookbook/ }).first().click()
   await page.locator('.event.version').waitFor({ timeout: 60000 })
   const frame = page.frameLocator('iframe[data-key=preview]')
   const menu = page.getByLabel('Page', { exact: true })

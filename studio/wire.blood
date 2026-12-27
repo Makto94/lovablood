@@ -23,6 +23,8 @@ pub struct Project {
     pub id: str = ""
     pub name: str = ""
     pub running: bool = false
+    /// Milliseconds since the running work last reported anything.
+    pub quiet: u64 = 0
     pub preview: str = ""
     pub events: Vec<Event> = []
     pub versions: Vec<Version> = []

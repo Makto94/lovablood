@@ -53,6 +53,11 @@ pub enum Msg {
     CopyCommand
     Again
     AgainAsked
+    /// Opens the field for a new name, or closes it.
+    Rename(bool)
+    NewName(str)
+    SaveName
+    NameSaved
     SendNow
     ShowPane(Pane)
     ShowWidth(Width)
@@ -111,6 +116,8 @@ pub struct Model {
     pub model: str = ""
     pub key: str = ""
     pub models_open: bool = false
+    pub renaming: bool = false
+    pub new_name: str = ""
     pub signin: SignIn = SignIn {}
     pub signin_open: bool = false
     pub signin_code: str = ""
@@ -245,6 +252,7 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.visit += 1
     m.at = Project { id: id.clone() }
     m.pages = Pages {}
+    m.renaming = false
     for p in m.home.projects { if p.id == id { m.at.name = p.name.clone(); m.at.preview = p.preview.clone() } }
     m.pane = .Preview
     m.app_pages = []
@@ -517,6 +525,17 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.busy = true
             cmds.fetch("POST", "/api/p/${m.at.id}/ask", std.json.encode(a), .AgainAsked)
         }
+        .Rename(open) => { m.renaming = open; m.new_name = m.at.name.clone(); m.menu = "" }
+        .NewName(name) => m.new_name = name
+        .SaveName => if m.new_name.trim().len() > 0 {
+            cmds.fetch("POST", "/api/p/${m.at.id}/name", m.new_name.trim(), .NameSaved)
+        }
+        .NameSaved => if cmds.reply.ok() {
+            m.renaming = false
+            m.visit += 1
+            refresh(m, mut cmds)
+            cmds.fetch("GET", "/api/home", "", .HomeLoaded)
+        } else { m.note = why(cmds.reply) }
         .AgainAsked => {
             m.busy = false
             if cmds.reply.ok() { m.at.running = true; m.visit += 1; refresh(m, mut cmds) } else { m.note = why(cmds.reply) }
