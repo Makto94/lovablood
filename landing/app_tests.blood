@@ -49,10 +49,33 @@ test "the food that keeps winning is dinner" {
 test "a prompt of your own is not faked" {
     let m = Model {}
     let c = vein.Cmds.new<Msg>()
-    on(mut m, .Draft("A game about bees"), mut c)
+    on(mut m, .Draft(" A game about bees "), mut c)
     on(mut m, .Send, mut c)
     assert m.show == .Own("A game about bees")
-    on(mut m, .Pick(.Pour), mut c)
     on(mut m, .Send, mut c)
-    assert m.show == .Pour
+    assert m.show == .Own("A game about bees")
+}
+
+test "a change in the conversation changes the app, once" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Extend, mut c)
+    on(mut m, .Extend, mut c)
+    assert m.tips.owed().len() == 4
+    on(mut m, .Pick(.Dinner), mut c)
+    assert !m.extended
+    on(mut m, .Extend, mut c)
+    assert m.dinner.foods.len() == 8
+}
+
+test "a timer left behind does not wake up in a new one" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Pick(.Pour), mut c)
+    on(mut m, .Brew, mut c)
+    let old = m.pour.run
+    on(mut m, .Pick(.Pour), mut c)
+    on(mut m, .Brew, mut c)
+    on(mut m, .Tick(old), mut c)
+    assert m.pour.at == 0
 }
