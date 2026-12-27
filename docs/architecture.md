@@ -22,7 +22,7 @@ lovablood ── starts one worker per request ── ┤
 ## One request
 
 1. The server writes the request to `.lovablood/turn.json` and starts `lovablood turn DIR` as a separate process. A crash or a stop never takes the server down.
-2. The model reads and writes through six tools. It can write only `.blood`, `.css` and `.md` files in `app/`.
+2. The model reads and writes through eight tools. It can write only `.blood`, `.css` and `.md` files in `app/`. One tool copies a picture that was attached to the project into `app/pictures`; its first bytes decide what it is, and the model never handles them.
 3. When it says it is done, Lovablood decides whether it is: types and ownership, tests, build. Failures go back to the model, six times at most.
 4. A proven change becomes a git commit that names the model. Anything else is saved as a patch, and the project returns to its last version.
 

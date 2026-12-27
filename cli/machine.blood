@@ -107,7 +107,7 @@ pub fn seatbelt_rules(home: str, own_dir: str, toolchain: str) -> str {
 priv fn stage(project: str, own_dir: str) needs { std.sys.Process, std.sys.Fs } {
     let work = std.path.join(own_dir, "work")
     std.sys.Fs.make_dir_all(work) ?? ()
-    // A file that left the project must leave the copy too. `app` holds plain files only.
+    // A file that left the project must leave the copy too. Its pictures may stay: no compiler reads them.
     for name in run(["ls", "-1", std.path.join(work, "app")], "", 10).out.lines() {
         if !(std.sys.Fs.exists(std.path.join(project, "app/$name")) ?? true) { std.sys.Fs.remove(std.path.join(work, "app/$name")) ?? () }
     }
