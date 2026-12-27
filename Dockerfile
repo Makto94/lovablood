@@ -16,15 +16,24 @@ RUN curl -fsSL https://claude.ai/install.sh | bash && chmod -R a+rX /opt
 WORKDIR /opt/lovablood
 COPY scripts/install-blood.sh scripts/
 RUN scripts/install-blood.sh && chmod -R a+rX /opt/.blood
-COPY . .
+# Only what is compiled, so that an update of anything else skips this step.
+COPY package.lock workspace.blood ./
+COPY cli cli
+COPY starter starter
+COPY studio studio
+COPY vein vein
+COPY scripts/compile.sh scripts/
 # A container can't be sandboxed while it is being built, so the first compile of the blank app runs
 # here by itself. It is our own code, at the path that the sandbox uses later.
-RUN mkdir -p dist/share/seed-db && scripts/build.sh \
- && mkdir /work && cp -R vein starter/app starter/web /work/ && cd /work \
+RUN scripts/compile.sh \
+ && mkdir -p dist/share/seed-db /work && cp -R vein starter/app starter/web /work/ && cd /work \
  && echo 'Workspace { members: ["vein", "app", "web"], toolchain: "0.0.25" }' > workspace.blood \
  && B="/opt/.blood/toolchains/v0.0.25/blood --db /opt/lovablood/dist/share/seed-db" \
  && $B check && $B test && $B build web --cdylib --target wasm32-unknown-unknown -o /tmp/app.wasm \
  && chmod -R a+rX /opt/lovablood && rm -rf /opt/.cache/blood /work /tmp/app.wasm
+COPY . .
+# Opens only what is closed: touching the rest would copy it into this layer.
+RUN scripts/pack.sh && find . ! -perm -o=r -exec chmod a+rX {} +
 
 USER lovablood
 ENV HOME=/home/lovablood LOVABLOOD_TOOLCHAIN=/opt/.blood/toolchains/v0.0.25 LOVABLOOD_CONTAINER=1 DISABLE_AUTOUPDATER=1

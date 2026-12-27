@@ -1,6 +1,6 @@
 /// The Lab: Lovablood opens a copy of its own source, and the same loop as for an app changes it.
 ///
-/// The copy comes from `share/source.tar.gz`, which scripts/build.sh made from the very files that
+/// The copy comes from `share/source.tar.gz`, which scripts/pack.sh made from the very files that
 /// the running program was built from. It is a project like any other, in the folder of projects.
 /// What leaves it is a patch file, and only when the person downloads it. Nothing here writes to the
 /// installation, pushes or installs. Starting a copy to try it is in `cli/trial.blood`.
