@@ -35,7 +35,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - **No real model has built an app with it yet.** The loop is proven; how good the apps are is not.
 - **Publishing has not reached the real Google Cloud yet**, and neither have the bucket, the secrets and the service account that an app with data gets.
 - **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. The image was built and used on Linux x86-64, the same processor type, but not yet inside Docker Desktop on a Mac.
-- **`install.sh` on a real Mac.** Only the stand-ins above, and its syntax in the Mac's old Bash 3.2.
+- **`install.sh` from start to end on a real Mac.** On an Intel Mac with Docker Desktop it built Lovablood, then failed to start it because an old container still had the name. That is fixed, and tested on Linux only.
 - **macOS without Docker.** The code is there, including a `sandbox-exec` sandbox, but nobody has run it on a Mac.
 - Cursor, Codex and Claude Desktop have not been connected yet. They use the same protocol as the clients above.
 - OpenAI, Gemini, OpenRouter and Ollama have not been called for real.

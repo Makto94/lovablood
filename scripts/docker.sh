@@ -15,6 +15,7 @@ docker info >/dev/null 2>&1 || { echo "Docker is installed but not running. Star
 
 start() {
   docker image inspect lovablood >/dev/null 2>&1 || docker build -t lovablood .
+  halt
   # The two options let bubblewrap make its own sandbox for app code inside the container. The
   # container gets no extra privileges and no folder of yours, and only this computer reaches it.
   docker run -d --rm --init --name lovablood \
@@ -26,10 +27,15 @@ start() {
   for _ in $(seq 60); do curl -fs -o /dev/null http://localhost:4600/ && return; sleep 0.5; done
   echo "Lovablood did not start. See: docker logs lovablood" >&2; exit 1
 }
-# Docker removes a stopped container a moment after "stop" returns, and until then its name is taken.
+# Frees the container's name, also when it was left stopped or never started. Projects are in the
+# volume, which this doesn't touch. Docker can still be removing it when "stop" returns, so it retries.
 halt() {
   docker stop lovablood >/dev/null 2>&1 || true
-  for _ in $(seq 40); do [ -z "$(docker ps -aq -f name='^lovablood$')" ] && return; sleep 0.25; done
+  for _ in $(seq 60); do
+    [ -n "$(docker ps -aq -f name='^lovablood$')" ] || return 0
+    docker rm -f lovablood >/dev/null 2>&1 || true
+    sleep 0.5
+  done
 }
 running() { [ -n "$(docker ps -q -f name='^lovablood$')" ]; }
 

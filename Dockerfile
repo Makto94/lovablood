@@ -7,13 +7,15 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg \
  && echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" > /etc/apt/sources.list.d/google-cloud-sdk.list \
  && apt-get update && apt-get install -y --no-install-recommends google-cloud-cli
+RUN useradd --create-home --uid 1001 lovablood
 
 # Tools live in /opt, so that the home folder holds only what is yours: projects and sign-ins.
+# Each step opens its own files to the user: one chmod at the end would copy them all into a new layer.
 ENV HOME=/opt PATH=/opt/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-RUN curl -fsSL https://claude.ai/install.sh | bash
+RUN curl -fsSL https://claude.ai/install.sh | bash && chmod -R a+rX /opt
 WORKDIR /opt/lovablood
 COPY scripts/install-blood.sh scripts/
-RUN scripts/install-blood.sh
+RUN scripts/install-blood.sh && chmod -R a+rX /opt/.blood
 COPY . .
 # A container can't be sandboxed while it is being built, so the first compile of the blank app runs
 # here by itself. It is our own code, at the path that the sandbox uses later.
@@ -21,9 +23,9 @@ RUN mkdir -p dist/share/seed-db && scripts/build.sh \
  && mkdir /work && cp -R vein starter/app starter/web /work/ && cd /work \
  && echo 'Workspace { members: ["vein", "app", "web"], toolchain: "0.0.25" }' > workspace.blood \
  && B="/opt/.blood/toolchains/v0.0.25/blood --db /opt/lovablood/dist/share/seed-db" \
- && $B check && $B test && $B build web --cdylib --target wasm32-unknown-unknown -o /tmp/app.wasm
+ && $B check && $B test && $B build web --cdylib --target wasm32-unknown-unknown -o /tmp/app.wasm \
+ && chmod -R a+rX /opt/lovablood && rm -rf /opt/.cache/blood /work /tmp/app.wasm
 
-RUN useradd --create-home --uid 1001 lovablood && chmod -R a+rX /opt
 USER lovablood
 ENV HOME=/home/lovablood LOVABLOOD_TOOLCHAIN=/opt/.blood/toolchains/v0.0.25 LOVABLOOD_CONTAINER=1 DISABLE_AUTOUPDATER=1
 WORKDIR /home/lovablood
