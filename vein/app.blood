@@ -29,7 +29,8 @@ pub struct Wire { pub op: str, pub id: u64, pub a: str, pub b: str, pub c: str }
 
 pub fn Cmds.new<Msg>() -> Cmds<Msg> { Cmds<Msg> { reply: Reply {}, wire: [], pending: [] } }
 
-priv fn Cmds.add<Msg>(mut c: Cmds<Msg>, op: str, a: str, b: str, body: str, move then: Option<Msg>) {
+/// Hands one command to the host. Apps use the commands below instead.
+pub fn Cmds.queue<Msg>(mut c: Cmds<Msg>, op: str, a: str, b: str, body: str, move then: Option<Msg>) {
     let id = c.pending.len()
     c.pending.push(move then)
     c.wire.push(Wire { op: op.clone(), id, a: a.clone(), b: b.clone(), c: body.clone() })
@@ -37,30 +38,31 @@ priv fn Cmds.add<Msg>(mut c: Cmds<Msg>, op: str, a: str, b: str, body: str, move
 
 /// Sends an HTTP request to the app's own server. `then` arrives with the answer in `cmds.reply`.
 pub fn Cmds.fetch<Msg>(mut c: Cmds<Msg>, method: str, url: str, body: str, move then: Msg) {
-    c.add("fetch", method, url, body, .Some(move then))
+    c.queue("fetch", method, url, body, .Some(move then))
 }
 
 /// Sends `msg` after `ms` milliseconds.
-pub fn Cmds.after<Msg>(mut c: Cmds<Msg>, ms: u64, move msg: Msg) { c.add("after", "$ms", "", "", .Some(move msg)) }
+pub fn Cmds.after<Msg>(mut c: Cmds<Msg>, ms: u64, move msg: Msg) { c.queue("after", "$ms", "", "", .Some(move msg)) }
 
-/// Saves `value` under `name`. An exported app keeps it in SQLite; a preview keeps it in memory.
-pub fn Cmds.save<Msg>(mut c: Cmds<Msg>, name: str, value: str) { c.add("save", name, value, "", .None) }
+/// Saves `value` under `name` in this browser only. A preview keeps it until a reload. What more than
+/// one browser needs belongs in a table: see `insert`.
+pub fn Cmds.save<Msg>(mut c: Cmds<Msg>, name: str, value: str) { c.queue("save", name, value, "", .None) }
 
 /// Reads what `save` stored under `name`. `then` arrives with it in `cmds.reply.body`, which is
 /// empty when nothing was saved yet.
-pub fn Cmds.load<Msg>(mut c: Cmds<Msg>, name: str, move then: Msg) { c.add("load", name, "", "", .Some(move then)) }
+pub fn Cmds.load<Msg>(mut c: Cmds<Msg>, name: str, move then: Msg) { c.queue("load", name, "", "", .Some(move then)) }
 
 /// Posts `text` to the frame drawn with `key`.
-pub fn Cmds.post<Msg>(mut c: Cmds<Msg>, key: str, text: str) { c.add("post", key, text, "", .None) }
+pub fn Cmds.post<Msg>(mut c: Cmds<Msg>, key: str, text: str) { c.queue("post", key, text, "", .None) }
 
 /// Opens `url`: a download, or another page.
-pub fn Cmds.open<Msg>(mut c: Cmds<Msg>, url: str) { c.add("open", url, "", "", .None) }
+pub fn Cmds.open<Msg>(mut c: Cmds<Msg>, url: str) { c.queue("open", url, "", "", .None) }
 
 /// Puts `text` on the clipboard.
 pub fn Cmds.to_clipboard<Msg>(mut c: Cmds<Msg>, text: str) { c.add("copy", text, "", "", .None) }
 
 /// Scrolls the element drawn with `key` to its end.
-pub fn Cmds.scroll_end<Msg>(mut c: Cmds<Msg>, key: str) { c.add("scroll", key, "", "", .None) }
+pub fn Cmds.scroll_end<Msg>(mut c: Cmds<Msg>, key: str) { c.queue("scroll", key, "", "", .None) }
 
 /// The message of command `id`, with its answer placed in `c.reply`.
 pub fn Cmds.answer<Msg: std.Storable>(mut c: Cmds<Msg>, id: u64, status: u64, text: str) -> Option<Msg> {

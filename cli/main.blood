@@ -39,6 +39,6 @@ pub fn main() -> u8 {
         if first == "warm" { return if warm() { 0 } else { 1 } }
         let port = if first.len() == 0 { 4600 } else { std.num.parse_u64(first) ?? 0 }
         if port == 0 || port > 65535 { std.sys.Stdio.eprintln(HELP); return 2 }
-        try { serve(port)?; 0 } catch { _ => { std.sys.Stdio.eprintln("Could not start on port $port. Is it in use?"); 1 } }
+        try { provide { std.tasks.PoolTasks } { serve(port)? }; 0 } catch { _ => { std.sys.Stdio.eprintln("Could not start on port $port. Is it in use?"); 1 } }
     }
 }

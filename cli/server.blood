@@ -276,7 +276,7 @@ priv fn restore(dir: str, sha: str) -> http.Response needs { std.sys.Fs, std.sys
     if start(dir, studio.Ask { mode: "rebuild" }) { http.Response.text(200, "") } else { refuse("The worker could not start.") }
 }
 
-pub fn serve(port: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Poll } fails { std.sys.IoError, http.RouteConflict } {
+pub fn serve(port: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Poll, std.tasks.Tasks } fails { std.sys.IoError, http.RouteConflict } {
     let token = ""
     for b in std.sys.Random.bytes(16) catch { std.os.Errno { .. } => fail std.sys.io(.NotFound, "random numbers") } { token.push("$b-") }
     provide { At(port, token), Api } {
@@ -286,6 +286,6 @@ pub fn serve(port: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sy
         // In a container, "this computer" is the container itself, so it has to listen more widely there.
         // scripts/docker.sh opens the port to the host's own loopback only, and `Host` is still checked.
         let addr: u32 = if env_or("LOVABLOOD_CONTAINER", "") == "1" { 0 } else { http.LOOPBACK }
-        http.serve_with(port.to_u16(), http.ServeOptions { addr, config: http.Config { max_body: MAX_FILE + 100_000 } }, { _ => .Continue })?
+        if !serve_studio(Gate { port, token: token.clone() }, addr) { fail std.sys.io(.Exists, "listening on port $port") }
     }
 }

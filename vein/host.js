@@ -3,7 +3,6 @@
 const enc = new TextEncoder(), dec = new TextDecoder()
 const base = new URL('.', import.meta.url)
 const root = document.getElementById('app')
-const serverStore = document.querySelector('meta[name=vein-store]')?.content === 'server'
 const memory = new Map()
 
 const { instance } = await WebAssembly.instantiateStreaming(fetch(new URL('app.wasm', base)), {})
@@ -77,6 +76,19 @@ function patch(have, want) {
   if (have.tagName === 'SELECT' && have.value !== want.value) have.value = want.value
 }
 
+// Asks the app's own server. On a real site a cookie that no script can read says who is signed in. A
+// preview's frame has no cookies, so there the frame's name holds the session across reloads.
+async function server(path, init) {
+  const headers = { 'x-lovablood': '1', ...init.headers }
+  // Only this app's own addresses begin like this. The session goes nowhere else.
+  const mine = path.startsWith('_')
+  if (mine && window.name.startsWith('vein:')) headers['x-session'] = window.name.slice(5)
+  const r = await fetch(new URL(path, location.href), { ...init, headers })
+  const session = r.headers.get('x-session')
+  if (mine && session !== null) window.name = 'vein:' + session
+  return r
+}
+
 const byKey = key => root.querySelector(`[data-key="${CSS.escape(key)}"]`)
 
 async function run(c) {
@@ -89,18 +101,17 @@ async function run(c) {
       const r = await fetch(new URL(c.b, location.href), init)
       answer(r.status, await r.text())
     } catch { answer(0, '') }
+  } else if (c.op === 'data') {
+    try {
+      const r = await server('_data/' + c.a, { method: 'POST', body: c.b })
+      answer(r.status, await r.text())
+    } catch { answer(0, '') }
   } else if (c.op === 'save') {
-    if (serverStore) await fetch('/_store/' + encodeURIComponent(c.a), { method: 'PUT', headers: { 'x-lovablood': '1' }, body: c.b })
-    else try { localStorage.setItem('vein:' + c.a, c.b) } catch { memory.set(c.a, c.b) }
+    try { localStorage.setItem('vein:' + c.a, c.b) } catch { memory.set(c.a, c.b) }
   } else if (c.op === 'load') {
-    if (serverStore) {
-      const r = await fetch('/_store/' + encodeURIComponent(c.a)).catch(() => null)
-      answer(r?.status ?? 0, r?.ok ? await r.text() : '')
-    } else {
-      let value
-      try { value = localStorage.getItem('vein:' + c.a) } catch { value = memory.get(c.a) }
-      queueMicrotask(() => answer(200, value ?? ''))
-    }
+    let value
+    try { value = localStorage.getItem('vein:' + c.a) } catch { value = memory.get(c.a) }
+    queueMicrotask(() => answer(200, value ?? ''))
   } else if (c.op === 'post') root.querySelector(`iframe[data-key="${CSS.escape(c.a)}"]`)?.contentWindow?.postMessage(c.b, '*')
   else if (c.op === 'open') location.assign(new URL(c.a, location.href))
   else if (c.op === 'copy') navigator.clipboard?.writeText(c.a).catch(() => {})
@@ -130,7 +141,7 @@ async function upload(to, list) {
     tell({})
     try {
       const body = await lighter(file)
-      const r = await fetch(new URL(url + '?name=' + encodeURIComponent(name), location.href), { method: 'POST', headers: { 'x-lovablood': '1', 'content-type': body.type || 'application/octet-stream' }, body })
+      const r = await server(url + '?name=' + encodeURIComponent(name), { method: 'POST', headers: { 'content-type': body.type || 'application/octet-stream' }, body })
       tell({ status: r.status, body: await r.text(), done: true })
     } catch { tell({ done: true }) }
   }

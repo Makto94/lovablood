@@ -1,0 +1,136 @@
+/// What the person who runs the app may do from Lovablood. It is not part of the app: the caller
+/// proves with a key, or by being on the same computer, that it is that person.
+namespace heart
+
+@derive(std.Json)
+pub struct ManageAsk {
+    pub op: str = ""
+    pub table: str = ""
+    pub id: str = ""
+    pub row: str = ""
+    pub email: str = ""
+    pub admin: bool = false
+    /// Where a page of rows starts, counted from the newest.
+    pub skip: u64 = 0
+}
+
+@derive(std.Json)
+pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64 }
+
+@derive(std.Json)
+pub struct Overview { pub accounts: str, pub tables: Vec<TableInfo>, pub users: u64, pub files: u64, pub bytes: u64, pub max_bytes: u64 }
+
+@derive(std.Json)
+pub struct UserInfo { pub id: str, pub email: str, pub admin: bool, pub at: u64 }
+
+@derive(std.Json)
+pub struct FileInfo { pub id: str, pub name: str, pub kind: str, pub size: u64, pub at: u64, pub owner: str, pub url: str }
+
+const PAGE: u64 = 100
+
+priv fn known(rules: Rules, table: str) -> bool {
+    for t in rules.data.tables { if t.name == table { return true } }
+    false
+}
+
+pub fn manage(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, text: str) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random } {
+    let q = std.json.decode<ManageAsk>(text) catch { _ => return refuse(400, "That request isn't valid.") }
+    managed(db, rules, q) catch { Down { .. } => refuse(503, "The data can't be reached right now. Nothing was changed. Try again.") }
+}
+
+priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: ManageAsk) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random } fails { Down } {
+    if q.table.len() > 0 && !known(rules, q.table) { return refuse(404, "The app has no table ${q.table}.") }
+    match q.op {
+        "overview" => look(db, { s =>
+            let tables: Vec<TableInfo> = []
+            for t in rules.data.tables { tables.push(TableInfo { name: t.name.clone(), rule: "${t.rule}".replace("vein.", "").replace("Rule.", ""), rows: s.count(t.name) }) }
+            answer_json(std.json.encode(Overview { accounts: "${rules.data.accounts}".replace("vein.", "").replace("Accounts.", ""), tables, users: s.count("_users"), files: s.count("_files"), bytes: s.bytes, max_bytes: MAX_BYTES }))
+        })?
+        "rows" => look(db, { s =>
+            let all = s.rows(q.table)
+            let end = if q.skip < all.len() { all.len() - q.skip } else { 0 }
+            all.truncate(end)
+            answer_json(listed(all, PAGE))
+        })?
+        "insert" | "update" => {
+            let .Some(body) = fields(q.row) else { return refuse(400, "A row must be a JSON object of at most 64 KB.") }
+            let fresh = Row { id: random_hex(12)?, owner: "", at: now_ms(), body: body.clone() }
+            change(db, { s =>
+                let r = if q.op == "insert" { fresh.clone() } else {
+                    let .Some(old) = s.row(q.table, q.id) else { return Plan { reply: refuse(404, "That row doesn't exist.") } }
+                    Row { id: old.id.clone(), owner: old.owner.clone(), at: old.at, body: body.clone() }
+                }
+                Plan { changes: [Change { table: q.table.clone(), row: r.clone() }], reply: answer_json(shown(r)) }
+            })?
+        }
+        "delete" => change(db, { s =>
+            let .Some(old) = s.row(q.table, q.id) else { return Plan { reply: refuse(404, "That row doesn't exist.") } }
+            Plan { changes: [Change { table: q.table.clone(), gone: true, row: old }], reply: answer_json("{}") }
+        })?
+        "users" => look(db, { s =>
+            let out: Vec<UserInfo> = []
+            for r in s.rows("_users") { let p = person_in(r); out.push(UserInfo { id: r.id.clone(), email: p.email, admin: p.admin, at: r.at }) }
+            answer_json(std.json.encode(out))
+        })?
+        "add-user" => add_user(db, rules, q)?
+        "new-password" => {
+            let password = random_hex(8)?
+            let salt = random_hex(16)?
+            let hash = hashed(password, salt)?
+            change(db, { s =>
+                let .Some(r) = s.row("_users", q.id) else { return Plan { reply: refuse(404, "There is no such person.") } }
+                let out = end_sessions(s, q.id, true, 0)
+                out.push(with_password(r, salt, hash))
+                Plan { changes: move out, reply: answer_json("{\"password\":\"$password\"}") }
+            })?
+        }
+        "set-admin" => change(db, { s =>
+            let .Some(r) = s.row("_users", q.id) else { return Plan { reply: refuse(404, "There is no such person.") } }
+            let p = person_in(r)
+            p.admin = q.admin
+            Plan { changes: [Change { table: "_users", row: Row { id: r.id.clone(), owner: "", at: r.at, body: std.json.encode(p) } }], reply: answer_json("{}") }
+        })?
+        "delete-user" => change(db, { s =>
+            let .Some(r) = s.row("_users", q.id) else { return Plan { reply: refuse(404, "There is no such person.") } }
+            let out = end_sessions(s, q.id, true, 0)
+            out.push(Change { table: "_users", gone: true, row: r })
+            // What only they could see goes with them. What they shared stays.
+            for t in rules.data.tables {
+                if t.rule != .Private { continue }
+                for x in s.rows(t.name) { if x.owner == q.id { out.push(Change { table: t.name.clone(), gone: true, row: x.clone() }) } }
+            }
+            Plan { changes: move out, reply: answer_json("{}") }
+        })?
+        "files" => look(db, { s =>
+            let out: Vec<FileInfo> = []
+            for r in s.rows("_files") {
+                let x = std.json.decode<About>(r.body) catch { _ => continue }
+                out.push(FileInfo { id: r.id.clone(), name: x.name, kind: x.kind, size: x.size, at: r.at, owner: r.owner.clone(), url: "_files/${r.id}" })
+            }
+            answer_json(std.json.encode(out))
+        })?
+        "delete-file" => {
+            let done = change(db, { s =>
+                let .Some(r) = s.row("_files", q.id) else { return Plan { reply: refuse(404, "There is no such file.") } }
+                Plan { changes: [Change { table: "_files", gone: true, row: r }], reply: answer_json("{}") }
+            })?
+            if done.status == 200 { Bucket.drop_file("files/${q.id}") }
+            done
+        }
+        _ => refuse(404, "There is no such request.")
+    }
+}
+
+/// Adds someone with a password made here, for apps where people can't sign up themselves.
+priv fn add_user(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: ManageAsk) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random } fails { Down } {
+    if rules.data.accounts == .Off { return refuse(404, "This app has no accounts.") }
+    let email = email_of(q.email)
+    if !is_email(email) { return refuse(400, "Enter a valid email address.") }
+    let password = random_hex(8)?
+    let salt = random_hex(16)?
+    let row = Row { id: random_hex(12)?, owner: "", at: now_ms(), body: std.json.encode(Person { email: email.clone(), salt: salt.clone(), hash: hashed(password, salt)?, admin: q.admin }) }
+    change(db, { s =>
+        if row_by_email(s, email) is .Some(_) { return Plan { reply: refuse(409, "That email already has an account.") } }
+        Plan { changes: [Change { table: "_users", row: row.clone() }], reply: answer_json("{\"id\":\"${row.id}\",\"password\":\"$password\"}") }
+    })?
+}
