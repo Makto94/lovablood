@@ -1,17 +1,40 @@
+<div align="center">
+
+<img src="landing/public/icon.svg" width="72" alt="">
+
 # Lovablood
 
 **Vibe coding. With a little blood. 🩸**
 
-Describe an app. Lovablood writes it in [Blood](https://blood-lang.org), type-checks it, tests it, builds it and runs it next to the conversation. It all happens on your machine, with the AI you already have. Lovablood itself is written in Blood too, interface included.
+Describe an app. Get one that works, built on your own computer with the AI you already have.<br>
+Open source, MIT licensed. No account, no credits.
 
-![The first screen](docs/images/home.png)
-![An app being built](docs/images/workspace.png)
+[lovablood.dev](https://lovablood.dev) · [Try it](#try-it) · [Example apps](examples/README.md) · [What works today](docs/support.md)
+
+<img src="docs/images/studio.gif" width="900" alt="Lovablood checks, tests and builds an app that settles what's for dinner. Then someone points at its title and changes the words.">
+
+<sub>Real time, not sped up. This is the bundled Duel example, so its code was already written. The checks, the tests, the build and the app are real.</sub>
+
+</div>
 
 ## Try it
 
     curl -fsSL https://lovablood.dev/install.sh | bash
 
-On a Mac, Intel included, install [Docker Desktop](https://www.docker.com/products/docker-desktop/) first: Lovablood runs inside it. On Ubuntu and Debian the line builds it on your computer. [The script](install.sh) says what it changes.
+On a **Mac**, start [Docker Desktop](https://www.docker.com/products/docker-desktop/) first: Lovablood runs inside it. On **Ubuntu and Debian** it builds right on your computer. You can [read the script](install.sh) before you run it.
+
+Then type `lob`, open <http://localhost:4600> and press **Try the Duel example**. You don't need an AI for that one. When you're ready for your own idea, connect a model and ask for something:
+
+> *A tip splitter for a dinner with friends: the bill, a tip choice, and uneven shares per person.*
+
+> *A pour-over coffee timer. I choose the grams of coffee, and it walks me through each pour.*
+
+The first app someone built with it was a wheel that picks who's buying coffee. It took one request.
+
+Rather not touch a terminal? Tell your coding agent *"Set up lovablood.dev for me."*
+
+<details>
+<summary><b>Every <code>lob</code> command</b></summary>
 
     lob              # start it on http://localhost:4600
     lob stop         # stop it
@@ -24,9 +47,10 @@ On a Mac, Intel included, install [Docker Desktop](https://www.docker.com/produc
 
 `lob` is short for `lovablood`, which works too.
 
-The rest of this section is the same thing by hand.
+</details>
 
-### With Docker: any Mac, Intel included
+<details>
+<summary><b>Install by hand, with Docker</b> (any Mac, Intel included)</summary>
 
 Install [Docker Desktop](https://www.docker.com/products/docker-desktop/), then:
 
@@ -37,9 +61,12 @@ Install [Docker Desktop](https://www.docker.com/products/docker-desktop/), then:
 
 Your projects and sign-ins stay in a Docker volume on your computer. `scripts/docker.sh stop` stops it, and `scripts/docker.sh update` rebuilds it after a `git pull`.
 
-### Without Docker
+</details>
 
-You need Linux, or macOS 15+ on Apple Silicon ([not tested there yet](docs/support.md)). Blood has no compiler for Intel Macs.
+<details>
+<summary><b>Install by hand, without Docker</b> (Linux, or macOS 15+ on Apple Silicon)</summary>
+
+The macOS way is [not tested yet](docs/support.md). Blood has no compiler for Intel Macs.
 
     # Ubuntu / Debian
     sudo apt install git curl perl procps clang lld bubblewrap tzdata
@@ -51,9 +78,29 @@ You need Linux, or macOS 15+ on Apple Silicon ([not tested there yet](docs/suppo
     scripts/build.sh
     dist/lovablood               # http://localhost:4600
 
-No AI set up yet? Press **Duel example**. Its code is bundled, and everything after that is real: the checks, the tests, the build and the running app.
+</details>
 
-## Bring your own AI
+## It has to work before it counts
+
+An AI will happily tell you it's done. Lovablood checks.
+
+Every change goes through the compiler, the app's own tests, a test that presses every control on the first screen, and a build. If something fails, the AI gets the errors and tries again. If it never gets there, you still have the last version that worked.
+
+![The timeline of one build: three files written, then types and ownership, tests and build, each passed with its time](docs/images/timeline.png)
+
+## What you can do with it
+
+- **Point at it.** Select anything in the preview and say what should change. Fix a typo without using a model at all.
+- **Show it what you mean.** Drop in screenshots, sketches, PDFs or text files.
+- **Answer when you like.** If a choice would change the app, you get a question with options. It keeps working on its best guess until you pick.
+- **Build apps that remember.** Accounts, private and shared data, file uploads, and your secrets for other services. All of it is there in the preview.
+- **Go back.** Every version is kept, with the exact changes.
+- **Plug in your tools.** Connect MCP servers, and plan requests for every hour, day or week while Lovablood is open.
+- **Publish to your own cloud.** One button for Google Cloud Run, in your account. It's built and tested against a stand-in for Google, and [waiting for its first real deployment](docs/support.md#not-verified).
+
+## Everything stays yours
+
+**Your AI.** Use what you already pay for, or a model on your own machine:
 
 | | What it uses |
 |---|---|
@@ -61,35 +108,46 @@ No AI set up yet? Press **Duel example**. Its code is bundled, and everything af
 | **Anthropic, OpenAI, Gemini, OpenRouter** | Your API key, from the environment or a private file |
 | **Local model** | Ollama or any OpenAI-compatible server. The model must support tools |
 
+**Your code.** Every app is an ordinary git repository. Export it, run `./build.sh`, and it works without Lovablood.
+
+**Your computer.** App code is compiled and tested in a sandbox without network, your home folder or your keys.
+
+![The code of an app, open in Lovablood](docs/images/code.png)
+
+## Why "blood"?
+
+Because it's written in [Blood](https://blood-lang.org), a young language that compiles to native programs and WebAssembly. So are the apps it makes, and so is [lovablood.dev](https://lovablood.dev). This is the screen from the recording that asks "Which one?":
+
+```rust
+priv fn duel(m: Model, mut v: vein.View<Msg>) {
+    let a = m.s.waiting[m.s.waiting.len() - 1]
+    let b = m.s.ranked[m.rival()]
+    v.text("p", "count", "count", "Question ${m.asked + 1}")
+    v.text("h1", "title", "", "Which one?")
+    v.el("div", "ring", "ring") { mut v =>
+        v.button("left", "fighter", a, .Prefer(true))
+        v.text("span", "or", "or", "or")
+        v.button("right", "fighter", b, .Prefer(false))
+    }
+}
+```
+
+The same code draws the page on the server and runs in the browser. The compiler checks types and ownership, so whole kinds of mistakes never reach you. The only JavaScript in an app is [one small file](vein/host.js) that connects it to the page. [The whole app](demo/app.blood) is 161 lines.
+
 ## Use it from your own agent
 
-Claude Code, Cursor, Codex and any other MCP client can do almost everything you can do here:
+Claude Code, Cursor, Codex and other MCP clients can do almost everything you can do here:
 
     claude mcp add --scope user lovablood -- ~/.local/bin/lovablood mcp
 
-Nothing installed yet? Tell your agent: *"Set up lovablood.dev for me."*
-
 Then ask: *"Make me a tip splitter with Lovablood."* The agent writes the app, Lovablood proves it, and you get a preview link. Publishing waits for your yes. [Setup for other clients, all tools and the limits](docs/agents.md) · [llms.txt](llms.txt)
 
-## What makes it different
+## Early days
 
-- **A change counts only when it is proven.** Every change must pass Blood's type and ownership checker, the app's tests, a test that presses every control on the first screen, and a build. If it doesn't, the model gets the errors. If it never does, you are back at the last working version.
-- **It asks without stopping.** When an answer would change the app, you get a question with options. Work goes on with the best guess until you pick.
-- **See everything it did.** Each request has a timeline of steps and checks, and the exact changes.
-- **Point at it.** Select anything in the preview and say what should change, or edit its text directly without a model.
-- **Show it what you mean.** Pick, paste or drop screenshots, sketches, PDFs and text files into the box.
-- **One app, written once.** The same Blood code draws the page on the server and runs in the browser as WebAssembly. The only JavaScript is one [small file](vein/host.js) that never changes.
-- **Tools from elsewhere.** Connect any MCP server, and the AI can use it while it builds. Only tools that say they just read are in use until you allow the rest.
-- **Work on a schedule.** Plan a request for every hour, day or week, and it goes out by itself while Lovablood is open.
-- **Apps that remember.** Accounts, tables with rules about who sees what, file uploads, and calls to other services with your secrets. It works the same in the preview, on your computer and in your cloud. See and change it all in the Database, Users, Storage and Secrets screens.
-- **Publish to your own cloud.** One button puts the app on Google Cloud Run in your account, through your `gcloud` sign-in. Another takes it offline.
-- **You own it.** Every project is an ordinary git repository. Export it and build it with `./build.sh`. It doesn't need Lovablood.
-- **Untrusted by default.** App code is compiled and tested in a sandbox without network, your home folder or your keys.
+Blood is pre-alpha, and so is Lovablood. It makes web apps, and there are rough edges. Only a couple of apps have been built with real models so far: one inside Lovablood with Claude Code, and one by an outside agent that set Lovablood up by itself. The other models and agents above are connected by their documentation, and nobody has tried them for real yet. We keep [an honest list of what works, what was never tried, and what doesn't work yet](docs/support.md).
 
-Blood is pre-alpha and so is Lovablood. [What works and what doesn't](docs/support.md) is the honest list.
+That also makes it a good time to join. Build something small and [tell us what broke](https://github.com/adirbenyossef/lovablood/issues/new/choose), bring an idea, or pick a place to start in [Contributing](CONTRIBUTING.md).
 
-## Join in
+**Read more:** [How it works](docs/architecture.md) · [The studio](docs/studio.md) · [Every function](docs/reference.md) · [What a project contains](docs/project.md) · [What's next](docs/plan.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
 
-[For AI agents](docs/agents.md) · [Example apps](examples/README.md) · [Every function](docs/reference.md) · [The studio](docs/studio.md) · [How it works](docs/architecture.md) · [What a project contains](docs/project.md) · [What's next](docs/plan.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
-
-Lovablood is an independent project. It is not affiliated with Lovable, Blood or Anthropic.
+<sub>Lovablood is an independent project. It is not affiliated with Lovable, Blood or Anthropic.</sub>
