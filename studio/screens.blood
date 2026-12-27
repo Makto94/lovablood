@@ -142,9 +142,11 @@ priv fn home(m: Model, mut v: vein.View<Msg>) {
                     note(m.note, mut v)
                     note(m.home.problem, mut v)
                     v.el("div", "chips", "chips") { mut v =>
-                        v.button("demo", "chip i i-play", if m.busy { "Starting..." } else { "Try the Duel example, no AI needed" }, .TryDemo)
+                        v.button("demo", "chip i i-play", if m.busy && !m.getting { "Starting..." } else { "Try the Duel example, no AI needed" }, .TryDemo)
                         v.files("open-file", "chip attach i i-out", "Open a project file", "/api/open", ".gz,.tgz", { move s => .Opened(s) })
+                        v.toggle("open-git", "chip i i-code", "Open a git address", m.git_open, .ShowGit(!m.git_open))
                     }
+                    if m.git_open { git_form(m, mut v) }
                 }
             }
             v.el("section", "panel", "panel") { mut v =>
@@ -160,6 +162,19 @@ priv fn home(m: Model, mut v: vein.View<Msg>) {
                 v.el("div", "cards", "cards") { mut v => if mine { my_cards(m, mut v) } else { idea_cards(m, mut v) } }
             }
         }
+    }
+}
+
+/// Where a project's git address goes.
+priv fn git_form(m: Model, mut v: vein.View<Msg>) {
+    v.form("git-form", "git-form row", .OpenGit) { mut v =>
+        v.field("git-address", "", "text", "https://github.com/someone/their-app", m.git_address, { move s => .GitAddress(s) })
+        v.button("git-go", "pill dark", if m.getting { "Getting it..." } else { "Open" }, .OpenGit)
+    }
+    v.el("p", "git-hint", "hint git-hint") { mut v =>
+        v.trusted("<span role=\"status\">")
+        v.text("span", "why", "", if m.getting { "Getting the project. This can take up to a minute." } else { "A public project made with Lovablood. You get a copy of its app." })
+        v.trusted("</span>")
     }
 }
 

@@ -18,6 +18,7 @@ node tests/question.mjs
 node tests/files.mjs
 node tests/pictures.mjs
 node tests/share.mjs
+node tests/git.mjs
 node tests/panels.mjs
 node tests/pages.mjs
 node tests/routes.mjs

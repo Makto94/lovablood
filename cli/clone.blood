@@ -1,0 +1,179 @@
+/// Opening a project from a public git address. Git gets one HTTPS connection to one host, whose
+/// address was checked before, and a temporary folder without any checked-out file. What comes from
+/// it goes the same way as a project file: `open_parts` in `files.blood`.
+namespace lovablood
+
+const CLONE_SECONDS: u64 = 60
+/// The largest file that a download may write, in the blocks of 512 bytes that `ulimit` counts: about
+/// 50 MB. Git keeps everything it gets in one file. macOS has no limit on memory.
+const LIMITS: str = "ulimit -f 100000; ulimit -v 2000000 2>/dev/null; "
+
+/// Where a git address leads. `url` holds nothing that git or a shell reads as anything else.
+@derive(Eq, Show)
+pub struct GitPlace { url: str, host: str, port: u64, name: str }
+
+/// Reads what someone pasted.
+pub fn git_place(text: str) -> GitPlace fails { ProviderError } {
+    let t = text.trim()
+    if t.len() < 8 || t[0..t.floor_char_boundary(8)].lower() != "https://" { fail ProviderError { message: "Paste an address that starts with https://, such as https://github.com/someone/their-app." } }
+    let rest = t[8..t.len()].clone()
+    let parts = rest.splitn("/", 2)
+    if parts[0].contains("@") { fail ProviderError { message: "Leave the name, password or key out of the address. Lovablood opens only public projects." } }
+    let where_to = parts[0].splitn(":", 2)
+    let host = where_to[0].lower()
+    let port = if where_to.len() == 2 { std.num.parse_u64(where_to[1]) ?? 0 } else { 443 }
+    if parts.len() < 2 || !is_host(host) || port == 0 || port > 65535 { fail not_git() }
+    let path = git_path(parts[1])?
+    GitPlace { url: "https://$host${if port == 443 { "" } else { ":$port" }}/$path", host, port, name: project_name(path) }
+}
+
+priv fn not_git() -> ProviderError { ProviderError { message: "That isn't a git address. Copy the https:// address from the project's Clone button." } }
+
+/// A full name such as `github.com`. A number, in any way of writing one, or a bare name such as
+/// `localhost` isn't one.
+priv fn is_host(host: str) -> bool {
+    if host.len() > 253 { return false }
+    let labels = host.split(".")
+    for l in labels {
+        if l.len() == 0 || l.starts_with("-") { return false }
+        for b in std.bytes.of_str(l) { if !(std.text.is_ascii_alnum(b) || b == '-') { return false } }
+    }
+    labels.len() > 1 && !std.text.is_ascii_digit(std.bytes.of_str(labels[labels.len() - 1])[0])
+}
+
+priv fn git_path(path: str) -> str fails { ProviderError } {
+    let p = path.trim_matches("/")
+    if p.len() == 0 || p.len() > 500 { fail not_git() }
+    for b in std.bytes.of_str(p) { if !(std.text.is_ascii_alnum(b) || b == '-' || b == '_' || b == '.' || b == '~' || b == '+' || b == '/') { fail not_git() } }
+    p
+}
+
+/// The last part of the path in words.
+priv fn project_name(path: str) -> str {
+    let parts = path.split("/")
+    let last = parts[parts.len() - 1].clone()
+    slug(last.strip_suffix(".git") ?? last).replace("-", " ")
+}
+
+/// Whether a numeric address is on the open internet. Everything else could be this computer, or
+/// something in the person's own network that trusts whoever is inside.
+pub fn is_public(ip: str) -> bool {
+    if !ip.contains(":") {
+        let n: Vec<u64> = []
+        for x in ip.split(".") { n.push(std.num.parse_u64(x) ?? return false) }
+        if n.len() != 4 { return false }
+        for x in n { if x > 255 { return false } }
+        let a = n[0]
+        let b = n[1]
+        return !(a == 0 || a == 10 || a == 127 || a >= 224 || (a == 100 && b >= 64 && b < 128) || (a == 169 && b == 254) || (a == 172 && b >= 16 && b < 32) || (a == 192 && (b == 168 || (b == 0 && n[2] < 3))) || (a == 198 && (b == 18 || b == 19)))
+    }
+    let p = ip.lower().split(":")
+    // Only 2000::/3 is given out. Within it, 2002: and the start of 2001: can hold an address of the other kind.
+    if p[0].len() != 4 || !(p[0].starts_with("2") || p[0].starts_with("3")) || p[0] == "2002" { return false }
+    p[0] != "2001" || p[1].len() == 4 || (p[1].len() == 3 && !p[1].starts_with("1") && p[1] != "db8")
+}
+
+/// Git 2.37 was the first that can be told which address to connect to.
+pub fn can_pin(version: str) -> bool {
+    let p = (version.trim().strip_prefix("git version ") ?? return false).split(".")
+    if p.len() < 2 { return false }
+    let major = std.num.parse_u64(p[0]) ?? return false
+    let minor = std.num.parse_u64(p[1]) ?? return false
+    major > 2 || (major == 2 && minor >= 37)
+}
+
+/// The public addresses of a host. Git then connects to these and asks nobody again, so the name
+/// can't lead somewhere else a moment later.
+priv fn public_addresses(host: str) -> Vec<str> needs { std.sys.Process } fails { ProviderError } {
+    let script = "use Socket qw(getaddrinfo getnameinfo NI_NUMERICHOST SOCK_STREAM); my ($$e, @r) = getaddrinfo($$ARGV[0], \"\", { socktype => SOCK_STREAM }); for (@r) { my ($$x, $$a) = getnameinfo($$_->{addr}, NI_NUMERICHOST); print \"$$a\\n\" unless $$x }"
+    let all = run(["perl", "-e", script, host.clone()], "", 10).out.lines()
+    let out: Vec<str> = []
+    for ip in all { if is_public(ip) && out.len() < 8 { out.push(if ip.contains(":") { "[$ip]" } else { ip.clone() }) } }
+    if all.len() == 0 { fail ProviderError { message: "$host can't be reached. Check the address and your connection." } }
+    if out.len() == 0 { fail ProviderError { message: "$host is inside a private network. Lovablood opens only projects on the public internet." } }
+    out
+}
+
+/// Runs a command for `seconds` at most and ends it with everything it started, also when Lovablood
+/// itself is stopped meanwhile. Git's own helpers would outlive git. `folder` goes only in that last case.
+const GUARD: str = "my ($$s, $$d) = splice @ARGV, 0, 2; my $$p = fork; exit 127 unless defined $$p; if (!$$p) { setpgrp 0, 0; exec @ARGV; exit 127 } setpgrp $$p, $$p; my $$end = sub { kill 9, -$$p; waitpid $$p, 0 }; $$SIG{ALRM} = sub { $$end->(); print STDERR \"out of time\\n\"; exit 1 }; $$SIG{$$_} = sub { $$end->(); exec \"rm\", \"-rf\", \"--\", $$d } for qw(INT TERM HUP); alarm $$s; waitpid $$p, 0; my $$r = $$?; alarm 0; kill 9, -$$p; exit($$r ? 1 : 0)"
+
+pub fn guarded(argv: Vec<str>, env: Vec<str>, folder: str, seconds: u64) -> Ran needs { std.sys.Process } {
+    let a: Vec<str> = ["perl", "-e", GUARD, "$seconds", folder.clone()]
+    for x in argv { a.push(x.clone()) }
+    let cmd = std.sys.argv_command(a)
+    cmd.env = .Some(env.clone())
+    finish(move cmd, seconds + 10)
+}
+
+/// Fetches the newest version, and no file is ever checked out: so no filter, link, submodule or hook
+/// of the repository counts. The environment is new, so neither the person's git settings, which could
+/// rewrite the address or run a helper, nor their sign-ins and keys take part.
+pub fn clone_args(url: str, protocol: str, pin: str, to: str) -> Vec<str> {
+    let a: Vec<str> = ["sh", "-c", "${LIMITS}exec \"$$@\"", "sh", "git"]
+    for c in [
+        "protocol.allow=never", "protocol.$protocol.allow=always", "http.followRedirects=false", "http.proxy=", "http.curloptResolve=$pin"
+        "http.lowSpeedLimit=1000", "http.lowSpeedTime=20", "credential.helper=", "core.hooksPath=/dev/null", "transfer.bundleURI=false"
+        // Everything in one file, which the limit on size then covers.
+        "fetch.unpackLimit=1", "pack.threads=1", "core.bigFileThreshold=4m", "gc.auto=0", "maintenance.auto=false"
+    ] { a.push("-c"); a.push(c.clone()) }
+    for x in ["clone", "--quiet", "--bare", "--depth", "1", "--single-branch", "--no-tags", "--template=", "--", url.clone(), to.clone()] { a.push(x.clone()) }
+    a
+}
+
+/// Why a clone failed, in words for the person. Git's own words can hold what the other side sent.
+pub fn clone_problem(err: str) -> str {
+    if err.contains("out of time") || err.contains("Operation too slow") { "That took too long. Try again, or download the project there and open its file." }
+    else if err.contains("could not read Username") || err.contains("Authentication failed") || err.contains("error: 401") || err.contains("error: 403") { "There is no public project at that address: the site asks for a sign-in. Check the address, or ask its owner to make it public." }
+    else if err.contains("' not found") { "There is no project at that address." }
+    else if err.contains("error: 30") { "That address leads to another one. Copy the https:// address from the project's Clone button." }
+    else if err.contains("index-pack") || err.contains("File too large") { "That project is too large. The limit is 50 MB." }
+    else { "That address can't be reached, or isn't a git project. Check the address and your connection." }
+}
+
+pub fn opened_git(text: str) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let why = problem()
+    if why.len() > 0 { return http.Response.text(409, why) }
+    let id = open_git(text) catch {
+        ProviderError { message } => return http.Response.text(409, message.clone())
+        std.sys.IoError { .. } => return http.Response.text(409, "The project could not be opened.")
+    }
+    http.Response.text(200, id)
+}
+
+/// A project from a git address. It takes as long as the download, so it runs on a worker thread and
+/// the studio goes on. Meanwhile the interface says what happens.
+pub fn open_git(text: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, ProviderError } {
+    // Only tests/git.mjs sets this: its server has no certificate and is on this computer.
+    let local = env_or("LOVABLOOD_TEST_GIT", "")
+    let testing = local.starts_with("http://127.0.0.1:") && text.trim().starts_with("$local/")
+    let place = if testing {
+        let path = git_path(text.trim().strip_prefix(local) ?? "")?
+        GitPlace { url: "$local/$path", host: "127.0.0.1", port: 0, name: project_name(path) }
+    } else { git_place(text)? }
+    let pin = ""
+    if !testing {
+        if !can_pin(run(["git", "--version"], "", 10).out) { fail ProviderError { message: "Opening a git address needs git 2.37 or newer on this computer." } }
+        pin = "${place.host}:${place.port}:${std.text.join(public_addresses(place.host)?, ",")}"
+    }
+    let made = run(["mktemp", "-d"], "", 10)
+    let folder = made.out.trim()
+    if !made.ok || folder.len() == 0 { fail std.sys.io(.NotFound, "a temporary folder") }
+    defer { let _ = run(["rm", "-rf", "--", folder.clone()], "", 30) }
+    let repo = std.path.join(folder, "repo")
+    let env: Vec<str> = [
+        "PATH=${env_or("PATH", "/usr/bin:/bin")}", "HOME=$folder", "LC_ALL=C", "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"
+        "GIT_TERMINAL_PROMPT=0", "GIT_ALLOW_PROTOCOL=${if testing { "http" } else { "https" }}"
+    ]
+    let r = guarded(clone_args(place.url, if testing { "http" } else { "https" }, pin, repo), env, folder, CLONE_SECONDS)
+    if !r.ok { fail ProviderError { message: clone_problem(r.err) } }
+    let parts: Vec<(str, str)> = []
+    for line in run(["sh", "-c", "${LIMITS}git --git-dir \"$$0\" ls-tree HEAD app/ app/pictures/ | head -n 3000", repo.clone()], "", 20).out.lines() {
+        // "100644 blob SHA<tab>path". A link has another mode, and a submodule is no blob.
+        let p = line.splitn("\t", 2)
+        if p.len() != 2 || !(p[0].starts_with("100644 blob ") || p[0].starts_with("100755 blob ")) { continue }
+        let sha = p[0][12..p[0].len()].clone()
+        parts.push((p[1].clone(), sha))
+    }
+    open_parts(parts, "${LIMITS}git --git-dir \"$$0\" cat-file blob \"$$1\"", repo, place.name, "Opened from ${place.host}", "That isn't a Lovablood project: it has no app/app.blood.")?
+}

@@ -147,7 +147,8 @@ svg { display: block; }
   background: radial-gradient(58% 62% at 50% 4%, var(--glow) 42%, transparent), radial-gradient(46% 42% at 0 58%, #ff9aa9 0, transparent), radial-gradient(46% 42% at 100% 58%, #ff9aa9 0, transparent), linear-gradient(var(--glow) 12%, #ffdfe3 40%, #ff8c9c 60%, #dc1d3b 82%, #a30b24); }
 .center { flex: none; display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 724px; min-height: calc(100vh - 178px); margin: 0 auto; padding: 24px 24px 60px; }
 .headline { margin-bottom: 24px; text-align: center; font-size: clamp(27px, 3vw, 33px); line-height: 1.15; letter-spacing: -.025em; font-weight: 600; }
-.chips { display: flex; justify-content: center; margin-top: 14px; }
+.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
+.git-form { justify-content: center; gap: 8px; margin-top: 12px; } .git-form input { flex: 0 1 380px; min-width: 0; min-height: 34px; padding: 0 14px; border: 1px solid var(--line); border-radius: 99px; background: var(--card); } .git-hint { margin-top: 8px; text-align: center; color: inherit; }
 .chip { display: inline-flex; align-items: center; gap: 7px; min-height: 33px; padding: 0 14px 0 11px; border-radius: 99px; background: #ffffffb8; color: #171717; font-weight: 500; }
 .chip::before { width: 16px; height: 16px; }
 .chip:hover { background: #fff; }

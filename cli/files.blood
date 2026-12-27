@@ -123,49 +123,60 @@ pub fn attachments(dir: str) -> Vec<str> needs { std.sys.Process } {
     out
 }
 
-/// Makes a project from a file that someone exported. Only the app's own source is taken from it, by
-/// name, as text or as a picture: its scripts and server never run here, and nothing in it can choose a path.
+/// Makes a project from a file that someone exported.
 pub fn open_shared(b: [u8]) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, ProviderError } {
     std.sys.Fs.make_dir_all(uploads())?
     let from = waiting("${now_ms()}.tar.gz")
     std.sys.Fs.write_atomic(from, b)?
     defer std.sys.Fs.remove(from) ?? ()
     let root = ""
+    let parts: Vec<(str, str)> = []
+    for line in run(["sh", "-c", "tar -tzf \"$$0\" | head -n 3000", from.clone()], "", 20).out.lines() {
+        let cut = line.find("/") ?? continue
+        let path = line[cut + 1..line.len()].clone()
+        if !valid_id(line[0..cut]) { continue }
+        if writable(path) { root = line[0..cut].clone() }
+        parts.push((path, line.clone()))
+    }
+    open_parts(parts, "tar -xzOf \"$$0\" -- \"$$1\"", from, root.replace("-", " "), "Opened from a file", "That isn't a Lovablood project. Use the file that Share or Download made.")?
+}
+
+/// Makes a project from someone else's, wherever it came from. Only the app's own source is taken, by
+/// name, as text or as a picture: its scripts and server never run here, and nothing in it can choose a path.
+///
+/// `parts` are paths in the project, each with what `print` calls it: a shell command that writes the
+/// part `$1` of `from` to its output. `missing` is what to say when there is no app in it.
+pub fn open_parts(parts: Vec<(str, str)>, print: str, from: str, name: str, title: str, missing: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, ProviderError } {
     let found: Vec<(str, str)> = []
     let shown: Vec<(str, std.bytes.Bytes)> = []
     let shown_bytes: u64 = 0
-    for line in run(["sh", "-c", "tar -tzf \"$$0\" | head -n 3000", from.clone()], "", 20).out.lines() {
-        let cut = line.find("/") ?? continue
-        let top = line[0..cut].clone()
-        let path = line[cut + 1..line.len()].clone()
-        if valid_id(top) && is_app_picture(path) && shown.len() < MAX_PICTURES {
+    for p in parts {
+        if is_app_picture(p.0) && shown.len() < MAX_PICTURES {
             // A picture isn't text, so it goes through a file. One byte too many tells that it is too large.
             let part = "$from.part"
-            let _ = run(["sh", "-c", "tar -xzOf \"$$0\" -- \"$$1\" | head -c ${MAX_FILE + 1} > \"$$2\"", from.clone(), line.clone(), part.clone()], "", 20)
-            if picture_at_named(part, path) is .Some(b) {
+            let _ = run(["sh", "-c", "$print | head -c ${MAX_FILE + 1} > \"$$2\"", from.clone(), p.1.clone(), part.clone()], "", 20)
+            if picture_at_named(part, p.0) is .Some(b) {
                 shown_bytes += b.len()
                 if shown_bytes > MAX_PICTURE_BYTES { fail ProviderError { message: "The pictures in that project are too large. The limit is 8 MB together." } }
-                shown.push((path.clone(), move b))
+                shown.push((p.0.clone(), move b))
             }
             std.sys.Fs.remove(part) ?? ()
             continue
         }
-        if !valid_id(top) || !writable(path) || found.len() >= 60 { continue }
-        root = top
-        let r = run(["sh", "-c", "tar -xzOf \"$$0\" -- \"$$1\" | head -c 1000000", from.clone(), line.clone()], "", 20)
-        if r.out.len() > 0 { found.push((path, r.out.clone())) }
+        if !writable(p.0) || found.len() >= 60 { continue }
+        let r = run(["sh", "-c", "$print | head -c 1000000", from.clone(), p.1.clone()], "", 20)
+        if r.out.len() > 0 { found.push((p.0.clone(), r.out.clone())) }
     }
     let has_app = false
     for f in found { if f.0 == "app/app.blood" { has_app = true } }
-    if !has_app { fail ProviderError { message: "That isn't a Lovablood project. Use the file that Share or Download made." } }
-    let name = root.replace("-", " ")
+    if !has_app { fail ProviderError { message: missing.clone() } }
     let id = create("${name[0..1].upper()}${name[1..name.len()]}", false)?
     let dir = dir_of(id)
     for f in files(dir) { if writable(f) { std.sys.Fs.remove(std.path.join(dir, f))? } }
     for f in found { std.sys.write_text(std.path.join(dir, f.0), f.1)? }
     for p in shown { keep_picture(dir, p.0, p.1.view_of())? }
-    let _ = commit(dir, "Opened from a file")
-    log(dir, "version", "Opened from a file", true)
+    let _ = commit(dir, title)
+    log(dir, "version", title, true)
     let _ = start(dir, studio.Ask { mode: "rebuild" })
     id
 }

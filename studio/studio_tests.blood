@@ -35,6 +35,28 @@ test "an answer for a project that was left is dropped" {
     assert m.at.id == "two"
 }
 
+test "a project from a git address opens, unless the person went on meanwhile" {
+    let m = Model { git_open: true, git_address: " https://a.example/b " }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .OpenGit, mut c)
+    on(mut m, .OpenGit, mut c)
+    assert c.wire.len() == 1 && c.wire[0].b == "/api/open-git" && c.wire[0].c == "https://a.example/b"
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains("Getting the project.") && !v.out.contains("Starting...")
+    let visit = m.visit
+    let gone = Model { at: Project { id: "mine" }, visit: visit + 1 }
+    c.reply = vein.Reply { status: 200, body: "b" }
+    on(mut gone, .GitOpened(visit), mut c)
+    assert gone.at.id == "mine"
+    c.reply = vein.Reply { status: 409, body: "No." }
+    on(mut m, .GitOpened(visit), mut c)
+    assert m.note == "No." && m.git_open && !m.getting && !m.busy
+    c.reply = vein.Reply { status: 200, body: "b" }
+    on(mut m, .GitOpened(visit), mut c)
+    assert m.at.id == "b" && !m.git_open
+}
+
 test "every pane draws" {
     let m = ready()
     m.at = Project { id: "a", name: "A", preview: "/p", events: [Event { kind: "plan", text: "# Plan\n- one" }], versions: [Version { sha: "s", title: "t" }], files: ["app/app.blood"] }

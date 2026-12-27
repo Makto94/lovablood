@@ -118,6 +118,7 @@ priv fn live(dir: str, home: str, text: str) -> heart.Reply needs { std.sys.Fs, 
 
 const PANEL: u32 = 9100
 const CONNECTORS: u32 = 9101
+const OPEN_GIT: u32 = 9102
 
 /// The studio's own addresses, the data of previews, and the panels.
 layer Front: http.Exchange needs { http.App } {
@@ -126,18 +127,24 @@ layer Front: http.Exchange needs { http.App } {
         heart.add_routes(mut b, "/preview/{token}/{id}")?
         b.add_with_plan(.Post, "/api/p/{id}/data/{where}", PANEL, .Worker { max_bytes: .Some(200_000) })?
         b.add_with_plan(.Post, "/api/connectors", CONNECTORS, .Worker { max_bytes: .Some(20_000) })?
+        b.add_with_plan(.Post, "/api/open-git", OPEN_GIT, .Worker { max_bytes: .Some(2_000) })?
     }
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome { .Reply(http.App.handle(mut req)) }
 }
 
-/// Answers on worker threads, so that a slow one never holds up the studio.
-layer Backend(gate: Gate, projects: str, home: str): http.WorkerHandler
+/// Answers on worker threads, so that a slow one never holds up the studio. Threads can't share the
+/// environment itself, so they get it as it was at the start.
+layer Backend(gate: Gate, projects: str, home: str, env: std.sys.EnvMap): http.WorkerHandler
     needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock }
 {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         if req.route_id == CONNECTORS {
             if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
             return .Reply(heart.response(connector_panel(home, std.text.from_utf8_lossy(req.body_bytes()))))
+        }
+        if req.route_id == OPEN_GIT {
+            if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
+            return .Reply(provide { std.sys.Env.Fixed(env.clone()) } { opened_git(std.text.from_utf8_lossy(req.body_bytes())) })
         }
         .Reply(if req.route_id == PANEL { panel(req, gate, projects, home) } else { preview_data(req, gate, projects, home) })
     }
@@ -286,5 +293,5 @@ pub fn serve_studio(gate: Gate, addr: u32) -> bool
     needs { http.App, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock, std.sys.Net, std.sys.Poll, std.tasks.Tasks }
 {
     let port = gate.port.to_u16()
-    provide { Front, Backend(gate, projects_dir(), secrets_home()) } { heart.serve(port, addr) }
+    provide { Front, Backend(gate, projects_dir(), secrets_home(), std.sys.Env.snapshot()) } { heart.serve(port, addr) }
 }

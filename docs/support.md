@@ -16,6 +16,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. |
 | An attached picture inside the app: in the preview, its versions, the exported server at every address, and a shared project | `tests/pictures.mjs`, in Chromium with a scripted model, and through the real Claude Code in `tests/claude_code.mjs`. The published server is the same program, run here with `--public`; its container has not been built with a picture yet |
 | The Files screen, speech, Share, and opening someone's project file | `tests/share.mjs`. Speech uses the browser's own recognition, played by a stand-in there; Firefox has none, so the button is hidden |
+| Opening a project from a git address, and refusing one that moved, asks for a sign-in, is over 50 MB or isn't a Lovablood project | `tests/git.mjs`, in Chromium, against a git server on the same computer without HTTPS. By hand over HTTPS with GitHub: a public repository was fetched and refused, because it holds no app |
 | Database, Users, Storage and Secrets screens | `tests/panels.mjs` on a preview; the server behind them in `tests/data.mjs`, with stand-ins for `gcloud` and the bucket |
 | Connectors and Automations, also at a chosen weekday and time | `tests/pages.mjs`, with stand-ins for the model and for MCP servers in both forms of the protocol. `cli/automations_tests.blood` covers the end of a week and both daylight saving changes, on Linux. The list of tools was also read from three real servers: DeepWiki, Microsoft Learn and Cloudflare docs |
 | Agents over MCP: building, a failed change and its fix, data, and steps that wait for the person | `tests/mcp.mjs`, with stand-ins for `gcloud` and the published app. By hand, with the official MCP SDK 1.32.3, also through `scripts/docker.sh mcp` on Linux, and with Claude Code against a scripted model |
@@ -54,11 +55,12 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 ## Known limits
 
 - Web apps only. Apps have no server code of their own and no scheduled jobs. They can't read the clock or make random numbers of their own.
-- Only projects made with Lovablood can be opened from a file. Other code can't be imported yet.
+- Only projects made with Lovablood can be opened, from a file or a git address. Other code can't be imported yet.
+- A git address must be public, start with `https://` and lead to the open internet: not to a private network, and not through a proxy. Redirects aren't followed, so a renamed repository needs its new address. `app/` has to be at the top of it, and you get the newest version without its history. It needs git 2.37 or newer.
 - An app holds up to 30 pictures, 8 MB together: PNG, JPEG, GIF or WebP. SVG files stay out, because they can hold scripts.
 - Only projects begun with this version or later can hold pictures, because a project keeps the server it began with. To move an older one, download it with Share and open that file.
 - Connectors take a token or nothing. Signing in to one through a browser isn't supported, and tools that need their input copied into headers are left out.
-- Outside agents reach Lovablood on the same computer only. They can't attach pictures, open a project file, copy or delete an app, or manage connectors, keys and secrets.
+- Outside agents reach Lovablood on the same computer only. They can't attach pictures, open a project file or a git address, copy or delete an app, or manage connectors, keys and secrets.
 - Automations run only while Lovablood is open. A time belongs to the time zone of the browser that chose it, and stays there when you travel. A time that the clock skips when daylight saving starts, such as 2:30, runs an hour later that day. One that comes twice when it ends runs the first time. Automations from before there were times keep counting from when you made them.
 - An app's data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.
 - What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.

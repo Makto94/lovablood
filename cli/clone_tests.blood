@@ -1,0 +1,41 @@
+namespace lovablood
+
+priv fn read(text: str) -> GitPlace { git_place(text) catch { ProviderError { message } => GitPlace { url: message.clone(), host: "", port: 0, name: "" } } }
+
+priv fn refused(text: str) -> str { let p = git_place(text) catch { ProviderError { message } => return message }; "went to ${p.url}" }
+
+test "a git address is https to a named host, without a sign-in" {
+    let p = read(" https://GitHub.com/Some-One/My_Tip.App.git/ ")
+    assert p == GitPlace { url: "https://github.com/Some-One/My_Tip.App.git", host: "github.com", port: 443, name: "my tip app" }
+    let q = read("https://git.example.org:8443/a")
+    assert q.url == "https://git.example.org:8443/a" && q.port == 8443
+    for x in ["http://github.com/a/b", "git@github.com:a/b.git", "ssh://github.com/a/b", "file:///etc", "ext::sh -c id", "/etc", "--upload-pack=id", "é", ""] { assert refused(x).starts_with("Paste an address that starts with https://") }
+    for x in ["https://me:secret@github.com/a/b", "https://token@github.com/a/b"] { assert refused(x).starts_with("Leave the name, password or key out") }
+    for x in ["https://github.com", "https://github.com/", "https:///a", "https://localhost/a", "https://127.0.0.1/a", "https://2130706433/a", "https://127.1/a", "https://1.0x7f/a", "https://[::1]/a", "https://github.com./a", "https://a..b/c", "https://github.com:0/a", "https://github.com:99999/a", "https://github.com:x/a", "https://github.com/a?b", "https://github.com/a b", "https://github.com/a\nb", "https://github.com/a%0ab", "https://github.com,x/a"] { assert refused(x).starts_with("That isn't a git address.") }
+}
+
+test "only addresses on the open internet count as public" {
+    for x in ["140.82.113.3", "172.32.0.1", "192.0.78.9", "2606:50c0:8000::153", "2a00:1450:4001::1", "2001:4860:4860::8888", "2001:67c:4e8::1"] { assert is_public(x) }
+    for x in ["0.0.0.0", "10.1.2.3", "100.64.0.1", "127.0.0.1", "169.254.169.254", "172.16.0.1", "172.31.255.255", "192.168.1.1", "198.18.0.1", "224.0.0.1", "255.255.255.255", "", "x", "1.2.3", "1.2.3.4.5", "1.2.3.400"] { assert !is_public(x) }
+    for x in ["::", "::1", "::ffff:10.0.0.1", "64:ff9b::a00:1", "fc00::1", "fd12::1", "fe80::1%eth0", "ff02::1", "2002:a00:1::", "2001::1", "2001:0:a00::1", "2001:10::1", "2001:db8::1"] { assert !is_public(x) }
+}
+
+test "git connects to the checked address only, over one protocol, and checks nothing out" {
+    let a = std.text.join(clone_args("https://a.example/b", "https", "a.example:443:1.2.3.4", "/tmp/x"), " ")
+    for x in ["protocol.allow=never", "protocol.https.allow=always", "http.curloptResolve=a.example:443:1.2.3.4", "http.followRedirects=false", "--bare --depth 1", "--template= -- https://a.example/b /tmp/x"] { assert a.contains(x) }
+    assert can_pin("git version 2.37.0\n") && can_pin("git version 2.39.5 (Apple Git-154)") && can_pin("git version 3.0")
+    assert !can_pin("git version 2.34.1") && !can_pin("") && !can_pin("git version")
+}
+
+test "a command that takes too long ends with everything it started" {
+    provide { std.sys.Host } {
+        let env: Vec<str> = ["PATH=/usr/bin:/bin"]
+        let r = guarded(["sh", "-c", "sh -c 'echo $$$$; exec sleep 30' & wait"], env, "/nonexistent", 1)
+        assert !r.ok && clone_problem(r.err).starts_with("That took too long")
+        let left = std.num.parse_u64(r.out.trim()) ?? 0
+        assert left > 1
+        // One that has ended may still wait for its parent to notice.
+        assert run(["ps", "-o", "stat=", "-p", "$left"], "", 5).out.trim().trim_matches("Z").trim_matches("+").len() == 0
+        assert guarded(["true"], env, "/nonexistent", 5).ok && !guarded(["false"], env, "/nonexistent", 5).ok
+    }
+}

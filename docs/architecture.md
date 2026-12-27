@@ -81,7 +81,7 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 | CSS | It is how HTML is styled |
 | `curl` | Blood's TLS is unaudited. The key reaches curl on standard input |
 | `gcloud` | Publishing, with the sign-in you already have |
-| `git` | History, diffs, restore and export |
+| `git` | History, diffs, restore, export, and opening a project from its address |
 | `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
 | `tests/*.mjs` | Development only: driving a real browser |
 | `tests/suite.mjs` | What those suites share: the toolchain, free ports, and a cleanup that ends every process they started |
@@ -92,5 +92,6 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 - The server listens on 127.0.0.1, checks the `Host` header, and requires a header on every write that other sites can't send.
 - App code is compiled and tested without network, home folder or keys, with a limit on time, and on Linux on memory and file size too.
 - The preview runs in a frame without an origin, so it can't read Lovablood's page or API. It can reach the internet, as any web page can.
+- A project from a git address is somebody else's. Git gets one HTTPS connection to an address that was checked to be public and then pinned, an environment without your settings, sign-ins or keys, and limits on time and size. No file is checked out, so no hook, filter, link or submodule counts. Then the same function as for a project file takes the app's source, by name (`cli/clone.blood`, `open_parts` in `cli/files.blood`). `LOVABLOOD_TEST_GIT` lets `tests/git.mjs` use its own server at `http://127.0.0.1`. Nothing else should set it.
 - Keys saved in the app are in `~/.config/lovablood/keys`, readable only by you. They are not encrypted. Use environment variables if you prefer.
 - A connector's token goes only to the address it was given for: redirects aren't followed, and the model never sees it. Results reach the model marked as data. Tools that don't say they only read stay off until you allow them, and then work in Build only. An outside text can still try to mislead a model, so allow only connectors you trust.

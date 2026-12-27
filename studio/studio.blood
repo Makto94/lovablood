@@ -31,6 +31,12 @@ pub enum Msg {
     ShowShare(bool)
     CopyLink
     Opened(str)
+    /// Opens the field for a git address, or closes it.
+    ShowGit(bool)
+    GitAddress(str)
+    OpenGit
+    /// The answer to an opening, with the visit that asked for it.
+    GitOpened(u64)
     Send
     Example(str)
     TryDemo
@@ -121,6 +127,10 @@ pub struct Model {
     pub model: str = ""
     pub key: str = ""
     pub models_open: bool = false
+    pub git_open: bool = false
+    pub git_address: str = ""
+    /// A project is on its way from a git address.
+    pub getting: bool = false
     pub renaming: bool = false
     pub new_name: str = ""
     pub delete_open: bool = false
@@ -283,6 +293,8 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.pages = Pages {}
     m.renaming = false
     m.delete_open = false
+    m.git_open = false
+    m.getting = false
     for p in m.home.projects { if p.id == id { m.at.name = p.name.clone(); m.at.preview = p.preview.clone() } }
     m.pane = .Preview
     m.app_pages = []
@@ -394,6 +406,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.files.clear()
             m.note = ""
             m.busy = false
+            m.git_open = false
+            m.getting = false
             m.mode = "build"
             m.menu = ""
             m.shelf = false
@@ -492,6 +506,20 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if !u.done { m.note = ""; m.menu = ""; return }
             if u.status == 200 { let id = u.body.clone(); open_project(mut m, id, mut cmds); cmds.fetch("GET", "/api/home", "", .HomeLoaded) }
             else { m.note = why(vein.Reply { status: u.status, body: u.body.clone() }) }
+        }
+        .ShowGit(open) => if !m.getting { m.git_open = open; m.git_address = ""; m.note = "" }
+        .GitAddress(text) => m.git_address = text
+        .OpenGit => if !m.busy && m.git_address.trim().len() > 0 {
+            m.busy = true
+            m.getting = true
+            m.note = ""
+            cmds.fetch("POST", "/api/open-git", m.git_address.trim(), .GitOpened(m.visit))
+        }
+        .GitOpened(visit) => {
+            // Someone who went on meanwhile isn't taken away from there. The project is in the list.
+            if visit != m.visit { if cmds.reply.ok() { cmds.fetch("GET", "/api/home", "", .HomeLoaded) }; return }
+            m.getting = false
+            on(mut m, .Created, mut cmds)
         }
         .Send => send_draft(mut m, mut cmds)
         .SendNow => { m.signin_open = false; send_draft(mut m, mut cmds) }
