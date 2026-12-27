@@ -95,7 +95,10 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
     install(mut v)
     v.el("footer", "foot", "foot") { mut v =>
         v.text("p", "legal", "", "Lovablood is an independent open-source project under the MIT license. It is not affiliated with Lovable, Blood or Anthropic.")
-        v.link("source", "", REPO, "Read the source")
+        v.el("div", "links", "links") { mut v =>
+            v.link("source", "", REPO, "Read the source")
+            v.link("maker", "", "https://abagraph.com/contact", "Made by Ash")
+        }
     }
 }
 
