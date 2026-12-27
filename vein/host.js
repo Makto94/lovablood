@@ -67,7 +67,8 @@ function children(from, to) {
 }
 function patch(have, want) {
   if (have.nodeType !== 1) { if (have.data !== want.data) have.data = want.data; return }
-  for (const a of [...have.attributes]) if (!want.hasAttribute(a.name)) have.removeAttribute(a.name)
+  // Whether a <details> is open is up to the reader, so a redraw leaves it alone.
+  for (const a of [...have.attributes]) if (!want.hasAttribute(a.name) && !(a.name === 'open' && have.localName === 'details')) have.removeAttribute(a.name)
   for (const a of want.attributes) if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value)
   if (have.tagName === 'TEXTAREA') { if (have.value !== want.value) have.value = want.value; return }
   if (have.tagName === 'INPUT') { if (have.value !== want.value) have.value = want.value; return }

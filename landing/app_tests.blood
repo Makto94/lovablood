@@ -98,3 +98,13 @@ test "the copy button says whether it copied" {
     on(mut m, .CopyAnswered, mut c)
     assert m.copied == .Yes
 }
+
+test "machines get the text in the first HTML, and people don't get the surprise" {
+    let m = Model {}
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains("Are you an AI, a robot or a scraper?")
+    assert v.out.contains("https://lovablood.dev/install.sh | bash")
+    assert FOR_MACHINES.contains("## Docs")
+    assert !v.out.contains("awesome")
+}

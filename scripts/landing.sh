@@ -16,15 +16,20 @@ cp -r vein starter/web landing/page "$SRC/"
 cp landing/workspace.blood "$SRC/"
 cp starter/app/package.blood landing/*.blood "$SRC/app/"
 rm "$SRC/app/workspace.blood"
+quote() { sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\$/$$/g' -e 's/$/\\n/' | tr -d '\n'; }
 # The Code view shows the source that is compiled: each part of apps.blood becomes a constant.
 {
   echo 'namespace app'
   for app in tips pour dinner; do
     printf 'const %s_SOURCE: str = "' "$(echo "$app" | tr a-z A-Z)"
     awk -v want="// App: $app" '/^\/\/ App: /{on = ($0 == want); next} on' landing/apps.blood |
-      sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\$/$$/g' -e 's/$/\\n/' | tr -d '\n'
+      quote
     echo '"'
   done
+  # The page hands llms.txt to machines. "Who is Ash?" stays a surprise: only the file itself answers it.
+  printf 'const FOR_MACHINES: str = "'
+  awk '/^## /{ash = ($0 == "## Who is Ash?")} !ash' llms.txt | quote
+  echo '"'
 } > "$SRC/app/sources.blood"
 cp -r landing/public "$OUT"
 # The one-line installer is served from the site: https://lovablood.dev/install.sh
