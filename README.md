@@ -96,6 +96,7 @@ Every change goes through the compiler, the app's own tests, a test that presses
 - **Build apps that remember.** Accounts, private and shared data, file uploads, and your secrets for other services. All of it is there in the preview.
 - **Go back.** Every version is kept, with the exact changes.
 - **Plug in your tools.** Connect MCP servers, and plan requests for every hour, day or week while Lovablood is open.
+- **Send it to GitHub.** A private repository in your account, through GitHub's own `gh`. Not in Docker yet, and [not tried with the real GitHub yet](docs/support.md#not-verified).
 - **Publish to your own cloud.** One button for Google Cloud Run, in your account. It's built and tested against a stand-in for Google, and [waiting for its first real deployment](docs/support.md#not-verified).
 
 ## Everything stays yours

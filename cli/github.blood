@@ -1,0 +1,267 @@
+/// Sending a project to the person's own GitHub, through the `gh` on this computer and its sign-in.
+/// Only a press in the studio starts it: models have no tool that leads here, and neither do
+/// outside agents.
+///
+/// Git reads a repository's own settings and runs its hooks, and a project is no trusted place for
+/// either. So nothing is sent from the project itself. An empty repository, made for one use, borrows
+/// the project's objects, and git gets every setting from here.
+namespace lovablood
+
+/// Where a project was sent, in `.lovablood/github.json`. `repo` is `owner/name`, and `sha` the
+/// version that is there.
+@derive(std.Json)
+pub struct Sent { repo: str = "", sha: str = "" }
+
+pub const OWN_COMMITS: str = "The repository on GitHub has commits of its own, so nothing was sent and nothing there was changed. Lovablood never overwrites them. Send the project to a new repository instead, or bring the two together with git."
+const UNREADABLE: str = "The project's versions could not be read, so nothing was sent."
+const HOLDS_PRIVATE: str = "A version of this project holds its private folder .lovablood, with the conversation and attached files. So the project can't be sent."
+
+pub fn sent_of(dir: str) -> Sent needs { std.sys.Fs } {
+    std.json.decode<Sent>(read_or(own(dir, "github.json"), "")) catch { _ => Sent {} }
+}
+
+priv fn keep_sent(dir: str, s: Sent) needs { std.sys.Fs } { std.sys.write_text(own(dir, "github.json"), std.json.encode(s)) ?? () }
+
+/// A repository's or an account's name. It becomes an argument and part of an address.
+pub fn valid_repo_name(s: str) -> bool {
+    if s.len() == 0 || s.len() > 100 || s.starts_with("-") || s.starts_with(".") || s.lower().ends_with(".git") { return false }
+    for b in std.bytes.of_str(s) { if !(std.text.is_ascii_alnum(b) || b == '-' || b == '_' || b == '.') { return false } }
+    true
+}
+
+pub fn valid_repo(s: str) -> bool {
+    let p = s.split("/")
+    p.len() == 2 && valid_repo_name(p[0]) && valid_repo_name(p[1])
+}
+
+/// What would stay on GitHub if the project were deleted, or nothing.
+pub fn left_on_github(s: Sent) -> str {
+    if s.repo.len() == 0 { "" } else { "The repository ${s.repo} on GitHub stays too, with every version you sent. You can delete it there." }
+}
+
+/// Whether Lovablood puts `path` into a project itself. Anything else was added by hand.
+pub fn belongs(path: str) -> bool {
+    if writable(path) || is_app_picture(path) || path == "app/package.blood" { return true }
+    for f in ["Dockerfile", "README.md", "AGENTS.md", "build.sh", "package.lock", "workspace.blood", ".gitignore"] { if path == f { return true } }
+    for folder in ["vein/", "heart/", "server/", "web/"] {
+        let name = path.strip_prefix(folder) ?? continue
+        return !name.contains("/") && !name.starts_with(".") && (name.ends_with(".blood") || name == "host.js")
+    }
+    false
+}
+
+/// A temporary folder with a bare repository in `repo` that has the project's versions and none of its
+/// settings, and the environment for git and `gh`.
+struct Desk { folder: str, repo: str, env: Vec<str> }
+
+/// Where the repositories are. Only tests/github.mjs changes it, to a server on this computer.
+priv fn github_home() -> str needs { std.sys.Env } {
+    let local = env_or("LOVABLOOD_TEST_GITHUB", "")
+    if local.starts_with("http://127.0.0.1:") { local } else { "https://github.com" }
+}
+
+/// A new environment, so that no setting of git's takes part. `gh` finds its sign-in by the names
+/// that are passed on. Git itself gets an empty home folder, because it would read `.netrc` there.
+priv fn desk() -> Option<Desk> needs { std.sys.Process, std.sys.Env } {
+    let made = run(["mktemp", "-d"], "", 10)
+    let folder = made.out.trim()
+    if !made.ok || folder.len() == 0 { return .None }
+    let env: Vec<str> = [
+        "PATH=${env_or("PATH", "/usr/bin:/bin")}", "HOME=$folder", "GH_HOME=${env_or("HOME", "/")}", "LC_ALL=C"
+        "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0"
+        "GH_HOST=github.com", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1"
+    ]
+    for name in ["USER", "LOGNAME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "GIT_SSL_CAINFO"] {
+        let v = env_or(name, "")
+        if v.len() > 0 { env.push("$name=$v") }
+    }
+    .Some(Desk { repo: std.path.join(folder, "repo"), folder, env })
+}
+
+priv fn clear(d: Desk) needs { std.sys.Process } { let _ = run(["rm", "-rf", "--", d.folder.clone()], "", 30) }
+
+/// `gh` runs in the empty folder, so it finds no repository around it. Its exit code 4 always means
+/// that it has no sign-in.
+priv fn gh(d: Desk, args: Vec<str>) -> Ran needs { std.sys.Process } {
+    let a: Vec<str> = ["sh", "-c", "cd \"$$0\" && HOME=$$GH_HOME gh \"$$@\"; c=$$?; [ $$c != 4 ] || echo 'gh auth login' >&2; exit $$c", d.folder.clone()]
+    for x in args { a.push(x.clone()) }
+    guarded(a, d.env, d.folder, 60)
+}
+
+/// The settings of every git command here. An empty helper forgets all others before it.
+pub fn github_git(folder: str, base: str) -> Vec<str> {
+    let a: Vec<str> = ["git", "-C", folder.clone(), "--git-dir", std.path.join(folder, "repo")]
+    for c in [
+        "core.hooksPath=/dev/null", "protocol.allow=never", "protocol.${base.splitn(":", 2)[0]}.allow=always", "http.followRedirects=false"
+        "credential.helper=", "credential.$base.helper=!HOME=\"$$GH_HOME\" gh auth git-credential"
+        "core.quotePath=false", "gc.auto=0", "maintenance.auto=false"
+    ] { a.push("-c"); a.push(c.clone()) }
+    a
+}
+
+priv fn desk_git(d: Desk, args: Vec<str>, seconds: u64) -> Ran needs { std.sys.Process, std.sys.Env } {
+    let a = github_git(d.folder, github_home())
+    for x in args { a.push(x.clone()) }
+    guarded(a, d.env, d.folder, seconds)
+}
+
+/// Makes the empty repository and lets it read the project's objects. It has no hooks.
+priv fn borrow(d: Desk, dir: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let made = guarded(["git", "-C", d.folder.clone(), "init", "--quiet", "--bare", "--template=", d.repo.clone()], d.env, d.folder, 20)
+    let info = std.path.join(d.repo, "objects/info")
+    std.sys.Fs.make_dir_all(info) ?? ()
+    std.sys.write_text(std.path.join(info, "alternates"), "${std.path.join(dir, ".git/objects")}\n") catch { _ => return false }
+    made.ok
+}
+
+/// What the versions up to `sha` hold beside the app: files that somebody added by hand, and the
+/// company of a key that is written in one.
+struct Holds { versions: u64, others: Vec<str>, key: str, hidden: bool }
+
+priv fn holds(d: Desk, sha: str) -> Option<Holds> needs { std.sys.Process, std.sys.Env } {
+    let count = desk_git(d, ["rev-list", "--count", sha.clone()], 30)
+    let names = desk_git(d, ["log", "-m", "--root", "--no-renames", "--name-only", "--format=", sha.clone()], 60)
+    // With the titles, because one begins with what someone asked for.
+    let all = desk_git(d, ["log", "-m", "--root", "--patch", "--no-ext-diff", "--no-textconv", "--no-color", "--format=%B", sha.clone()], 60)
+    if !count.ok || !names.ok || !all.ok { return .None }
+    let h = Holds { versions: std.num.parse_u64(count.out.trim()) ?? 0, others: [], key: key_in(all.out), hidden: false }
+    for path in names.out.lines() {
+        if path.len() == 0 || belongs(path) { continue }
+        if path.lower().starts_with(".lovablood/") || path.lower() == ".lovablood" { h.hidden = true }
+        if !h.others.contains(path) { h.others.push(path.clone()) }
+    }
+    .Some(h)
+}
+
+/// Who is signed in, or why nobody can be asked.
+priv fn github_account(d: Desk) -> str needs { std.sys.Process, std.sys.Env } fails { ProviderError } {
+    let container = env_or("LOVABLOOD_CONTAINER", "").len() > 0
+    if !run(["which", "gh"], "", 5).ok {
+        fail ProviderError { message: if container { "Lovablood runs in Docker here. GitHub's program gh isn't installed in there, and Lovablood can't use the one on your computer. So sending to GitHub doesn't work in Docker yet. You can press Share, download the project, and put that on GitHub yourself." } else { "GitHub's program gh isn't installed on this computer. Install it from cli.github.com, run gh auth login in a terminal, and open this again." } }
+    }
+    let r = gh(d, ["api", "--hostname", "github.com", "user", "--jq", ".login"])
+    let name = r.out.trim()
+    if r.ok && valid_repo_name(name) { return name }
+    if r.err.contains("gh auth login") || r.err.contains("HTTP 401") {
+        fail ProviderError { message: "gh isn't signed in to GitHub, or its sign-in has ended. Run ${if container { "docker exec -it lovablood gh auth login" } else { "gh auth login" }} in a terminal and open this again." }
+    }
+    fail ProviderError { message: "GitHub didn't answer. Check your connection and open this again." }
+}
+
+/// What the panel shows before anything is sent.
+pub fn github_look(dir: str) -> studio.GithubLook needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let before = sent_of(dir)
+    let out = studio.GithubLook { repo: before.repo.clone(), name: slug(info_of(dir).name) }
+    let .Some(d) = desk() else { out.problem = "There is no room for a temporary folder."; return out }
+    defer clear(d)
+    out.account = github_account(d) catch { ProviderError { message } => { out.problem = message.clone(); return out } }
+    out.sha = git(dir, ["rev-parse", "HEAD"]).out.trim()
+    if !is_sha(out.sha) || !borrow(d, dir) { out.problem = UNREADABLE; return out }
+    let .Some(h) = holds(d, out.sha) else { out.problem = UNREADABLE; return out }
+    if h.hidden { out.problem = HOLDS_PRIVATE; return out }
+    out.versions = h.versions
+    out.key = h.key.clone()
+    out.others = h.others.clone()
+    out.latest = before.sha == out.sha
+    out
+}
+
+/// The press of the button: checks what was on screen and starts a worker.
+pub fn github_send(dir: str, text: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let a = std.json.decode<studio.GithubSend>(text) catch { _ => return "That request isn't valid." }
+    if running(dir) is .Some(_) { return "Lovablood is still working on the last request." }
+    let before = sent_of(dir)
+    if a.repo != before.repo { return "This project belongs to another repository now. Look at it again before you send it." }
+    if before.repo.len() == 0 && !valid_repo_name(a.name) { return "Name the repository with letters, digits, dashes, dots and underscores." }
+    if !valid_repo_name(a.account) || !is_sha(a.sha) { return "That request isn't valid." }
+    if git(dir, ["rev-parse", "HEAD"]).out.trim() != a.sha { return "There is a newer version since you opened this. Look at it again before you send it." }
+    log(dir, "user", if before.repo.len() > 0 { "Send the latest version to GitHub" } else { "Send this project to GitHub as ${a.account}/${a.name}" }, true)
+    if start(dir, studio.Ask { mode: "github", new: a.name.clone(), pick: a.account.clone(), old: a.sha.clone() }) { "" } else { "The worker could not start." }
+}
+
+/// Forgets the repository, so that the project can go to a new one. Nothing on GitHub changes.
+pub fn github_forget(dir: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    if running(dir) is .Some(_) { return "Lovablood is still working on the last request." }
+    std.sys.Fs.remove(own(dir, "github.json")) ?? ()
+    ""
+}
+
+/// The worker's part. It says in the record what came of it.
+pub fn send_to_github(dir: str, name: str, account: str, sha: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let url = push_project(dir, name, account, sha) catch { ProviderError { message } => { log(dir, "fail", message, false); return } }
+    log(dir, "github", url, true)
+}
+
+priv fn push_project(dir: str, name: str, account: str, sha: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { ProviderError } {
+    let .Some(d) = desk() else { fail ProviderError { message: "There is no room for a temporary folder." } }
+    defer clear(d)
+    if !is_sha(sha) || !borrow(d, dir) { fail ProviderError { message: UNREADABLE } }
+    let .Some(h) = holds(d, sha) else { fail ProviderError { message: UNREADABLE } }
+    if h.hidden { fail ProviderError { message: HOLDS_PRIVATE } }
+    let now = github_account(d)?
+    if now != account { fail ProviderError { message: "gh is signed in as $now now, not as $account. Nothing was sent. Open Send to GitHub again." } }
+    let place = sent_of(dir)
+    if place.repo.len() == 0 {
+        if !valid_repo_name(name) { fail ProviderError { message: "That repository name isn't valid." } }
+        log(dir, "step", "Making a private repository on GitHub", true)
+        let made = gh(d, ["repo", "create", "$account/$name", "--private"])
+        if !made.ok { fail ProviderError { message: create_problem(made.err, "$account/$name") } }
+        place.repo = "$account/$name"
+        // At once, so that a push that fails is tried again in the same repository.
+        keep_sent(dir, place)
+    }
+    if !valid_repo(place.repo) { fail ProviderError { message: "The record of where this project was sent can't be read." } }
+    // Every time: someone may have opened it to everyone since, or renamed it.
+    let seen = gh(d, ["repo", "view", place.repo.clone(), "--json", "nameWithOwner,visibility"])
+    if !seen.ok { fail ProviderError { message: if seen.err.contains("Could not resolve") { gone(place.repo) } else { "GitHub didn't say whether ${place.repo} is private, so nothing was sent. Try again." } } }
+    let v = std.json.decode<std.json.Value>(seen.out) ?? std.json.Value.Null
+    let repo = at_str(v, "nameWithOwner")
+    if at_str(v, "visibility") != "PRIVATE" || !valid_repo(repo) {
+        fail ProviderError { message: "${place.repo} isn't private. Lovablood sends projects only to private repositories, so nothing was sent. Change that in its settings on GitHub, or send the project to a new repository." }
+    }
+    log(dir, "step", "Sending every version to GitHub", true)
+    let url = "${github_home()}/$repo.git"
+    let there = desk_git(d, ["ls-remote", "--", url.clone()], 60)
+    if !there.ok { fail ProviderError { message: push_problem(there.err, repo) } }
+    let main = main_of(there.out)
+    if main is .Some(at) {
+        // A version that isn't among ours is somebody else's work.
+        if at.len() == 0 || !desk_git(d, ["merge-base", "--is-ancestor", at.clone(), sha.clone()], 30).ok { fail ProviderError { message: OWN_COMMITS } }
+    }
+    // Without a plus sign or a force option, so GitHub refuses it when anything new came meanwhile.
+    let r = desk_git(d, ["push", "--quiet", "--no-verify", "--no-follow-tags", "--recurse-submodules=no", "--", url, "$sha:refs/heads/main"], 600)
+    if !r.ok { fail ProviderError { message: push_problem(r.err, repo) } }
+    keep_sent(dir, Sent { repo: repo.clone(), sha: sha.clone() })
+    "https://github.com/$repo"
+}
+
+/// Where `main` is on GitHub, from the answer of `git ls-remote`. Nothing when the repository is
+/// empty, and an empty text when it holds only other branches or tags.
+pub fn main_of(refs: str) -> Option<str> {
+    let any = false
+    for line in refs.lines() {
+        let p = line.splitn("\t", 2)
+        if p.len() != 2 { continue }
+        any = true
+        if p[1] == "refs/heads/main" { return .Some(if is_sha(p[0]) { p[0].clone() } else { "" }) }
+    }
+    if any { .Some("") } else { .None }
+}
+
+priv fn gone(repo: str) -> str { "There is no repository $repo on GitHub that this account can see. It may have been deleted. You can send the project to a new one." }
+
+pub fn create_problem(err: str, repo: str) -> str {
+    if err.contains("already exists") { "You already have a repository $repo. Nothing was sent. Choose another name." }
+    else if err.contains("HTTP 403") || err.contains("not accessible") || err.contains("scope") { "gh's sign-in may not make repositories. Run gh auth login in a terminal, allow it there, and try again." }
+    else { "GitHub made no repository, so nothing was sent. Check your connection and try again." }
+}
+
+/// Why nothing was sent, in words for the person.
+pub fn push_problem(err: str, repo: str) -> str {
+    if err.contains("[rejected]") || err.contains("non-fast-forward") || err.contains("fetch first") { OWN_COMMITS }
+    else if err.contains("GH013") || err.contains("GH009") || err.contains("push protection") || err.contains("rule violations") { "GitHub refused the project. One of its rules forbids it, or it found a key in one of the versions. Nothing was sent." }
+    else if err.contains("out of time") { "Sending took too long and was stopped. Try again." }
+    else if err.contains("Authentication failed") || err.contains("could not read Username") || err.contains("error: 401") || err.contains("error: 403") { "GitHub didn't let gh's sign-in write to $repo. Run gh auth login in a terminal and try again." }
+    else if err.contains("not found") { gone(repo) }
+    else { "The project could not be sent to $repo. Check your connection and try again." }
+}

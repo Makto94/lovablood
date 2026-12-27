@@ -69,6 +69,8 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 
 **Publishing uses your own `gcloud`.** Lovablood holds no cloud credentials. Nothing is sent before Publish is pressed, and no model has a tool that leads there: an outside agent can only ask, and the person answers in the studio. Each app gets a service name of its own, so it can't replace another service. The app counts as live only after it has answered at its address.
 
+**GitHub gets the project's own history, through your own `gh`.** Lovablood keeps no token, and no model or outside agent has a tool that leads there. The window says what the versions hold before the press, and exactly the version it showed goes. The repository's visibility is asked before every push. A push is never forced.
+
 **Objects instead of a database server.** A managed PostgreSQL costs money every month while nobody visits, and SQLite on Cloud Run loses its file with the container. An append-only log in a bucket costs next to nothing when idle, works the same in a folder, and needs only "create if absent", which other clouds offer too. The price is the size limit in [support.md](support.md#known-limits).
 
 **The app declares, the server enforces.** A model writes no access checks, because a forgotten check looks like working code. It chooses one of six rules by name, and can add the prices that open the table.
@@ -81,6 +83,7 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 | CSS | It is how HTML is styled |
 | `curl` | Blood's TLS is unaudited. The key reaches curl on standard input |
 | `gcloud` | Publishing, with the sign-in you already have |
+| `gh` | Sending a project to GitHub, with the sign-in you already have |
 | `git` | History, diffs, restore, export, and opening a project from its address |
 | `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
 | `tests/*.mjs` | Development only: driving a real browser |
@@ -93,6 +96,7 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 - App code is compiled and tested without network, home folder or keys, with a limit on time, and on Linux on memory and file size too.
 - The preview runs in a frame without an origin, so it can't read Lovablood's page or API. It can reach the internet, as any web page can.
 - A project from a git address is somebody else's. Git gets one HTTPS connection to an address that was checked to be public and then pinned, an environment without your settings, sign-ins or keys, and limits on time and size. No file is checked out, so no hook, filter, link or submodule counts. Then the same function as for a project file takes the app's source, by name (`cli/clone.blood`, `open_parts` in `cli/files.blood`). `LOVABLOOD_TEST_GIT` lets `tests/git.mjs` use its own server at `http://127.0.0.1`. Nothing else should set it.
+- A project's own git settings and hooks don't take part when it is sent to GitHub. Git runs in an empty repository made for that one push, which only borrows the project's objects. It gets an environment without your settings, one address to connect to, and `gh` as its only source of a sign-in. A project whose private folder is in any version isn't sent (`cli/github.blood`). `LOVABLOOD_TEST_GITHUB` lets `tests/github.mjs` use its own server at `http://127.0.0.1`. Nothing else should set it.
 - Keys saved in the app are in `~/.config/lovablood/keys`, readable only by you. They are not encrypted. Use environment variables if you prefer.
 - A connector's sign-in comes back to `/connectors/back`, the one address where another site may lead the browser to change something. It needs the `state` of a sign-in that Lovablood began, which works once and for 15 minutes. The code, the tokens and the client's secret reach curl on standard input, and are kept in `connectors.json`, readable only by you. Every address that a server names is checked like a connector's own, and one on the internet can't lead to this computer over plain HTTP (`cli/oauth.blood`).
 - A connector's token goes only to the address it was given for: redirects aren't followed, and the model never sees it. Results reach the model marked as data. Tools that don't say they only read stay off until you allow them, and then work in Build only. An outside text can still try to mislead a model, so allow only connectors you trust.

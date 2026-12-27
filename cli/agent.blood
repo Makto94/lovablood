@@ -185,6 +185,7 @@ pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.
     else if t.mode == "file" { edit_file(dir, t) }
     else if t.mode == "publish" { publish(dir, t.new, t.pick) }
     else if t.mode == "unpublish" { unpublish(dir) }
+    else if t.mode == "github" { send_to_github(dir, t.new, t.pick, t.old) }
     else if t.mode == "domain" { add_domain(dir, t.new) }
     else if t.mode == "undomain" { let _ = drop_domain(dir, t.new) }
     else if t.mode == "draft" { settle_draft(dir) }

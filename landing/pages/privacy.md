@@ -15,6 +15,7 @@ Your projects, conversations and keys stay on your computer. Some things go out,
 - **To the AI you chose:** your requests, the files you attach and the code of the app. A model on your own computer keeps those there too.
 - **To an agent you connect:** what it reads through Lovablood, including the data of your apps, goes to that agent's AI provider.
 - **To Google Cloud:** an app that you publish, and its data, in your own account.
+- **To GitHub:** a project that you send there, with all its versions, to a private repository in your own account.
 - **To Resend, Stripe and connectors:** only if you connect them.
 - **To your browser's speech service:** what you say, if you use the microphone button. Some browsers, such as Chrome, send the sound to their maker.
 - **To the sites your apps call:** an app you make can reach other sites, in its preview too.

@@ -11,7 +11,7 @@ pub struct Source { pub id: str, pub label: str, pub model: str, pub ready: bool
 pub struct Home { pub projects: Vec<Card> = [], pub sources: Vec<Source> = [], pub problem: str = "" }
 
 /// One line of a project's record. `kind`: `user`, `say`, `plan`, `step`, `check`, `fail`,
-/// `version`, `live`, `stop`, `usage`, `ask` (a `Question`) or `answer` (an `Answer`).
+/// `version`, `live`, `github` (the address it was sent to), `stop`, `usage`, `ask` (a `Question`) or `answer` (an `Answer`).
 @derive(std.Json)
 pub struct Event { pub kind: str, pub text: str, pub ok: bool = true, pub at: u64 = 0, pub files: Vec<str> = [] }
 
@@ -35,7 +35,7 @@ pub struct Project {
     pub live: str = ""
     /// Whether the published version is the latest one.
     pub live_is_latest: bool = false
-    /// What would stay in the person's cloud if the project were deleted, in a sentence.
+    /// What would stay in the person's cloud and on GitHub if the project were deleted, in a sentence.
     pub stays: str = ""
     /// Whether the last thing asked for was a request to a model, which `again` can repeat.
     pub again: bool = false

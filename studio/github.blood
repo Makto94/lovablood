@@ -1,0 +1,133 @@
+/// Sending the project to a private repository on GitHub: what the panel shows, and its messages.
+namespace studio
+
+/// What the server found before anything is sent.
+@derive(std.Json)
+pub struct GithubLook {
+    pub problem: str = ""
+    pub account: str = ""
+    /// The repository that the project was sent to, as `owner/name`, or nothing yet.
+    pub repo: str = ""
+    /// A name for a new one.
+    pub name: str = ""
+    /// The version that would go, and how many go with it.
+    pub sha: str = ""
+    pub versions: u64 = 0
+    pub latest: bool = false
+    /// Files in any version that Lovablood didn't put there.
+    pub others: Vec<str> = []
+    /// The company of a key that is written in a version, or `private`.
+    pub key: str = ""
+}
+
+/// The press of the button, with what was on screen at that moment.
+@derive(std.Json)
+pub struct GithubSend { pub account: str = "", pub repo: str = "", pub name: str = "", pub sha: str = "" }
+
+@derive(Eq)
+pub enum GithubMsg {
+    Show(bool)
+    /// The answer, with the project it is about.
+    Loaded(str)
+    Name(str)
+    Send
+    Started(str)
+    /// Leaves the repository alone, to send the project to a new one.
+    Forget
+    Forgotten(str)
+}
+
+pub struct Github { pub open: bool = false, pub loaded: bool = false, pub look: GithubLook = GithubLook {}, pub note: str = "" }
+
+priv fn look_at_github(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    m.github.loaded = false
+    cmds.fetch("POST", "/api/p/${m.at.id}/github/look", "", .Github(.Loaded(m.at.id.clone())))
+}
+
+pub fn on_github(mut m: Model, move msg: GithubMsg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Show(open) => {
+            m.menu = ""
+            m.github = Github { open }
+            if open { look_at_github(mut m, mut cmds) }
+        }
+        .Loaded(id) => if id == m.at.id && m.github.open {
+            m.github.loaded = true
+            m.github.look = if cmds.reply.ok() { std.json.decode<GithubLook>(cmds.reply.body) ?? GithubLook { problem: "Lovablood's answer could not be read." } } else { GithubLook { problem: why(cmds.reply) } }
+        }
+        .Name(name) => m.github.look.name = name
+        .Send => {
+            let g = m.github.look
+            if m.busy || m.at.running || !m.github.loaded || g.problem.len() > 0 || (g.repo.len() == 0 && g.name.trim().len() == 0) { return }
+            m.busy = true
+            m.github.note = ""
+            let a = GithubSend { account: g.account.clone(), repo: g.repo.clone(), name: g.name.trim(), sha: g.sha.clone() }
+            cmds.fetch("POST", "/api/p/${m.at.id}/github/send", std.json.encode(a), .Github(.Started(m.at.id.clone())))
+        }
+        .Started(id) => if id == m.at.id {
+            m.busy = false
+            if cmds.reply.ok() {
+                m.github = Github {}
+                m.at.running = true
+                m.visit += 1
+                refresh(m, mut cmds)
+            } else { m.github.note = why(cmds.reply) }
+        }
+        .Forget => if !m.busy && !m.at.running {
+            m.busy = true
+            m.github.note = ""
+            cmds.fetch("POST", "/api/p/${m.at.id}/github/forget", "", .Github(.Forgotten(m.at.id.clone())))
+        }
+        .Forgotten(id) => if id == m.at.id {
+            m.busy = false
+            if cmds.reply.ok() { look_at_github(mut m, mut cmds) } else { m.github.note = why(cmds.reply) }
+        }
+    }
+}
+
+priv fn some_of(names: Vec<str>) -> str {
+    let shown: Vec<str> = []
+    for n in names { if shown.len() < 6 { shown.push(n.clone()) } }
+    let text = std.text.join(shown, ", ")
+    if names.len() > shown.len() { "$text and ${names.len() - shown.len()} more" } else { text }
+}
+
+pub fn github(m: Model, mut v: vein.View<Msg>) {
+    let g = m.github.look
+    let ready = m.github.loaded && g.problem.len() == 0
+    v.el("div", "github-back", "back") { mut v =>
+        v.el("section", "github-box", "models") { mut v =>
+            v.trusted("<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"github-title\">")
+            v.trusted("<h2 id=\"github-title\">Send to GitHub</h2>")
+            if !m.github.loaded { v.text("p", "looking", "hint", "Looking for your GitHub sign-in. Nothing is sent.") }
+            else if g.problem.len() > 0 { v.text("p", "github-problem", "note", g.problem) }
+            else {
+                v.text("p", "who", "hint", "Signed in as ${g.account}")
+                if g.repo.len() > 0 {
+                    v.el("p", "repo", "") { mut v => v.link("repo-link", "live", "https://github.com/${g.repo}", "github.com/${g.repo}") }
+                    v.text("p", "state", "hint", if g.latest { "You already sent the latest version there." } else { "Lovablood has a version that you haven't sent there." })
+                }
+                if !g.latest {
+                    v.text("p", "goes", "", if g.versions == 1 { "This sends the project's one version: its code and pictures, and its title." } else { "This sends ${g.versions} versions: the code and pictures of each, also what you removed later, and its title, which often begins like your request." })
+                    v.text("p", "stays", "hint", "The conversation, attached files, saved data and saved keys stay on this computer. On GitHub only you and people you invite can see the repository.")
+                    if g.others.len() > 0 { v.text("p", "others", "note", "These files were added by hand, now or in an earlier version, and go too: ${some_of(g.others)}") }
+                    if g.key.len() > 0 { v.text("p", "key", "note", if g.key == "private" { "A private key is written in one of the versions and goes too. Replace it with a new one where you use it." } else { "A key for ${g.key} is written in one of the versions and goes too. Make a new one there and end this one." }) }
+                }
+                if g.repo.len() == 0 {
+                    v.text("label", "repo-label", "", "Name of the new private repository")
+                    v.field("repo-name", "", "text", "The repository's name", g.name, { move s => .Github(.Name(s)) })
+                }
+            }
+            note(m.github.note, mut v)
+            v.el("div", "github-row", "row") { mut v =>
+                v.button("github-cancel", "quiet", if ready && g.latest { "Close" } else { "Cancel" }, .Github(.Show(false)))
+                if m.at.running { v.text("span", "wait", "hint", "Waiting for the current work to finish") }
+                else {
+                    if m.github.loaded && g.repo.len() > 0 { v.button("github-forget", "quiet", "Use a new repository", .Github(.Forget)) }
+                    if ready && !g.latest { v.button("github-send", "pill blood", if m.busy { "Starting..." } else if g.repo.len() == 0 { "Create it and send" } else { "Send it" }, .Github(.Send)) }
+                }
+            }
+            v.trusted("</div>")
+        }
+    }
+}

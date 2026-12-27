@@ -19,6 +19,7 @@ node tests/files.mjs
 node tests/pictures.mjs
 node tests/share.mjs
 node tests/git.mjs
+node tests/github.mjs
 node tests/panels.mjs
 node tests/pages.mjs
 node tests/oauth.mjs
