@@ -134,6 +134,7 @@ dd { color: var(--soft); }
 .machines pre { max-height: 440px; overflow: auto; }
 .machines code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .files { display: flex; flex-wrap: wrap; gap: 0 24px; }
+.agents .self { margin-top: 20px; }
 .read { display: inline-block; margin-top: 10px; padding: 8px 0; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
 pre { margin-top: 6px; padding: 13px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow-x: auto; }
 code { font: 14px/1.7 ui-monospace, "SF Mono", Menlo, Consolas, monospace; user-select: all; }
