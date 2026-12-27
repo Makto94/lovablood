@@ -5,3 +5,80 @@ test "a missed run happens once and the rhythm stays" {
     assert after(100, 10, 100) == 110
     assert after(100, 10, 134) == 140
 }
+
+/// The time in UTC, as `now_ms` would say it.
+priv fn utc(s: str) -> u64 fails { std.Malformed } { (std.time.parse_rfc3339(s)?.ns / 1_000_000).to_u64() }
+
+priv fn planned(every: str, day: str, at: str, zone: str) -> studio.Automation { studio.Automation { every: every.clone(), day: day.clone(), at: at.clone(), zone: zone.clone() } }
+
+test "a weekly run is found across the end of a week, a month and a year" {
+    provide { std.sys.Host } {
+        let monday = planned("week", "monday", "09:00", "America/New_York")
+        // Sunday evening, then Monday just before, exactly at, and just after nine.
+        assert next_time(monday, utc("2027-01-04T01:00:00Z")?) == Option.Some(utc("2027-01-04T14:00:00Z")?)
+        assert next_time(monday, utc("2027-01-04T13:59:59Z")?) == Option.Some(utc("2027-01-04T14:00:00Z")?)
+        assert next_time(monday, utc("2027-01-04T14:00:00Z")?) == Option.Some(utc("2027-01-11T14:00:00Z")?)
+        assert next_time(monday, utc("2026-12-28T15:00:00Z")?) == Option.Some(utc("2027-01-04T14:00:00Z")?)
+        // Already Sunday in UTC, and still Saturday in New York.
+        let saturday = planned("week", "saturday", "23:30", "America/New_York")
+        assert next_time(saturday, utc("2027-01-03T03:00:00Z")?) == Option.Some(utc("2027-01-03T04:30:00Z")?)
+        // Sunday in New York, and already Monday in Kolkata.
+        assert next_time(planned("week", "monday", "09:00", "Asia/Kolkata"), utc("2027-01-03T20:00:00Z")?) == Option.Some(utc("2027-01-04T03:30:00Z")?)
+    }
+}
+
+test "nine o'clock stays nine o'clock when daylight saving time starts and ends" {
+    provide { std.sys.Host } {
+        let daily = planned("day", "", "09:00", "America/New_York")
+        // It starts on March 14, 2027 and ends on November 7, 2027.
+        assert next_time(daily, utc("2027-03-13T14:00:00Z")?) == Option.Some(utc("2027-03-14T13:00:00Z")?)
+        assert next_time(daily, utc("2027-11-06T13:00:00Z")?) == Option.Some(utc("2027-11-07T14:00:00Z")?)
+        let monday = planned("week", "monday", "09:00", "America/New_York")
+        assert next_time(monday, utc("2027-03-08T14:00:00Z")?) == Option.Some(utc("2027-03-15T13:00:00Z")?)
+        assert next_time(monday, utc("2027-11-01T13:00:00Z")?) == Option.Some(utc("2027-11-08T14:00:00Z")?)
+        // Far beyond the changes that a zone's file lists one by one.
+        assert next_time(daily, utc("2045-07-01T00:00:00Z")?) == Option.Some(utc("2045-07-01T13:00:00Z")?)
+        // South of the equator it is the other way round: it ends on April 4, 2027.
+        assert next_time(planned("day", "", "09:00", "Australia/Sydney"), utc("2027-04-03T00:00:00Z")?) == Option.Some(utc("2027-04-03T23:00:00Z")?)
+    }
+}
+
+test "a time that the clock skips runs later that day, and one that comes twice runs once" {
+    provide { std.sys.Host } {
+        let daily = planned("day", "", "02:30", "America/New_York")
+        // 2:30 doesn't exist on March 14, so it is 3:30 then, and 2:30 again the day after.
+        assert next_time(daily, utc("2027-03-14T05:00:00Z")?) == Option.Some(utc("2027-03-14T07:30:00Z")?)
+        assert next_time(daily, utc("2027-03-14T07:30:00Z")?) == Option.Some(utc("2027-03-15T06:30:00Z")?)
+        // 1:30 comes twice on November 7. Only the first counts.
+        let twice = planned("day", "", "01:30", "America/New_York")
+        assert next_time(twice, utc("2027-11-07T04:00:00Z")?) == Option.Some(utc("2027-11-07T05:30:00Z")?)
+        assert next_time(twice, utc("2027-11-07T05:30:00Z")?) == Option.Some(utc("2027-11-08T06:30:00Z")?)
+    }
+}
+
+test "a time zone is only ever a name" {
+    for good in ["America/New_York", "America/Argentina/Buenos_Aires", "Etc/GMT+5", "UTC"] { assert valid_zone(good) }
+    for bad in ["", "/etc/passwd", "../passwd", "America/../../passwd", "America//New_York", "America/", "UTC;id", "$$(id)", "UTC UTC", "UTC\n", ":UTC", "-d", "A\0"] { assert !valid_zone(bad) }
+}
+
+test "only a time that can be kept is accepted" {
+    provide { std.sys.Host } {
+        assert time_problem(planned("day", "", "09:00", "America/New_York")) == ""
+        assert time_problem(planned("week", "monday", "23:59", "America/Indianapolis")) == ""
+        assert time_problem(planned("hour", "", "", "")) == ""
+        assert time_problem(planned("hour", "", "09:00", "UTC")) != ""
+        assert time_problem(planned("week", "", "09:00", "UTC")) != ""
+        assert time_problem(planned("week", "Monday", "09:00", "UTC")) != ""
+        assert time_problem(planned("week", "monday", "", "UTC")) != ""
+        assert time_problem(planned("day", "monday", "09:00", "UTC")) != ""
+        for at in ["9:00", "24:00", "09:60", "09-00", "+9:00", "09:00:00"] { assert time_problem(planned("day", "", at, "UTC")) != "" }
+        // A folder of zones, and a zone that nobody has.
+        for zone in ["", "America", "Mars/Olympus"] { assert time_problem(planned("day", "", "09:00", zone)) != "" }
+    }
+}
+
+test "an automation from before there were times keeps counting from when it was made" {
+    let old = std.json.decode<studio.Automation>("{\"id\":\"1\",\"project\":\"p\",\"text\":\"x\",\"mode\":\"chat\",\"every\":\"week\",\"provider\":\"a\",\"model\":\"b\",\"on\":true,\"next\":5,\"wait\":0}")?
+    assert old.at == "" && old.every == "week" && old.next == 5
+    provide { std.sys.Host } { assert next_time(old, 100) is .None }
+}

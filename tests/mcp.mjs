@@ -178,6 +178,15 @@ try {
   const planned = JSON.parse((await agent.use('automations', { op: 'list' })).text)
   assert.deepEqual([planned.length, planned[0].text], [1, 'Tidy up'])
   assert.equal((await agent.use('automations', { op: 'remove', id: planned[0].id })).text, '[]')
+  const monday = { ...plan, every: 'week', at: '09:00', day: 'monday' }
+  assert.match((await agent.use('automations', monday)).text, /time zone/)
+  assert.ok((await agent.use('automations', { ...monday, zone: 'America/New_York' })).ok)
+  const asked = (await questions('club')).at(-1)
+  assert.ok(asked.question.includes('every Monday at 9:00 AM (America/New York)'), asked.question)
+  await answer('club', asked.id, 'Allow it once')
+  const [weekly] = JSON.parse((await agent.use('automations', { op: 'list' })).text)
+  assert.equal(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'long' }).format(weekly.next), 'Monday')
+  assert.equal((await agent.use('automations', { op: 'remove', id: weekly.id })).text, '[]')
   console.log("ok  a published app's data and schedules wait for the person too")
 
   agent.p.stdin.end()

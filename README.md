@@ -42,7 +42,7 @@ Your projects and sign-ins stay in a Docker volume on your computer. `scripts/do
 You need Linux, or macOS 15+ on Apple Silicon ([not tested there yet](docs/support.md)). Blood has no compiler for Intel Macs.
 
     # Ubuntu / Debian
-    sudo apt install git curl perl procps clang lld bubblewrap
+    sudo apt install git curl perl procps clang lld bubblewrap tzdata
     # macOS
     xcode-select --install && brew install llvm lld
 

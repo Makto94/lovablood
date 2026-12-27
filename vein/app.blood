@@ -55,6 +55,10 @@ pub fn Cmds.save<Msg>(mut c: Cmds<Msg>, name: str, value: str) { c.queue("save",
 /// empty when nothing was saved yet.
 pub fn Cmds.load<Msg>(mut c: Cmds<Msg>, name: str, move then: Msg) { c.queue("load", name, "", "", .Some(move then)) }
 
+/// Asks in which time zone this browser is. `then` arrives with a name such as `America/New_York` in
+/// `cmds.reply.body`.
+pub fn Cmds.zone<Msg>(mut c: Cmds<Msg>, move then: Msg) { c.queue("zone", "", "", "", .Some(move then)) }
+
 /// Posts `text` to the frame drawn with `key`.
 pub fn Cmds.post<Msg>(mut c: Cmds<Msg>, key: str, text: str) { c.queue("post", key, text, "", .None) }
 
