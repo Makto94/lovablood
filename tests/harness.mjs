@@ -57,7 +57,7 @@ try {
     const environments = new Set()
     const watch = setInterval(() => {
       for (const pid of readdirSync('/proc')) try {
-        if (/^\d+$/.test(pid) && readFileSync(`/proc/${pid}/cmdline`, 'utf8').startsWith('bwrap')) environments.add(readFileSync(`/proc/${pid}/environ`, 'utf8'))
+        if (/^\d+$/.test(pid) && /^bwrap.*\/work/.test(readFileSync(`/proc/${pid}/cmdline`, 'utf8'))) environments.add(readFileSync(`/proc/${pid}/environ`, 'utf8'))
       } catch {}
     }, 5)
     const made = await post('/api/projects', { mode: 'build', text: 'A counter', provider: 'local', model: 'scripted' })
@@ -70,7 +70,7 @@ try {
     assert.ok(p.events.some(e => e.kind === 'check' && !e.ok) && p.events.at(-2).kind === 'version')
     assert.match(model.seen[1].body.messages.at(-1).content, /Only .*app\//)
     assert.match(model.seen[3].body.messages.at(-1).content, /missing/)
-    assert.ok(environments.size > 0 && [...environments].every(e => !e.includes(KEY) && !e.includes('HOME=/')))
+    assert.ok(environments.size > 0 && [...environments].every(e => !e.includes(KEY) && e.includes('HOME=/tmp')))
     assert.match(execFileSync('git', ['-C', join(home, 'projects', id), 'log', '-1', '--format=%B'], { encoding: 'utf8' }), /Model: scripted/)
   })
 

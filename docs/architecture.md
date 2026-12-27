@@ -1,0 +1,60 @@
+# How Lovablood works
+
+```
+browser ── studio (Blood → WebAssembly)
+   │  JSON on 127.0.0.1                       ┌─ Claude Code (claude -p, tools over MCP)
+lovablood ── starts one worker per request ── ┤
+   │                                          └─ provider API (through curl)
+   └─ project folder                          worker ── sandbox: blood check → test → build
+        git history + .lovablood/
+```
+
+| Folder | What it is |
+|---|---|
+| `vein/` | The view layer: a model, `draw`, `on`, and real HTML. Used by every app and by Lovablood |
+| `studio/` | Lovablood's interface, a Vein app like any other. `wire.blood` holds the types it shares with the server |
+| `cli/` | The program: server, projects, sandbox, providers and the build loop |
+| `starter/` | What a new project contains |
+| `demo/` | The bundled Duel example |
+| `prompts/guide.md` | What a model is told about writing apps |
+
+## One request
+
+1. The server writes the request to `.lovablood/turn.json` and starts `lovablood turn DIR` as a separate process. A crash or a stop never takes the server down.
+2. The model reads and writes through six tools. It can write only `.blood`, `.css` and `.md` files in `app/`.
+3. When it says it is done, Lovablood decides whether it is: types and ownership, tests, build. Failures go back to the model, six times at most.
+4. A proven change becomes a git commit that names the model. Anything else is saved as a patch, and the project returns to its last version.
+
+Plan and Chat use the same conversation, and writing is refused by the tool, not by the prompt.
+
+## A project
+
+An ordinary git repository. `app/` is the app, `vein/` its own copy of the view layer, `web/` the browser build, `server/` the standalone server. `.lovablood/` is ignored by git and holds `events.jsonl` (what the conversation shows), the transcripts, the compiler's cache and the last build.
+
+## Decisions
+
+**Our own view layer instead of Blood's `ui`.** Blood's official UI draws on a canvas in the browser. In our first experiment its demo was 307 KB of compressed WebAssembly against 14.5 KB for a small HTML app. Those were different apps, so read it as an order of magnitude. HTML also gives accessibility, search engines and real elements to point at. Blood's `ui` stays the plan for native apps.
+
+**An element's key is its address.** Each element has a `key`, and the keys from the outside in tell the model exactly what someone pointed at. Text can be edited without a model when its literal appears once in the code.
+
+**A process per request.** A trap in a Blood HTTP handler ends the server, so risky work happens elsewhere.
+
+**Claude Code gets our tools only.** `claude -p` runs with its built-in tools, settings, memory and connectors off, in an empty folder, and with API keys removed from its environment so that your own plan is used.
+
+## What isn't Blood
+
+| What | Why |
+|---|---|
+| `vein/host.js` | WebAssembly can't touch the page by itself |
+| CSS | It is how HTML is styled |
+| `curl` | Blood's TLS is unaudited. The key reaches curl on standard input |
+| `git` | History, diffs, restore and export |
+| `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
+| `tests/*.mjs` | Development only: driving a real browser |
+
+## Security
+
+- The server listens on 127.0.0.1, checks the `Host` header, and requires a header on every write that other sites can't send.
+- App code is compiled and tested without network, home folder or keys, with a limit on time, and on Linux on memory and file size too.
+- The preview runs in a frame without an origin, so it can't read Lovablood's page or API. It can reach the internet, as any web page can.
+- Keys saved in the app are in `~/.config/lovablood/keys`, readable only by you. They are not encrypted. Use environment variables if you prefer.

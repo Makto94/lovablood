@@ -51,9 +51,14 @@ priv fn finish(move cmd: std.sys.Command, seconds: u64) -> Ran needs { std.sys.P
 /// The workspace a sandbox sees: the app and its browser build, which need nothing from the network.
 const PREVIEW_WORKSPACE: str = "Workspace { members: [\"vein\", \"app\", \"web\"], toolchain: \"0.0.25\" }\n"
 
-/// Whether this machine can isolate project code.
-pub fn has_sandbox() -> bool needs { std.sys.Process } {
-    run(["bwrap", "--ro-bind", "/", "/", "true"], "", 10).ok
+/// What isolates project code here: bubblewrap on Linux, `sandbox-exec` on macOS.
+@derive(Copy, Eq)
+pub enum Sandbox { Bubblewrap, Seatbelt, Missing }
+
+pub fn sandbox() -> Sandbox needs { std.sys.Process } {
+    if run(["bwrap", "--ro-bind", "/", "/", "true"], "", 10).ok { .Bubblewrap }
+    else if run(["sandbox-exec", "-p", "(version 1)(allow default)", "true"], "", 10).ok { .Seatbelt }
+    else { .Missing }
 }
 
 /// Arguments that isolate one `blood` command. The project is read-only, there is no network and no
@@ -86,11 +91,50 @@ pub fn sandbox_args(project: str, toolchain: str, writes_out: bool, blood: Vec<s
     a
 }
 
+/// macOS rules for one `blood` command: no network, nothing from the home folder except the compiler
+/// and this project's copy, and writes only to the cache, the build and temporary files.
+pub fn seatbelt_rules(home: str, own_dir: str, toolchain: str) -> str {
+    let work = std.json.encode(std.path.join(own_dir, "work"))
+    let db = std.json.encode(std.path.join(own_dir, "db"))
+    let out = std.json.encode(std.path.join(own_dir, "out"))
+    let rules = "(version 1)(allow default)(deny network*)(deny file-write*)(deny file-read-data (subpath ${std.json.encode(home)}))"
+    rules.push("(allow file-read-data (subpath ${std.json.encode(toolchain)}) (subpath $work) (subpath $db) (subpath $out))")
+    rules.push("(allow file-write* (subpath $db) (subpath $out) (subpath \"/private/tmp\") (subpath \"/private/var/folders\") (literal \"/dev/null\"))")
+    rules
+}
+
+/// macOS has no mounts, so the three packages that a preview needs are copied for the compiler.
+priv fn stage(project: str, own_dir: str) needs { std.sys.Process, std.sys.Fs } {
+    let work = std.path.join(own_dir, "work")
+    std.sys.Fs.make_dir_all(work) ?? ()
+    // A file that left the project must leave the copy too. `app` holds plain files only.
+    for name in run(["ls", "-1", std.path.join(work, "app")], "", 10).out.lines() {
+        if !(std.sys.Fs.exists(std.path.join(project, "app/$name")) ?? true) { std.sys.Fs.remove(std.path.join(work, "app/$name")) ?? () }
+    }
+    for name in ["vein", "app", "web", ".lovablood/workspace.blood"] { let _ = run(["cp", "-R", std.path.join(project, name), work.clone()], "", 30) }
+}
+
+priv fn seatbelt_args(own_dir: str, args: Vec<str>) -> Vec<str> needs { std.sys.Env } {
+    let toolchain = toolchain_dir()
+    let a: Vec<str> = [
+        "sandbox-exec", "-p", seatbelt_rules(env_or("HOME", "/Users"), own_dir, toolchain)
+        "sh", "-c", "ulimit -t 300; exec \"$$0\" \"$$@\""
+        std.path.join(toolchain, "blood"), "--db", std.path.join(own_dir, "db")
+    ]
+    for x in args { a.push(if x.starts_with("/out/") { "$own_dir$x" } else { x.clone() }) }
+    a
+}
+
 /// Runs `blood` on a project without trusting the project.
-pub fn blood_in(project: str, writes_out: bool, args: Vec<str>) -> Ran needs { std.sys.Process, std.sys.Env } {
-    let cmd = std.sys.argv_command(sandbox_args(project, toolchain_dir(), writes_out, args))
+pub fn blood_in(project: str, writes_out: bool, args: Vec<str>) -> Ran needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let with = sandbox()
+    let own_dir = std.path.join(project, ".lovablood")
+    if with == .Missing { return Ran { ok: false, out: "", err: "There is no sandbox on this computer.", ms: 0 } }
+    if with == .Seatbelt { stage(project, own_dir) }
+    let cmd = std.sys.argv_command(if with == .Bubblewrap { sandbox_args(project, toolchain_dir(), writes_out, args) } else { seatbelt_args(own_dir, args) })
+    if with == .Seatbelt { std.sys.in_dir(mut cmd, std.path.join(own_dir, "work")) }
     // The sandbox's first process keeps the environment it was started with, and project code can
-    // read it in /proc. So it starts with nothing but a path: no provider key can leak from there.
-    cmd.env = .Some(["PATH=/usr/bin:/bin"])
+    // read it in /proc. So it starts with next to nothing: no provider key can leak from there.
+    cmd.env = .Some(["PATH=/opt/homebrew/opt/llvm/bin:/opt/homebrew/opt/lld/bin:/opt/homebrew/bin:/usr/bin:/bin", "HOME=/tmp", "BLOOD_TOOLCHAIN=local", "BLOOD_OFFLINE=1"])
     finish(move cmd, 180)
 }

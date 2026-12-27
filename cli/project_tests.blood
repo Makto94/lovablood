@@ -25,3 +25,9 @@ test "the sandbox gets no network, home or writable source" {
     assert !line.contains("--share-net")
     assert line.ends_with("blood --db /db test")
 }
+
+test "macOS rules quote paths and open only this project's folders" {
+    let r = seatbelt_rules("/Users/a", "/Users/a/L/x\"y/.lovablood", "/Users/a/.blood/t")
+    assert r.contains("(deny network*)(deny file-write*)")
+    assert r.contains("x\\\"y/.lovablood/db") && !r.contains("(subpath \"/Users/a/L\")")
+}

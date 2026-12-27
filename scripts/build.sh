@@ -8,7 +8,7 @@ BLOOD=${BLOOD:-"$HOME/.blood/toolchains/v$VERSION/blood"}
 export BLOOD_TOOLCHAIN=local
 
 # The interface uses the same browser glue as every app, with its own package name.
-for f in web smoke_tests; do sed 's/\bapp\./studio./g' "starter/web/$f.blood" > "studio/web/$f.blood"; done
+for f in web smoke_tests; do sed 's/app\./studio./g' "starter/web/$f.blood" > "studio/web/$f.blood"; done
 
 mkdir -p dist/share/studio dist/share/vein dist/share/demo
 "$BLOOD" build web --cdylib --target wasm32-unknown-unknown -o dist/share/studio/app.wasm

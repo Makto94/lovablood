@@ -88,13 +88,13 @@ pub fn create(name: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env
     }
     let dir = dir_of(id)
     let share = share_dir()
-    let copied = run(["cp", "-r", "--no-preserve=ownership", std.path.join(share, "starter"), dir.clone()], "", 60)
+    let copied = run(["cp", "-R", std.path.join(share, "starter"), dir.clone()], "", 60)
     if !copied.ok { fail std.sys.io(.NotFound, std.path.join(share, "starter")) }
-    let _ = run(["cp", "-r", std.path.join(share, "vein"), std.path.join(dir, "vein")], "", 60)
+    let _ = run(["cp", "-R", std.path.join(share, "vein"), std.path.join(dir, "vein")], "", 60)
     prepare(dir)?
     // A warmed compiler cache makes the first build take about a second. It is only a cache.
     let seed = std.path.join(share, "seed-db")
-    if std.sys.Fs.exists(seed)? { let _ = run(["cp", "-r", "--reflink=auto", "$seed/.", own(dir, "db")], "", 120) }
+    if std.sys.Fs.exists(seed)? { let _ = run(["cp", "-R", "$seed/.", own(dir, "db")], "", 120) }
     std.sys.write_text(own(dir, "info.json"), std.json.encode(Info { name: short(name, 48) }))?
     let _ = git(dir, ["init", "-q", "-b", "main"])
     let _ = commit(dir, "A blank page")
@@ -147,17 +147,26 @@ pub fn start(dir: str, turn: studio.Ask) -> bool needs { std.sys.Fs, std.sys.Pro
     try {
         std.sys.write_text(own(dir, "turn.json"), std.json.encode(turn))?
         let me = std.sys.Process.self_path()?
-        let script = "setsid \"$$0\" turn \"$$1\" >>\"$$2\" 2>&1 </dev/null & echo $$!"
+        // The worker gets a session of its own, so closing the terminal doesn't end the work.
+        // macOS has no `setsid` program, but both systems have Perl.
+        let script = "perl -e 'use POSIX; setsid(); exec @ARGV' \"$$0\" turn \"$$1\" >>\"$$2\" 2>&1 </dev/null & echo $$!"
         let r = run(["sh", "-c", script, me, dir.clone(), own(dir, "worker.log")], "", 10)
         std.sys.write_text(own(dir, "run"), r.out.trim())?
         r.ok
     } catch { std.sys.IoError { .. } => false }
 }
 
+/// Ends a process and everything it started, parents first so that nothing new begins.
+priv fn kill_all(pid: u64) needs { std.sys.Process } {
+    let children = run(["pgrep", "-P", "$pid"], "", 5).out.lines()
+    std.sys.Process.kill(pid, 9) ?? ()
+    for c in children { kill_all(std.num.parse_u64(c.trim()) ?? continue) }
+}
+
 /// Stops the running turn with everything it started and goes back to the latest version.
 pub fn stop(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if running(dir) is .Some(pid) {
-        let _ = run(["pkill", "-KILL", "-s", "$pid"], "", 5)
+        kill_all(pid)
         reset(dir)
         log(dir, "stop", "Stopped. The project is back at its latest version.", true)
     }

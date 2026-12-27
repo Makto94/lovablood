@@ -1,0 +1,12 @@
+#!/bin/sh
+# Everything a change must pass. The tests in tests/ need Node 22 and Playwright.
+set -eu
+cd "$(dirname "$0")/.."
+BLOOD=${BLOOD:-"$HOME/.blood/toolchains/v0.0.25/blood"}
+export BLOOD_TOOLCHAIN=local
+scripts/build.sh
+"$BLOOD" check
+"$BLOOD" test
+node tests/harness.mjs
+node tests/browser.mjs
+if command -v claude >/dev/null; then node tests/claude_code.mjs; else echo "skipped: Claude Code is not installed"; fi

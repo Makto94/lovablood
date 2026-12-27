@@ -10,11 +10,11 @@ lovablood --help     show this"
 
 /// What stops this computer from building apps, or an empty text.
 pub fn problem() -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
-    if !(std.sys.Fs.exists(std.path.join(toolchain_dir(), "blood")) ?? false) { return "Blood $BLOOD_VERSION isn't installed. See \"Install\" in the README." }
-    for tool in ["git", "curl", "cp", "tar", "setsid", "pkill", "prlimit"] {
+    if !(std.sys.Fs.exists(std.path.join(toolchain_dir(), "blood")) ?? false) { return "Blood $BLOOD_VERSION isn't installed. Run scripts/install-blood.sh." }
+    for tool in ["git", "curl", "cp", "perl", "pgrep"] {
         if !run(["which", tool.clone()], "", 5).ok { return "Lovablood needs $tool on this computer." }
     }
-    if !has_sandbox() { return "Lovablood needs bubblewrap (bwrap) to run app code safely. It works on Linux; macOS is not supported yet." }
+if sandbox() == .Missing { return "Lovablood needs bubblewrap (bwrap) to run app code safely. Install it with your package manager." }
     ""
 }
 

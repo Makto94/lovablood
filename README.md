@@ -1,0 +1,48 @@
+# Lovablood
+
+**Vibe coding. With a little blood. 🩸**
+
+Describe an app. Lovablood writes it in [Blood](https://blood-lang.org), type-checks it, tests it, builds it and runs it next to the conversation. It all happens on your machine, with the AI you already have. Lovablood itself is written in Blood too, interface included.
+
+![The first screen](docs/images/home.png)
+![An app being built](docs/images/workspace.png)
+
+## Try it
+
+You need Linux, or macOS 15+ on Apple Silicon ([not tested there yet](docs/support.md)).
+
+    # Ubuntu / Debian
+    sudo apt install git curl perl procps clang lld bubblewrap
+    # macOS
+    xcode-select --install && brew install llvm lld
+
+    git clone https://github.com/adirbenyossef/lovablood && cd lovablood
+    scripts/install-blood.sh     # Blood 0.0.25, from Blood's own release
+    scripts/build.sh
+    dist/lovablood               # http://localhost:4600
+
+No AI set up yet? Press **Build the Duel example**. Its code is bundled, and everything after that is real: the checks, the tests, the build and the running app.
+
+## Bring your own AI
+
+| | What it uses |
+|---|---|
+| **Claude Code** | The `claude` on your computer and its sign-in. No key |
+| **Anthropic, OpenAI, Gemini, OpenRouter** | Your API key, from the environment or a private file |
+| **Local model** | Ollama or any OpenAI-compatible server. The model must support tools |
+
+## What makes it different
+
+- **A change counts only when it is proven.** Every change must pass Blood's type and ownership checker, the app's tests, a test that presses every control on the first screen, and a build. If it doesn't, the model gets the errors. If it never does, you are back at the last working version.
+- **Point at it.** Select anything in the preview and say what should change, or edit its text directly without a model.
+- **One app, written once.** The same Blood code draws the page on the server and runs in the browser as WebAssembly. The only JavaScript is one [small file](vein/host.js) that never changes.
+- **You own it.** Every project is an ordinary git repository. Export it and build it with `./build.sh`. It doesn't need Lovablood.
+- **Untrusted by default.** App code is compiled and tested in a sandbox without network, your home folder or your keys.
+
+Blood is pre-alpha and so is Lovablood. [What works and what doesn't](docs/support.md) is the honest list.
+
+## Join in
+
+[How it works](docs/architecture.md) · [What's next](docs/plan.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+
+Lovablood is an independent project. It is not affiliated with Lovable, Blood or Anthropic.
