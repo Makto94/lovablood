@@ -1,0 +1,430 @@
+/// The Database, Users, Storage and Secrets screens: what the app keeps, in the preview or published.
+/// The server decides everything here. This only asks and shows.
+namespace studio
+
+@derive(std.Json)
+pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64 }
+
+@derive(std.Json)
+pub struct Overview { pub accounts: str = "Off", pub tables: Vec<TableInfo> = [], pub users: u64 = 0, pub files: u64 = 0, pub bytes: u64 = 0, pub max_bytes: u64 = 0 }
+
+@derive(std.Json)
+pub struct UserInfo { pub id: str, pub email: str, pub admin: bool, pub at: u64 }
+
+@derive(std.Json)
+pub struct FileInfo { pub id: str, pub name: str, pub kind: str, pub size: u64, pub at: u64, pub owner: str, pub url: str }
+
+@derive(std.Json)
+pub struct SecretInfo { pub name: str, pub service: str, pub host: str, pub is_set: bool }
+
+@derive(std.Json)
+struct Made { password: str = "" }
+
+/// Every request a screen makes. The server reads what `op` needs.
+@derive(std.Json)
+struct DataAsk { op: str, table: str = "", id: str = "", row: str = "", email: str = "", admin: bool = false, skip: u64 = 0, name: str = "", value: str = "" }
+
+/// One value of a row. `words` is a text; anything else is kept as JSON.
+pub struct Cell { pub key: str, pub text: str, pub words: bool }
+
+pub struct Row { pub id: str, pub cells: Vec<Cell> }
+
+/// How many rows one request brings.
+const PAGE: u64 = 100
+
+pub struct Vault {
+    /// Whether this shows the published app rather than the preview.
+    pub live: bool = false
+    pub loaded: bool = false
+    pub note: str = ""
+    pub overview: Overview = Overview {}
+    pub table: str = ""
+    pub rows: Vec<Row> = []
+    pub skip: u64 = 0
+    pub users: Vec<UserInfo> = []
+    pub files: Vec<FileInfo> = []
+    pub secrets: Vec<SecretInfo> = []
+    /// The row in the form, as it is being typed; an empty id is a new row.
+    pub form: Option<Row> = .None
+    pub email: str = ""
+    /// A password that was just made, and whose it is. It is never shown again.
+    pub password: str = ""
+    pub password_of: str = ""
+    pub secret: str = ""
+    pub secret_text: str = ""
+    /// What a second click will delete.
+    pub sure: str = ""
+}
+
+@derive(Eq)
+pub enum DataMsg {
+    Look
+    Live(bool)
+    /// The screen and the number of the visit that asked.
+    Loaded(str, u64)
+    Table(str)
+    Turn(u64)
+    Edit(str)
+    Cell(u64, str)
+    Close
+    SaveRow
+    Sure(str)
+    DeleteRow(str)
+    Email(str)
+    AddUser
+    NewPassword(str, str)
+    Admin(str, bool)
+    DeleteUser(str)
+    DeleteFile(str)
+    Secret(str)
+    SecretText(str)
+    SaveSecret
+    ClearSecret(str)
+    /// An answer to a change. The flag says that a new password comes with it.
+    Changed(bool, u64)
+}
+
+priv fn tell(m: Model, place: str, a: DataAsk, move then: DataMsg, mut cmds: vein.Cmds<Msg>) {
+    cmds.fetch("POST", "/api/p/${m.at.id}/data/$place", std.json.encode(a), .Data(then))
+}
+
+priv fn change(mut m: Model, a: DataAsk, mut cmds: vein.Cmds<Msg>) {
+    m.vault.note = ""
+    m.vault.sure = ""
+    let secret = m.section == "secrets"
+    tell(m, if secret { "secrets" } else if m.vault.live { "live" } else { "preview" }, a, .Changed(a.op == "add-user" || a.op == "new-password", m.visit), mut cmds)
+}
+
+/// Asks for what the open screen shows.
+priv fn look(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    if m.section == "secrets" { tell(m, "secrets", DataAsk { op: "list" }, .Loaded("secrets", m.visit), mut cmds); return }
+    if m.section != "database" && m.section != "users" && m.section != "storage" { return }
+    let place = if m.vault.live { "live" } else { "preview" }
+    tell(m, place, DataAsk { op: "overview" }, .Loaded("overview", m.visit), mut cmds)
+    if m.section == "users" { tell(m, place, DataAsk { op: "users" }, .Loaded("users", m.visit), mut cmds) }
+    if m.section == "storage" { tell(m, place, DataAsk { op: "files" }, .Loaded("files", m.visit), mut cmds) }
+    if m.section == "database" && m.vault.table.len() > 0 { look_rows(m, mut cmds) }
+}
+
+priv fn look_rows(m: Model, mut cmds: vein.Cmds<Msg>) {
+    tell(m, if m.vault.live { "live" } else { "preview" }, DataAsk { op: "rows", table: m.vault.table.clone(), skip: m.vault.skip }, .Loaded("rows:${m.vault.table}", m.visit), mut cmds)
+}
+
+pub fn read_rows(body: str) -> Vec<Row> {
+    let out: Vec<Row> = []
+    let all = std.json.decode<Vec<std.json.Value>>(body) catch { _ => return out }
+    for x in all {
+        let row = Row { id: "", cells: [] }
+        match x {
+            .Object { keys, values } => for i in 0..keys.len() {
+                let words = values[i].is_str()
+                let text = if words { values[i].as_str() ?? "" } else { values[i].encode() }
+                if keys[i] == "id" { row.id = text } else if keys[i] != "owner" && keys[i] != "at" { row.cells.push(Cell { key: keys[i].clone(), text, words }) }
+            }
+            _ => ()
+        }
+        out.push(move row)
+    }
+    out
+}
+
+priv fn reads_as_json(s: str) -> bool {
+    let _ = std.json.decode<std.json.Value>(s) catch { _ => return false }
+    true
+}
+
+/// The row as JSON. What was a number, a list or a yes or no stays one, unless it no longer reads as JSON.
+pub fn row_json(r: Row) -> str {
+    let parts: Vec<str> = []
+    for c in r.cells {
+        let plain = !c.words && reads_as_json(c.text)
+        parts.push("${std.json.encode(c.key)}:${if plain { c.text.clone() } else { std.json.encode(c.text) }}")
+    }
+    "{${std.text.join(parts, ",")}}"
+}
+
+/// The columns that a table's rows have, in the order they first appear.
+pub fn columns(rows: Vec<Row>) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in rows { for c in r.cells { if !out.contains(c.key) { out.push(c.key.clone()) } } }
+    out
+}
+
+pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Look => look(mut m, mut cmds)
+        .Live(live) => { m.vault = Vault { live, table: m.vault.table.clone() }; look(mut m, mut cmds) }
+        .Loaded(what, visit) => {
+            if visit != m.visit { return }
+            m.vault.loaded = true
+            if !cmds.reply.ok() { m.vault.note = why(cmds.reply); return }
+            let body = cmds.reply.body.clone()
+            if what == "overview" {
+                m.vault.overview = std.json.decode<Overview>(body) ?? Overview {}
+                let known = false
+                for t in m.vault.overview.tables { if t.name == m.vault.table { known = true } }
+                if !known {
+                    m.vault.table = ""
+                    m.vault.rows.clear()
+                    if m.vault.overview.tables.len() > 0 { m.vault.table = m.vault.overview.tables[0].name.clone(); m.vault.skip = 0; if m.section == "database" { look_rows(m, mut cmds) } }
+                }
+            }
+            else if what == "users" { m.vault.users = std.json.decode<Vec<UserInfo>>(body) ?? [] }
+            else if what == "files" { m.vault.files = std.json.decode<Vec<FileInfo>>(body) ?? [] }
+            else if what == "secrets" { m.vault.secrets = std.json.decode<Vec<SecretInfo>>(body) ?? [] }
+            else if what == "rows:${m.vault.table}" { m.vault.rows = read_rows(body) }
+        }
+        .Table(name) => { m.vault.table = name; m.vault.rows.clear(); m.vault.skip = 0; m.vault.form = .None; m.vault.sure = ""; look_rows(m, mut cmds) }
+        .Turn(skip) => { m.vault.skip = skip; m.vault.sure = ""; look_rows(m, mut cmds) }
+        .Edit(id) => {
+            let r = Row { id: id.clone(), cells: [] }
+            for x in m.vault.rows { if x.id == id { r = x.clone() } }
+            // A new row has the fields of the newest one, empty.
+            if id.len() == 0 && m.vault.rows.len() > 0 {
+                for c in m.vault.rows[0].cells { r.cells.push(Cell { key: c.key.clone(), text: "", words: c.words }) }
+            }
+            m.vault.form = .Some(r)
+        }
+        .Cell(i, text) => {
+            let .Some(r) = m.vault.form.clone() else { return }
+            if i < r.cells.len() { r.cells[i].text = text }
+            m.vault.form = .Some(r)
+        }
+        .Close => { m.vault.form = .None; m.vault.secret = ""; m.vault.secret_text = ""; m.vault.password = ""; m.vault.sure = "" }
+        .SaveRow => {
+            let .Some(r) = m.vault.form.clone() else { return }
+            change(mut m, DataAsk { op: if r.id.len() == 0 { "insert" } else { "update" }, table: m.vault.table.clone(), id: r.id.clone(), row: row_json(r) }, mut cmds)
+        }
+        .Sure(what) => m.vault.sure = what
+        .DeleteRow(id) => change(mut m, DataAsk { op: "delete", table: m.vault.table.clone(), id }, mut cmds)
+        .Email(text) => m.vault.email = text
+        .AddUser => if m.vault.email.trim().len() > 0 {
+            m.vault.password_of = m.vault.email.trim()
+            change(mut m, DataAsk { op: "add-user", email: m.vault.email.trim() }, mut cmds)
+        }
+        .NewPassword(id, email) => { m.vault.password_of = email; change(mut m, DataAsk { op: "new-password", id }, mut cmds) }
+        .Admin(id, admin) => change(mut m, DataAsk { op: "set-admin", id, admin }, mut cmds)
+        .DeleteUser(id) => change(mut m, DataAsk { op: "delete-user", id }, mut cmds)
+        .DeleteFile(id) => change(mut m, DataAsk { op: "delete-file", id }, mut cmds)
+        .Secret(name) => { m.vault.secret = name; m.vault.secret_text = "" }
+        .SecretText(text) => m.vault.secret_text = text
+        .SaveSecret => if m.vault.secret_text.trim().len() > 0 {
+            let a = DataAsk { op: "set", name: m.vault.secret.clone(), value: m.vault.secret_text.trim() }
+            // The value stays in this page no longer than it takes to send it.
+            m.vault.secret_text = ""
+            change(mut m, a, mut cmds)
+        }
+        .ClearSecret(name) => change(mut m, DataAsk { op: "delete", name }, mut cmds)
+        .Changed(password, visit) => {
+            if visit != m.visit { return }
+            if !cmds.reply.ok() { m.vault.note = why(cmds.reply); return }
+            m.vault.password = if password { (std.json.decode<Made>(cmds.reply.body) ?? Made {}).password } else { "" }
+            if password { m.vault.email = "" }
+            m.vault.form = .None
+            m.vault.secret = ""
+            look(mut m, mut cmds)
+        }
+    }
+}
+
+// The screens
+
+priv fn head(m: Model, title: str, mut v: vein.View<Msg>) {
+    v.el("div", "data-head", "row") { mut v =>
+        v.text("h2", "h", "", title)
+        if m.section != "secrets" && (m.at.live.len() > 0 || m.vault.live) {
+            v.el("div", "where", "seg") { mut v =>
+                v.toggle("where-preview", "", "Preview", !m.vault.live, .Data(.Live(false)))
+                v.toggle("where-live", "", "Published", m.vault.live, .Data(.Live(true)))
+            }
+        }
+    }
+    note(m.vault.note, mut v)
+    if m.vault.live && m.section != "secrets" { v.text("p", "careful", "hint", "This is the real data of the published app. Changes reach the people who use it.") }
+}
+
+/// What to say when the app has nothing of this kind, with words to send that would add it.
+priv fn suggest(text: str, ask: str, mut v: vein.View<Msg>) {
+    v.el("div", "suggest", "suggest") { mut v =>
+        v.text("p", "about", "hint", text)
+        v.button("ask-for-it", "pill", "Ask for it", .Draft(ask.clone()))
+    }
+}
+
+/// Deletes on the second click.
+priv fn delete_button(m: Model, id: str, what: str, move msg: DataMsg, mut v: vein.View<Msg>) {
+    if m.vault.sure == id { v.button("delete-now", "pill blood small", "Delete $what", .Data(move msg)) }
+    else { v.press("delete", "bare", "Delete $what", .Data(.Sure(id.clone()))) { mut v => icon("close", mut v) } }
+}
+
+priv fn rule_words(rule: str) -> str {
+    match rule {
+        "Private" => "Each person sees only their own rows."
+        "Team" => "Everyone who is signed in sees and changes every row."
+        "Posts" => "Everyone reads. People change only their own rows."
+        "Wall" => "Everyone reads and adds, without signing in."
+        "Inbox" => "Everyone can add. Only admins read."
+        "Site" => "Everyone reads. Only admins change."
+        _ => rule.clone()
+    }
+}
+
+pub fn database(m: Model, mut v: vein.View<Msg>) {
+    head(m, "Database", mut v)
+    let d = m.vault
+    if !d.loaded { v.text("p", "loading", "hint", "Loading..."); return }
+    if d.overview.tables.len() == 0 {
+        if d.note.len() == 0 { suggest("This app keeps nothing on its server yet. Say what it should remember, and who may see it.", "Save the data in a database, so that everyone who opens the app sees the same thing.", mut v) }
+        return
+    }
+    v.el("div", "tables", "seg tables") { mut v =>
+        for t in d.overview.tables { v.toggle("table-${t.name}", "", "${t.name}  ${t.rows}", t.name == d.table, .Data(.Table(t.name.clone()))) }
+    }
+    let total: u64 = 0
+    for t in d.overview.tables { if t.name == d.table { total = t.rows; v.text("p", "rule", "hint", rule_words(t.rule)) } }
+    if d.form is .Some(r) { row_form(r, mut v) }
+    else if d.rows.len() > 0 { v.button("add-row", "pill i i-plus", "Add a row", .Data(.Edit(""))) }
+    if d.rows.len() == 0 { v.text("p", "empty", "hint", if total == 0 { "No rows yet. They appear here when someone uses the app." } else { "Loading..." }); return }
+    let names = columns(d.rows)
+    v.el("div", "grid", "grid") { mut v =>
+        v.el("table", "rows", "") { mut v =>
+            v.el("thead", "head", "") { mut v => v.el("tr", "names", "") { mut v =>
+                for n in names { v.text("th", "c-$n", "", n) }
+                v.text("th", "tools", "", "")
+            } }
+            v.el("tbody", "body", "") { mut v => for r in d.rows {
+                v.el("tr", r.id, "") { mut v =>
+                    for n in names {
+                        let text = ""
+                        for c in r.cells { if c.key == n { text = short_cell(c.text) } }
+                        v.text("td", "c-$n", "", text)
+                    }
+                    v.el("td", "tools", "tools") { mut v =>
+                        v.press("edit", "bare", "Edit this row", .Data(.Edit(r.id.clone()))) { mut v => icon("new", mut v) }
+                        delete_button(m, r.id, "this row", .DeleteRow(r.id.clone()), mut v)
+                    }
+                }
+            } }
+        }
+    }
+    if total > PAGE {
+        v.el("div", "pages", "row") { mut v =>
+            v.text("span", "at", "hint", "${d.skip + 1} to ${d.skip + d.rows.len()} of $total")
+            v.el("span", "turn", "") { mut v =>
+                if d.skip > 0 { v.button("newer", "quiet", "Newer", .Data(.Turn(d.skip - std.num.min(d.skip, PAGE)))) }
+                if d.skip + d.rows.len() < total { v.button("older", "quiet", "Older", .Data(.Turn(d.skip + PAGE))) }
+            }
+        }
+    }
+}
+
+priv fn short_cell(s: str) -> str {
+    if s.len() <= 90 { return s.clone() }
+    "${s[0..s.floor_char_boundary(90)]}..."
+}
+
+priv fn row_form(r: Row, mut v: vein.View<Msg>) {
+    v.form("row-form", "row-form", .Data(.SaveRow)) { mut v =>
+        v.text("h3", "title", "", if r.id.len() == 0 { "New row" } else { "Edit the row" })
+        for i in 0..r.cells.len() {
+            let c = r.cells[i]
+            v.text("span", "l-${c.key}", "label", c.key)
+            v.field("f-${c.key}", "", "text", c.key, c.text, { move s => .Data(.Cell(i, s)) })
+        }
+        v.el("div", "form-end", "row") { mut v =>
+            v.button("cancel", "quiet", "Cancel", .Data(.Close))
+            v.button("save-row", "pill dark", "Save", .Data(.SaveRow))
+        }
+    }
+}
+
+pub fn people(m: Model, mut v: vein.View<Msg>) {
+    head(m, "Users", mut v)
+    let d = m.vault
+    if !d.loaded { v.text("p", "loading", "hint", "Loading..."); return }
+    if d.overview.accounts == "Off" {
+        if d.note.len() == 0 { suggest("Nobody signs in to this app. Ask for accounts if people should have things of their own.", "Let people sign up and sign in with an email and a password.", mut v) }
+        return
+    }
+    v.text("p", "how", "hint", if d.overview.accounts == "Open" { "Anyone can sign up in the app." } else { "Only people you add here can sign in." })
+    if d.password.len() > 0 {
+        v.el("div", "made", "made") { mut v =>
+            v.text("p", "for", "", "The password of ${d.password_of}. Copy it now, because it won't be shown again.")
+            v.text("code", "password", "", d.password)
+            v.button("made-close", "pill", "Done", .Data(.Close))
+        }
+    }
+    v.form("add-user", "line-form", .Data(.AddUser)) { mut v =>
+        v.field("new-email", "", "email", "Email of someone to add", d.email, { move s => .Data(.Email(s)) })
+        v.button("add-user-now", "pill", "Add", .Data(.AddUser))
+    }
+    v.el("ul", "people", "file-list") { mut v =>
+        for u in d.users {
+            v.el("li", u.id, "") { mut v =>
+                v.text("span", "email", "open", u.email)
+                v.toggle("admin", "pill small", "Admin", u.admin, .Data(.Admin(u.id.clone(), !u.admin)))
+                v.button("new-password", "quiet", "New password", .Data(.NewPassword(u.id.clone(), u.email.clone())))
+                delete_button(m, u.id, u.email, .DeleteUser(u.id.clone()), mut v)
+            }
+        }
+    }
+    if d.users.len() == 0 { v.text("p", "nobody", "hint", "Nobody has an account yet.") }
+}
+
+priv fn size_words(n: u64) -> str {
+    if n < 1000 { "$n bytes" } else if n < 1_000_000 { "${n / 1000} KB" } else { "${n / 1_000_000}.${n % 1_000_000 / 100_000} MB" }
+}
+
+pub fn storage(m: Model, mut v: vein.View<Msg>) {
+    head(m, "Storage", mut v)
+    let d = m.vault
+    if !d.loaded { v.text("p", "loading", "hint", "Loading..."); return }
+    if d.files.len() == 0 {
+        if d.note.len() == 0 { suggest("No files yet. What people upload in the app appears here.", "Let people upload pictures in the app.", mut v) }
+        return
+    }
+    v.text("p", "used", "hint", "${size_words(d.overview.bytes)} used of ${size_words(d.overview.max_bytes)}")
+    // A file's address continues the address of the app it belongs to.
+    let base = if d.live { "${m.at.live}/" } else { (m.at.preview.splitn("index.html", 2))[0].clone() }
+    v.el("ul", "stored", "file-list") { mut v =>
+        for f in d.files {
+            v.el("li", f.id, "") { mut v =>
+                v.el("span", "face", "face") { mut v => if f.kind.starts_with("image/") { v.image("picture", "", "$base${f.url}", "") } else { icon("file", mut v) } }
+                v.text("span", "label", "open", f.name)
+                v.text("span", "size", "hint", size_words(f.size))
+                delete_button(m, f.id, f.name, .DeleteFile(f.id.clone()), mut v)
+            }
+        }
+    }
+}
+
+pub fn secret_list(m: Model, mut v: vein.View<Msg>) {
+    head(m, "Secrets", mut v)
+    let d = m.vault
+    if !d.loaded { v.text("p", "loading", "hint", "Loading..."); return }
+    if d.secrets.len() == 0 {
+        if d.note.len() == 0 { suggest("This app uses no other company's service, so it needs no keys. When you ask for one, the keys it needs are listed here.", "Connect the app to an outside service: ", mut v) }
+        return
+    }
+    v.text("p", "how", "hint", "Keys are kept on this computer, outside the project. The app's server uses them. The AI and the browser never see them.${if m.at.live.len() > 0 { " The published app gets a change the next time you publish." } else { "" }}")
+    v.el("ul", "secret-list", "file-list") { mut v =>
+        for s in d.secrets {
+            v.el("li", s.name, "") { mut v =>
+                v.el("span", "about", "open") { mut v =>
+                    v.text("strong", "name", "", s.name)
+                    v.text("span", "to", "hint block", "Sent only to ${s.host}")
+                }
+                if d.secret == s.name {
+                    v.form("secret-form", "line-form", .Data(.SaveSecret)) { mut v =>
+                        v.field("secret-text", "", "password", "Paste the key", d.secret_text, { move t => .Data(.SecretText(t)) })
+                        v.button("save-secret", "pill dark", "Save", .Data(.SaveSecret))
+                    }
+                } else {
+                    v.text("span", "state", if s.is_set { "set" } else { "unset" }, if s.is_set { "Set" } else { "Missing" })
+                    v.button("change-secret", "pill", if s.is_set { "Replace" } else { "Add" }, .Data(.Secret(s.name.clone())))
+                    if s.is_set { delete_button(m, s.name, s.name, .ClearSecret(s.name.clone()), mut v) }
+                }
+            }
+        }
+    }
+}

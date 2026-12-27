@@ -1,0 +1,12 @@
+namespace studio
+
+test "a row keeps its kinds of values through an edit" {
+    let rows = read_rows("[{\"id\":\"a\",\"owner\":\"\",\"at\":5,\"name\":\"Sam\",\"score\":12,\"done\":true}]")
+    assert rows.len() == 1 && rows[0].id == "a"
+    assert columns(rows) == ["name", "score", "done"]
+    assert row_json(rows[0]) == "{\"name\":\"Sam\",\"score\":12,\"done\":true}"
+    let r = rows[0].clone()
+    r.cells[0].text = "13"
+    r.cells[1].text = "a lot"
+    assert row_json(r) == "{\"name\":\"13\",\"score\":\"a lot\",\"done\":true}"
+}

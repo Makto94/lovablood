@@ -59,7 +59,7 @@ pub fn Cmds.post<Msg>(mut c: Cmds<Msg>, key: str, text: str) { c.queue("post", k
 pub fn Cmds.open<Msg>(mut c: Cmds<Msg>, url: str) { c.queue("open", url, "", "", .None) }
 
 /// Puts `text` on the clipboard.
-pub fn Cmds.to_clipboard<Msg>(mut c: Cmds<Msg>, text: str) { c.add("copy", text, "", "", .None) }
+pub fn Cmds.to_clipboard<Msg>(mut c: Cmds<Msg>, text: str) { c.queue("copy", text, "", "", .None) }
 
 /// Scrolls the element drawn with `key` to its end.
 pub fn Cmds.scroll_end<Msg>(mut c: Cmds<Msg>, key: str) { c.queue("scroll", key, "", "", .None) }

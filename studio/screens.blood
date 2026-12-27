@@ -546,6 +546,10 @@ priv fn more(m: Model, mut v: vein.View<Msg>) {
     v.el("div", "more-pane", "more") { mut v =>
         v.el("nav", "sections", "sections") { mut v =>
             side_item("s-versions", "history", "Versions", m.section == "versions", .Section("versions"), mut v)
+            side_item("s-database", "database", "Database", m.section == "database", .Section("database"), mut v)
+            side_item("s-users", "people", "Users", m.section == "users", .Section("users"), mut v)
+            side_item("s-storage", "layers", "Storage", m.section == "storage", .Section("storage"), mut v)
+            side_item("s-secrets", "key", "Secrets", m.section == "secrets", .Section("secrets"), mut v)
             side_item("s-files", "file", "Files", m.section == "files", .Section("files"), mut v)
             side_item("s-publishing", "globe", "Publishing", m.section == "publishing", .Section("publishing"), mut v)
             side_item("s-ai", "spark", "AI", m.section == "ai", .Section("ai"), mut v)
@@ -565,6 +569,10 @@ priv fn more(m: Model, mut v: vein.View<Msg>) {
                 v.button("section-model", "pill", "Choose the model", .ShowModels(true))
             } else if m.section == "usage" { usage(m, mut v) }
             else if m.section == "files" { shared_files(m, mut v) }
+            else if m.section == "database" { database(m, mut v) }
+            else if m.section == "users" { people(m, mut v) }
+            else if m.section == "storage" { storage(m, mut v) }
+            else if m.section == "secrets" { secret_list(m, mut v) }
             else { v.text("h2", "h", "", "Versions"); history(m, mut v) }
         }
     }

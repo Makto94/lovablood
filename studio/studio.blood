@@ -78,6 +78,7 @@ pub enum Msg {
     FindFile(str)
     Fold(str)
     Section(str)
+    Data(DataMsg)
     Turn
     Reload
     Pick(str)
@@ -133,6 +134,7 @@ pub struct Model {
     pub find_file: str = ""
     pub folded: Vec<str> = ["server", "vein", "web"]
     pub section: str = "versions"
+    pub vault: Vault = Vault {}
     pub reloads: u64 = 0
     /// The option chosen for the open question; empty means the model's own pick.
     pub choice: str = ""
@@ -219,6 +221,8 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.choice = ""
     m.own_answer = ""
     m.reloads = 0
+    m.vault = Vault {}
+    m.section = "versions"
     m.draft = ""
     m.files.clear()
     m.note = ""
@@ -517,7 +521,13 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if left.len() == m.folded.len() { left.push(name) }
             m.folded = left
         }
-        .Section(name) => { m.section = name; m.pane = .More }
+        .Section(name) => {
+            m.section = name
+            m.pane = .More
+            m.vault = Vault { live: m.vault.live && m.at.live.len() > 0, table: m.vault.table.clone() }
+            on_data(mut m, .Look, mut cmds)
+        }
+        .Data(what) => on_data(mut m, move what, mut cmds)
         .Turn => m.width = match m.width { .Desktop => .Tablet, .Tablet => .Phone, .Phone => .Desktop }
         .Reload => { m.reloads += 1; m.crash = "" }
         .Pick(label) => { m.choice = label; m.own_answer = "" }
