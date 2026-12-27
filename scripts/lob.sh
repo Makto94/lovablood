@@ -20,6 +20,7 @@ lob stop         stop it
 lob claude       sign in to Claude Code
 lob gcloud       sign in to Google Cloud, for Publish
 lob mcp          let an AI agent use it
+lob use          the same tools as commands, one at a time
 lob doctor       find what is wrong, and how to fix it
 lob version      say which version this is
 lob update       get the newest version
@@ -89,11 +90,19 @@ doctor_docker() {
   check_sign_ins docker exec lovablood
 }
 
+ours() { [[ "$(curl -fs -m 5 "$URL/" 2>/dev/null)" = *[Ll]ovablood* ]]; }
+
+# Only this person's own Lovablood on the usual port, also when an agent started it.
+stop_here() {
+  if pkill -u "$(id -u)" -f '^([^ ]*/)?dist/lovablood( 4600)?$'; then echo "Stopped. Your projects are kept."
+  else echo "Lovablood isn't running."; fi
+}
+
 doctor_here() {
   local ready
   if ready=$(dist/lovablood doctor 2>&1); then good "This computer can build apps"
   else bad "It can't build apps: $ready" "lob update"; fi
-  if [[ "$(curl -fs -m 5 "$URL/" 2>/dev/null)" = *[Ll]ovablood* ]]; then good "Lovablood is running at $URL"
+  if ours; then good "Lovablood is running at $URL"
   else note "Lovablood isn't running" "lob"; check_port; fi
   check_sign_ins env
 }
@@ -120,7 +129,8 @@ case "${1:-}" in
     case "${1:-}" in
       claude) exec claude ;;
       gcloud) exec gcloud init ;;
-      stop) echo "Press Ctrl+C in the terminal where it runs." ;;
+      stop) stop_here ;;
+      "") if ours; then echo "Lovablood is running at $URL"; else exec dist/lovablood; fi ;;
       *) exec dist/lovablood "$@" ;;
     esac ;;
 esac

@@ -11,7 +11,7 @@ pub const MAX_REPAIRS: u64 = 6
 pub fn tools() -> Vec<Tool> {
     [
         Tool { name: "read_file", about: "Read one project file. Without a path, list every file.", schema: r#"{"type":"object","properties":{"path":{"type":"string"}}}"# }
-        Tool { name: "blood_guide", about: "Read a page of the installed Blood compiler's own guide. Topics: language, ownership, effects, traps, testing, std, style.", schema: r#"{"type":"object","properties":{"topic":{"type":"string"}},"required":["topic"]}"# }
+        Tool { name: "blood_guide", about: "Read a page of the guide. mistakes: what AI models get wrong in Blood. examples: complete small apps, each with a topic of its own name. functions: every view and data function. From the installed compiler: language, ownership, effects, traps, testing, std, style.", schema: r#"{"type":"object","properties":{"topic":{"type":"string"}},"required":["topic"]}"# }
         Tool { name: "blood_lookup", about: "Look up real signatures and docs in the installed compiler, for example std.text.split, 'std.num.*' or 'vein.View.*'. Use it instead of guessing a name.", schema: r#"{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"# }
         Tool { name: "write_file", about: "Create or replace a file under app/ (.blood, .css or .md).", schema: r#"{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}"# }
         Tool { name: "edit_file", about: "Replace one exact piece of a file under app/. The old text must appear exactly once.", schema: r#"{"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"}},"required":["path","old","new"]}"# }
@@ -91,7 +91,9 @@ priv fn run_tool(dir: str, c: Call, writes: bool) -> (str, bool)
         return (clip(read_or(std.path.join(dir, path), ""), 60_000), true)
     }
     if c.name == "blood_guide" {
-        let r = blood_in(dir, false, ["guide", at_str(c.input, "topic")])
+        let topic = at_str(c.input, "topic")
+        if own_page(topic) is .Some(page) { log(dir, "step", "Read Lovablood's guide on $topic", true); return (page, true) }
+        let r = blood_in(dir, false, ["guide", topic])
         if r.ok { log(dir, "step", "Read Blood's guide on ${short(at_str(c.input, "topic"), 40)}", true) }
         return (clip("${r.out}${r.err}", 30_000), r.ok)
     }

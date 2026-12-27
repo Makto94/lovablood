@@ -205,7 +205,7 @@ pub fn Lines.next(mut l: Lines) -> Option<str> needs { std.sys.Stdio } {
         }
         let more: std.bytes.Bytes = std.bytes.Bytes.new()
         let n = std.sys.Stdio.read_in(mut more) ?? 0
-        if n == 0 { return .None }
+        if n == 0 { return if line.len() > 0 { .Some(std.text.from_utf8_lossy(line.view_of())) } else { .None } }
         l.got = more.view_of().to_vec()
         l.at = 0
     }

@@ -4,6 +4,7 @@
 #   scripts/docker.sh claude   sign in to Claude Code inside it
 #   scripts/docker.sh gcloud   sign in to Google Cloud inside it
 #   scripts/docker.sh mcp      let an AI agent use it: the command for Claude Code, Cursor and others
+#   scripts/docker.sh use      the same tools as commands: use TOOL 'JSON'
 #   scripts/docker.sh update   build it again after a git pull
 #   scripts/docker.sh stop
 set -eu
@@ -48,7 +49,8 @@ case "${1:-start}" in
   gcloud) running || start; docker exec -it lovablood gcloud init --console-only --skip-diagnostics ;;
   # Standard output belongs to the protocol.
   mcp) running || start >&2; exec docker exec -i lovablood /opt/lovablood/dist/lovablood mcp ;;
+  use) running || start >&2; exec docker exec -i lovablood /opt/lovablood/dist/lovablood "$@" ;;
   update) docker build -t lovablood . && halt && start && echo "Updated: http://localhost:4600" ;;
   stop) halt; echo "Stopped. Your projects are kept." ;;
-  *) sed -n '2,8p' "$0"; exit 2 ;;
+  *) sed -n '2,9p' "$0"; exit 2 ;;
 esac

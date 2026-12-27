@@ -4,6 +4,7 @@ namespace vein
 /// What came back for a command. `status` is an HTTP status, or 0 when there was no answer.
 pub struct Reply { pub status: u64 = 0, pub body: str = "" }
 
+/// Whether it worked: a status from 200 to 299.
 pub fn Reply.ok(r: Reply) -> bool { r.status >= 200 && r.status < 300 }
 
 /// One file on its way to the server. It arrives once with status 0 and no body when it starts, and
@@ -39,7 +40,7 @@ pub fn Cmds.queue<Msg>(mut c: Cmds<Msg>, op: str, a: str, b: str, body: str, mov
     c.wire.push(Wire { op: op.clone(), id, a: a.clone(), b: b.clone(), c: body.clone() })
 }
 
-/// Sends an HTTP request to the app's own server. `then` arrives with the answer in `cmds.reply`.
+/// Sends an HTTP request to a public API that allows requests from other sites, or to the app's own server. `then` arrives with the answer in `cmds.reply`.
 pub fn Cmds.fetch<Msg>(mut c: Cmds<Msg>, method: str, url: str, body: str, move then: Msg) {
     c.queue("fetch", method, url, body, .Some(move then))
 }

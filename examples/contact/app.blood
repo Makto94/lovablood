@@ -1,0 +1,120 @@
+/// A small site with pages and a form that anyone can send. The owner gets an email for each message
+/// and reads them all at /inbox, which works only for an admin.
+namespace app
+
+pub const TITLE: str = "Fern & Oak Gardens"
+
+pub fn data() -> vein.Data {
+    vein.Data {
+        // The owner adds themselves in Lovablood's Users screen and makes themselves an admin.
+        accounts: .Closed
+        tables: [vein.Table { name: "messages", rule: .Inbox }]
+        emails: [vein.Email { name: "message", table: "messages", subject: "{name} wrote to you", text: "{name} ({contact}):\n\n{text}" }]
+    }
+}
+
+@derive(std.Json, Eq)
+pub struct Message { pub id: str = "", pub name: str = "", pub contact: str = "", pub text: str = "" }
+
+@derive(Eq)
+pub enum Msg { Moved, Name(str), Contact(str), Text(str), Send, Sent, Email(str), Password(str), SignIn, Signed, Listed }
+
+pub struct Model {
+    pub page: str = "/", pub lost: bool = false
+    pub form: Message = Message {}, pub sent: bool = false, pub said: str = ""
+    pub me: vein.User = vein.User {}, pub email: str = "", pub password: str = "", pub inbox: Vec<Message> = []
+}
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
+    cmds.pages([("/", "Home"), ("/contact", "Contact"), ("/inbox", "Inbox")], .Moved)
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("nav", "nav", "nav") { mut v =>
+        for p in [("/", "Home"), ("/contact", "Contact")] { v.link("to-${p.1}", if m.page == p.0 { "here" } else { "" }, p.0, p.1) }
+    }
+    v.el("main", "page", "page") { mut v =>
+        if m.lost {
+            v.text("h1", "title", "", "There is no such page")
+            v.link("home", "", "/", "Go to the start")
+        } else if m.page == "/contact" { contact(m, mut v) }
+        else if m.page == "/inbox" { inbox(m, mut v) }
+        else {
+            v.describe("Garden design and planting in Portland, for small yards and busy people.")
+            v.text("h1", "title", "", "Small yards, planted well")
+            v.text("p", "intro", "", "We design, plant and look after city gardens in Portland.")
+            v.link("ask", "primary", "/contact", "Ask about your yard")
+        }
+    }
+}
+
+priv fn contact(m: Model, mut v: vein.View<Msg>) {
+    v.describe("Write to Fern & Oak Gardens. We answer within two working days.")
+    v.text("h1", "title", "", "Tell us about your yard")
+    if m.sent { v.text("p", "thanks", "", "Thank you. We'll write back within two working days."); return }
+    v.form("form", "stack", .Send) { mut v =>
+        v.field("name", "", "text", "Your name", m.form.name, { move s => .Name(s) })
+        v.field("contact", "", "text", "Email or phone", m.form.contact, { move s => .Contact(s) })
+        v.area("text", "", "What would you like?", m.form.text, { move s => .Text(s) })
+        v.button("send", "primary", "Send", .Send)
+    }
+    if m.said.len() > 0 { v.text("p", "said", "problem", m.said) }
+}
+
+priv fn inbox(m: Model, mut v: vein.View<Msg>) {
+    v.text("h1", "title", "", "Inbox")
+    if m.me.id.len() == 0 {
+        v.form("enter", "stack", .SignIn) { mut v =>
+            v.field("email", "", "email", "Email", m.email, { move s => .Email(s) })
+            v.field("password", "", "password", "Password", m.password, { move s => .Password(s) })
+            v.button("in", "primary", "Sign in", .SignIn)
+        }
+    } else if !m.me.admin { v.text("p", "not-you", "quiet", "Only the owner can read this.") }
+    else if m.inbox.len() == 0 { v.text("p", "empty", "quiet", "No messages yet.") }
+    for x in m.inbox {
+        v.el("article", x.id, "card") { mut v =>
+            v.text("h2", "from", "", x.name)
+            v.text("p", "contact", "quiet", x.contact)
+            v.text("p", "text", "", x.text)
+        }
+    }
+    if m.said.len() > 0 { v.text("p", "said", "problem", m.said) }
+}
+
+/// What is missing from a message, or an empty text.
+pub fn missing(x: Message) -> str {
+    if x.name.trim().len() == 0 { "Tell us your name." }
+    else if x.contact.trim().len() < 5 { "Leave an email or a phone number, so we can answer." }
+    else if x.text.trim().len() == 0 { "Write a few words about your yard." }
+    else { "" }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Moved => {
+            m.page = cmds.reply.body.clone()
+            m.lost = cmds.reply.status == 404
+            m.said = ""
+            if m.page == "/inbox" { cmds.me(.Signed) }
+        }
+        .Name(s) => m.form.name = s
+        .Contact(s) => m.form.contact = s
+        .Text(s) => m.form.text = s
+        .Send => {
+            m.said = missing(m.form)
+            if m.said.len() == 0 { cmds.insert("messages", std.json.encode(m.form), .Sent) }
+        }
+        .Sent => if cmds.reply.ok() { m.sent = true; m.form = Message {} } else { m.said = cmds.reply.body.clone() }
+        .Email(s) => m.email = s
+        .Password(s) => m.password = s
+        .SignIn => cmds.sign_in(m.email, m.password, .Signed)
+        .Signed => {
+            if !cmds.reply.ok() { if m.email.len() > 0 { m.said = cmds.reply.body.clone() }; return }
+            m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}
+            m.password = ""
+            m.said = ""
+            if m.me.admin { cmds.list("messages", .Listed) }
+        }
+        .Listed => if cmds.reply.ok() { m.inbox = std.json.decode<Vec<Message>>(cmds.reply.body) ?? [] } else { m.said = cmds.reply.body.clone() }
+    }
+}

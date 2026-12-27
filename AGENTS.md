@@ -12,4 +12,5 @@ Read `docs/architecture.md` first. It says where everything is and why.
 - Whatever a model or an app wrote is untrusted. It is compiled only through `blood_in` in `cli/machine.blood`.
 - Keys never go into arguments, logs, prompts or project files.
 - What an outside agent can do is `offers()` in `cli/mcp.blood`, and `docs/agents.md` lists the same tools; `tests/mcp.mjs` compares them. A step that costs money, reaches other people or can't be undone goes through `cli/approvals.blood`.
+- `docs/reference.md` is written by `node scripts/reference.mjs` from the comments in `vein/`. Run it after a change there. A change to the app API also belongs in `prompts/guide.md` and, if agents will trip over it, in `docs/mistakes.md`.
 - A new rule comes with a test that fails without it. Don't claim support that nobody has run: update `docs/support.md`.

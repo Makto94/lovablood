@@ -6,6 +6,7 @@ const HELP: str = "Lovablood 0.1.0
 
 lovablood [PORT]     start on http://localhost:4600 (or PORT)
 lovablood mcp        let Claude Code, Cursor or another agent use Lovablood (docs/agents.md)
+lovablood use        the same tools as commands, one at a time
 lovablood doctor     say what this computer still needs
 lovablood --help     show this"
 
@@ -36,6 +37,7 @@ pub fn main() -> u8 {
         }
         if first == "tools" && args.len() == 2 { serve_tools(args[1]); return 0 }
         if first == "mcp" { serve_mcp(); return 0 }
+        if first == "use" { return use_once(args) }
         if first == "clock" && args.len() == 2 { clock(std.num.parse_u64(args[1]) ?? return 2); return 0 }
         if first == "signin" && args.len() == 2 { sign_in(args[1]); return 0 }
         if first == "turn" && args.len() == 2 { turn(args[1]); return 0 }

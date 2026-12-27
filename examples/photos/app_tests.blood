@@ -1,0 +1,26 @@
+namespace app
+
+test "an upload is ready only when it has ended well" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    let u = vein.Upload { id: 1, name: "a.jpg" }
+    on(mut m, .File(std.json.encode(u)), mut c)
+    assert m.uploading && m.url == ""
+    u.done = true
+    u.status = 200
+    u.body = std.json.encode(vein.File { url: "_files/x" })
+    on(mut m, .File(std.json.encode(u)), mut c)
+    assert !m.uploading && m.url == "_files/x"
+    u.status = 413
+    u.body = "That file is too large."
+    on(mut m, .File(std.json.encode(u)), mut c)
+    assert m.said == "That file is too large."
+}
+
+test "a failed refresh keeps the photos" {
+    let m = Model { photos: [Photo { id: "a" }] }
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status: 0 }
+    on(mut m, .Listed, mut c)
+    assert m.photos.len() == 1
+}

@@ -1,0 +1,69 @@
+/// One tool on one page: typed numbers, arithmetic in tested functions, and a setting that this
+/// browser remembers. Nothing is kept on a server.
+namespace app
+
+pub const TITLE: str = "Tip splitter"
+
+pub fn data() -> vein.Data { vein.Data {} }
+
+@derive(Eq)
+pub enum Msg { Bill(str), Tip(u64), More, Fewer, Loaded }
+
+pub struct Model { pub bill: str = "", pub tip: u64 = 20, pub people: u64 = 2 }
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) { cmds.load("tip", .Loaded) }
+
+/// Whole cents from what someone typed, such as `12`, `12.5` or `$1,012.50`.
+pub fn cents(text: str) -> Option<u64> {
+    let parts = text.trim().replace("$$", "").replace(",", "").splitn(".", 2)
+    if parts[0].len() == 0 && (parts.len() == 1 || parts[1].len() == 0) { return .None }
+    let whole = if parts[0].len() == 0 { 0 } else { std.num.parse_u64(parts[0]) ?? return .None }
+    if whole > 1_000_000 { return .None }
+    if parts.len() == 1 { return .Some(whole * 100) }
+    let rest = parts[1].clone()
+    if rest.len() > 2 { return .None }
+    while rest.len() < 2 { rest.push("0") }
+    .Some(whole * 100 + (std.num.parse_u64(rest) ?? return .None))
+}
+
+pub fn dollars(c: u64) -> str {
+    let small = c % 100
+    "$$${c / 100}.${if small < 10 { "0" } else { "" }}$small"
+}
+
+/// What each person pays, rounded up so that the bill is always covered.
+pub fn share(bill: u64, tip: u64, people: u64) -> u64 {
+    if people == 0 { return 0 }
+    let total = bill + (bill * tip + 50) / 100
+    (total + people - 1) / people
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "Split the bill")
+        v.field("bill", "wide", "text", "Bill, like 84.50", m.bill, { move s => .Bill(s) })
+        v.el("div", "tips", "row") { mut v =>
+            for t in [15u64, 18, 20, 25] { v.toggle("tip-$t", "choice", "$t%", m.tip == t, .Tip(t)) }
+        }
+        v.el("div", "people", "row") { mut v =>
+            v.press("fewer", "choice", "One person fewer", .Fewer) { mut v => v.text("span", "sign", "", "-") }
+            v.text("span", "count", "", "${m.people} people")
+            v.press("more", "choice", "One person more", .More) { mut v => v.text("span", "sign", "", "+") }
+        }
+        if cents(m.bill) is .Some(bill) {
+            v.text("p", "each", "big", dollars(share(bill, m.tip, m.people)))
+            v.text("p", "note", "quiet", "each, with the tip")
+        } else if m.bill.trim().len() > 0 { v.text("p", "wrong", "problem", "Type an amount, like 84.50") }
+        else { v.text("p", "empty", "quiet", "Type the bill to see what each person pays.") }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Bill(s) => m.bill = s
+        .Tip(t) => { m.tip = t; cmds.save("tip", "$t") }
+        .More => if m.people < 50 { m.people += 1 }
+        .Fewer => if m.people > 2 { m.people -= 1 }
+        .Loaded => m.tip = std.num.parse_u64(cmds.reply.body) ?? m.tip
+    }
+}

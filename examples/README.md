@@ -1,0 +1,17 @@
+# Example apps
+
+Small complete apps, each showing one thing that apps often need. `tests/examples.mjs` puts every one through the same checks, tests and build as any app, and uses it in a browser. Copy from them.
+
+| Example | What it shows |
+|---|---|
+| [tip-splitter](tip-splitter/app.blood) | One page, typed numbers, money in whole cents, a setting that the browser remembers |
+| [notes](notes/app.blood) | Accounts, a forgotten password, rows that only their owner sees: add, edit, delete |
+| [contact](contact/app.blood) | Several pages with addresses, a form that anyone can send, an email to the owner, an inbox for the admin |
+| [photos](photos/app.blood) | Uploading pictures, a list that everyone sees, refreshing by itself |
+| [assistant](assistant/app.blood) | Calling another company's API with a secret that the browser never sees: a chat with Claude |
+| [classes](classes/app.blood) | Taking a payment and showing what someone bought |
+| [by-example](by_example_tests.blood) | No app: text, numbers, lists, sorting, maps, JSON and more in Blood, as tests that run |
+
+Over MCP, `blood_guide` with one of these names as the topic gives you its files.
+
+They share one plain [style.css](style.css), so that the code stays the point. Give a real app a design of its own.

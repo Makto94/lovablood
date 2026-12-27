@@ -65,7 +65,9 @@ No AI set up yet? Press **Duel example**. Its code is bundled, and everything af
 
 Claude Code, Cursor, Codex and any other MCP client can do almost everything you can do here:
 
-    claude mcp add lovablood -- ~/.local/bin/lovablood mcp
+    claude mcp add --scope user lovablood -- ~/.local/bin/lovablood mcp
+
+Nothing installed yet? Tell your agent: *"Set up lovablood.dev for me."*
 
 Then ask: *"Make me a tip splitter with Lovablood."* The agent writes the app, Lovablood proves it, and you get a preview link. Publishing waits for your yes. [Setup for other clients, all tools and the limits](docs/agents.md) · [llms.txt](llms.txt)
 
@@ -88,6 +90,6 @@ Blood is pre-alpha and so is Lovablood. [What works and what doesn't](docs/suppo
 
 ## Join in
 
-[For AI agents](docs/agents.md) · [How it works](docs/architecture.md) · [What a project contains](docs/project.md) · [What's next](docs/plan.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+[For AI agents](docs/agents.md) · [Example apps](examples/README.md) · [Every function](docs/reference.md) · [The studio](docs/studio.md) · [How it works](docs/architecture.md) · [What a project contains](docs/project.md) · [What's next](docs/plan.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 Lovablood is an independent project. It is not affiliated with Lovable, Blood or Anthropic.

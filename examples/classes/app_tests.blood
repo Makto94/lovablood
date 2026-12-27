@@ -1,0 +1,14 @@
+namespace app
+
+test "only a paid membership counts" {
+    assert is_member([vein.Order { price: "member", state: "paid" }])
+    assert !is_member([vein.Order { price: "member", state: "ended" }, vein.Order { price: "class", state: "paid" }])
+}
+
+test "a second press doesn't open a second checkout" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Buy("class"), mut c)
+    on(mut m, .Buy("class"), mut c)
+    assert c.wire.len() == 1
+}

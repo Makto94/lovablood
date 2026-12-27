@@ -139,6 +139,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Get, "/{file}", 1)?
         b.add(.Get, "/preview/{token}/{id}/{file}", 2)?
         b.add(.Get, "/preview/{token}/{id}/pictures/{file}", 25)?
+        b.add(.Get, "/app/{id}", 26)?
         b.add(.Get, "/api/home", 3)?
         b.add(.Get, "/api/cloud", 13)?
         b.add(.Get, "/api/p/{id}", 4)?
@@ -169,7 +170,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if host != "localhost:${gate.port}" && host != "127.0.0.1:${gate.port}" { return http.Response.text(403, "This server only answers this computer.") }
         if http.unmatched_response(req) is .Some(answer) { return answer }
         let route = req.route_id
-        if route >= 8 && route != 13 && route != 16 && route != 17 && route != 22 && route != 25 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
+        if route >= 8 && route != 13 && route != 16 && route != 17 && route != 22 && route != 25 && route != 26 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
         if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())) }
         if route == 1 {
             let name = req.param(0) ?? ""
@@ -180,6 +181,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             return file(std.path.join(share_dir(), "$dir/$name"))
         }
         if route == 2 { return preview(req, gate) }
+        if route == 26 { return latest_preview(req, gate) }
         if route == 25 { return preview_picture(req, gate) }
         if route == 3 { return http.Response.json(200, home(gate.token)) }
         if route == 13 { return http.Response.json(200, cloud()) }
@@ -300,6 +302,16 @@ priv fn preview(req: http.Request, gate: Gate) -> http.Response needs { std.sys.
     else if name == "app.wasm" || name == "style.css" { file(std.path.join(out, name)) }
     else { return http.Response.text(404, "Not found.") }
     r.with_header("access-control-allow-origin", "*").with_header("content-security-policy", "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox")
+}
+
+/// An address for a preview that stays the same. The real one has a number that changes each time
+/// Lovablood starts, so that no other page can guess it, and so none may load this one in a frame.
+priv fn latest_preview(req: http.Request, gate: Gate) -> http.Response needs { std.sys.Fs, std.sys.Env } {
+    let id = req.param(0) ?? ""
+    if (req.header("sec-fetch-dest") ?? "document") != "document" { return http.Response.text(403, "Open this address in a tab of its own.") }
+    let to = if valid_id(id) { preview_of(dir_of(id), id, gate.token) } else { "" }
+    if to.len() == 0 { return http.Response.text(404, "There is no such app, or it has no version that works yet.") }
+    http.Response.text(302, "").with_header("location", to).with_header("cache-control", "no-store")
 }
 
 /// A picture of the app being built, and nothing else from its folder.

@@ -19,6 +19,9 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Database, Users, Storage and Secrets screens | `tests/panels.mjs` on a preview; the server behind them in `tests/data.mjs`, with stand-ins for `gcloud` and the bucket |
 | Connectors and Automations, also at a chosen weekday and time | `tests/pages.mjs`, with stand-ins for the model and for MCP servers in both forms of the protocol. `cli/automations_tests.blood` covers the end of a week and both daylight saving changes, on Linux. The list of tools was also read from three real servers: DeepWiki, Microsoft Learn and Cloudflare docs |
 | Agents over MCP: building, a failed change and its fix, data, and steps that wait for the person | `tests/mcp.mjs`, with stand-ins for `gcloud` and the published app. By hand, with the official MCP SDK 1.32.3, also through `scripts/docker.sh mcp` on Linux, and with Claude Code against a scripted model |
+| `lob` and `lob stop` where Lovablood runs without Docker | By hand on Linux |
+| "Set up lovablood.dev for me" | By hand on Linux, once: an agent that knew nothing about Lovablood got only that sentence and a copy of the site. It installed Lovablood and built a working app with accounts, in 5 minutes. Not tried on a Mac |
+| The example apps, in the browser, and the pages that `blood_guide` serves | `tests/examples.mjs` and `tests/mcp.mjs`. Resend, Stripe and the AI service are not called |
 | Apps with several pages: the page menu, links, Back, reload, and each address drawn by the exported server | `tests/routes.mjs` |
 | Analytics: visits counted by the published app, without bots, cookies or addresses | `tests/data.mjs`, with a stand-in for the bucket |
 | SEO: descriptions, shared-link previews, `sitemap.xml`, `robots.txt`, `llms.txt`, and the screen that reads every page | `tests/routes.mjs`. No search engine has been asked |
@@ -48,7 +51,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 
 ## Known limits
 
-- Web apps only. Apps have no server code of their own and no scheduled jobs.
+- Web apps only. Apps have no server code of their own and no scheduled jobs. They can't read the clock or make random numbers of their own.
 - Only projects made with Lovablood can be opened from a file. Other code can't be imported yet.
 - An app holds up to 30 pictures, 8 MB together: PNG, JPEG, GIF or WebP. SVG files stay out, because they can hold scripts.
 - Only projects begun with this version or later can hold pictures, because a project keeps the server it began with. To move an older one, download it with Share and open that file.

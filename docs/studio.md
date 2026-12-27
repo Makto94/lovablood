@@ -1,0 +1,75 @@
+# The studio, for an agent that guides a person
+
+The studio is what the person sees at <http://localhost:4600>. An agent can't press anything there. This page has the names on the screen, so that you can tell the person exactly where to go. Tell them one step at a time, and never ask them to paste a key or a password into your chat.
+
+## Commands in a terminal
+
+| Command | What it does |
+|---|---|
+| `curl -fsSL https://lovablood.dev/install.sh \| bash` | Installs it. A Mac needs Docker Desktop, running, first |
+| `lob` | Starts it, or says that it runs already, and shows the address |
+| `lob doctor` | Says what is wrong and how to fix it. Start here when anything fails |
+| `lob claude` | Signs in to Claude Code, for building with the person's own Claude plan |
+| `lob gcloud` | Signs in to Google Cloud, for publishing |
+| `lob stop`, `lob update`, `lob version`, `lob uninstall` | What they say. Projects are kept, and so are the preview's data |
+
+`lovablood` does the same as `lob`, and is the only name when the computer already had another `lob`.
+
+## Around an app
+
+The **More** button above the preview opens a list of screens:
+
+| Screen | What the person does there |
+|---|---|
+| Versions | Sees what changed, and goes back |
+| Database | Reads and changes rows, in the preview or in the published app |
+| Users | Adds people, makes someone an admin |
+| Storage | Sees and deletes uploaded files |
+| Secrets | Types the values of the secrets that the app declares |
+| Analytics | Reads the visits of the published app, if it counts them |
+| SEO | Sees what search engines and shared links will show |
+| Emails | Connects Resend, and reads what was or would be sent |
+| Payments | Connects Stripe, and sees the orders |
+| Domains | Connects a domain to the published app |
+| Security | Reads fixed checks of the app's rules and code |
+| Files | Keeps what was attached to requests |
+| Publishing | Puts the app online, or takes it offline |
+| AI, Usage | Chooses the model, and sees the tokens it used |
+
+The start page has New, Projects, Connectors, Automations and Models.
+
+## What only the person can do
+
+**Allow a step.** `publish_app`, `unpublish_app`, `automations` and changes to published data show a question in that app. They pick "Allow it once". Without an answer it expires after a day.
+
+**Add a secret.** Open the app, More, Secrets. Each secret that `app.data()` names in `{BRACES}` has a line. The preview and the published app use it. For the published app, publish again after a change.
+
+**Send email.** They make a key with sending access at <https://resend.com/api-keys>, then open Emails and type the key, the sender and the address where they read mail. Until they have verified a domain at Resend, it only delivers to their own address. The preview never sends: the Emails screen shows what would go out.
+
+**Take payments.** They copy keys from <https://dashboard.stripe.com/apikeys> into Payments. The test key works in the preview, and the live key takes real money in the published app. Refunds are made at Stripe.
+
+**Publish.** They need a Google Cloud project with billing, and `lob gcloud` once. Google may charge for building and traffic. The first time takes several minutes.
+
+**Connect a domain.** The app has to be published first. They verify the domain once in Google Search Console with the same Google account, type it under Domains, and add the records it shows where they bought the domain. The certificate usually takes about 15 minutes, and up to a day. It works in these regions: asia-east1, asia-northeast1, asia-southeast1, europe-north1, europe-west1, europe-west4, us-central1, us-east1, us-east4 and us-west1.
+
+**Become an admin.** Tables with `.Inbox` or `.Site` need one. They sign up in the app, then open Users and make themselves an admin. The preview and the published app have separate people and data.
+
+## When something is wrong
+
+| What they see | What helps |
+|---|---|
+| The page or a preview link doesn't open | Lovablood isn't running: `lob`. If that fails, `lob doctor` |
+| Port 4600 is taken | Close the other program, or set `LOVABLOOD_PORT` for an agent's server |
+| Docker isn't answering | Start Docker Desktop and wait until it is ready |
+| "No model is connected yet." | Needed only for Lovablood's own AI. Press "Connect a model". An agent that uses `change_app` needs none |
+| Claude Code works on the Mac, but not in Lovablood | In Docker it needs its own sign-in: `lob claude` |
+| "A secret for ... is missing." | Add it under Secrets |
+| "Sign in first.", "You can't change this." | The table's rule refused. Check the rule, and who is signed in |
+| "Too many tries. Wait 15 minutes." | It is a limit on guessing passwords. Wait |
+| Data from the preview isn't in the published app | They are separate on purpose |
+
+## Where things are
+
+Projects are git repositories in `~/Lovablood`, and keys are in `~/.config/lovablood`. With Docker, both are in the Docker volume `lovablood` instead. [What a project contains](project.md) has the rest.
+
+What was never tried with the real service is in [What works](support.md): so far that includes Google Cloud, Resend, Stripe and domains. Tell the person when you send them there.

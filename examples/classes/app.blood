@@ -1,0 +1,92 @@
+/// Payments: a one-time price and a monthly one, through the owner's Stripe account, and what the
+/// signed-in person has bought. The owner connects Stripe in Lovablood's Payments screen.
+namespace app
+
+pub const TITLE: str = "Low Tide Yoga"
+
+pub fn data() -> vein.Data {
+    vein.Data {
+        accounts: .Open
+        prices: [
+            vein.Price { name: "class", label: "One class", cents: 1800 }
+            vein.Price { name: "member", label: "Membership", cents: 9000, every: .Month }
+        ]
+    }
+}
+
+@derive(Eq)
+pub enum Msg { Moved, Email(str), Password(str), SignIn, SignUp, Signed, Buy(str), Buying, Bought, Again }
+
+pub struct Model {
+    pub page: str = "/", pub lost: bool = false
+    pub me: vein.User = vein.User {}, pub email: str = "", pub password: str = ""
+    pub orders: Vec<vein.Order> = [], pub busy: bool = false, pub said: str = ""
+}
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
+    // The page that Stripe comes back to must be one of the app's own.
+    cmds.pages([("/", "Home"), ("/thanks", "Thanks")], .Moved)
+    cmds.me(.Signed)
+}
+
+/// Only the server's record says who is a member. Anyone can open /thanks.
+pub fn is_member(orders: Vec<vein.Order>) -> bool { orders.any({ o => o.price == "member" && o.state == "paid" }) }
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        if m.lost { v.text("h1", "title", "", "There is no such page"); v.link("home", "", "/", "Go to the start"); return }
+        v.describe("Small morning yoga classes by the water, one at a time or by the month.")
+        v.text("h1", "title", "", if m.page == "/thanks" { "Thank you" } else { "Yoga by the water" })
+        if m.page == "/thanks" { v.link("back", "", "/", "Back to the classes") }
+        else {
+            v.el("div", "prices", "stack") { mut v =>
+                v.button("class", "primary", "One class, $$18", .Buy("class"))
+                if is_member(m.orders) { v.text("p", "member", "", "You are a member. See you at seven.") }
+                else if m.me.id.len() > 0 { v.button("join", "primary", "Membership, $$90 a month", .Buy("member")) }
+                else { v.text("p", "sign", "quiet", "Sign in to become a member for $$90 a month.") }
+            }
+        }
+        if m.me.id.len() == 0 {
+            v.form("enter", "stack", .SignIn) { mut v =>
+                v.field("email", "", "email", "Email", m.email, { move s => .Email(s) })
+                v.field("password", "", "password", "Password", m.password, { move s => .Password(s) })
+                v.el("div", "buttons", "row") { mut v =>
+                    v.button("in", "plain", "Sign in", .SignIn)
+                    v.button("up", "plain", "Create account", .SignUp)
+                }
+            }
+        }
+        for o in m.orders { v.text("p", "order-${o.id}", "quiet", "${o.label}: ${o.state}") }
+        if m.said.len() > 0 { v.text("p", "said", "problem", m.said) }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Moved => { m.page = cmds.reply.body.clone(); m.lost = cmds.reply.status == 404 }
+        .Email(s) => m.email = s
+        .Password(s) => m.password = s
+        .SignIn => cmds.sign_in(m.email, m.password, .Signed)
+        .SignUp => cmds.sign_up(m.email, m.password, .Signed)
+        .Signed => {
+            if !cmds.reply.ok() { if m.email.len() > 0 { m.said = cmds.reply.body.clone() }; return }
+            m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}
+            m.password = ""
+            m.said = ""
+            cmds.orders(.Bought)
+        }
+        .Buy(name) => if !m.busy {
+            m.busy = true
+            m.said = ""
+            cmds.buy(name, 1, "", "/thanks", .Buying)
+        }
+        // On success the browser is about to leave for Stripe's page.
+        .Buying => { m.busy = false; if !cmds.reply.ok() { m.said = cmds.reply.body.clone() } }
+        .Bought => {
+            m.orders = std.json.decode<Vec<vein.Order>>(cmds.reply.body) ?? m.orders.clone()
+            // A bank can be slow, so a waiting order is looked at again.
+            if m.orders.any({ o => o.state == "waiting" }) { cmds.after(10000, .Again) }
+        }
+        .Again => cmds.orders(.Bought)
+    }
+}

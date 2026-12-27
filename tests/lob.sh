@@ -52,6 +52,12 @@ rm "$T/bin/lob"; [ "$(write)" = lob ]
 expect 0 "Lovablood 0.1.0 (1111111)" version
 expect 0 "lob doctor" --help
 expect 0 "docker.sh stop" stop
+# Built on this computer: a stand-in for the program, and for pkill, so that a real one is left alone.
+mkdir "$D/dist"; printf '#!/bin/sh\necho "started $*"\n' >"$D/dist/lovablood"; chmod +x "$D/dist/lovablood"
+printf '#!/bin/sh\n[ ! -e "$T/silent" ]\n' >"$T/bin/pkill"; chmod +x "$T/bin/pkill"
+expect 0 "started" ; expect 0 "started mcp" mcp; expect 0 "Stopped" stop
+touch "$T/silent"; expect 0 "isn't running" stop; rm "$T/silent"
+rm -r "$D/dist"
 state; expect 0 "Nothing is broken" doctor; expect 0 "the newest version" doctor
 state offline; expect 0 "Could not check" doctor
 state signed-out; expect 0 "lob claude" doctor; expect 0 "lob gcloud" doctor
