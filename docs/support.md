@@ -16,10 +16,11 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
 | Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
+| The published container | Built from its `Dockerfile` and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once |
 | Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
 | Lovablood builds on a clean Ubuntu 24.04 | By hand, in a container |
 
-The Duel example takes 6 to 8 seconds from the click to a running app. The program is 1.3 MB.
+The Duel example takes 6 to 8 seconds from the click to a running app. The program is 2.2 MB.
 
 ## Not verified
 
