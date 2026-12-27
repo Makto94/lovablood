@@ -1,0 +1,164 @@
+/// What an app keeps on its server, and who may see and change it. The app only declares it, in
+/// `app.data()`. The server enforces it, so nothing that runs in a browser can go around it.
+namespace vein
+
+/// Who may use a table. An admin is a person marked as one in Lovablood's Users panel.
+///
+/// | Rule | Read | Insert | Update and delete |
+/// |---|---|---|---|
+/// | `Private` | your own rows | signed in | your own rows |
+/// | `Team` | signed in | signed in | signed in |
+/// | `Posts` | everyone | signed in | your own rows, and admins |
+/// | `Wall` | everyone | everyone | admins |
+/// | `Inbox` | admins | everyone | admins |
+/// | `Site` | everyone | admins | admins |
+@derive(std.Json, Eq, Show)
+pub enum Rule { Private, Team, Posts, Wall, Inbox, Site }
+
+/// `Open`: anyone can sign up. `Closed`: people are added in Lovablood. `Off`: nobody signs in.
+@derive(std.Json, Eq, Show)
+pub enum Accounts { Off, Open, Closed }
+
+@derive(std.Json, Eq, Show)
+pub enum Who { Nobody, Members, Admins, Everyone }
+
+@derive(std.Json)
+pub struct Table { pub name: str, pub rule: Rule }
+
+/// Another company's HTTP API that the server calls for the app, with secrets the browser never sees.
+/// `url` ends with `/`. `{NAME}` in `url` or a header stands for the secret of that name.
+@derive(std.Json)
+pub struct Service { pub name: str, pub url: str, pub headers: Vec<str> = [], pub who: Who = .Members }
+
+@derive(std.Json)
+pub struct Data {
+    pub accounts: Accounts = .Off
+    pub tables: Vec<Table> = []
+    pub uploads: Who = .Nobody
+    pub services: Vec<Service> = []
+}
+
+/// Whether the app needs a server that remembers anything or holds a secret.
+pub fn Data.is_empty(d: Data) -> bool {
+    d.accounts == .Off && d.tables.len() == 0 && d.uploads == .Nobody && d.services.len() == 0
+}
+
+/// Names that go into addresses and files: lowercase letters, digits and `_`, from a letter on.
+pub fn plain_name(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    if b.len() == 0 || b.len() > 40 || !std.text.is_ascii_lower(b[0]) { return false }
+    for i in 0..b.len() { if !(std.text.is_ascii_lower(b[i]) || std.text.is_ascii_digit(b[i]) || b[i] == '_') { return false } }
+    true
+}
+
+/// The names between braces, each once: the secrets a service needs.
+pub fn Service.secrets(s: Service) -> Vec<str> {
+    let out: Vec<str> = []
+    let texts: Vec<str> = [s.url.clone()]
+    for h in s.headers { texts.push(h.clone()) }
+    for t in texts {
+        let parts = t.split("{")
+        for i in 1..parts.len() {
+            let end = parts[i].find("}") ?? continue
+            let name = parts[i][0..end].clone()
+            if !out.contains(name) { out.push(name) }
+        }
+    }
+    out
+}
+
+/// Where a service's requests go, and so the only place its secrets may go.
+pub fn Service.host(s: Service) -> str {
+    let rest = s.url.strip_prefix("https://") ?? ""
+    let end = rest.find("/") ?? rest.len()
+    rest[0..end].clone()
+}
+
+/// What is wrong with a declaration, or an empty text.
+pub fn Data.problem(d: Data) -> str {
+    let names: Vec<str> = []
+    for t in d.tables {
+        if !plain_name(t.name) { return "The table name \"${t.name}\" must be lowercase letters, digits and _." }
+        if names.contains(t.name) { return "There are two tables called ${t.name}." }
+        names.push(t.name.clone())
+        let signs_in = t.rule is .Private | .Team | .Posts
+        if signs_in && d.accounts == .Off { return "The table ${t.name} is for people who signed in, so set accounts to .Open or .Closed." }
+    }
+    if d.uploads is .Members | .Admins && d.accounts == .Off { return "Uploads are for people who signed in, so set accounts to .Open or .Closed." }
+    let services: Vec<str> = []
+    for s in d.services {
+        if !plain_name(s.name) || services.contains(s.name) { return "The service name \"${s.name}\" must be unique, in lowercase letters, digits and _." }
+        services.push(s.name.clone())
+        if !s.url.starts_with("https://") || !s.url.ends_with("/") { return "The url of service ${s.name} must start with https:// and end with /." }
+        if s.host().contains("{") { return "The host of service ${s.name} can't be a secret." }
+        if s.who is .Members | .Admins && d.accounts == .Off { return "The service ${s.name} is for people who signed in, so set accounts to .Open or .Closed." }
+    }
+    ""
+}
+
+/// Someone who signed in, as `cmds.me`, `cmds.sign_in` and `cmds.sign_up` answer.
+@derive(std.Json, Eq)
+pub struct User { pub id: str = "", pub email: str = "", pub admin: bool = false }
+
+/// An uploaded file, as the server answers `v.files` with the url `_files`. `url` works in `v.image` and `v.link`.
+@derive(std.Json, Eq)
+pub struct File { pub id: str = "", pub name: str = "", pub kind: str = "", pub size: u64 = 0, pub url: str = "" }
+
+// What the commands below send. The server reads the same types.
+
+@derive(std.Json)
+pub struct RowAsk { pub table: str = "", pub id: str = "", pub field: str = "", pub value: str = "", pub row: str = "" }
+
+@derive(std.Json)
+pub struct PersonAsk { pub email: str = "", pub password: str = "", pub next: str = "" }
+
+@derive(std.Json)
+pub struct CallAsk { pub service: str = "", pub path: str = "", pub body: str = "" }
+
+/// The rows of `table` that this person may read, newest first, 1000 at most, as a JSON list. Each
+/// row has its own fields and `id`, `owner` and `at`, which is when it was made, in milliseconds.
+pub fn Cmds.list<Msg>(mut c: Cmds<Msg>, table: str, move then: Msg) {
+    c.queue("data", "list", std.json.encode(RowAsk { table: table.clone() }), "", .Some(move then))
+}
+
+/// Like `list`, for the rows whose `field` is `value`.
+pub fn Cmds.list_where<Msg>(mut c: Cmds<Msg>, table: str, field: str, value: str, move then: Msg) {
+    c.queue("data", "list", std.json.encode(RowAsk { table: table.clone(), field: field.clone(), value: value.clone() }), "", .Some(move then))
+}
+
+/// Adds a row from a JSON object. The answer is the row with its `id`.
+pub fn Cmds.insert<Msg>(mut c: Cmds<Msg>, table: str, row: str, move then: Msg) {
+    c.queue("data", "insert", std.json.encode(RowAsk { table: table.clone(), row: row.clone() }), "", .Some(move then))
+}
+
+/// Replaces all fields of row `id`. The answer is the new row.
+pub fn Cmds.update<Msg>(mut c: Cmds<Msg>, table: str, id: str, row: str, move then: Msg) {
+    c.queue("data", "update", std.json.encode(RowAsk { table: table.clone(), id: id.clone(), row: row.clone() }), "", .Some(move then))
+}
+
+pub fn Cmds.delete<Msg>(mut c: Cmds<Msg>, table: str, id: str, move then: Msg) {
+    c.queue("data", "delete", std.json.encode(RowAsk { table: table.clone(), id: id.clone() }), "", .Some(move then))
+}
+
+/// Who is signed in, as a [[User]]. The status is 401 when nobody is.
+pub fn Cmds.me<Msg>(mut c: Cmds<Msg>, move then: Msg) { c.queue("data", "me", "", "", .Some(move then)) }
+
+/// Makes an account and signs in. The answer is a [[User]], or a sentence that says what is wrong.
+pub fn Cmds.sign_up<Msg>(mut c: Cmds<Msg>, email: str, password: str, move then: Msg) {
+    c.queue("data", "sign-up", std.json.encode(PersonAsk { email: email.clone(), password: password.clone() }), "", .Some(move then))
+}
+
+pub fn Cmds.sign_in<Msg>(mut c: Cmds<Msg>, email: str, password: str, move then: Msg) {
+    c.queue("data", "sign-in", std.json.encode(PersonAsk { email: email.clone(), password: password.clone() }), "", .Some(move then))
+}
+
+pub fn Cmds.sign_out<Msg>(mut c: Cmds<Msg>, move then: Msg) { c.queue("data", "sign-out", "", "", .Some(move then)) }
+
+pub fn Cmds.change_password<Msg>(mut c: Cmds<Msg>, now: str, next: str, move then: Msg) {
+    c.queue("data", "password", std.json.encode(PersonAsk { password: now.clone(), next: next.clone() }), "", .Some(move then))
+}
+
+/// Asks a service declared in `app.data()`: a GET of `path` when `body` is empty, else a POST.
+pub fn Cmds.call<Msg>(mut c: Cmds<Msg>, service: str, path: str, body: str, move then: Msg) {
+    c.queue("data", "call", std.json.encode(CallAsk { service: service.clone(), path: path.clone(), body: body.clone() }), "", .Some(move then))
+}

@@ -1,23 +1,18 @@
 /// Serves the app from the folder that holds `public`.
 ///
-/// `./server [PORT]` is for one person: it listens on this computer only and keeps saved data in
-/// `app.db`. `./server --public` is for everyone: it listens on every address at `$$PORT`, and what
-/// a visitor saves stays in that visitor's browser, because the app has no accounts.
+/// `./server [PORT]` listens on this computer only. `./server --public` listens on every address at
+/// `$$PORT`, for a container behind HTTPS. What the app keeps goes into a folder, `data` unless
+/// `HEART_DIR` names another, or into the Google Cloud Storage bucket named by `HEART_BUCKET`.
+/// `HEART_SECRETS` holds the app's secrets as JSON.
 namespace server
 
-const SCHEMA: str = "CREATE TABLE IF NOT EXISTS store(name TEXT PRIMARY KEY, value TEXT NOT NULL)"
-
-service Mode { fn is_public() -> bool }
-
-layer Run(public: bool): Mode { fn is_public() -> bool { public } }
-
-priv fn page(store: str) -> str {
+priv fn page() -> str {
     let m = app.Model {}
     let c = vein.Cmds.new<app.Msg>()
     app.start(mut m, mut c)
     let v = vein.View.new<app.Msg>()
     app.draw(m, mut v)
-    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"vein-store\" content=\"$store\"><title>${app.TITLE}</title><link rel=\"stylesheet\" href=\"/style.css\"></head><body><div id=\"app\">${v.out}</div><script type=\"module\" src=\"/host.js\"></script></body></html>"
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"generator\" content=\"lovablood\"><title>${app.TITLE}</title><link rel=\"stylesheet\" href=\"/style.css\"></head><body><div id=\"app\">${v.out}</div><script type=\"module\" src=\"/host.js\"></script></body></html>"
 }
 
 priv fn asset(path: str, kind: str) -> http.Response needs { std.sys.Fs } {
@@ -25,71 +20,87 @@ priv fn asset(path: str, kind: str) -> http.Response needs { std.sys.Fs } {
     http.Response.bytes(200, move bytes).with_content_type(kind)
 }
 
-layer Site: http.App needs { std.sys.Fs, sql.Db, Mode } {
+/// The secrets of `HEART_SECRETS`. `key` lets Lovablood manage the data of a published app.
+@derive(std.Json)
+struct Kept { key: str = "", secrets: Vec<heart.Secret> = [] }
+
+layer Site: http.App needs { std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Get, "/app.wasm", 1)?
         b.add(.Get, "/host.js", 2)?
         b.add(.Get, "/style.css", 3)?
-        b.add(.Get, "/_store/{name}", 4)?
-        b.add(.Put, "/_store/{name}", 5)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
         if http.unmatched_response(req) is .Some(answer) { return answer }
-        if req.route_id >= 4 && Mode.is_public() { return http.Response.text(404, "") }
         match req.route_id {
-            0 => http.Response.html(200, html.Html.raw_trusted(page(if Mode.is_public() { "browser" } else { "server" })))
+            0 => http.Response.html(200, html.Html.raw_trusted(page()))
             1 => asset("app.wasm", "application/wasm")
             2 => asset("host.js", "text/javascript")
-            3 => asset("style.css", "text/css")
-            4 => {
-                let name = req.param(0) ?? ""
-                let found = sql"SELECT value FROM store WHERE name = $name".scalar_opt<str>() catch {
-                    _ => return http.Response.text(500, "could not read")
-                }
-                if found is .Some(v) { http.Response.text(200, v) } else { http.Response.text(404, "") }
-            }
-            _ => {
-                // Another site can't send this header without a preflight, which this server refuses.
-                if req.header("x-lovablood") is .None { return http.Response.text(403, "forbidden") }
-                let name = req.param(0) ?? ""
-                let value = std.text.from_utf8_lossy(req.body_bytes())
-                let _ = sql"INSERT INTO store(name, value) VALUES($name, $value) ON CONFLICT(name) DO UPDATE SET value = excluded.value".exec() catch {
-                    _ => return http.Response.text(500, "could not save")
-                }
-                http.Response.text(200, "")
-            }
+            _ => asset("style.css", "text/css")
         }
     }
 }
 
-priv fn listen(port: u64, addr: u32) needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, http.RouteConflict } {
+/// Answers for the data. The session is in a cookie that scripts can't read and other sites can't use.
+layer Desk(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: Kept, public: bool): http.WorkerHandler
+    needs { heart.Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
+{
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let rules = heart.Rules { data: app.data(), secrets: kept.secrets.clone() }
+        let seen = (req.header("x-forwarded-for") ?? "").split(",")
+        // The last address is the one that the platform's own front door added.
+        let from = if public { seen[seen.len() - 1].trim() } else { "this computer" }
+        let r = match heart.want_of(req, 0, cookie(req.header("cookie") ?? ""), from) {
+            .Data(a) => heart.answer(db, rules, a, [])
+            .Upload(a) => heart.answer(db, rules, a, req.body_bytes().to_vec())
+            .Manage(text) => {
+                let key = req.header("x-manage-key") ?? ""
+                if kept.key.len() < 32 || !std.crypto.ct_eq(std.bytes.of_str(key), std.bytes.of_str(kept.key)) { heart.refuse(403, "That key isn't valid.") } else { heart.manage(db, rules, text) }
+            }
+            .Preflight | .Wrong => heart.refuse(403, "forbidden")
+        }
+        let out = heart.response(r)
+        let .Some(s) = r.session else { return .Reply(out) }
+        let secure = if public { "; Secure" } else { "" }
+        .Reply(out.with_header("set-cookie", "session=$s; Path=/; HttpOnly; SameSite=Lax; Max-Age=${if s.len() > 0 { 2_592_000u64 } else { 0u64 }}$secure"))
+    }
+}
+
+priv fn cookie(header: str) -> str {
+    for part in header.split(";") { if part.trim().starts_with("session=") { return part.trim()[8..part.trim().len()].clone() } }
+    ""
+}
+
+priv fn run(port: u64, public: bool) -> u8
+    needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, heart.Bucket }
+{
+    let given = std.sys.Env.var("HEART_SECRETS") ?? "{}"
+    let kept = std.json.decode<Kept>(given) catch { _ => { std.sys.Stdio.eprintln("HEART_SECRETS isn't valid JSON"); return 1 } }
+    let db = heart.new_store()
+    defer std.sync.Shared.release_mutex(move db)
     std.sys.Stdio.eprintln("Running at http://localhost:$port")
-    http.serve_with(port.to_u16(), http.ServeOptions { addr }, { _ => .Continue })?
+    let ended = provide { Site, heart.WithData(""), Desk(db, kept, public) } { heart.serve(port.to_u16(), if public { 0 } else { http.LOOPBACK }) }
+    if !ended { std.sys.Stdio.eprintln("could not start on port $port") }
+    if ended { 0 } else { 1 }
 }
 
 pub fn main() -> u8 {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         let first = if args.len() > 0 { args[0].clone() } else { "" }
         let public = first == "--public"
         let wanted = if public { std.sys.Env.var("PORT") ?? "8080" } else { first }
         let port = std.num.parse_u64(wanted) ?? 8080
-        try {
-            if public {
-                // Nothing is stored, so nothing is written to the disk either.
-                provide { sql.sqlite.Memory, Run(true), Site } { listen(port, 0)? }
-            } else {
-                provide { sql.sqlite.Open("app.db", sql.sqlite.OpenOptions {}), Run(false), Site } {
-                    sql.exec_script(SCHEMA)?
-                    listen(port, http.LOOPBACK)?
-                }
-            }
-            0
-        } catch {
-            std.sys.IoError { .. } => { std.sys.Stdio.eprintln("could not start on port $port"); 1 }
-            _ => { std.sys.Stdio.eprintln("could not open app.db"); 1 }
+        let bucket = std.sys.Env.var("HEART_BUCKET") ?? ""
+        if bucket.len() > 0 {
+            // The two addresses are Google's, unless a test stands in for it.
+            let api = std.sys.Env.var("HEART_GOOGLE") ?? "https://storage.googleapis.com"
+            let meta = std.sys.Env.var("HEART_GOOGLE_META") ?? "http://metadata.google.internal"
+            provide { heart.GoogleBucket(bucket, api, meta) } { run(port, public) }
+        } else {
+            provide { heart.Folder(std.sys.Env.var("HEART_DIR") ?? "data") } { run(port, public) }
         }
     }
 }
