@@ -16,6 +16,16 @@ cp -r vein starter/web landing/page "$SRC/"
 cp landing/workspace.blood "$SRC/"
 cp starter/app/package.blood landing/*.blood "$SRC/app/"
 rm "$SRC/app/workspace.blood"
+# The Code view shows the source that is compiled: each part of apps.blood becomes a constant.
+{
+  echo 'namespace app'
+  for app in tips pour dinner; do
+    printf 'const %s_SOURCE: str = "' "$(echo "$app" | tr a-z A-Z)"
+    awk -v want="// App: $app" '/^\/\/ App: /{on = ($0 == want); next} on' landing/apps.blood |
+      sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\$/$$/g' -e 's/$/\\n/' | tr -d '\n'
+    echo '"'
+  done
+} > "$SRC/app/sources.blood"
 cp -r landing/public "$OUT"
 cp landing/style.css vein/host.js "$OUT/"
 

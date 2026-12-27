@@ -27,6 +27,7 @@ pub enum Msg {
     Pick(Show)
     Extend
     Darken
+    ShowCode(bool)
     Bill(str)
     Tip(u64)
     Share(u64, bool)
@@ -43,6 +44,7 @@ pub struct Model {
     /// The changes asked for in the conversation: more in the app, and a dark look. A new prompt clears them.
     pub extended: bool = false
     pub dark: bool = false
+    pub code: bool = false
     pub tips: Tips = Tips {}
     pub pour: Pour = Pour {}
     pub dinner: Dinner = Dinner {}
@@ -60,6 +62,7 @@ priv fn open(mut m: Model, move show: Show) {
     m.draft = ""
     m.extended = false
     m.dark = false
+    m.code = false
     m.tips = Tips {}
     m.dinner = Dinner {}
     // The number of the run stays, so that a tick on its way to the old timer is still ignored.
@@ -69,6 +72,7 @@ priv fn open(mut m: Model, move show: Show) {
 priv fn extend(mut m: Model) {
     if m.extended { return }
     m.extended = true
+    m.code = false
     match m.show {
         .Tips => m.tips.shares.push(1)
         .Pour => m.pour.ratio = 14
@@ -86,7 +90,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .Pick(show) => open(mut m, show)
         .Extend => extend(mut m)
-        .Darken => m.dark = true
+        .Darken => { m.dark = true; m.code = false }
+        .ShowCode(on) => m.code = on
         .Bill(text) => m.tips.bill = text
         .Tip(percent) => m.tips.percent = percent
         .Share(who, more) => m.tips.share(who, more)
@@ -134,21 +139,42 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
 priv fn composer(m: Model, mut v: vein.View<Msg>) {
     v.form("ask", "composer", .Send) { mut v =>
         v.area("draft", "", "What do you want to build?", m.draft, { move s => .Draft(s) })
-        v.el("div", "row", "row") { mut v =>
-            v.el("div", "examples", "examples") { mut v =>
-                v.toggle("tips", "chip", "Split a bill", m.show == .Tips, .Pick(.Tips))
-                v.toggle("pour", "chip", "Brew coffee", m.show == .Pour, .Pick(.Pour))
-                v.toggle("dinner", "chip", "Pick dinner", m.show == .Dinner, .Pick(.Dinner))
-            }
-            v.press("send", "send", "Build it", .Send) { mut v => v.trusted(ARROW) }
-        }
+        v.press("send", "send", "Build it", .Send) { mut v => v.trusted(ARROW) }
+    }
+    v.el("div", "examples", "examples") { mut v =>
+        v.toggle("tips", "chip", "Split a bill", m.show == .Tips, .Pick(.Tips))
+        v.toggle("pour", "chip", "Brew coffee", m.show == .Pour, .Pick(.Pour))
+        v.toggle("dinner", "chip", "Pick dinner", m.show == .Dinner, .Pick(.Dinner))
     }
 }
 
 /// The conversation on one side and the app it is about on the other, as in Lovablood itself.
 priv fn workspace(m: Model, mut v: vein.View<Msg>) {
+    let (name, source) = match m.show {
+        .Tips => ("Fair share", TIPS_SOURCE)
+        .Pour => ("Pour-over", POUR_SOURCE)
+        .Dinner => ("Dinner", DINNER_SOURCE)
+        .Own(_) => ("New app", "")
+    }
     v.el("div", "space", "space") { mut v =>
+        v.el("div", "bar", "bar") { mut v =>
+            v.text("strong", "app-name", "", name)
+            if source.len() > 0 {
+                v.el("div", "panes", "panes") { mut v =>
+                    v.toggle("preview", "", "Preview", !m.code, .ShowCode(false))
+                    v.toggle("code", "", "Code", m.code, .ShowCode(true))
+                }
+            }
+        }
         v.el("div", "talk", "talk") { mut v => talk(m, mut v) }
+        if m.code {
+            v.el("div", "source-$name", "source") { mut v =>
+                v.trusted("<pre tabindex=\"0\">")
+                v.text("code", "text", "", source)
+                v.trusted("</pre>")
+            }
+            return
+        }
         v.el("div", "stage", if m.dark { "stage dark" } else { "stage" }) { mut v =>
             match m.show {
                 .Tips => m.tips.draw(mut v)

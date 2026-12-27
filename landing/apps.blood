@@ -1,6 +1,8 @@
-/// The three small apps on the page.
+/// The three small apps on the page. A line that starts with `// App:` begins the part that the
+/// page shows as that app's code.
 namespace app
 
+// App: tips
 const FRIENDS: Vec<str> = ["Maya", "Jo", "Sam", "Priya"]
 
 pub struct Tips {
@@ -83,6 +85,7 @@ pub fn Tips.draw(t: Tips, mut v: vein.View<Msg>) {
     }
 }
 
+// App: pour
 /// When the last of the water should be through, in seconds.
 const DONE: u64 = 180
 
@@ -161,6 +164,7 @@ pub fn Pour.draw(p: Pour, mut v: vein.View<Msg>) {
     }
 }
 
+// App: dinner
 const FOOD: Vec<str> = ["Tacos", "Ramen", "Pizza", "Curry", "Burgers", "Sushi"]
 const MORE_FOOD: Vec<str> = ["Tacos", "Ramen", "Pizza", "Curry", "Burgers", "Sushi", "Pho", "Falafel"]
 

@@ -79,3 +79,9 @@ test "a timer left behind does not wake up in a new one" {
     on(mut m, .Tick(old), mut c)
     assert m.pour.at == 0
 }
+
+test "the code on the page is the code of the app, as written" {
+    assert TIPS_SOURCE.contains("v.toggle(\"p$$p\", \"\", \"$$p%\"")
+    assert POUR_SOURCE.contains("const DONE: u64 = 180\n")
+    assert DINNER_SOURCE.starts_with("const FOOD")
+}
