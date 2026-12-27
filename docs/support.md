@@ -28,6 +28,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | The published container | Built from its `Dockerfile` and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once |
 | Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
 | Lovablood builds on a clean Ubuntu 24.04 | By hand, in a container |
+| `lob` and `lob doctor` | `tests/lob.sh`, with stand-ins for Docker and the network, and by hand on Linux |
 | `install.sh`: install, update, uninstall, and what it says when something is missing | By hand: on a clean Ubuntu 24.04 container, and through Docker on Linux with stand-ins for a Mac's `uname` and `open` |
 
 The Duel example takes 6 to 8 seconds from the click to a running app. The program is 2.2 MB.

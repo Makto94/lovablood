@@ -7,9 +7,10 @@
 #   --docker      use Docker on Linux too
 #   --uninstall   remove Lovablood and keep your projects
 #
-# It writes ~/.local/share/lovablood and ~/.local/bin/lovablood, on Linux also Blood in ~/.blood, and
-# adds ~/.local/bin to PATH in your shell's startup file if it isn't there. Only Linux packages need
-# sudo, and it shows that command first. LOVABLOOD_REF picks a branch, a tag or a commit.
+# It writes ~/.local/share/lovablood and the command ~/.local/bin/lovablood, with the short name lob
+# next to it. On Linux it also writes Blood in ~/.blood. It adds ~/.local/bin to PATH in your shell's
+# startup file if it isn't there. Only Linux packages need sudo, and it shows that command first.
+# LOVABLOOD_REF picks a branch, a tag or a commit.
 set -euo pipefail
 
 REPO=adirbenyossef/lovablood
@@ -89,8 +90,10 @@ download() {
   trap 'rm -rf "$WORK"' EXIT
   curl -fsSL --retry 3 "https://github.com/$REPO/archive/${LOVABLOOD_REF:-HEAD}.tar.gz" -o "$WORK/code.tar.gz" ||
     die "The download from GitHub failed."
+  # GitHub names the folder inside after the commit. "lob version" and "lob doctor" use it.
   mkdir "$WORK/code"
   tar -xzf "$WORK/code.tar.gz" -C "$WORK/code" --strip-components=1
+  tar -tzf "$WORK/code.tar.gz" 2>/dev/null | sed -n '1s|^lovablood-\([^/]*\)/.*|\1|p' >"$WORK/code/COMMIT" || true
 }
 
 # Runs a long step quietly, and shows what it printed only if it fails.
@@ -103,34 +106,44 @@ put_in_place() {
   mv "$WORK/code" "$DIR"
 }
 
+# The short name is a link that this script made, not another program called lob.
+our_lob() { [ "$(readlink "$BIN/lob" 2>/dev/null)" = lovablood ]; }
+
+# Sets NAME to the shortest name that is Lovablood's here.
 write_command() {
   cat >"$WORK/lovablood" <<END
 #!/bin/sh
 # Written by $SITE/install.sh
-umask 022
-case "\${1:-}" in
-  update) curl -fsSL $SITE/install.sh | bash -s -- $1; exit ;;
-  uninstall) curl -fsSL $SITE/install.sh | bash -s -- --uninstall; exit ;;
-esac
-exec "\$HOME/.local/share/lovablood/$2" "\$@"
+exec "\$HOME/.local/share/lovablood/scripts/lob.sh" "\$@"
 END
   chmod +x "$WORK/lovablood"
   mv "$WORK/lovablood" "$BIN/lovablood"
+  NAME=lob
+  if our_lob; then return; fi
+  if [ -e "$BIN/lob" ] || [ -L "$BIN/lob" ] || has lob; then
+    NAME=lovablood
+    say "You already have another program called lob, so the command here is lovablood"
+  else
+    ln -s lovablood "$BIN/lob"
+  fi
 }
 
-# Sets RUN to what the person should type.
+# Sets RUN to what the person should type, and WHERE to the terminal it works in.
 add_to_path() {
   local rc line='export PATH="$HOME/.local/bin:$PATH"'
-  RUN=lovablood
+  RUN=$NAME
+  WHERE=""
   case ":$PATH:" in *":$BIN:"*) return ;; esac
-  RUN="~/.local/bin/lovablood"
   case "$(basename "${SHELL:-sh}")" in
     zsh) rc=$HOME/.zshrc ;;
     bash) if [ "$(uname -s)" = Darwin ]; then rc=$HOME/.bash_profile; else rc=$HOME/.bashrc; fi ;;
-    *) say "Add ~/.local/bin to your PATH to run it as \"lovablood\""; return ;;
+    *) RUN="~/.local/bin/$NAME"; say "Add ~/.local/bin to your PATH to type only \"$NAME\""; return ;;
   esac
-  grep -qsF "$line" "$rc" || printf '\n# Lovablood\n%s\n' "$line" >>"$rc"
-  say "Added ~/.local/bin to PATH in $rc. In a new terminal, \"lovablood\" is enough"
+  if ! grep -qsF "$line" "$rc"; then
+    printf '\n# Lovablood\n%s\n' "$line" >>"$rc"
+    say "Added ~/.local/bin to PATH in $rc"
+  fi
+  WHERE=" In a new terminal,"
 }
 
 install_docker() {
@@ -139,7 +152,7 @@ install_docker() {
   say "Building it in Docker. The first time takes several minutes"
   docker build -t lovablood "$WORK/code" </dev/null || die "Docker could not build it. The reason is above."
   put_in_place
-  write_command --docker scripts/docker.sh
+  write_command
   # A running copy is still the old version.
   stop_docker
   add_to_path
@@ -147,10 +160,12 @@ install_docker() {
   cat <<END
 
 Lovablood is ready: http://localhost:4600
+You can sign in to your AI there.${WHERE:- Here,} you can type:
 
-  $RUN claude   sign in to Claude Code, once (or paste an API key in the app)
   $RUN          start it and open it
   $RUN stop     stop it
+  $RUN doctor   find what is wrong, and how to fix it
+  $RUN update   get the newest version
 END
 }
 
@@ -164,11 +179,11 @@ install_linux() {
   # The build ends by building a blank app the way Lovablood will. Without its cache, that failed.
   [ -d "$WORK/code/dist/share/seed-db" ] || { cat "$WORK/log" >&2; die "It was built, but it could not build an app on this computer."; }
   put_in_place
-  write_command "" dist/lovablood
+  write_command
   add_to_path
   cat <<END
 
-Lovablood is ready. Start it, then open http://localhost:4600
+Lovablood is ready.${WHERE:- To start it,} type this, then open http://localhost:4600
 
   $RUN
 END
@@ -183,6 +198,7 @@ uninstall() {
     fi
   fi
   rm -rf "$DIR"
+  if our_lob; then rm -f "$BIN/lob"; fi
   rm -f "$BIN/lovablood"
   if [ -d "$HOME/Lovablood" ]; then say "Your projects are still in ~/Lovablood"; fi
   if [ -d "$HOME/.blood" ]; then say "The Blood compiler is still in ~/.blood"; fi

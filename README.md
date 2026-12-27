@@ -11,7 +11,18 @@ Describe an app. Lovablood writes it in [Blood](https://blood-lang.org), type-ch
 
     curl -fsSL https://lovablood.dev/install.sh | bash
 
-On a Mac, Intel included, install [Docker Desktop](https://www.docker.com/products/docker-desktop/) first: Lovablood runs inside it. On Ubuntu and Debian the line builds it on your computer. Run it again, or `lovablood update`, for the newest version. `lovablood uninstall` removes it and keeps your projects. [The script](install.sh) says what it changes.
+On a Mac, Intel included, install [Docker Desktop](https://www.docker.com/products/docker-desktop/) first: Lovablood runs inside it. On Ubuntu and Debian the line builds it on your computer. [The script](install.sh) says what it changes.
+
+    lob              # start it on http://localhost:4600
+    lob stop         # stop it
+    lob claude       # sign in to Claude Code in a terminal; the app can do it too
+    lob gcloud       # sign in to Google Cloud, only if you want Publish
+    lob doctor       # find what is wrong, and how to fix it
+    lob version
+    lob update       # get the newest version
+    lob uninstall    # remove it and keep your projects
+
+`lob` is short for `lovablood`, which works too.
 
 The rest of this section is the same thing by hand.
 
