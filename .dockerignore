@@ -4,6 +4,6 @@ dist
 COMMIT
 install.sh
 /*.md
-docs
+docs/images
 landing
 tests

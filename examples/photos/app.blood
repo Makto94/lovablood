@@ -1,0 +1,100 @@
+/// Uploads and a shared screen: members post photos, everyone sees them, and the list refreshes by
+/// itself every five seconds.
+namespace app
+
+pub const TITLE: str = "Trip photos"
+
+pub fn data() -> vein.Data {
+    vein.Data { accounts: .Open, uploads: .Members, tables: [vein.Table { name: "photos", rule: .Posts }] }
+}
+
+/// The server fills in `id` and `owner`.
+@derive(std.Json, Eq)
+pub struct Photo { pub id: str = "", pub owner: str = "", pub url: str = "", pub about: str = "" }
+
+@derive(Eq)
+pub enum Msg { Email(str), Password(str), SignIn, SignUp, Signed, File(str), About(str), Post, Posted, Remove(str), Listed, Tick }
+
+pub struct Model {
+    pub me: vein.User = vein.User {}, pub email: str = "", pub password: str = ""
+    pub url: str = "", pub about: str = "", pub uploading: bool = false
+    pub photos: Vec<Photo> = [], pub loaded: bool = false, pub said: str = ""
+}
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
+    cmds.me(.Signed)
+    cmds.list("photos", .Listed)
+    cmds.after(5000, .Tick)
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "Trip photos")
+        if m.me.id.len() == 0 {
+            v.form("enter", "stack", .SignIn) { mut v =>
+                v.field("email", "", "email", "Email", m.email, { move s => .Email(s) })
+                v.field("password", "", "password", "Password", m.password, { move s => .Password(s) })
+                v.el("div", "buttons", "row") { mut v =>
+                    v.button("in", "primary", "Sign in to add photos", .SignIn)
+                    v.button("up", "plain", "Create account", .SignUp)
+                }
+            }
+        } else {
+            v.form("add", "stack", .Post) { mut v =>
+                v.files("file", "upload", if m.uploading { "Uploading..." } else { "Choose a photo" }, "_files", "image/*", { move s => .File(s) })
+                if m.url.len() > 0 {
+                    v.image("chosen", "photo", m.url, "The photo you chose")
+                    v.field("about", "", "text", "What is in it?", m.about, { move s => .About(s) })
+                    v.button("post", "primary", "Post", .Post)
+                }
+            }
+        }
+        if m.said.len() > 0 { v.text("p", "said", "problem", m.said) }
+        if m.loaded && m.photos.len() == 0 { v.text("p", "empty", "quiet", "No photos yet. Add the first one.") }
+        for p in m.photos {
+            v.el("figure", p.id, "card") { mut v =>
+                v.image("photo", "photo", p.url, p.about)
+                v.text("figcaption", "about", "", p.about)
+                // This only hides the button. The rule .Posts is what stops anyone else.
+                if p.owner == m.me.id || m.me.admin { v.button("remove", "plain", "Remove", .Remove(p.id.clone())) }
+            }
+        }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Email(s) => m.email = s
+        .Password(s) => m.password = s
+        .SignIn => cmds.sign_in(m.email, m.password, .Signed)
+        .SignUp => cmds.sign_up(m.email, m.password, .Signed)
+        .Signed => {
+            if !cmds.reply.ok() { if m.email.len() > 0 { m.said = cmds.reply.body.clone() }; return }
+            m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}
+            m.password = ""
+            m.said = ""
+        }
+        // It arrives twice: when the upload starts, and when it has ended.
+        .File(s) => {
+            let u = std.json.decode<vein.Upload>(s) ?? return
+            m.uploading = !u.done
+            if !u.done { return }
+            if u.status != 200 { m.said = if u.status == 0 { "The upload didn't get through. Try again." } else { u.body.clone() }; return }
+            let f = std.json.decode<vein.File>(u.body) ?? vein.File {}
+            m.url = f.url.clone()
+            m.said = ""
+        }
+        .About(s) => m.about = s
+        .Post => if m.url.len() > 0 { cmds.insert("photos", std.json.encode(Photo { url: m.url.clone(), about: m.about.trim() }), .Posted) }
+        .Remove(id) => cmds.delete("photos", id, .Posted)
+        .Posted => {
+            if !cmds.reply.ok() { m.said = cmds.reply.body.clone(); return }
+            m.url = ""
+            m.about = ""
+            cmds.list("photos", .Listed)
+        }
+        // A failed refresh keeps what is on the screen. The next one comes soon.
+        .Listed => if cmds.reply.ok() { m.loaded = true; m.photos = std.json.decode<Vec<Photo>>(cmds.reply.body) ?? [] }
+        .Tick => { cmds.list("photos", .Listed); cmds.after(5000, .Tick) }
+    }
+}

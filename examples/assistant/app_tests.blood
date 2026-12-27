@@ -1,0 +1,15 @@
+namespace app
+
+test "the words are found in the answer" {
+    assert words("{\"id\":\"x\",\"content\":[{\"type\":\"text\",\"text\":\"Pay by Friday.\"}],\"stop_reason\":\"end_turn\"}") == "Pay by Friday."
+    assert words("{\"error\":{}}") == ""
+    assert words("<html>") == ""
+}
+
+test "a failure keeps the letter and says so" {
+    let m = Model { letter: "Dear sir", busy: true }
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status: 500, body: "{}" }
+    on(mut m, .Explained, mut c)
+    assert !m.busy && m.said.len() > 0 && m.letter == "Dear sir"
+}

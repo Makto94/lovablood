@@ -1,0 +1,29 @@
+namespace app
+
+test "amounts are read as people type them" {
+    assert cents("12") == .Some(1200)
+    assert cents("12.5") == .Some(1250)
+    assert cents(" $$1,012.50 ") == .Some(101250)
+    for bad in ["", ".", "abc", "1.234", "-5", "99999999999999999999"] { assert cents(bad) is .None }
+}
+
+test "the shares always cover the bill and the tip" {
+    assert share(10000, 20, 2) == 6000
+    assert share(1000, 0, 3) * 3 >= 1000
+    assert dollars(605) == "$$6.05"
+}
+
+test "a press changes the state, and the choice is saved" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Tip(15), mut c)
+    on(mut m, .Fewer, mut c)
+    assert m.tip == 15 && m.people == 2
+    assert c.wire.len() == 1 && c.wire[0].op == "save"
+}
+
+test "the screen shows what each person pays" {
+    let v = vein.View.new<Msg>()
+    draw(Model { bill: "100" }, mut v)
+    assert v.out.contains("$$60.00")
+}

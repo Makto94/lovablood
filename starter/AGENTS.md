@@ -5,6 +5,7 @@ This is a web app written in [Blood](https://blood-lang.org) 0.0.25, made with L
 - Change only `app/`: `app.blood` (state, screens, `data()`), `app_tests.blood` and `style.css`. The other folders are the same in every project.
 - `app/app.blood` must keep `TITLE`, `data`, `Msg`, `Model`, `start`, `draw` and `on`. State lives in `Model`, `draw` only reads it, and `on` handles every message. There is no JavaScript to write.
 - How apps are written, with all view and data functions: https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/prompts/guide.md. Where that page says `blood_lookup` and `blood_guide`, use the two commands below.
+- What AI models get wrong in Blood: https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/docs/mistakes.md. Example apps: https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/examples/README.md.
 - Don't guess names. `blood show vein.View.button` and `blood map --sig 'std.text.*'` print real signatures, and `blood guide language` explains the language.
 - Check with `blood check` and `blood test`. Build with `./build.sh`, then run `cd dist && ./server 8080`.
 - `data()` says what the server keeps and who may see it, and the server enforces it. Never put a secret in the code.

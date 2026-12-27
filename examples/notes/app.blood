@@ -1,0 +1,155 @@
+/// Accounts and private rows: sign up, sign in, a forgotten password, and notes that only their
+/// owner can list, change and delete.
+namespace app
+
+pub const TITLE: str = "Notes"
+
+pub fn data() -> vein.Data {
+    vein.Data { accounts: .Open, resets: true, tables: [vein.Table { name: "notes", rule: .Private }] }
+}
+
+/// The server fills in `id`.
+@derive(std.Json, Eq)
+pub struct Note { pub id: str = "", pub text: str = "" }
+
+@derive(Eq)
+pub enum Screen { SignIn, SignUp, Forgot, Code }
+
+@derive(Eq)
+pub enum Msg {
+    Email(str), Password(str), Code(str), Show(Screen), Enter, Signed, CodeSent, SignOut, SignedOut
+    Draft(str), Add, Edit(str), Edited(str), Save, Cancel, Delete(str), Sure(str), Changed, Listed
+}
+
+pub struct Model {
+    pub me: vein.User = vein.User {}
+    /// False until the server has said who is signed in, so the sign-in form doesn't flash.
+    pub ready: bool = false
+    pub screen: Screen = .SignIn
+    pub email: str = "", pub password: str = "", pub code: str = ""
+    pub notes: Vec<Note> = []
+    pub draft: str = ""
+    /// The note being edited, and the one whose deletion waits for a second press.
+    pub editing: str = "", pub text: str = "", pub deleting: str = ""
+    pub busy: bool = false
+    pub said: str = ""
+}
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) { cmds.me(.Signed) }
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "Notes")
+        if !m.ready { v.text("p", "wait", "quiet", "One moment..."); return }
+        if m.me.id.len() == 0 { sign_in(m, mut v) } else { notes(m, mut v) }
+        // Screen readers say this aloud when it changes.
+        v.trusted("<div role=\"status\">")
+        if m.said.len() > 0 { v.text("p", "said", "problem", m.said) }
+        v.trusted("</div>")
+    }
+}
+
+priv fn sign_in(m: Model, mut v: vein.View<Msg>) {
+    v.form("enter", "stack", .Enter) { mut v =>
+        if m.screen != .Code { v.field("email", "", "email", "Email", m.email, { move s => .Email(s) }) }
+        if m.screen == .Code { v.field("code", "", "text", "The 8 digits from the email", m.code, { move s => .Code(s) }) }
+        if m.screen != .Forgot { v.field("password", "", "password", if m.screen == .SignIn { "Password" } else { "New password, 8 characters or more" }, m.password, { move s => .Password(s) }) }
+        v.button("go", "primary", match m.screen { .SignIn => "Sign in", .SignUp => "Create account", .Forgot => "Email me a code", .Code => "Set password" }, .Enter)
+    }
+    v.el("p", "other", "row") { mut v =>
+        if m.screen == .SignIn {
+            v.button("to-up", "plain", "Create an account", .Show(.SignUp))
+            v.button("to-forgot", "plain", "Forgot your password?", .Show(.Forgot))
+        } else { v.button("to-in", "plain", "Back to sign in", .Show(.SignIn)) }
+    }
+}
+
+priv fn notes(m: Model, mut v: vein.View<Msg>) {
+    v.el("p", "who", "row quiet") { mut v =>
+        v.text("span", "me", "", m.me.email)
+        v.button("out", "plain", "Sign out", .SignOut)
+    }
+    v.form("add", "row", .Add) { mut v =>
+        v.field("draft", "wide", "text", "Write a note", m.draft, { move s => .Draft(s) })
+        v.button("add-button", "primary", if m.busy { "Saving..." } else { "Add" }, .Add)
+    }
+    if m.notes.len() == 0 { v.text("p", "empty", "quiet", "Nothing here yet. Your first note shows up below.") }
+    v.el("ul", "list", "list") { mut v =>
+        for n in m.notes {
+            v.el("li", "note-${n.id}", "row") { mut v =>
+                if m.editing == n.id {
+                    v.form("edit", "row wide", .Save) { mut v =>
+                        v.field("text", "wide", "text", "Note", m.text, { move s => .Edited(s) })
+                        v.button("save", "primary", "Save", .Save)
+                        v.button("cancel", "plain", "Cancel", .Cancel)
+                    }
+                } else {
+                    v.text("span", "words", "wide", n.text)
+                    v.button("change", "plain", "Edit", .Edit(n.id.clone()))
+                    if m.deleting == n.id { v.button("sure", "plain problem", "Delete it?", .Sure(n.id.clone())) }
+                    else { v.button("delete", "plain", "Delete", .Delete(n.id.clone())) }
+                }
+            }
+        }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Email(s) => m.email = s
+        .Password(s) => m.password = s
+        .Code(s) => m.code = s
+        .Show(screen) => { m.screen = screen; m.said = "" }
+        .Enter => {
+            m.said = ""
+            match m.screen {
+                .SignIn => cmds.sign_in(m.email, m.password, .Signed)
+                .SignUp => cmds.sign_up(m.email, m.password, .Signed)
+                .Forgot => cmds.forgot_password(m.email, .CodeSent)
+                .Code => cmds.reset_password(m.email, m.code, m.password, .Signed)
+            }
+        }
+        .Signed => {
+            let first = !m.ready
+            m.ready = true
+            if !cmds.reply.ok() {
+                // At the start, 401 only means that nobody is signed in.
+                if !(first && cmds.reply.status == 401) { m.said = cmds.reply.body.clone() }
+                return
+            }
+            m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}
+            m.password = ""
+            m.code = ""
+            m.screen = .SignIn
+            cmds.list("notes", .Listed)
+        }
+        .CodeSent => if cmds.reply.ok() { m.screen = .Code; m.said = "If you have an account, a code is on its way." } else { m.said = cmds.reply.body.clone() }
+        .SignOut => cmds.sign_out(.SignedOut)
+        .SignedOut => { m.me = vein.User {}; m.notes = [] }
+        .Draft(s) => m.draft = s
+        .Add => if m.draft.trim().len() > 0 && !m.busy {
+            m.busy = true
+            cmds.insert("notes", std.json.encode(Note { text: m.draft.trim() }), .Changed)
+        }
+        .Edit(id) => {
+            for n in m.notes { if n.id == id { m.text = n.text.clone() } }
+            m.editing = id
+        }
+        .Edited(s) => m.text = s
+        .Cancel => m.editing = ""
+        .Save => if m.editing.len() > 0 && m.text.trim().len() > 0 { cmds.update("notes", m.editing, std.json.encode(Note { text: m.text.trim() }), .Changed) }
+        .Delete(id) => m.deleting = id
+        .Sure(id) => cmds.delete("notes", id, .Changed)
+        .Changed => {
+            m.busy = false
+            // What was typed stays when saving failed, so nothing has to be typed again.
+            if !cmds.reply.ok() { m.said = cmds.reply.body.clone(); return }
+            m.said = ""
+            m.draft = ""
+            m.editing = ""
+            m.deleting = ""
+            cmds.list("notes", .Listed)
+        }
+        .Listed => if cmds.reply.ok() { m.notes = std.json.decode<Vec<Note>>(cmds.reply.body) ?? [] } else { m.said = cmds.reply.body.clone() }
+    }
+}

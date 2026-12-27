@@ -84,7 +84,11 @@ try {
 
   assert.match((await agent.use('blood_guide')).text, /What an app is[\s\S]*Blood language reference/)
   assert.ok((await agent.use('blood_guide', { topic: 'testing' })).ok)
-  assert.ok(!(await agent.use('blood_guide', { topic: '--help' })).ok)
+  for (const [topic, holds] of [['mistakes', /mut v => /], ['functions', /cmds\.insert\(/], ['examples', /tip-splitter/], ['studio', /Allow it once/], ['by-example', /test "sorting"/], ['notes', /app\/app_tests\.blood[\s\S]*app\/style\.css/]]) {
+    const page = await agent.use('blood_guide', { topic })
+    assert.ok(page.ok && holds.test(page.text), topic)
+  }
+  for (const topic of ['--help', '../guide', 'no-such-page', 'examples/notes']) assert.ok(!(await agent.use('blood_guide', { topic })).ok, topic)
   r = await agent.use('create_app', { name: 'Club' })
   assert.match(r.text, /"club"[\s\S]*app\/app\.blood/)
   assert.match((await agent.use('blood_lookup', { app: 'club', query: 'vein.View.button' })).text, /fn View\.button/)

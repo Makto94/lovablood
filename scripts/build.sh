@@ -20,6 +20,12 @@ cp studio/web/style.css studio/web/hanken-grotesk* studio/web/duel.png dist/shar
 cp vein/*.blood vein/host.js dist/share/vein/
 cp demo/* dist/share/demo/
 cp prompts/guide.md dist/share/
+# What blood_guide answers with, by topic: see own_page in cli/mcp.blood.
+rm -rf dist/share/docs && mkdir -p dist/share/docs
+cp docs/mistakes.md docs/studio.md dist/share/docs/
+cp docs/reference.md dist/share/docs/functions.md
+cp examples/README.md dist/share/docs/examples.md
+cp -r examples dist/share/docs/examples
 rm -rf dist/share/starter && cp -r starter dist/share/starter && rm -rf dist/share/starter/vein dist/share/starter/.db
 
 # Compiles the blank app once, so that a new project's first build is quick.

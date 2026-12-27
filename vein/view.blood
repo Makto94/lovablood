@@ -125,6 +125,7 @@ pub fn View.text<Msg>(mut v: View<Msg>, tag: str, key: str, class: str, s: str) 
     v.close(tag)
 }
 
+/// A button that sends `msg`.
 pub fn View.button<Msg>(mut v: View<Msg>, key: str, class: str, label: str, move msg: Msg) {
     v.open("button", key, class)
     v.attr("type", "button")
@@ -145,6 +146,7 @@ pub fn View.toggle<Msg>(mut v: View<Msg>, key: str, class: str, label: str, on: 
     v.close("button")
 }
 
+/// A link. An address such as `/recipes` opens a page of the app; another site opens in a new tab.
 pub fn View.link<Msg>(mut v: View<Msg>, key: str, class: str, href: str, label: str) {
     v.open("a", key, class)
     v.attr("href", if safe_url(href) { href.clone() } else { "#" })
@@ -155,6 +157,7 @@ pub fn View.link<Msg>(mut v: View<Msg>, key: str, class: str, href: str, label: 
     v.close("a")
 }
 
+/// A picture. `alt` says what it shows, for people who can't see it; `""` when it only decorates.
 pub fn View.image<Msg>(mut v: View<Msg>, key: str, class: str, src: str, alt: str) {
     v.open("img", key, class)
     v.attr("src", if safe_url(src) { src.clone() } else { "" })

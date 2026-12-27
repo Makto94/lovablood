@@ -181,6 +181,7 @@ pub fn Cmds.update<Msg>(mut c: Cmds<Msg>, table: str, id: str, row: str, move th
     c.queue("data", "update", std.json.encode(RowAsk { table: table.clone(), id: id.clone(), row: row.clone() }), "", .Some(move then))
 }
 
+/// Deletes row `id`.
 pub fn Cmds.delete<Msg>(mut c: Cmds<Msg>, table: str, id: str, move then: Msg) {
     c.queue("data", "delete", std.json.encode(RowAsk { table: table.clone(), id: id.clone() }), "", .Some(move then))
 }
@@ -193,12 +194,15 @@ pub fn Cmds.sign_up<Msg>(mut c: Cmds<Msg>, email: str, password: str, move then:
     c.queue("data", "sign-up", std.json.encode(PersonAsk { email: email.clone(), password: password.clone() }), "", .Some(move then))
 }
 
+/// Signs in. It answers as `sign_up` does.
 pub fn Cmds.sign_in<Msg>(mut c: Cmds<Msg>, email: str, password: str, move then: Msg) {
     c.queue("data", "sign-in", std.json.encode(PersonAsk { email: email.clone(), password: password.clone() }), "", .Some(move then))
 }
 
+/// Signs out in this browser.
 pub fn Cmds.sign_out<Msg>(mut c: Cmds<Msg>, move then: Msg) { c.queue("data", "sign-out", "", "", .Some(move then)) }
 
+/// Changes the password of the signed-in person from `now` to `next`, 8 characters or more.
 pub fn Cmds.change_password<Msg>(mut c: Cmds<Msg>, now: str, next: str, move then: Msg) {
     c.queue("data", "password", std.json.encode(PersonAsk { password: now.clone(), next: next.clone() }), "", .Some(move then))
 }

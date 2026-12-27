@@ -20,6 +20,7 @@ lob stop         stop it
 lob claude       sign in to Claude Code
 lob gcloud       sign in to Google Cloud, for Publish
 lob mcp          let an AI agent use it
+lob use          the same tools as commands, one at a time
 lob doctor       find what is wrong, and how to fix it
 lob version      say which version this is
 lob update       get the newest version

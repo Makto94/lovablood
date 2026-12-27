@@ -1,0 +1,317 @@
+# Every function an app can call
+
+This page is written by `scripts/reference.mjs` from the source in `vein/`, for Blood 0.0.25. [How to write an app](../prompts/guide.md) explains how the parts fit together.
+
+In the signatures, `Msg` is the app's own enum, and `move msg: Msg` means that you pass a message such as `.Add`. `send` is a small function that makes a message from text: `{ move s => .Typed(s) }`. `body` is what goes inside an element: `{ mut v => ... }`.
+
+## Drawing: `v` in `draw`
+
+`v.describe(about: str)`
+
+Says in one or two sentences what this page is, for search results and shared links.
+
+`v.share_picture(url: str)`
+
+The picture that a shared link to this page shows.
+
+`v.el(tag: str, key: str, class: str, body: (mut View<Msg>) -> ())`
+
+A container: `v.el("section", "hero", "hero wide") { mut v => ... }`.
+
+`v.press(key: str, class: str, label: str, move msg: Msg, body: (mut View<Msg>) -> ())`
+
+A container that sends `msg` when clicked, reachable by keyboard.
+
+`v.text(tag: str, key: str, class: str, s: str)`
+
+An element holding only text: `v.text("h1", "title", "big", "Hello")`.
+
+`v.button(key: str, class: str, label: str, move msg: Msg)`
+
+A button that sends `msg`.
+
+`v.toggle(key: str, class: str, label: str, on: bool, move msg: Msg)`
+
+A button that shows an on or off state to assistive technology too.
+
+`v.link(key: str, class: str, href: str, label: str)`
+
+A link. An address such as `/recipes` opens a page of the app; another site opens in a new tab.
+
+`v.image(key: str, class: str, src: str, alt: str)`
+
+A picture. `alt` says what it shows, for people who can't see it; `""` when it only decorates.
+
+`v.field(key: str, class: str, kind: str, label: str, value: str, send: (move str) -> Msg)`
+
+A one-line field. `send` makes a message from the new text.
+`kind` is an HTML input type such as `text`, `number`, `email`, `date` or `password`.
+
+`v.area(key: str, class: str, label: str, value: str, send: (move str) -> Msg)`
+
+A field for several lines of text.
+
+`v.select(key: str, class: str, label: str, value: str, options: Vec<(str, str)>, send: (move str) -> Msg)`
+
+A menu of `(value, label)` pairs.
+
+`v.files(key: str, class: str, label: str, url: str, accept: str, send: (move str) -> Msg)`
+
+Lets people choose files, or paste or drop them into the form around it. The host sends each file
+to `url` as a POST with `?name=`, and `send` gets an `Upload` as JSON when it starts and when it ends.
+`accept` is an HTML list of kinds such as `image/*`; empty means any file. `label` is shown; a class can hide its `span`.
+
+`v.voice(key: str, class: str, label: str, send: (move str) -> Msg)`
+
+A button that turns speech into text with the browser's own recognition, which may use an online
+service. `send` gets a `Speech` as JSON. Browsers that can't do it get `no-voice` on the page's root.
+
+`v.form(key: str, class: str, move msg: Msg, body: (mut View<Msg>) -> ())`
+
+Groups fields so that Enter sends `msg`. In a text area, Enter sends and Shift+Enter adds a line.
+
+`v.frame(key: str, class: str, src: str, title: str, send: (move str) -> Msg)`
+
+A sandboxed frame without access to this page. Text it posts arrives through `send`.
+
+`v.trusted(markup: str)`
+
+Writes `markup` as it is. Only for constants in your own code, such as an inline SVG.
+
+## Doing things: `cmds` in `start` and `on`
+
+A command returns at once. Its answer comes later, with the message you gave as `then`. When that message arrives, `cmds.reply` holds the answer.
+
+```blood
+struct vein.Reply { status: u64 = 0, body: str = "" }
+```
+
+What came back for a command. `status` is an HTTP status, or 0 when there was no answer.
+
+`cmds.reply.ok() -> bool`
+
+Whether it worked: a status from 200 to 299.
+
+`cmds.fetch(method: str, url: str, body: str, move then: Msg)`
+
+Sends an HTTP request to a public API that allows requests from other sites, or to the app's own server. `then` arrives with the answer in `cmds.reply`.
+
+`cmds.after(ms: u64, move msg: Msg)`
+
+Sends `msg` after `ms` milliseconds.
+
+`cmds.save(name: str, value: str)`
+
+Saves `value` under `name` in this browser only. A preview keeps it until a reload. What more than
+one browser needs belongs in a table: see `insert`.
+
+`cmds.load(name: str, move then: Msg)`
+
+Reads what `save` stored under `name`. `then` arrives with it in `cmds.reply.body`, which is
+empty when nothing was saved yet.
+
+`cmds.post(key: str, text: str)`
+
+Posts `text` to the frame drawn with `key`.
+
+`cmds.open(url: str)`
+
+Opens `url`: a download, or another page.
+
+`cmds.pages(list: Vec<(str, str)>, move moved: Msg)`
+
+Gives the app several pages, each with an address: `[("/", "Home"), ("/recipes/*", "Recipe")]`.
+Call it once, in `start`. `moved` arrives at once and whenever the page changes, with the address
+in `cmds.reply.body`. The status is 404 when no page has that address.
+
+`cmds.go(path: str)`
+
+Opens another of the app's pages. A `v.link` to its address does the same.
+
+`cmds.to_clipboard(text: str)`
+
+Puts `text` on the clipboard.
+
+`cmds.to_clipboard_then(text: str, move then: Msg)`
+
+Puts `text` on the clipboard and says how it went: `then` arrives with status 200, or 0 when the browser refused.
+
+`cmds.scroll_end(key: str)`
+
+Scrolls the element drawn with `key` to its end.
+
+`cmds.list(table: str, move then: Msg)`
+
+The rows of `table` that this person may read, newest first, 1000 at most, as a JSON list. Each
+row has its own fields and `id`, `owner` and `at`, which is when it was made, in milliseconds.
+
+`cmds.list_where(table: str, field: str, value: str, move then: Msg)`
+
+Like `list`, for the rows whose `field` is `value`.
+
+`cmds.insert(table: str, row: str, move then: Msg)`
+
+Adds a row from a JSON object. The answer is the row with its `id`.
+
+`cmds.update(table: str, id: str, row: str, move then: Msg)`
+
+Replaces all fields of row `id`. The answer is the new row.
+
+`cmds.delete(table: str, id: str, move then: Msg)`
+
+Deletes row `id`.
+
+`cmds.me(move then: Msg)`
+
+Who is signed in, as a `vein.User`. The status is 401 when nobody is.
+
+`cmds.sign_up(email: str, password: str, move then: Msg)`
+
+Makes an account and signs in. The answer is a `vein.User`, or a sentence that says what is wrong.
+
+`cmds.sign_in(email: str, password: str, move then: Msg)`
+
+Signs in. It answers as `sign_up` does.
+
+`cmds.sign_out(move then: Msg)`
+
+Signs out in this browser.
+
+`cmds.change_password(now: str, next: str, move then: Msg)`
+
+Changes the password of the signed-in person from `now` to `next`, 8 characters or more.
+
+`cmds.call(service: str, path: str, body: str, move then: Msg)`
+
+Asks a service declared in `app.data()`: a GET of `path` when `body` is empty, else a POST.
+
+`cmds.forgot_password(email: str, move then: Msg)`
+
+Emails a code to someone who forgot their password. It answers 200 whether or not there is such an account.
+
+`cmds.reset_password(email: str, code: str, next: str, move then: Msg)`
+
+Sets a new password with the code from that email and signs in. The answer is a `vein.User`.
+
+`cmds.buy(price: str, quantity: u64, note: str, back: str, move then: Msg)`
+
+Opens Stripe's checkout for `quantity` of a price declared in `app.data()`. `note` is kept with the
+order, such as the id of a booking. After paying, the browser comes back to the page `back`.
+`then` arrives only to say why it did not open, or just before the browser leaves.
+
+`cmds.orders(move then: Msg)`
+
+What the signed-in person bought, newest first, as a JSON list of `vein.Order`.
+
+## What the app declares: `app.data()`
+
+```blood
+enum vein.Rule { Private, Team, Posts, Wall, Inbox, Site }
+```
+
+Who may use a table. An admin is a person marked as one in Lovablood's Users panel.
+
+| Rule | Read | Insert | Update and delete |
+|---|---|---|---|
+| `Private` | your own rows | signed in | your own rows |
+| `Team` | signed in | signed in | signed in |
+| `Posts` | everyone | signed in | your own rows, and admins |
+| `Wall` | everyone | everyone | admins |
+| `Inbox` | admins | everyone | admins |
+| `Site` | everyone | admins | admins |
+
+```blood
+enum vein.Accounts { Off, Open, Closed }
+```
+
+`Open`: anyone can sign up. `Closed`: people are added in Lovablood. `Off`: nobody signs in.
+
+```blood
+enum vein.Who { Nobody, Members, Admins, Everyone }
+```
+
+```blood
+struct vein.Table { name: str, rule: Rule }
+```
+
+```blood
+struct vein.Service { name: str, url: str, headers: Vec<str> = [], who: Who = .Members }
+```
+
+Another company's HTTP API that the server calls for the app, with secrets the browser never sees.
+`url` ends with `/`. `{NAME}` in `url` or a header stands for the secret of that name.
+
+```blood
+enum vein.To { Owner, Member }
+```
+
+Who gets an email: the person who runs the app, or the signed-in person who added the row.
+
+```blood
+struct vein.Email { name: str, table: str, to: To = .Owner, subject: str, text: str }
+```
+
+An email that the server sends for each new row of `table`. `{field}` stands for the row's field.
+
+```blood
+enum vein.Every { Once, Month, Year }
+```
+
+```blood
+struct vein.Price { name: str, label: str, cents: u64, every: Every = .Once, currency: str = "usd" }
+```
+
+Something to pay for. `cents` is in the smallest unit of `currency`, for one of it.
+
+```blood
+struct vein.Data {
+    accounts: Accounts = .Off
+    tables: Vec<Table> = []
+    uploads: Who = .Nobody
+    services: Vec<Service> = []
+    /// Whether the published app counts its visits, for Lovablood's Analytics screen.
+    visits: bool = false
+    /// Asks search engines to leave the app out. It is not a lock: anyone with the address gets in.
+    hidden: bool = false
+    emails: Vec<Email> = []
+    /// Whether people who forgot their password can get a code by email.
+    resets: bool = false
+    prices: Vec<Price> = []
+}
+```
+
+## What comes back as JSON
+
+Decode these from `cmds.reply.body`, or from the text that `send` got: `std.json.decode<vein.User>(cmds.reply.body)`.
+
+```blood
+struct vein.Upload { id: u64, name: str, status: u64 = 0, body: str = "", done: bool = false }
+```
+
+One file on its way to the server. It arrives once with status 0 and no body when it starts, and
+once more with the server's answer.
+
+```blood
+struct vein.Speech { on: bool = false, text: str = "", problem: str = "" }
+```
+
+Whether the microphone is on, and what was just said, if anything.
+
+```blood
+struct vein.User { id: str = "", email: str = "", admin: bool = false }
+```
+
+Someone who signed in, as `cmds.me`, `cmds.sign_in` and `cmds.sign_up` answer.
+
+```blood
+struct vein.File { id: str = "", name: str = "", kind: str = "", size: u64 = 0, url: str = "" }
+```
+
+An uploaded file, as the server answers `v.files` with the url `_files`. `url` works in `v.image` and `v.link`.
+
+```blood
+struct vein.Order { id: str = "", price: str = "", label: str = "", quantity: u64 = 1, cents: u64 = 0, currency: str = "", every: str = "", note: str = "", state: str = "", at: u64 = 0, email: str = "", trial: bool = false }
+```
+
+What someone bought. `state` is `paid`, `waiting` while a bank is slow, or `ended` for a
+subscription that is over. `cents` is the total. `trial` marks a test payment, with no real money.

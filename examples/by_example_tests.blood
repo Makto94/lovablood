@@ -1,0 +1,149 @@
+/// Blood by example: the everyday things that apps need, each one compiled and tested.
+/// Copy what you need. This file is a test file, so it runs as it is in any app.
+namespace app
+
+@derive(std.Json, Eq)
+struct Task { id: str = "", title: str = "", cents: u64 = 0, done: bool = false }
+
+@derive(Eq)
+enum Shape { Dot, Circle(u64), Box { w: u64, h: u64 } }
+
+priv fn three() -> Vec<Task> { [Task { id: "a", title: "Paint", cents: 900 }, Task { id: "b", title: "Bread", cents: 300, done: true }, Task { id: "c", title: "Milk", cents: 300 }] }
+
+test "text" {
+    let name = "Ana"
+    let n: u64 = 3
+    // $name and ${...} put values into text. $$ is a dollar sign.
+    assert "Hi $name, ${n + 1} for $$5" == "Hi Ana, 4 for $$5"
+    let s = "one"
+    s.push(", two")
+    assert s == "one, two"
+    assert "  Hello ".trim().lower() == "hello"
+    assert "a,b,c".split(",").len() == 3
+    assert std.text.join(["x", "y"], "-") == "x-y"
+    assert "hello world".replace("world", "you") == "hello you"
+    assert "app.blood".ends_with(".blood") && "app".contains("pp")
+    // Positions count bytes. Cut only where you know the text, or at floor_char_boundary.
+    assert "abcdef"[0..3] == "abc"
+    let long = "été à Paris"
+    assert "abc".byte(0) == 97
+    let letters: u64 = 0
+    for _c in long.chars() { letters += 1 }
+    assert letters == 11 && long.len() == 14
+    assert long[0..long.floor_char_boundary(2)] == "é"
+}
+
+test "numbers" {
+    let a: u64 = 7
+    assert a / 2 == 3 && a % 2 == 1
+    // Different kinds of numbers never mix by themselves.
+    assert a.to_f64() / 2.0 == 3.5
+    assert (3.9f64).to_u64() == 3
+    // A u64 can't go below zero: the app stops. Check first, or use i64.
+    let left = if a > 10 { a - 10 } else { 0 }
+    assert left == 0
+    assert a.to_i64() - 10 == -3
+    assert std.f64.round(2.5) == 3.0 && std.text.fmt_f64_fixed(2.0 / 3.0, 2) == "0.67"
+    assert std.num.min(a, 5) == 5 && std.num.max(a, 5) == 7
+    // Text to a number can fail, so say what happens then.
+    assert (std.num.parse_u64("42") ?? 0) == 42
+    assert (std.num.parse_u64("4x") ?? 0) == 0
+}
+
+test "lists" {
+    // An empty list needs its type.
+    let xs: Vec<str> = []
+    xs.push("b")
+    xs.push("a")
+    xs.sort()
+    assert xs[0] == "a"
+    assert xs.contains("b")
+    let tasks = three()
+    let titles: Vec<str> = []
+    for t in tasks { titles.push(t.title.clone()) }
+    assert titles.len() == 3
+    // Change items by their index. `for t in tasks` only reads.
+    for i in 0..tasks.len() { if tasks[i].id == "a" { tasks[i].done = true } }
+    let total: u64 = 0
+    for t in tasks { if t.done { total += t.cents } }
+    assert total == 1200
+    tasks.retain({ t => !t.done })
+    assert tasks.len() == 1
+    assert tasks.any({ t => t.title == "Milk" })
+    // Backwards.
+    let i = titles.len()
+    let last = ""
+    while i > 0 { i -= 1; last = titles[i].clone() }
+    assert last == "Paint"
+    // The first one that fits.
+    let found: Option<Task> = .None
+    for t in three() { if t.cents == 300 && (found is .None) { found = .Some(t.clone()) } }
+    assert found is .Some(_)
+}
+
+test "sorting" {
+    let tasks = three()
+    // By a number, and by text when the numbers are the same.
+    tasks.sort_by({ a, b => if a.cents == b.cents { std.text.cmp(a.title, b.title) } else { a.cents.cmp(b.cents) } })
+    assert tasks[0].title == "Bread" && tasks[2].title == "Paint"
+    // The other way around: swap the two.
+    tasks.sort_by({ a, b => b.cents.cmp(a.cents) })
+    assert tasks[0].title == "Paint"
+}
+
+test "a value that may be missing" {
+    let o: Option<u64> = .Some(4)
+    assert (o ?? 0) + 1 == 5
+    let said = if o is .Some(n) { "got $n" } else { "nothing" }
+    assert said == "got 4"
+}
+
+// `match` must answer for every case.
+priv fn area(s: Shape) -> u64 { match s { .Dot => 0, .Circle(r) => 3 * r * r, .Box { w, h } => w * h } }
+
+test "choices" {
+    assert area(Shape.Circle(2)) == 12
+    assert area(Shape.Box { w: 2, h: 5 }) == 10
+    let n: u64 = 3
+    let size = if n == 0 { "none" } else if n < 5 { "few" } else { "many" }
+    assert size == "few"
+}
+
+test "counting with a map" {
+    let seen = std.Map.new<str, u64>()
+    for t in three() { let k = "${t.cents}"; let before = seen.lookup(k) ?? 0; seen.insert(k, before + 1) }
+    assert (seen.lookup("300") ?? 0) == 2
+    // A map has no order. Sort its keys to draw them.
+    let keys = seen.keys()
+    keys.sort()
+    assert keys[0] == "300"
+}
+
+test "JSON" {
+    let text = std.json.encode(three())
+    let back = std.json.decode<Vec<Task>>(text) ?? []
+    assert back == three()
+    // Fields that you don't know are skipped, and missing ones get their default.
+    let t = std.json.decode<Task>("{\"title\":\"Tea\",\"owner\":\"x\"}") ?? Task {}
+    assert t.title == "Tea" && t.cents == 0
+    assert (std.json.decode<Task>("not json") ?? Task {}) == Task {}
+}
+
+priv fn add(mut list: Vec<Task>, title: str) { list.push(Task { title: title.clone() }) }
+
+test "functions that change what they are given" {
+    // `mut` stands in the signature and at the call. A plain parameter is only read, so clone what you keep.
+    let list: Vec<Task> = []
+    add(mut list, "Tea")
+    assert list.len() == 1
+}
+
+test "chance" {
+    // An app has no random numbers of its own. The same seed gives the same numbers.
+    let r = std.rand.seeded(42)
+    let die = r.range_u64(1, 7)
+    assert die >= 1 && die <= 6
+    let xs: Vec<u64> = [1, 2, 3]
+    r.shuffle(mut xs)
+    assert xs.len() == 3
+}

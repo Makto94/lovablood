@@ -1,0 +1,16 @@
+namespace app
+
+test "a message needs a name, a way to answer and some words" {
+    let x = Message { name: "Ana", contact: "ana@example.com", text: "Help" }
+    assert missing(x) == ""
+    assert missing(Message {}) != ""
+    x.contact = "?"
+    assert missing(x).contains("phone")
+}
+
+test "nothing is sent until the form is complete" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Send, mut c)
+    assert c.wire.len() == 0 && m.said.len() > 0
+}
