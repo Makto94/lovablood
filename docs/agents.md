@@ -45,6 +45,8 @@ Now ask your agent: *"Make me a tip splitter with Lovablood."*
 
 It checks types and ownership, runs the tests, presses every control on the first screen, and builds. If all of that passes, the change is a new version, and the answer has the preview link. If not, the answer has the errors. The app stays at its last working version, and the files that didn't pass are kept aside, so the next `change_app` sends only the fix.
 
+A site can have several pages with their own addresses, and descriptions for search engines and shared links. `blood_guide` shows how, under "Pages" and "Being found, and counting visits". The sitemap, `robots.txt` and the app's own `llms.txt` come by themselves.
+
 ## Tools
 
 | Tool | What it does |
@@ -60,7 +62,7 @@ It checks types and ownership, runs the tests, presses every control on the firs
 | `stop_work` | Stops it and returns to the latest version |
 | `restore_version` | Makes an old version the latest one |
 | `export_app` | A `tar.gz` that builds without Lovablood |
-| `app_data` | Tables, people and files of the preview or the published app, and names of secrets |
+| `app_data` | Tables, people and files of the preview or the published app, its daily visits, and names of secrets |
 | `publish_app` | Asks you to put the app online in your own Google Cloud |
 | `unpublish_app` | Asks you to take it offline |
 | `automations` | Requests that go to Lovablood's AI on a schedule |
