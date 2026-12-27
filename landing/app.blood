@@ -263,7 +263,7 @@ priv fn install(m: Model, mut v: vein.View<Msg>) {
         }
         v.el("dl", "systems", "") { mut v =>
             fact("linux", "Ubuntu, Debian", "It gets the tools it needs and builds on your computer.", mut v)
-            fact("mac", "Mac", "Install Docker Desktop first, and Lovablood runs inside it. We haven't tried this on a real Mac yet.", mut v)
+            fact("mac", "Mac", "Install Docker Desktop first, and Lovablood runs inside it. It has started on an Intel Mac. We haven't tried Apple silicon yet.", mut v)
             fact("early", "Early days", "This is a first version. It makes web apps. You can read the script before you run it.", mut v)
         }
         v.link("script", "read", "$REPO/blob/gh-pages/install.sh", "Read the install script")
