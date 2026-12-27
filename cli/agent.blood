@@ -41,7 +41,7 @@ priv fn clip(s: str, max: u64) -> str {
 
 /// Runs one tool. What the person answered in the meantime comes along with the result.
 pub fn use_tool(dir: str, c: Call, writes: bool) -> (str, bool)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock }
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random }
 {
     let r = run_tool(dir, c, writes)
     let news = new_answers(dir)
@@ -76,9 +76,10 @@ priv fn ask_person(dir: str, input: std.json.Value) -> (str, bool) needs { std.s
 }
 
 priv fn run_tool(dir: str, c: Call, writes: bool) -> (str, bool)
-    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock }
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random }
 {
     if c.name == "ask_person" { return ask_person(dir, c.input) }
+    if c.name.contains("__") { if use_remote(dir, secrets_home(), c, writes) is .Some(r) { return r } }
     let path = at_str(c.input, "path")
     if c.name == "read_file" {
         let all = files(dir)
@@ -195,7 +196,7 @@ pub fn settle(dir: str, title: str, p: Proof, by: str) needs { std.sys.Fs, std.s
     let _ = prove(dir)
 }
 
-priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
     let .Some(p) = provider(t.provider) else { log(dir, "fail", "Choose a model first.", false); return }
     if !ready(p) { log(dir, "fail", "${p.label} needs a key. Add it in the model menu.", false); return }
     let model = if t.model.len() > 0 { t.model.clone() } else { p.model.clone() }
@@ -204,7 +205,17 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
     let writes = t.mode == "build"
     let system = system_prompt(dir)
     // The transcript only ever grows, and each model reads its own: providers refuse edited histories.
-    let record = own(dir, "transcript-${p.id}-${slug(model)}.jsonl")
+    let offered = tools()
+    let remote = remote_tools(secrets_home())
+    for x in remote { offered.push(x.clone()) }
+    // A conversation keeps the tools it began with, so other connectors begin another one.
+    let mark = ""
+    if remote.len() > 0 {
+        let all = ""
+        for x in remote { all.push("${x.name} ${x.about} ${x.schema}\n") }
+        mark = "-${std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(all)))[0..12]}"
+    }
+    let record = own(dir, "transcript-${p.id}-${slug(model)}$mark.jsonl")
     let messages: Vec<str> = []
     for l in read_or(record, "").lines() { if l.len() > 0 { messages.push(l.clone()) } }
     let saved = messages.len()
@@ -223,7 +234,7 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
     let last: Proof = Proof { ok: true, report: "" }
     let error = "This took more steps than one turn allows. Say \"continue\" to go on."
     for _step in 0..MAX_STEPS {
-        let a = ask(p, key, request_body(p, model, system, tools(), messages), own(dir, "request.json")) catch {
+        let a = ask(p, key, request_body(p, model, system, offered, messages), own(dir, "request.json")) catch {
             ProviderError { message } => { error = message; break }
         }
         spent_in += a.tokens_in

@@ -95,6 +95,7 @@ priv fn live(dir: str, home: str, text: str) -> heart.Reply needs { std.sys.Fs, 
 }
 
 const PANEL: u32 = 9100
+const CONNECTORS: u32 = 9101
 
 /// The studio's own addresses, the data of previews, and the panels.
 layer Front: http.Exchange needs { http.App } {
@@ -102,6 +103,7 @@ layer Front: http.Exchange needs { http.App } {
         http.App.routes(mut b)?
         heart.add_routes(mut b, "/preview/{token}/{id}")?
         b.add_with_plan(.Post, "/api/p/{id}/data/{where}", PANEL, .Worker { max_bytes: .Some(200_000) })?
+        b.add_with_plan(.Post, "/api/connectors", CONNECTORS, .Worker { max_bytes: .Some(20_000) })?
     }
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome { .Reply(http.App.handle(mut req)) }
 }
@@ -111,15 +113,24 @@ layer Backend(gate: Gate, projects: str, home: str): http.WorkerHandler
     needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock }
 {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if req.route_id == CONNECTORS {
+            if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
+            return .Reply(heart.response(connector_panel(home, std.text.from_utf8_lossy(req.body_bytes()))))
+        }
         .Reply(if req.route_id == PANEL { panel(req, gate, projects, home) } else { preview_data(req, gate, projects, home) })
     }
+}
+
+/// Whether a request comes from the studio's own page and not from another site.
+priv fn from_studio(req: http.Request, gate: Gate) -> bool {
+    let host = req.header("host") ?? ""
+    (host == "localhost:${gate.port}" || host == "127.0.0.1:${gate.port}") && !(req.header("x-lovablood") is .None)
 }
 
 priv fn panel(req: http.Request, gate: Gate, projects: str, home: str) -> http.Response
     needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock }
 {
-    let host = req.header("host") ?? ""
-    if host != "localhost:${gate.port}" && host != "127.0.0.1:${gate.port}" || req.header("x-lovablood") is .None { return http.Response.text(403, "forbidden") }
+    if !from_studio(req, gate) { return http.Response.text(403, "forbidden") }
     let id = req.param(0) ?? ""
     let dir = std.path.join(projects, id)
     if !valid_id(id) || !(std.sys.Fs.exists(own(dir, "info.json")) ?? false) { return http.Response.text(404, "No such project.") }

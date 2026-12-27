@@ -85,3 +85,23 @@ pub struct Choice { pub label: str, pub about: str = "" }
 /// An empty `text` means that the person skipped the question.
 @derive(std.Json)
 pub struct Answer { pub id: str, pub question: str, pub text: str, pub provider: str = "", pub model: str = "" }
+
+/// Tools from outside that the model may use. `reads` counts those that say they only read.
+@derive(std.Json)
+pub struct ConnectorInfo { pub id: str, pub name: str, pub url: str, pub changes: bool, pub tools: u64, pub reads: u64 }
+
+/// A request that goes out every `hour`, `day` or `week`, counted from when it was made.
+@derive(std.Json)
+pub struct Automation {
+    pub id: str = ""
+    pub project: str = ""
+    pub text: str = ""
+    pub mode: str = "build"
+    pub every: str = "day"
+    pub provider: str = ""
+    pub model: str = ""
+    pub on: bool = true
+    pub next: u64 = 0
+    /// Milliseconds until the next run, as the server sees it.
+    pub wait: u64 = 0
+}

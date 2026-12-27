@@ -1,0 +1,112 @@
+/// Automations: requests that go out by themselves, on a schedule.
+///
+/// A small process beside the server looks at the clock, so the server never waits for it. It ends
+/// with the server. A run that was due while Lovablood was closed happens once at the next start.
+namespace lovablood
+
+priv fn plan_path() -> str needs { std.sys.Env } { std.path.join(projects_dir(), ".automations.json") }
+
+/// When each one runs next. Only the clock writes it, so it never fights the screen over a file.
+priv fn next_path() -> str needs { std.sys.Env } { std.path.join(projects_dir(), ".automations-next.json") }
+
+pub fn automations() -> Vec<studio.Automation> needs { std.sys.Fs, std.sys.Env } {
+    let list = std.json.decode<Vec<studio.Automation>>(read_or(plan_path(), "")) ?? []
+    let next = nexts()
+    for i in 0..list.len() { for n in next { if n.id == list[i].id { list[i].next = n.at } } }
+    list
+}
+
+@derive(std.Json)
+struct Next { id: str, at: u64 }
+
+priv fn nexts() -> Vec<Next> needs { std.sys.Fs, std.sys.Env } { std.json.decode<Vec<Next>>(read_or(next_path(), "")) ?? [] }
+
+pub fn period(every: str) -> Option<u64> {
+    match every { "hour" => .Some(3_600_000), "day" => .Some(86_400_000), "week" => .Some(604_800_000), _ => .None }
+}
+
+/// The first time after `now` that keeps the rhythm of `at`.
+pub fn after(at: u64, step: u64, now: u64) -> u64 { if at > now { at } else { at + ((now - at) / step + 1) * step } }
+
+@derive(std.Json)
+struct AutomationAsk { op: str = "list", id: str = "", on: bool = true, new: studio.Automation = studio.Automation {} }
+
+/// What the Automations screen asks.
+pub fn automation_panel(text: str) -> http.Response needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let q = std.json.decode<AutomationAsk>(text) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+    let list = automations()
+    if q.op == "add" {
+        let a = q.new.clone()
+        let step = period(a.every) ?? return http.Response.text(400, "Choose how often it runs.")
+        if a.text.trim().len() == 0 { return http.Response.text(400, "Say what it should do.") }
+        if a.mode != "build" && a.mode != "chat" && a.mode != "plan" { return http.Response.text(400, "Unknown mode.") }
+        if !valid_id(a.project) || !(std.sys.Fs.exists(own(dir_of(a.project), "info.json")) ?? false) { return http.Response.text(400, "Choose a project.") }
+        a.id = "${now_ms()}"
+        a.on = true
+        a.next = now_ms() + step
+        list.push(a)
+    } else if q.op == "remove" { list.retain({ x => x.id != q.id }) }
+    else if q.op == "on" { for i in 0..list.len() { if list[i].id == q.id { list[i].on = q.on } } }
+    else if q.op != "list" { return http.Response.text(404, "There is no such request.") }
+    if q.op != "list" { std.sys.write_text(plan_path(), std.json.encode(list)) catch { _ => return http.Response.text(500, "The automation could not be saved.") } }
+    let now = now_ms()
+    for i in 0..list.len() { list[i].wait = if list[i].next > now { list[i].next - now } else { 0 } }
+    http.Response.json(200, list)
+}
+
+/// Starts what is due and works out when it is due again.
+priv fn tick() needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let now = now_ms()
+    let next: Vec<Next> = []
+    for a in automations() {
+        let step = period(a.every) ?? continue
+        let at = a.next
+        if at <= now {
+            let dir = dir_of(a.project)
+            let there = std.sys.Fs.exists(own(dir, "info.json")) ?? false
+            // Someone is working on the project: it waits for them.
+            if a.on && there && (running(dir) is .Some(_)) { next.push(Next { id: a.id.clone(), at }); continue }
+            if a.on && there {
+                log(dir, "user", "${a.text}\n\nSent by an automation", true)
+                let _ = start(dir, studio.Ask { mode: a.mode.clone(), text: a.text.clone(), provider: a.provider.clone(), model: a.model.clone() })
+            }
+            at = after(at, step, now)
+        }
+        next.push(Next { id: a.id.clone(), at })
+    }
+    let text = std.json.encode(next)
+    if text != read_or(next_path(), "") { std.sys.write_text(next_path(), text) ?? () }
+}
+
+/// The clock's whole life: it ends when the server `parent` does.
+pub fn clock(parent: u64) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    loop {
+        try { std.sys.Process.kill(parent, 0)? } catch { std.os.Errno { .. } => return }
+        // One clock for each folder of projects, or two copies of Lovablood would send everything twice.
+        if holds_clock() { tick() }
+        std.sys.Clock.sleep(std.time.seconds(5))
+    }
+}
+
+priv fn holds_clock() -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let path = std.path.join(projects_dir(), ".clock")
+    let me = run(["sh", "-c", "echo $$PPID"], "", 5).out.trim()
+    let holder = read_or(path, "").trim()
+    if holder == me { return true }
+    let pid = std.num.parse_u64(holder) ?? 0
+    if pid > 0 {
+        let alive = try { std.sys.Process.kill(pid, 0)?; true } catch { std.os.Errno { .. } => false }
+        // A number can belong to another program after a restart.
+        if alive && run(["ps", "-o", "args=", "-p", "$pid"], "", 5).out.contains(" clock ") { return false }
+    }
+    std.sys.Fs.make_dir_all(projects_dir()) ?? ()
+    std.sys.write_text(path, me) ?? ()
+    // Read back, in case another clock wrote at the same moment.
+    read_or(path, "").trim() == me
+}
+
+/// Starts the clock beside this server.
+pub fn start_clock() needs { std.sys.Process } {
+    let me = std.sys.Process.self_path() catch { _ => return }
+    let _ = run(["sh", "-c", "\"$$0\" clock \"$$PPID\" >/dev/null 2>&1 </dev/null &", me], "", 5)
+}

@@ -1,0 +1,23 @@
+namespace lovablood
+
+test "a connector's address is encrypted or on this computer" {
+    assert safe_address("https://mcp.example.com/mcp")
+    assert safe_address("http://localhost:3000/mcp")
+    assert !safe_address("http://mcp.example.com/mcp")
+    assert !safe_address("https://x.example/\nheader")
+    assert !safe_address("file:///etc/passwd")
+}
+
+test "an answer is found in JSON and in a stream" {
+    assert rpc_in("{\"id\":1,\"result\":{}}") is .Some(_)
+    assert rpc_in("event: message\ndata: {\"method\":\"notifications/progress\"}\n\ndata: {\"id\":1,\n") is .None
+    let v = rpc_in(": hi\n\ndata: {\"method\":\"x\"}\n\nevent: message\r\ndata: {\"id\":1,\"result\":{\"a\":\"b\"}}\r\n\r\n") ?? std.json.Value.Null
+    assert at_str(v.get("result") ?? std.json.Value.Null, "a") == "b"
+    assert rpc_in("<html>") is .None
+}
+
+test "tool names fit what providers accept" {
+    assert offered_name("docs", "search-all") == Option.Some("docs__search-all")
+    assert offered_name("docs", "a.b") is .None
+    assert offered_name("docs", "") is .None
+}

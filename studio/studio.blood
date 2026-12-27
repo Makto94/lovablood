@@ -79,6 +79,7 @@ pub enum Msg {
     Fold(str)
     Section(str)
     Data(DataMsg)
+    Page(PageMsg)
     Turn
     Reload
     Pick(str)
@@ -135,6 +136,7 @@ pub struct Model {
     pub folded: Vec<str> = ["server", "vein", "web"]
     pub section: str = "versions"
     pub vault: Vault = Vault {}
+    pub pages: Pages = Pages {}
     pub reloads: u64 = 0
     /// The option chosen for the open question; empty means the model's own pick.
     pub choice: str = ""
@@ -208,6 +210,7 @@ priv fn refresh(m: Model, mut cmds: vein.Cmds<Msg>) {
 priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.visit += 1
     m.at = Project { id: id.clone() }
+    m.pages = Pages {}
     for p in m.home.projects { if p.id == id { m.at.name = p.name.clone(); m.at.preview = p.preview.clone() } }
     m.pane = .Preview
     m.pick = Note {}
@@ -297,6 +300,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.menu = ""
             m.shelf = false
             m.browse = false
+            m.pages = Pages {}
             cmds.save("place", "")
             cmds.fetch("GET", "/api/home", "", .HomeLoaded)
         }
@@ -511,7 +515,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Menu(name) => m.menu = if m.menu == name { "" } else { name }
         .ShowShelf => m.shelf = !m.shelf
         .ShowTalk => m.talk_hidden = !m.talk_hidden
-        .Browse(open) => { m.browse = open; m.find = "" }
+        .Browse(open) => { m.browse = open; m.find = ""; m.pages = Pages {} }
         .Tab(name) => m.tab = name
         .Find(text) => m.find = text
         .FindFile(text) => m.find_file = text
@@ -527,6 +531,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.vault = Vault { live: m.vault.live && m.at.live.len() > 0, table: m.vault.table.clone() }
             on_data(mut m, .Look, mut cmds)
         }
+        .Page(what) => on_page(mut m, move what, mut cmds)
         .Data(what) => on_data(mut m, move what, mut cmds)
         .Turn => m.width = match m.width { .Desktop => .Tablet, .Tablet => .Phone, .Phone => .Desktop }
         .Reload => { m.reloads += 1; m.crash = "" }

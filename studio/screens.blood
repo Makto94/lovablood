@@ -16,7 +16,7 @@ const EXAMPLES: Vec<(str, str)> = [
 priv fn icon(name: str, mut v: vein.View<Msg>) { v.trusted("<i class=\"i i-$name\" aria-hidden=\"true\"></i>") }
 
 pub fn draw(m: Model, mut v: vein.View<Msg>) {
-    if m.at.id.len() == 0 { home(m, mut v) } else { workspace(m, mut v) }
+    if m.pages.open.len() > 0 { page(m, mut v) } else if m.at.id.len() == 0 { home(m, mut v) } else { workspace(m, mut v) }
     if m.menu.len() > 0 { v.press("veil", "veil", "Close the menu", .Menu("")) { mut _v => } }
     if m.models_open { models(m, mut v) }
     if m.publish_open { publish(m, mut v) }
@@ -35,8 +35,10 @@ priv fn shelf(m: Model, mut v: vein.View<Msg>) {
             v.text("span", "word", "word", "Lovablood")
         }
         v.el("nav", "places", "places") { mut v =>
-            side_item("new", "new", "New", m.at.id.len() == 0 && !m.browse, .GoHome, mut v)
-            if m.at.id.len() == 0 { side_item("all-projects", "grid", "Projects", m.browse, .Browse(true), mut v) }
+            side_item("new", "new", "New", m.at.id.len() == 0 && !m.browse && m.pages.open.len() == 0, .GoHome, mut v)
+            if m.at.id.len() == 0 { side_item("all-projects", "grid", "Projects", m.browse && m.pages.open.len() == 0, .Browse(true), mut v) }
+            side_item("connectors-item", "plug", "Connectors", m.pages.open == "connectors", .Page(.Open("connectors")), mut v)
+            side_item("automations-item", "clock", "Automations", m.pages.open == "automations", .Page(.Open("automations")), mut v)
             side_item("models-item", "spark", "Models", false, .ShowModels(true), mut v)
         }
         if m.home.projects.len() > 0 {

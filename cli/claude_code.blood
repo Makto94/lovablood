@@ -46,7 +46,7 @@ priv fn claude(dir: str, model: str, session: str, message: str) -> Said needs {
     try {
         // It runs in an empty folder, so it finds no project of its own to read.
         std.sys.Fs.make_dir_all(own(dir, "claude"))?
-        let servers = "{\"mcpServers\":{\"lovablood\":{\"command\":${std.json.encode(me)},\"args\":[\"tools\",${std.json.encode(dir)}],\"alwaysLoad\":true,\"env\":{\"LOVABLOOD_SHARE\":${std.json.encode(share_dir())},\"LOVABLOOD_TOOLCHAIN\":${std.json.encode(toolchain_dir())}}}}}"
+        let servers = "{\"mcpServers\":{\"lovablood\":{\"command\":${std.json.encode(me)},\"args\":[\"tools\",${std.json.encode(dir)}],\"alwaysLoad\":true,\"env\":{\"LOVABLOOD_SHARE\":${std.json.encode(share_dir())},\"LOVABLOOD_TOOLCHAIN\":${std.json.encode(toolchain_dir())},\"XDG_CONFIG_HOME\":${std.json.encode(env_or("XDG_CONFIG_HOME", std.path.join(env_or("HOME", "."), ".config")))}}}}}"
         std.sys.write_text(own(dir, "mcp.json"), servers)?
         let cmd = std.sys.argv_command(argv)
         std.sys.in_dir(mut cmd, own(dir, "claude"))
@@ -64,7 +64,7 @@ priv fn claude(dir: str, model: str, session: str, message: str) -> Said needs {
 
 /// A turn with Claude Code: it works with the tools until it is done, then the proof runs, and what
 /// fails goes back into the same conversation.
-pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
     if !has_claude_code() { log(dir, "fail", "Claude Code isn't installed on this computer. Install it, run claude once to sign in, and try again.", false); return }
     let model = if t.model.len() > 0 { t.model.clone() } else { "opus" }
     let writes = t.mode == "build"
@@ -111,7 +111,7 @@ pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Proc
 }
 
 /// Answers one MCP message, or nothing when it is a notification.
-pub fn mcp_answer(dir: str, writes: bool, line: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+pub fn mcp_answer(dir: str, writes: bool, line: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
     let v = std.json.decode<std.json.Value>(line) catch { _ => return .None }
     let id = (v.get("id") ?? return .None).encode()
     let method = at_str(v, "method")
@@ -121,7 +121,9 @@ pub fn mcp_answer(dir: str, writes: bool, line: str) -> Option<str> needs { std.
         "{\"protocolVersion\":${std.json.encode(version)},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"lovablood\",\"version\":\"0.1.0\"}}"
     } else if method == "tools/list" {
         let list: Vec<str> = []
-        for t in tools() { list.push("{\"name\":${std.json.encode(t.name)},\"description\":${std.json.encode(t.about)},\"inputSchema\":${t.schema}}") }
+        let all = tools()
+        for t in remote_tools(secrets_home()) { all.push(t.clone()) }
+        for t in all { list.push("{\"name\":${std.json.encode(t.name)},\"description\":${std.json.encode(t.about)},\"inputSchema\":${t.schema}}") }
         "{\"tools\":[${std.text.join(list, ",")}]}"
     } else if method == "tools/call" {
         let r = use_tool(dir, Call { id: "", name: at_str(params, "name"), input: params.get("arguments") ?? std.json.Value.Null }, writes)
@@ -133,7 +135,7 @@ pub fn mcp_answer(dir: str, writes: bool, line: str) -> Option<str> needs { std.
 
 /// Serves the tools on standard input and output until the other side closes. Whether files may
 /// change is read from the turn itself, never from what the model sends.
-pub fn serve_tools(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
+pub fn serve_tools(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Random } {
     let t = std.json.decode<studio.Ask>(read_or(own(dir, "turn.json"), "")) catch { _ => return }
     let got: std.bytes.Bytes = std.bytes.Bytes.new()
     let line: Vec<u8> = []
