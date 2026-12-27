@@ -32,7 +32,7 @@ Plan and Chat use the same conversation, and writing is refused by the tool, not
 
 `lovablood mcp` serves the product to an MCP client on standard input and output (`cli/mcp.blood`). It works on the same project folders as the studio, with the same worker for each request.
 
-- **An agent's own code goes through the same proof.** `change_app` keeps the files in `.lovablood/draft.json`, and a worker puts them into the app, proves them, and commits or takes them out again. So the app is always at a working version, and a fix is only the fix.
+- **An agent's own code goes through the same proof.** `change_app` keeps the files in `.lovablood/draft.json`, and a worker puts them into the app, proves them, and commits or takes them out again. So the app is always at a working version, and a fix is only the fix. A picture arrives as base64 in the same call. It is kept as an attachment, like a person's upload, and the draft only names it.
 - **Only a person starts what can't be taken back.** `cli/approvals.blood` keeps the exact step on this computer and puts a question in the studio. The answer names the step, and never describes it. Publishing, the published app's data and schedules go this way.
 
 ## A project

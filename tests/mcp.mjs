@@ -4,9 +4,11 @@
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { randomBytes } from 'node:crypto'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { crc32, deflateSync } from 'node:zlib'
 import { fakeModel } from './fake_model.mjs'
 import { cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
@@ -22,6 +24,8 @@ put('gcloud', `#!/bin/sh
 echo "$*" >> ${calls}
 case "$*" in
   "config list"*) echo '{"core":{"account":"someone@example.com","project":"my-shop-1"}}' ;;
+  # Closing without reading would sometimes look like a refusal.
+  "secrets versions add"*) cat > /dev/null ;;
   "run deploy"*) echo "https://club.example.run.app" ;;
 esac
 `)
@@ -39,6 +43,18 @@ printf '200 application/json'
 const model = await fakeModel([{ text: 'It is a club page.' }])
 const port = await freePort(), at = `http://localhost:${port}`
 const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOVABLOOD_PORT: String(port), LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_LOCAL_URL: model.url }
+/// A square picture. With noise it can't be packed, so its size is about three bytes a dot.
+function png(size, noise) {
+  const chunk = (type, data) => {
+    const body = Buffer.concat([Buffer.from(type), data]), out = Buffer.alloc(body.length + 8)
+    out.writeUInt32BE(data.length); body.copy(out, 4); out.writeUInt32BE(crc32(body), body.length + 4)
+    return out
+  }
+  const head = Buffer.alloc(13); head.writeUInt32BE(size); head.writeUInt32BE(size, 4); head[8] = 8; head[9] = 2
+  const rows = noise ? randomBytes(size * (size * 3 + 1)) : Buffer.alloc(size * (size * 3 + 1), 90)
+  for (let y = 0; y < size; y++) rows[y * (size * 3 + 1)] = 0
+  return Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', head), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))])
+}
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
 function connect(name) {
@@ -121,6 +137,79 @@ try {
   assert.equal((await status('club')).versions.length, 4)
   console.log('ok  paths stay inside the app, versions can be restored, and an old draft never lands on a newer app')
 
+  // A picture: as bytes only, checked like an upload, and part of a version like any other file.
+  const dir = join(home, 'projects/club'), logo = png(24), face = png(40)
+  const b64 = b => Buffer.from(b).toString('base64')
+  const send = (files, summary = 'A logo') => agent.use('change_app', { app: 'club', summary, files })
+  const at_logo = 'app/pictures/logo.png'
+  const wrong = b64(logo).replace(/.(?=.{40}$)/, c => c === 'A' ? 'B' : 'A')
+  for (const [file, want] of [
+    [{ path: at_logo, base64: b64('Open from seven') }, /isn't a picture/],
+    [{ path: at_logo, base64: b64('<svg xmlns="http://www.w3.org/2000/svg"/>') }, /isn't a picture/],
+    [{ path: at_logo, base64: b64('%PDF-1.7') }, /isn't a picture/],
+    [{ path: at_logo, base64: join(home, 'config/x.png') }, /isn't valid base64/],
+    [{ path: at_logo, base64: at + '/pictures/logo.png' }, /isn't valid base64/],
+    [{ path: at_logo, base64: 'data:image/png;base64,' + b64(logo) }, /isn't valid base64/],
+    [{ path: at_logo, base64: wrong }, /damaged/],
+    [{ path: at_logo, base64: b64(logo.subarray(0, -9)) }, /damaged/],
+    [{ path: at_logo, base64: b64(Buffer.concat([logo, Buffer.alloc(3_700_000)])) }, /The limit is 3.7 MB/],
+    [{ path: at_logo, base64: b64(logo), content: 'x' }, /nothing else/],
+    [{ path: at_logo, content: 'x' }, /as base64/],
+    [{ path: 'app/pictures/none.png', remove: true }, /no picture/],
+    [{ path: 'app/pictures/Logo.png', base64: b64(logo) }, /small letters/],
+    ...['app/pictures/logo.jpg', 'app/pictures/logo.svg', 'app/logo.png', 'app/pictures/../logo.png', 'app/pictures/a/logo.png', 'web/logo.png'].map(path => [{ path, base64: b64(logo) }, /ending that fits/]),
+  ]) {
+    // The good one beside it must not stay either.
+    r = await send([{ path: 'app/pictures/good.png', base64: b64(logo) }, file])
+    assert.ok(!r.ok && want.test(r.text), `${file.path}: ${r.text}`)
+  }
+  s = await status('club')
+  assert.deepEqual([s.versions.length, s.unfinished_change, existsSync(join(dir, '.lovablood/files')), existsSync(join(dir, 'app/pictures'))], [4, false, false, false])
+  console.log("ok  what isn't a whole picture is refused, with everything sent beside it")
+
+  const title = 'v.text("h1", "title", "", "The club")'
+  r = await send([{ path: at_logo, base64: b64(logo).replace(/.{76}/g, '$&\n') }, { path: 'app/app.blood', old: title, new: 'v.imag("logo", "", "pictures/logo.png", "Club")\n        ' + title }])
+  assert.ok(!r.ok && /imag/.test(r.text), r.text)
+  assert.ok(!existsSync(join(dir, at_logo)), 'a picture stayed although its change failed')
+  assert.match((await agent.use('read_app', { app: 'club' })).text, new RegExp(`Pictures, which change_app can[^]*logo\\.png \\(${logo.length} bytes\\)`))
+  r = await send([{ path: 'app/app.blood', old: 'v.imag(', new: 'v.image(' }])
+  assert.ok(r.ok, r.text)
+  const git = (...args) => execFileSync('git', ['-C', dir, ...args], { maxBuffer: 1 << 24 })
+  assert.deepEqual(git('show', 'HEAD:' + at_logo), logo)
+  assert.equal((await status('club')).versions.length, 5)
+  const shown = async () => Buffer.from(await (await fetch((await status('club')).preview.split('/index.html')[0] + '/pictures/logo.png')).arrayBuffer())
+  assert.deepEqual(await shown(), logo)
+  assert.match((await agent.use('read_app', { app: 'club', path: at_logo })).text, /shows it at "pictures\/logo.png"/)
+  // The person sees what was sent, in the conversation and under Files.
+  const sent_with = (await (await fetch(`${at}/api/p/club`)).json()).events.filter(e => e.kind === 'user').at(-1).files
+  assert.deepEqual([sent_with.length, readdirSync(join(dir, '.lovablood/files'))], [1, sent_with])
+  console.log('ok  a logo and the code that shows it are one call, and a fix does not send the picture again')
+
+  // About the largest picture there can be, in one message.
+  const big = png(1100, true)
+  assert.ok(big.length > 3_600_000 && big.length < 3_700_000)
+  const began = Date.now()
+  r = await send([{ path: at_logo, base64: b64(face) }, { path: 'app/pictures/big.png', base64: b64(big) }], 'Two pictures')
+  assert.ok(r.ok, r.text)
+  console.log(`    ${big.length} bytes in one message took ${Date.now() - began} ms with the proof`)
+  assert.deepEqual([await shown(), git('show', 'HEAD:app/pictures/big.png')], [face, big])
+  r = await send([{ path: 'app/pictures/b.png', base64: b64(big) }, { path: 'app/pictures/c.png', base64: b64(big) }])
+  assert.match(r.text, /8 MB together/)
+  r = await send([{ path: 'app/pictures/big.png', remove: true }], 'One picture')
+  assert.ok(r.ok, r.text)
+  assert.deepEqual(readdirSync(join(dir, 'app/pictures')), ['logo.png'])
+  // The person deletes the attachment before the change is finished.
+  r = await send([{ path: 'app/pictures/new.png', base64: b64(face) }, { path: 'app/extra.blood', content: 'nonsense' }])
+  assert.ok(!r.ok)
+  const kept = (await (await fetch(`${at}/api/p/club`)).json()).events.filter(e => e.kind === 'user').at(-1).files[0]
+  rmSync(join(dir, '.lovablood/files', kept))
+  r = await send([{ path: 'app/extra.blood', remove: true }])
+  assert.match(r.text, /new\.png is gone. Send the picture again/)
+  r = await send([{ path: 'app/pictures/new.png', remove: true }, { path: 'app/style.css', content: 'body { font: 17px system-ui }' }])
+  assert.ok(r.ok, r.text)
+  assert.deepEqual(readdirSync(join(dir, 'app/pictures')), ['logo.png'])
+  console.log('ok  pictures can be replaced and removed, up to the limits that the tool names')
+
   r = await agent.use('ask_lovablood', { app: 'club', text: 'What is it?', mode: 'chat', provider: 'local', model: 'scripted' })
   assert.ok(JSON.parse(r.text).last.some(e => e.text === 'It is a club page.'), r.text)
   assert.ok((await agent.use('app_data', { app: 'club', op: 'insert', table: 'posts', row: { text: 'Hello' } })).ok)
@@ -145,6 +234,7 @@ try {
   await page.getByText('Club', { exact: true }).first().click()
   await page.getByRole('heading', { name: /Claude Code wants to publish this app to your Google Cloud project my-shop-1/ }).waitFor()
   if (shots) await page.screenshot({ path: join(shots, 'approval.png') })
+  assert.equal(await page.frameLocator('iframe[data-key=preview]').getByRole('img', { name: 'Club' }).evaluate(async i => { await i.decode(); return i.naturalWidth }), 40)
   assert.equal(await page.getByText("Lovablood's pick").count() + await page.getByPlaceholder("Write your own...").count(), 0)
   // Submitting without choosing must not publish.
   await page.getByRole('button', { name: 'Submit', exact: true }).click()

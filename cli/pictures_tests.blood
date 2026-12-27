@@ -11,6 +11,19 @@ test "a picture's address can't leave its folder or hold a script" {
     }
 }
 
+test "a PNG that was copied wrong is noticed" {
+    // One dot, as small as a PNG gets.
+    let good = std.enc.base64_decode_vec(std.bytes.of_str("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mM4o6T0HwAE3gIQEPIKOwAAAABJRU5ErkJggg=="), .Standard)?
+    assert is_whole_png(good.view_of())
+    for i in 8..good.len() {
+        let bad = good.clone()
+        bad[i] = bad[i] ^ 1
+        assert !is_whole_png(bad.view_of())
+        assert !is_whole_png(good.view_of()[0..i])
+    }
+    assert !is_whole_png([])
+}
+
 test "a picture's name has to fit its bytes" {
     assert is_picture_as_named("logo.png", [0x89, 'P', 'N', 'G', 13])
     assert is_picture_as_named("photo.jpeg", [0xff, 0xd8, 0xff, 0])

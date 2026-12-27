@@ -22,7 +22,7 @@ pub fn offers() -> Vec<Offer> {
         Offer { name: "list_apps", about: "Every app, newest first, the AI providers that ask_lovablood can use, and what this computer still needs.", fields: "", required: "", reads: true }
         Offer { name: "create_app", about: "Make a new blank app that already builds. Returns its id and its files.", fields: r#""name":{"type":"string","description":"A few words, shown to the person"}"#, required: "name", reads: false }
         Offer { name: "read_app", about: "Read an app. Without a path: every file in app/ with its content, including your change that hasn't passed yet. With a path: that file. With a version: what that version changed.", fields: "$APP,${r#""path":{"type":"string"},"version":{"type":"string","description":"A sha from app_status"}"#}", required: "app", reads: true }
-        Offer { name: "change_app", about: "Write files, then type-check, test, build and record them as a version, all in one call. Each file takes the whole content, or old and new to replace one exact piece, or remove. If anything fails you get the errors, the app stays at its last working version, and your files are kept: call again with only the fix. Takes about 10 seconds.", fields: "$APP,${r#""summary":{"type":"string","description":"What is new, in one line for the person"},"files":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string","description":"Directly in app/: .blood, .css or .md"},"content":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"remove":{"type":"boolean"}},"required":["path"]}},"start_over":{"type":"boolean","description":"Forget your files that haven't passed and begin from the latest version"}"#}", required: "app,summary,files", reads: false }
+        Offer { name: "change_app", about: "Write files, then type-check, test, build and record them as a version, all in one call. Each file takes the whole content, or old and new to replace one exact piece, or a picture's base64, or remove. If anything fails you get the errors, the app stays at its last working version, and your files are kept, pictures too: call again with only the fix. Takes about 10 seconds.", fields: "$APP,${r#""summary":{"type":"string","description":"What is new, in one line for the person"},"files":{"type":"array","items":{"type":"object","properties":{"path":{"type":"string","description":"Directly in app/: .blood, .css or .md. A picture: app/pictures/ and a name in small letters, such as app/pictures/logo.png. The app shows it at pictures/logo.png"},"content":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"},"base64":{"type":"string","description":"The bytes of a PNG, JPEG, GIF or WebP file. A path or an address is never followed. The limit is 3.7 MB, but base64 is a third longer than the file and you write every character yourself: aim for less than 20 KB, so make the picture smaller first"},"remove":{"type":"boolean"}},"required":["path"]}},"start_over":{"type":"boolean","description":"Forget your files that haven't passed and begin from the latest version"}"#}", required: "app,summary,files", reads: false }
         Offer { name: "app_status", about: "Waits up to 45 seconds while work is going on, then says where the app stands: the preview link, versions, what happened last, what waits for the person, and the public address.", fields: APP, required: "app", reads: true }
         Offer { name: "ask_lovablood", about: "Hand the work to Lovablood's own AI, with the person's provider and at their cost. Use change_app instead when you can write the code yourself. mode: build, plan or chat.", fields: "$APP,${r#""text":{"type":"string"},"mode":{"type":"string","enum":["build","plan","chat"]},"provider":{"type":"string","description":"From list_apps. Without it, the first one that is ready"},"model":{"type":"string"}"#}", required: "app,text", reads: false }
         Offer { name: "stop_work", about: "Stop what is running on an app. It goes back to its latest version.", fields: APP, required: "app", reads: false }
@@ -242,14 +242,18 @@ priv fn read_app(dir: str, path: str, version: str) -> (str, bool) needs { std.s
     let list = app_files(dir)
     if path.len() == 0 {
         let others = ""
-        for f in files(dir) { if !f.starts_with("app/") || is_app_picture(f) { others.push("$f\n") } }
+        for f in files(dir) { if !f.starts_with("app/") { others.push("$f\n") } }
+        let shown = ""
+        for p in pictures_with(dir, draft_pictures(dir)) { shown.push("${p.0} (${grouped(p.1)} bytes)\n") }
+        if shown.len() > 0 { shown = "\nPictures, which change_app can replace or remove:\n$shown" }
         let note = if draft_of(dir) is .Some(_) { "These files hold your change that hasn't passed yet.\n\n" } else { "" }
-        return ("$note${clip(listed_files(list), 200_000)}\nFixed files that you can read but not change:\n$others", true)
+        return ("$note${clip(listed_files(list), 200_000)}$shown\nFixed files that you can read but not change:\n$others", true)
     }
     for f in list { if f.path == path { return (clip(f.text, 200_000), true) } }
+    if is_app_picture(path) && pictures_with(dir, draft_pictures(dir)).any({ p => p.0 == path }) { return ("$path is a picture. The app shows it at \"${path[4..path.len()]}\".", true) }
     // Only what git lists, so no path can lead out of the project.
     if !files(dir).contains(path) { return ("There is no file $path.", false) }
-    if is_app_picture(path) { return ("$path is a picture. The app shows it at \"${path[4..path.len()]}\".", true) }
+    if is_app_picture(path) { return ("There is no file $path.", false) }
     (clip(read_or(std.path.join(dir, path), ""), 200_000), true)
 }
 
@@ -259,7 +263,7 @@ priv fn change_app(id: str, dir: str, x: std.json.Value, by: str) -> (str, bool)
     if running(dir) is .Some(_) { return (BUSY, false) }
     let why = problem()
     if why.len() > 0 { return (why, false) }
-    let changes = std.json.decode<Vec<FileChange>>(part(x, "files").encode()) catch { _ => return ("files is a list of {path, content} or {path, old, new} or {path, remove: true}.", false) }
+    let changes = std.json.decode<Vec<FileChange>>(part(x, "files").encode()) catch { _ => return ("files is a list of {path, content} or {path, old, new} or {path, base64} or {path, remove: true}.", false) }
     let title = at_str(x, "summary").trim()
     if title.len() == 0 || changes.len() == 0 { return ("Give a summary and at least one file.", false) }
     if yes(x, "start_over") { drop_draft(dir) }
@@ -268,10 +272,16 @@ priv fn change_app(id: str, dir: str, x: std.json.Value, by: str) -> (str, bool)
         return ("The app got a new version since your last attempt, so your unfinished files were dropped. Read the app again and send the whole change.", false)
     }
     let fixing = draft_of(dir) is .Some(_)
-    let next = merge(app_files(dir), changes) catch { ProviderError { message } => return (message, false) }
-    if fixing { log(dir, "step", "$by sent a fix", true) } else { log(dir, "user", "$title\n\nSent by $by", true) }
+    let texts: Vec<FileChange> = []
+    for c in changes { if !is_picture_change(c) { texts.push(c.clone()) } }
+    let next = merge(app_files(dir), texts) catch { ProviderError { message } => return (message, false) }
+    let before = draft_pictures(dir)
+    let shown = take_pictures(dir, changes) catch { ProviderError { message } => return (message, false) }
+    let new: Vec<str> = []
+    for p in shown { if p.from.len() > 0 && !before.any({ q => q.from == p.from }) { new.push(p.from.clone()) } }
+    if fixing { log_with(dir, "step", "$by sent a fix", true, new) } else { log_with(dir, "user", "$title\n\nSent by $by", true, new) }
     for c in changes { log(dir, "step", "${if c.remove { "Removed" } else { "Wrote" }} ${c.path}", true) }
-    if !start_draft(dir, by, title, next) { return ("The worker could not start.", false) }
+    if !start_draft(dir, by, title, next, shown) { return ("The worker could not start.", false) }
     if !wait_for(dir) { return ("Still checking. Call app_status until working is false.", true) }
     let o = std.json.decode<Outcome>(read_or(outcome_path(dir), "")) catch { _ => return ("The work was stopped before it finished. Your files are kept.", false) }
     if !o.ok { return ("It doesn't pass yet. The app is unchanged and your files are kept, so send only the fix.\n\n${o.report}", false) }
