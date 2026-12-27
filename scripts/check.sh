@@ -11,6 +11,8 @@ scripts/landing.sh
 tests/lob.sh
 node scripts/reference.mjs --check
 node tests/site.mjs
+node tests/site_server.mjs
+node tests/npm.mjs
 node tests/cleanup.mjs
 node tests/harness.mjs
 node tests/browser.mjs

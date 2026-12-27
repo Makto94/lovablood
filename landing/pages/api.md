@@ -20,7 +20,7 @@ The list is always complete, so there is nothing to page through.
 
 The answer has the same fields, and `markdown` with the whole text.
 
-An `id` that doesn't exist answers with status 404 and a web page, not JSON. Take the ids from the list.
+An `id` that doesn't exist answers with status 404. Take the ids from the list.
 
 ## Description for machines
 
