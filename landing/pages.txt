@@ -15,6 +15,6 @@ mcp|landing/pages/mcp.md|MCP server|Lovablood MCP server|Connect an AI agent to 
 api/index|landing/pages/api.md|Docs API|Lovablood docs API|This site's pages as JSON, read-only and without a key: two requests, and an OpenAPI description.
 cli|landing/pages/cli.md|CLI|Lovablood CLI: the lob command|Every command of the Lovablood CLI, lob, and how to call the agent tools from a shell.
 auth|landing/pages/auth.md|Signing in|Signing in to Lovablood, for agents|Agents need no account, key or token. What waits for the person, and which keys only they can type.
-pricing|landing/pages/pricing.md|Pricing|Lovablood pricing: free and open source|Lovablood is free under the MIT license. What your AI provider and your own cloud may charge.
+pricing|landing/pages/pricing.md|Pricing|Lovablood pricing: free and open source|What Lovablood costs: nothing, under the MIT license. What your AI provider and your own cloud may charge.
 about|landing/pages/about.md|About|About Lovablood|What Lovablood is, who makes it, and what state it is in.
 privacy|landing/pages/privacy.md|Privacy|Lovablood privacy|What this site and Lovablood on your computer send, to whom, and what they keep.

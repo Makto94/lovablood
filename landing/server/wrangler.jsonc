@@ -1,0 +1,8 @@
+{
+  // Publishes the site to Cloudflare: scripts/landing.sh, then npx wrangler deploy -c landing/server/wrangler.jsonc
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "lovablood-site",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "../../dist/landing", "binding": "ASSETS", "run_worker_first": true, "not_found_handling": "404-page", "html_handling": "auto-trailing-slash" }
+}

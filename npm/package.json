@@ -1,0 +1,17 @@
+{
+  "name": "lovablood",
+  "version": "0.1.0",
+  "description": "Install and drive Lovablood, the open-source AI app builder that runs on your own computer.",
+  "keywords": ["lovablood", "ai app builder", "vibe coding", "mcp", "open source"],
+  "homepage": "https://lovablood.dev",
+  "repository": { "type": "git", "url": "git+https://github.com/adirbenyossef/lovablood.git", "directory": "npm" },
+  "bugs": "https://github.com/adirbenyossef/lovablood/issues",
+  "license": "MIT",
+  "type": "module",
+  "bin": { "lovablood": "cli.js" },
+  "exports": { ".": { "types": "./index.d.ts", "default": "./index.js" } },
+  "types": "./index.d.ts",
+  "files": ["cli.js", "index.js", "index.d.ts"],
+  "engines": { "node": ">=18" },
+  "os": ["darwin", "linux"]
+}
