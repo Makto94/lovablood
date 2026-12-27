@@ -121,7 +121,8 @@ layer Desk(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: heart.Kept, p
     needs { heart.Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
 {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
-        let rules = heart.Rules { data: app.data(), secrets: kept.secrets.clone(), salt: kept.key.clone() }
+        let site = "${if public { "https" } else { "http" }}://${req.header("host") ?? "localhost"}"
+        let rules = heart.Rules { data: app.data(), secrets: kept.secrets.clone(), salt: kept.key.clone(), mail: kept.mail.clone(), pay: kept.pay.clone(), public: true, title: app.TITLE.clone(), site }
         let seen = (req.header("x-forwarded-for") ?? "").split(",")
         // The last address is the one that the platform's own front door added.
         let from = if public { seen[seen.len() - 1].trim() } else { "this computer" }

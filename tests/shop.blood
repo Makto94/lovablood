@@ -1,0 +1,80 @@
+/// A yoga studio: anyone books, the owner gets an email, members pay. The tests publish it, so it
+/// uses each kind of email and price.
+namespace app
+
+pub const TITLE: str = "Low Tide Yoga"
+
+pub fn data() -> vein.Data {
+    vein.Data {
+        accounts: .Open
+        resets: true
+        tables: [vein.Table { name: "bookings", rule: .Inbox }, vein.Table { name: "waitlist", rule: .Private }]
+        emails: [
+            vein.Email { name: "booked", table: "bookings", subject: "{name} booked a class", text: "{name} is coming on {day}." }
+            vein.Email { name: "waiting", table: "waitlist", to: .Member, subject: "You're on the list for {day}", text: "We'll write when a place opens." }
+        ]
+        prices: [
+            vein.Price { name: "class", label: "One class", cents: 1800 }
+            vein.Price { name: "member", label: "Membership", cents: 9000, every: .Month }
+        ]
+    }
+}
+
+@derive(std.Json)
+pub struct Booking { pub id: str = "", pub name: str = "", pub day: str = "" }
+
+@derive(Eq)
+pub enum Msg { Moved, Name(str), Email(str), Password(str), Code(str), Book, Wait, SignUp, Forgot, Reset, Sent, Signed, Class, Member, Buying, Bought }
+
+pub struct Model { page: str = "/", name: str = "", email: str = "", password: str = "", code: str = "", me: vein.User = vein.User {}, said: str = "", bought: Vec<vein.Order> = [] }
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
+    cmds.pages([("/", "Home"), ("/thanks", "Thanks")], .Moved)
+    cmds.me(.Signed)
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "") { mut v =>
+        v.text("h1", "h", "", if m.page == "/thanks" { "Thank you" } else { "Low Tide Yoga" })
+        v.field("name", "", "text", "Your name", m.name, { move s => Msg.Name(s) })
+        v.button("book", "", "Book Monday", .Book)
+        v.button("class", "", "Buy a class", .Class)
+        v.field("email", "", "email", "Email", m.email, { move s => Msg.Email(s) })
+        v.field("password", "", "password", "Password", m.password, { move s => Msg.Password(s) })
+        v.button("up", "", "Sign up", .SignUp)
+        v.button("forgot", "", "Forgot it", .Forgot)
+        v.field("code", "", "text", "Code", m.code, { move s => Msg.Code(s) })
+        v.button("reset", "", "Set password", .Reset)
+        if m.me.id.len() > 0 {
+            v.text("p", "me", "", "Signed in as ${m.me.email}")
+            v.button("wait", "", "Join the list", .Wait)
+            v.button("member", "", "Become a member", .Member)
+        }
+        v.text("p", "said", "", m.said)
+        for o in m.bought { v.text("p", o.id, "order", "${o.label}: ${o.state}") }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Moved => m.page = cmds.reply.body.clone()
+        .Name(s) => m.name = s
+        .Email(s) => m.email = s
+        .Password(s) => m.password = s
+        .Code(s) => m.code = s
+        .Book => cmds.insert("bookings", std.json.encode(Booking { name: m.name.clone(), day: "Monday" }), .Sent)
+        .Wait => cmds.insert("waitlist", std.json.encode(Booking { name: m.name.clone(), day: "Friday" }), .Sent)
+        .SignUp => cmds.sign_up(m.email, m.password, .Signed)
+        .Forgot => cmds.forgot_password(m.email, .Sent)
+        .Reset => cmds.reset_password(m.email, m.code, m.password, .Signed)
+        .Sent => m.said = if cmds.reply.ok() { "Done" } else { cmds.reply.body.clone() }
+        .Signed => if cmds.reply.ok() {
+            m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}
+            cmds.orders(.Bought)
+        } else if cmds.reply.status != 401 || m.email.len() > 0 { m.said = cmds.reply.body.clone() }
+        .Class => cmds.buy("class", 2, "Monday", "/thanks", .Buying)
+        .Member => cmds.buy("member", 1, "", "/thanks", .Buying)
+        .Buying => if !cmds.reply.ok() { m.said = cmds.reply.body.clone() }
+        .Bought => m.bought = std.json.decode<Vec<vein.Order>>(cmds.reply.body) ?? []
+    }
+}

@@ -4,11 +4,11 @@
 //   node tests/data.mjs [FOLDER FOR SCREENSHOTS]
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
-import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fakeBucket } from './fake_bucket.mjs'
 import { fakeModel } from './fake_model.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
@@ -19,42 +19,10 @@ const home = mkdtempSync(join(tmpdir(), 'lovablood-data-'))
 const bin = join(home, 'bin')
 mkdirSync(bin)
 const SECRET = 'weather-key-do-not-leak'
-const TOKEN = 'token-of-the-server'
 const port = 5300 + (process.pid % 90), live = port + 100
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-// A bucket with the one promise that everything rests on: with ifGenerationMatch=0, a name is made once.
-const blobs = new Map()
-let loseNext = false, bucketDown = false
-const bucket = createServer(async (req, res) => {
-  const chunks = []
-  for await (const c of req) chunks.push(c)
-  const u = new URL(req.url, 'http://x'), say = (status, body = '') => res.writeHead(status, { 'content-type': 'application/json' }).end(body)
-  if (u.pathname.startsWith('/computeMetadata/')) return req.headers['metadata-flavor'] === 'Google' ? say(200, JSON.stringify({ access_token: TOKEN, expires_in: 3600 })) : say(403)
-  if (req.headers.authorization !== 'Bearer ' + TOKEN) return say(401)
-  if (bucketDown) return say(503)
-  const list = u.pathname.match(/^\/storage\/v1\/b\/[^/]+\/o$/), one = u.pathname.match(/^\/storage\/v1\/b\/[^/]+\/o\/([^/]+)$/)
-  if (u.pathname.startsWith('/upload/')) {
-    const name = u.searchParams.get('name')
-    if (u.searchParams.get('ifGenerationMatch') !== '0') return say(400)
-    if (blobs.has(name)) return say(412)
-    blobs.set(name, Buffer.concat(chunks))
-    // It was kept, but the server never hears so.
-    if (loseNext) { loseNext = false; return res.destroy() }
-    return say(200, '{}')
-  }
-  if (list) {
-    // Two names at a time, so that later pages are read too.
-    const all = [...blobs.keys()].filter(n => n.startsWith(u.searchParams.get('prefix'))).sort(), from = Number(u.searchParams.get('pageToken') || 0)
-    return say(200, JSON.stringify({ items: all.slice(from, from + 2).map(name => ({ name })), nextPageToken: from + 2 < all.length ? String(from + 2) : undefined }))
-  }
-  const name = one && decodeURIComponent(one[1])
-  if (!name || !blobs.has(name)) return say(404)
-  if (req.method === 'DELETE') { blobs.delete(name); return say(204) }
-  res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(blobs.get(name))
-})
-await new Promise(r => bucket.listen(0, '127.0.0.1', r))
-const google = `http://127.0.0.1:${bucket.address().port}`
+const bucket = await fakeBucket(), google = bucket.url
 
 // gcloud builds the uploaded project and starts it with what the deployment says.
 const put = (name, text) => { writeFileSync(join(bin, name), text); chmodSync(join(bin, name), 0o755) }
@@ -228,7 +196,7 @@ try {
     assert.ok(cookie.httpOnly && cookie.secure && cookie.sameSite === 'Lax')
     await visitor.getByRole('button', { name: 'Weather' }).click()
     await visitor.getByText('Sunny').waitFor()
-    loseNext = true
+    bucket.loseNext = true
     await visitor.getByLabel('Say something').fill('Said once')
     await visitor.getByRole('button', { name: 'Post' }).click()
     await visitor.getByText('Said once').waitFor()
@@ -266,7 +234,7 @@ try {
     assert.deepEqual([today.views, today.visitors, today.pages], [3, 2, [{ name: '/', n: 3 }]])
     assert.ok(JSON.stringify(today.sources) === '[{"name":"example.org","n":1}]', JSON.stringify(today.sources))
     assert.equal((await one.context().cookies()).length, 0)
-    const kept = [...blobs.values()].map(String).join('')
+    const kept = [...bucket.blobs.values()].map(String).join('')
     assert.ok(kept.includes('_visits') && !kept.includes('127.0.0.1') && !kept.includes('iPhone') && !kept.includes('private/page'))
     await page.getByRole('button', { name: 'More', exact: true }).click()
     await page.getByRole('button', { name: 'Analytics', exact: true }).click()
@@ -278,9 +246,9 @@ try {
   })
 
   await step('an unreachable bucket is said, and nothing is lost', async () => {
-    bucketDown = true
+    bucket.down = true
     assert.match(await data('live', { op: 'insert', table: 'posts', row: '{"text":"never"}' }, 503), /Nothing was changed/)
-    bucketDown = false
+    bucket.down = false
     await data('live', { op: 'insert', table: 'posts', row: '{"text":"after"}' })
     assert.deepEqual((await data('live', { op: 'rows', table: 'posts' })).map(r => r.text).slice(0, 2), ['after', 'Said once'])
   })
@@ -300,6 +268,6 @@ try {
   await browser.close()
   studio.kill()
   if (existsSync(join(home, 'live.pid'))) try { process.kill(Number(readFileSync(join(home, 'live.pid'), 'utf8'))) } catch {}
-  bucket.closeAllConnections(); bucket.close(); model.close()
+  bucket.close(); model.close()
   await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 })
 }

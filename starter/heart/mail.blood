@@ -1,0 +1,135 @@
+/// Email, through Resend and the account of the person who runs the app. The app declares each email
+/// with its words, so nobody can make this server send words or reach people of their choosing.
+/// A preview sends nothing: it keeps what it would have sent, for Lovablood's Emails screen.
+namespace heart
+
+/// The key of the owner's Resend account, the sender, and where the owner reads mail.
+@derive(std.Json)
+pub struct Mail { pub key: str = "", pub from: str = "", pub owner: str = "" }
+
+/// One email in the record. `text` is kept only in a preview.
+@derive(std.Json)
+pub struct Letter { pub name: str, pub to: str, pub subject: str, pub text: str = "", pub state: str }
+
+const LETTERS: u64 = 100
+
+/// `{field}` becomes the row's field. A long one is cut, and a missing one is left out.
+pub fn worded(text: str, row: str) -> str {
+    let v = std.json.decode<std.json.Value>(row) ?? std.json.Value.Null
+    let out = ""
+    let parts = text.split("{")
+    out.push(parts[0])
+    for i in 1..parts.len() {
+        let end = parts[i].find("}") ?? { out.push("{${parts[i]}"); continue }
+        let x = v.get(parts[i][0..end]) ?? std.json.Value.Str("")
+        let said = if x.as_str() is .Some(s) { s } else { x.encode() }
+        out.push(said[0..said.floor_char_boundary(std.num.min(said.len(), 2000))])
+        out.push(parts[i][end + 1..parts[i].len()])
+    }
+    out
+}
+
+priv fn one_line(s: str) -> str {
+    let out = s.replace("\r", " ").replace("\n", " ").trim()
+    out[0..out.floor_char_boundary(std.num.min(out.len(), 200))].clone()
+}
+
+/// Sends what the app declared for a new row of `table`. The row is saved whatever happens here.
+priv fn notify(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who: vein.User, table: str, row: Row)
+    needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
+{
+    for e in rules.data.emails {
+        if e.table != table { continue }
+        let to = if e.to == .Owner { rules.mail.owner.clone() } else { who.email.clone() }
+        // Nobody signed in for this row, so there is no address that belongs to anyone.
+        if e.to == .Member && to.len() == 0 { continue }
+        let _ = send(db, rules, e.name, to, worded(e.subject, row.body), worded(e.text, row.body)) catch { Down { .. } => false }
+    }
+}
+
+/// Whether the email went out, or would have from a published app.
+priv fn send(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, name: str, to: str, subject: str, text: str) -> bool
+    needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down }
+{
+    let line = one_line(subject)
+    let state = if !rules.public { "preview" }
+        else if rules.mail.key.len() == 0 || rules.mail.from.len() == 0 || to.len() == 0 { "not set up" }
+        else if !allow(db, "mail to $to", 20, 3600) || !allow(db, "mail", 300, 3600) { "held back: too many in an hour" }
+        else {
+            let body = "{\"from\":${std.json.encode(rules.mail.from)},\"to\":[${std.json.encode(to)}],\"subject\":${std.json.encode(line)},\"text\":${std.json.encode(text)}}"
+            let r = curl("POST", "https://api.resend.com/emails", ["authorization: Bearer ${rules.mail.key}", "content-type: application/json", "idempotency-key: ${random_hex(16)?}"], .Some(std.bytes.of_str(body)), 20)
+            if r.status == 200 || r.status == 201 { "sent" } else if r.status == 0 { "failed: Resend didn't answer" } else { "failed: ${one_line(told(r, "message"))}" }
+        }
+    let letter = Letter { name: name.clone(), to: to.clone(), subject: line, text: if rules.public { "" } else { text.clone() }, state: state.clone() }
+    let row = Row { id: random_hex(12)?, owner: "", at: now_ms(), body: std.json.encode(letter) }
+    let _ = change(db, { s =>
+        let out: Vec<Change> = [Change { table: "_mail", row: row.clone() }]
+        let old = s.rows("_mail")
+        for i in 0..old.len() { if i + LETTERS <= old.len() { out.push(Change { table: "_mail", gone: true, row: old[i].clone() }) } }
+        Plan { changes: move out, reply: answer_json("{}") }
+    })?
+    state == "sent" || state == "preview"
+}
+
+/// What another company's answer says went wrong.
+priv fn told(r: Answer, field: str) -> str {
+    let v = std.json.decode<std.json.Value>(std.text.from_utf8_lossy(r.body)) ?? std.json.Value.Null
+    let x = v.get(field) ?? return "status ${r.status}"
+    x.as_str() ?? "status ${r.status}"
+}
+
+// A forgotten password
+
+/// A code that was sent, kept only as a hash. Its row's id is the hash of the address.
+@derive(std.Json)
+struct Reset { code: str, until: u64 }
+
+const RESET_MS: u64 = 900_000
+
+/// Sends a code to someone who has an account. The answer is the same for an address that has none.
+priv fn forgot(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask, email: str) -> Reply
+    needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down }
+{
+    if !rules.data.resets { return refuse(404, "This app can't send a new password. Ask the owner for one.") }
+    if rules.public && (rules.mail.key.len() == 0 || rules.mail.from.len() == 0) { return refuse(503, "This app can't send email yet. Ask the owner for a new password.") }
+    if !allow(db, "forgot ${a.from}", 10, 3600) || !allow(db, "forgot to $email", 4, 3600) { return refuse(429, "Too many tries. Wait an hour.") }
+    if look(db, { s => row_by_email(s, email) })? is .None { return answer_json("{}") }
+    let code = ""
+    for b in std.sys.Random.bytes(8) catch { _ => fail Down {} } { code.push_byte(48u8 + b % 10u8) }
+    let now = now_ms()
+    let row = Row { id: digest(email), owner: "", at: now, body: std.json.encode(Reset { code: digest("$email $code"), until: now + RESET_MS }) }
+    let _ = change(db, { s =>
+        let out: Vec<Change> = [Change { table: "_resets", row: row.clone() }]
+        for r in s.rows("_resets") { if r.id != row.id && r.at + RESET_MS < now { out.push(Change { table: "_resets", gone: true, row: r.clone() }) } }
+        Plan { changes: move out, reply: answer_json("{}") }
+    })?
+    let _ = send(db, rules, "new password", email, "Your code for ${rules.title}", "Your code is $code. It works for 15 minutes.\n\nIf you didn't ask for a new password, ignore this email. Nothing has changed.")?
+    answer_json("{}")
+}
+
+/// Sets a new password with the code from the email, and signs in.
+priv fn reset(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask, email: str, code: str, next: str) -> Reply
+    needs { Bucket, std.sys.Clock, std.sys.Random } fails { Down }
+{
+    if !rules.data.resets { return refuse(404, "This app can't send a new password. Ask the owner for one.") }
+    let why = weak(next)
+    if why.len() > 0 { return refuse(400, why) }
+    if !allow(db, "reset ${a.from}", 20, 3600) || !allow(db, "reset to $email", 10, 3600) { return refuse(429, "Too many tries. Wait an hour.") }
+    let salt = random_hex(16)?
+    let hash = hashed(next, salt)?
+    let given = digest("$email ${code.trim()}")
+    let now = now_ms()
+    let no = refuse(401, "That code is wrong or too old. Ask for a new one.")
+    let token = random_hex(32)?
+    change(db, { s =>
+        let .Some(r) = s.row("_resets", digest(email)) else { return Plan { reply: no.clone() } }
+        let x = std.json.decode<Reset>(r.body) catch { _ => return Plan { reply: no.clone() } }
+        if x.until < now || !std.crypto.ct_eq(std.bytes.of_str(x.code), std.bytes.of_str(given)) { return Plan { reply: no.clone() } }
+        let .Some(user) = row_by_email(s, email) else { return Plan { reply: no.clone() } }
+        let out = end_sessions(s, user.id, true, now)
+        out.push(with_password(user, salt, hash))
+        out.push(Change { table: "_resets", gone: true, row: r })
+        out.push(Change { table: "_sessions", row: Row { id: digest(token), owner: user.id.clone(), at: now, body: std.json.encode(Session { user: user.id.clone(), until: now + SESSION_MS }) } })
+        Plan { changes: move out, reply: Reply { body: std.bytes.of_str(std.json.encode(user_in(user))), session: .Some(token.clone()) } }
+    })?
+}

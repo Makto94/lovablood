@@ -30,6 +30,21 @@ pub struct Table { pub name: str, pub rule: Rule }
 @derive(std.Json)
 pub struct Service { pub name: str, pub url: str, pub headers: Vec<str> = [], pub who: Who = .Members }
 
+/// Who gets an email: the person who runs the app, or the signed-in person who added the row.
+@derive(std.Json, Eq, Show)
+pub enum To { Owner, Member }
+
+/// An email that the server sends for each new row of `table`. `{field}` stands for the row's field.
+@derive(std.Json)
+pub struct Email { pub name: str, pub table: str, pub to: To = .Owner, pub subject: str, pub text: str }
+
+@derive(std.Json, Eq, Show)
+pub enum Every { Once, Month, Year }
+
+/// Something to pay for. `cents` is in the smallest unit of `currency`, for one of it.
+@derive(std.Json)
+pub struct Price { pub name: str, pub label: str, pub cents: u64, pub every: Every = .Once, pub currency: str = "usd" }
+
 @derive(std.Json)
 pub struct Data {
     pub accounts: Accounts = .Off
@@ -40,11 +55,15 @@ pub struct Data {
     pub visits: bool = false
     /// Asks search engines to leave the app out. It is not a lock: anyone with the address gets in.
     pub hidden: bool = false
+    pub emails: Vec<Email> = []
+    /// Whether people who forgot their password can get a code by email.
+    pub resets: bool = false
+    pub prices: Vec<Price> = []
 }
 
 /// Whether the app needs a server that remembers anything or holds a secret.
 pub fn Data.is_empty(d: Data) -> bool {
-    d.accounts == .Off && d.tables.len() == 0 && d.uploads == .Nobody && d.services.len() == 0 && !d.visits
+    d.accounts == .Off && d.tables.len() == 0 && d.uploads == .Nobody && d.services.len() == 0 && !d.visits && d.emails.len() == 0 && d.prices.len() == 0
 }
 
 /// Names that go into addresses and files: lowercase letters, digits and `_`, from a letter on.
@@ -97,6 +116,20 @@ pub fn Data.problem(d: Data) -> str {
         if s.host().contains("{") { return "The host of service ${s.name} can't be a secret." }
         if s.who is .Members | .Admins && d.accounts == .Off { return "The service ${s.name} is for people who signed in, so set accounts to .Open or .Closed." }
     }
+    for e in d.emails {
+        if !names.contains(e.table) { return "The email ${e.name} is for new rows of the table \"${e.table}\", which isn't declared." }
+        if e.to == .Member && d.accounts == .Off { return "The email ${e.name} is for people who signed in, so set accounts to .Open or .Closed." }
+    }
+    if d.resets && d.accounts == .Off { return "resets is for people with accounts, so set accounts to .Open or .Closed." }
+    let prices: Vec<str> = []
+    for p in d.prices {
+        if !plain_name(p.name) || prices.contains(p.name) { return "The price name \"${p.name}\" must be unique, in lowercase letters, digits and _." }
+        prices.push(p.name.clone())
+        if p.label.trim().len() == 0 { return "The price ${p.name} needs a label, which the customer sees." }
+        if p.cents == 0 || p.cents > 99_999_999 { return "The price ${p.name} must be more than 0, in cents." }
+        if p.currency.len() != 3 || !plain_name(p.currency) { return "The currency of ${p.name} must be three lowercase letters, such as usd." }
+        if p.every != .Once && d.accounts == .Off { return "The price ${p.name} repeats, so people need accounts: set accounts to .Open or .Closed." }
+    }
     ""
 }
 
@@ -118,6 +151,14 @@ pub struct PersonAsk { pub email: str = "", pub password: str = "", pub next: st
 
 @derive(std.Json)
 pub struct CallAsk { pub service: str = "", pub path: str = "", pub body: str = "" }
+
+@derive(std.Json)
+pub struct BuyAsk { pub price: str = "", pub quantity: u64 = 1, pub note: str = "", pub back: str = "/" }
+
+/// What someone bought. `state` is `paid`, `waiting` while a bank is slow, or `ended` for a
+/// subscription that is over. `cents` is the total. `trial` marks a test payment, with no real money.
+@derive(std.Json, Eq)
+pub struct Order { pub id: str = "", pub price: str = "", pub label: str = "", pub quantity: u64 = 1, pub cents: u64 = 0, pub currency: str = "", pub every: str = "", pub note: str = "", pub state: str = "", pub at: u64 = 0, pub email: str = "", pub trial: bool = false }
 
 /// The rows of `table` that this person may read, newest first, 1000 at most, as a JSON list. Each
 /// row has its own fields and `id`, `owner` and `at`, which is when it was made, in milliseconds.
@@ -166,3 +207,23 @@ pub fn Cmds.change_password<Msg>(mut c: Cmds<Msg>, now: str, next: str, move the
 pub fn Cmds.call<Msg>(mut c: Cmds<Msg>, service: str, path: str, body: str, move then: Msg) {
     c.queue("data", "call", std.json.encode(CallAsk { service: service.clone(), path: path.clone(), body: body.clone() }), "", .Some(move then))
 }
+
+/// Emails a code to someone who forgot their password. It answers 200 whether or not there is such an account.
+pub fn Cmds.forgot_password<Msg>(mut c: Cmds<Msg>, email: str, move then: Msg) {
+    c.queue("data", "forgot", std.json.encode(PersonAsk { email: email.clone() }), "", .Some(move then))
+}
+
+/// Sets a new password with the code from that email and signs in. The answer is a [[User]].
+pub fn Cmds.reset_password<Msg>(mut c: Cmds<Msg>, email: str, code: str, next: str, move then: Msg) {
+    c.queue("data", "reset", std.json.encode(PersonAsk { email: email.clone(), password: code.clone(), next: next.clone() }), "", .Some(move then))
+}
+
+/// Opens Stripe's checkout for `quantity` of a price declared in `app.data()`. `note` is kept with the
+/// order, such as the id of a booking. After paying, the browser comes back to the page `back`.
+/// `then` arrives only to say why it did not open, or just before the browser leaves.
+pub fn Cmds.buy<Msg>(mut c: Cmds<Msg>, price: str, quantity: u64, note: str, back: str, move then: Msg) {
+    c.queue("buy", std.json.encode(BuyAsk { price: price.clone(), quantity, note: note.clone(), back: back.clone() }), "", "", .Some(move then))
+}
+
+/// What the signed-in person bought, newest first, as a JSON list of [[Order]].
+pub fn Cmds.orders<Msg>(mut c: Cmds<Msg>, move then: Msg) { c.queue("data", "orders", "", "", .Some(move then)) }

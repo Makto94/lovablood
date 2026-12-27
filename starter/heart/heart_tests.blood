@@ -179,3 +179,22 @@ test "a day adds up, and names only so many pages" {
     assert day_name(1_798_329_600_000) == "2026-12-27"
     assert is_bot("Googlebot/2.1") && is_bot("") && !is_bot("Mozilla/5.0 (Macintosh)")
 }
+
+test "an email's words come from the app, and a row only fills them in" {
+    assert worded("{name} on {day}{none}!", "{\"name\":\"Ann {day}\",\"day\":3}") == "Ann {day} on 3!"
+    assert worded("no end {name", "{}") == "no end {name"
+}
+
+test "what Stripe says decides what an order is" {
+    let cases: Vec<(str, str)> = [
+        ("{\"status\":\"open\",\"payment_status\":\"unpaid\"}", "open")
+        ("{\"status\":\"complete\",\"payment_status\":\"paid\",\"subscription\":null}", "paid")
+        ("{\"status\":\"complete\",\"payment_status\":\"unpaid\"}", "waiting")
+        ("{\"status\":\"expired\",\"payment_status\":\"unpaid\"}", "expired")
+        ("{\"status\":\"complete\",\"payment_status\":\"paid\",\"subscription\":{\"status\":\"canceled\"}}", "ended")
+        ("{}", "open")
+    ]
+    for c in cases { assert state_in(std.json.decode<std.json.Value>(c.0)?) == c.1 }
+    for good in ["/", "/thanks", "/a/b"] { assert own_page(good) }
+    for bad in ["", "thanks", "//evil.example", "/_paid/x", "/\\evil.example", "https://evil.example", "/a\r\nx: y"] { assert !own_page(bad) }
+}

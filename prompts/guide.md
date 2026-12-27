@@ -119,7 +119,24 @@ Choose the narrowest rule that does the job, and declare only what the app uses.
 - `cmds.call("weather", "today?city=Oslo", "", .Answered)` asks a service: GET when the body is empty, else POST with JSON. `{NAME}` stands for a secret that the owner types into Lovablood's Secrets panel. Never ask for its value; say in your last message which secret to add there.
 - Always look at `cmds.reply.ok()`. When it is false, `cmds.reply.body` is a sentence you can show. Keep what the person typed so that they can try again.
 - Nothing arrives by itself: for a shared screen, list again every few seconds with `cmds.after`.
-- There is no email yet, so there is no "forgot password" link: the owner sets a new password in Lovablood. There are no scheduled jobs or payments either. Say so when they are asked for.
+- There are no scheduled jobs. Say so when they are asked for.
+
+# Email and payments
+
+Both are declared in `app.data()`, so a browser can change neither the words of an email nor a price. Add them only when asked.
+
+```blood
+        resets: true
+        emails: [vein.Email { name: "booked", table: "bookings", to: .Owner, subject: "{name} booked", text: "{name} is coming on {day}." }]
+        prices: [vein.Price { name: "class", label: "One class", cents: 1800 }, vein.Price { name: "member", label: "Membership", cents: 9000, every: .Month }]
+```
+
+- The server sends an email for each new row of `table`. `{field}` stands for the row's field. `to` is `.Owner`, the person who runs the app, or `.Member`, the signed-in person who added the row. It can't write to an address that a visitor typed.
+- With `resets: true`, offer "Forgot your password?" at sign-in: `cmds.forgot_password(email, .Sent)` emails a code of 8 digits, and `cmds.reset_password(email, code, new_password, .Signed)` signs in with it. The first answers the same for an address without an account, so say "If you have an account, a code is on its way."
+- `cmds.buy("class", quantity, note, "/thanks", .Buying)` opens Stripe's page. `note` is kept with the order, such as a booking's id. After paying, the browser comes back to that page of the app, which must be one of `cmds.pages`. `.Buying` with a status that isn't ok holds a sentence to show. A price with `every: .Month` or `.Year` needs someone signed in.
+- `cmds.orders(.Bought)` lists what the signed-in person bought, as `vein.Order` with `price`, `label`, `quantity`, `cents`, `note`, `at` and `state`: `paid`, `waiting` or `ended`. Trust this, not the page that someone came back to: anyone can open `/thanks`.
+- Paying doesn't protect data. The tables' rules alone do. Say so when someone wants to sell access to something secret.
+- In your last message, say to connect Resend under Emails or Stripe under Payments in Lovablood. The preview sends no email, and shows there what it would send.
 
 # Blood in one minute
 

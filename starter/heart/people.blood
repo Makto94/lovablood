@@ -84,7 +84,7 @@ priv fn end_sessions(s: State, user: str, all: bool, now: u64) -> Vec<Change> {
     out
 }
 
-priv fn account(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random } fails { Down } {
+priv fn account(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
     if a.op == "sign-out" {
         let id = digest(a.session)
         return change(db, { s =>
@@ -97,6 +97,8 @@ priv fn account(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask
     let q = std.json.decode<vein.PersonAsk>(a.text) catch { _ => return refuse(400, "That request isn't valid.") }
     let email = email_of(q.email)
     let now = now_ms()
+    if a.op == "forgot" { return forgot(db, rules, a, email)? }
+    if a.op == "reset" { return reset(db, rules, a, email, q.password, q.next)? }
     if a.op == "sign-up" {
         if rules.data.accounts == .Closed { return refuse(403, "You can't sign up here yourself. Ask the owner to add you.") }
         if !is_email(email) { return refuse(400, "Enter a valid email address.") }

@@ -43,7 +43,8 @@ pub struct Cloud { pub problem: str = "", pub account: str = "", pub project: st
 @derive(std.Json)
 pub struct Ask {
     /// `build`, `plan`, `chat`, `text` (edit one text), `file` (save one file), `publish` (to the
-    /// cloud project in `new` and the region in `pick`) or `unpublish`.
+    /// cloud project in `new` and the region in `pick`), `unpublish`, or `domain` and `undomain` with
+    /// the domain in `new`.
     pub mode: str = "build"
     pub text: str = ""
     pub provider: str = ""
@@ -105,3 +106,30 @@ pub struct Automation {
     /// Milliseconds until the next run, as the server sees it.
     pub wait: u64 = 0
 }
+
+/// Something in the app that its owner should look at. `level` is `critical`, `warning` or `info`.
+/// `ask` is the request that would change it, or empty.
+@derive(std.Json)
+pub struct Finding { pub level: str, pub title: str, pub about: str, pub ask: str = "" }
+
+/// What the app sends and sells, and which of the person's accounts it can use for that.
+@derive(std.Json)
+pub struct Setup {
+    pub resets: bool = false
+    pub accounts: bool = false
+    pub mail: bool = false
+    pub from: str = ""
+    pub owner: str = ""
+    /// Whether there is a key for test payments, and one for real ones.
+    pub trial: bool = false
+    pub real: bool = false
+    pub emails: Vec<vein.Email> = []
+    pub prices: Vec<vein.Price> = []
+}
+
+@derive(std.Json)
+pub struct DnsRecord { pub kind: str, pub name: str, pub value: str }
+
+/// A domain of the person's that leads to the published app, once `ready`.
+@derive(std.Json)
+pub struct Domain { pub name: str, pub ready: bool = false, pub note: str = "", pub records: Vec<DnsRecord> = [] }

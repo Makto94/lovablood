@@ -23,6 +23,8 @@ pub struct Reply {
     pub session: Option<str> = .None
     /// A stored file is shown in the page only when its type is harmless there.
     pub download: str = ""
+    /// A page of this app to open instead.
+    pub go: str = ""
 }
 
 /// A secret, and the one host it may be sent to.
@@ -31,10 +33,21 @@ pub struct Secret { pub name: str, pub host: str, pub value: str }
 
 /// What the server is given besides its code. `key` lets Lovablood manage a published app's data.
 @derive(std.Json)
-pub struct Kept { pub key: str = "", pub secrets: Vec<Secret> = [] }
+pub struct Kept { pub key: str = "", pub secrets: Vec<Secret> = [], pub mail: Mail = Mail {}, pub pay: Pay = Pay {} }
 
 /// What the app declared, and what the person who runs it keeps from it.
-pub struct Rules { pub data: vein.Data, pub secrets: Vec<Secret> = [], pub salt: str = "" }
+pub struct Rules {
+    pub data: vein.Data
+    pub secrets: Vec<Secret> = []
+    pub salt: str = ""
+    pub mail: Mail = Mail {}
+    pub pay: Pay = Pay {}
+    /// Whether this is the published app. Only that sends email and takes real money.
+    pub public: bool = false
+    pub title: str = ""
+    /// The app's address without a slash at its end.
+    pub site: str = ""
+}
 
 const MAX_ROW: u64 = 64_000
 pub const MAX_FILE: u64 = 10_000_000
@@ -134,7 +147,7 @@ pub fn answer(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask, 
 priv fn route(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask, file: Vec<u8>) -> Reply
     needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down }
 {
-    if a.op == "sign-up" || a.op == "sign-in" || a.op == "password" || a.op == "sign-out" { return account(db, rules, a)? }
+    if a.op == "sign-up" || a.op == "sign-in" || a.op == "password" || a.op == "sign-out" || a.op == "forgot" || a.op == "reset" { return account(db, rules, a)? }
     if a.op == "visit" { return visit(db, rules, a)? }
     let who = person_of(db, a.session)?
     match a.op {
@@ -144,6 +157,9 @@ priv fn route(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask, 
         "upload" => upload(db, rules, who, a, file)?
         "file" => stored(db, a.text)?
         "call" => call(db, rules, who, a)
+        "buy" => buy(db, rules, who, a)?
+        "orders" => if who.id.len() > 0 { answer_json(orders_json(orders(db, rules, who.id)?, false)) } else { refuse(401, "Sign in first.") }
+        "paid" => came_back(db, rules, a)?
         _ => refuse(404, "There is no such request.")
     }
 }
@@ -162,7 +178,7 @@ priv fn list_rows(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who:
     answer_json(listed(some, SHOWN))
 }
 
-priv fn change_row(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who: vein.User, a: Ask) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random } fails { Down } {
+priv fn change_row(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who: vein.User, a: Ask) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
     let .Some(q) = row_ask(a) else { return refuse(400, "That request isn't valid.") }
     let .Some(rule) = rule_of(rules.data, q.table) else { return refuse(404, "The app has no table ${q.table}.") }
     let no = refuse(if who.id.len() == 0 { 401 } else { 403 }, if who.id.len() == 0 { "Sign in first." } else { "You can't change this." })
@@ -174,7 +190,9 @@ priv fn change_row(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who
     if a.op == "insert" {
         if who.id.len() == 0 && !allow(db, "insert ${a.from}", 30, 60) { return refuse(429, "That was a lot at once. Wait a minute.") }
         let r = Row { id: random_hex(12)?, owner: who.id.clone(), at: now_ms(), body }
-        return change(db, { _s => Plan { changes: [Change { table: q.table.clone(), row: r.clone() }], reply: answer_json(shown(r)) } })?
+        let done = change(db, { _s => Plan { changes: [Change { table: q.table.clone(), row: r.clone() }], reply: answer_json(shown(r)) } })?
+        if done.status == 200 { notify(db, rules, who, q.table, r) }
+        return done
     }
     change(db, { s =>
         let .Some(old) = s.row(q.table, q.id) else { return Plan { reply: refuse(404, "That row doesn't exist.") } }

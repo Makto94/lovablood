@@ -1,0 +1,176 @@
+/// Payments, through Stripe's own checkout page and the account of the person who runs the app. The
+/// prices are the app's declaration, so a browser can't change one. No card number comes near here.
+///
+/// Stripe is asked what became of a payment when someone comes back from its page or looks at the
+/// orders, so there is no webhook to set up.
+namespace heart
+
+/// Two keys of the owner's Stripe account. A preview uses only the test key.
+@derive(std.Json)
+pub struct Pay { pub trial: str = "", pub live: str = "" }
+
+@derive(std.Json)
+struct Order {
+    item: str
+    label: str
+    quantity: u64
+    cents: u64
+    currency: str
+    every: str
+    note: str = ""
+    /// `open`, `paid`, `waiting`, `expired` or, for a subscription, `ended`.
+    state: str = "open"
+    email: str = ""
+    trial: bool
+    session: str
+    back: str = "/"
+    checked: u64
+}
+
+const STRIPE_VERSION: str = "2026-12-16.endive"
+/// How many orders one request asks Stripe about.
+const ASKED: u64 = 5
+
+priv fn pair(name: str, value: str) -> str {
+    let out = ""
+    std.enc.push_percent(mut out, name, .Component)
+    out.push("=")
+    std.enc.push_percent(mut out, value, .Component)
+    out
+}
+
+/// A page of this app: never another site.
+pub fn own_page(p: str) -> bool { p.starts_with("/") && !p.starts_with("//") && !p.starts_with("/_") && safe_path(p[1..p.len()]) }
+
+/// Opens a checkout and answers with its address.
+priv fn buy(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who: vein.User, a: Ask) -> Reply
+    needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down }
+{
+    let q = std.json.decode<vein.BuyAsk>(a.text) catch { _ => return refuse(400, "That request isn't valid.") }
+    let found = rules.data.prices.find_index({ p => p.name == q.price }) ?? return refuse(404, "The app has no price ${q.price}.")
+    let p = rules.data.prices[found]
+    if q.quantity < 1 || q.quantity > 100 { return refuse(400, "Choose between 1 and 100.") }
+    if !own_page(q.back) || q.note.len() > 200 { return refuse(400, "That request isn't valid.") }
+    // Someone who can't come back to an account couldn't see or end what they pay for every month.
+    if p.every != .Once && who.id.len() == 0 { return refuse(401, "Sign in first.") }
+    let real = rules.public && rules.pay.live.len() > 0
+    let key = if real { rules.pay.live.clone() } else { rules.pay.trial.clone() }
+    if key.len() == 0 { return refuse(424, if rules.public { "This app can't take payments yet." } else { "Add your Stripe test key under Payments in Lovablood." }) }
+    if !allow(db, "buy ${a.from} ${who.id}", 10, 600) || !allow(db, "buy", 300, 3600) { return refuse(429, "That was a lot at once. Wait a few minutes.") }
+    let id = random_hex(16)?
+    let form: Vec<str> = [
+        pair("mode", if p.every == .Once { "payment" } else { "subscription" })
+        pair("line_items[0][quantity]", "${q.quantity}")
+        pair("line_items[0][price_data][currency]", p.currency)
+        pair("line_items[0][price_data][unit_amount]", "${p.cents}")
+        pair("line_items[0][price_data][product_data][name]", p.label)
+        pair("success_url", if rules.public { "${rules.site}/_paid/$id" } else { "${rules.site}/paid" })
+        pair("cancel_url", if rules.public { "${rules.site}/_paid/$id" } else { "${rules.site}/paid" })
+        pair("client_reference_id", id)
+    ]
+    if p.every != .Once { form.push(pair("line_items[0][price_data][recurring][interval]", if p.every == .Month { "month" } else { "year" })) }
+    if who.email.len() > 0 { form.push(pair("customer_email", who.email)) }
+    let r = stripe(key, "POST", "", .Some(std.bytes.of_str(std.text.join(form, "&"))), id)
+    let v = std.json.decode<std.json.Value>(std.text.from_utf8_lossy(r.body)) ?? std.json.Value.Null
+    if r.status != 200 {
+        let why = word(v.get("error") ?? std.json.Value.Null, "message")
+        // The reason is for the owner, not for a customer.
+        return refuse(502, if rules.public || why.len() == 0 { "The payment page can't be opened right now. You haven't paid anything." } else { "Stripe refused: $why" })
+    }
+    let url = word(v, "url")
+    let session = word(v, "id")
+    if !url.starts_with("https://") || !session.starts_with("cs_") { return refuse(502, "The payment page can't be opened right now. You haven't paid anything.") }
+    let o = Order { item: p.name.clone(), label: p.label.clone(), quantity: q.quantity, cents: p.cents * q.quantity, currency: p.currency.clone(), every: every_word(p.every), note: q.note.clone(), email: who.email.clone(), trial: !real, session, back: q.back.clone(), checked: now_ms() }
+    let row = Row { id, owner: who.id.clone(), at: now_ms(), body: std.json.encode(o) }
+    change(db, { _s => Plan { changes: [Change { table: "_orders", row: row.clone() }], reply: answer_json("{\"url\":${std.json.encode(url)}}") } })?
+}
+
+priv fn every_word(e: vein.Every) -> str { match e { .Once => "once", .Month => "month", .Year => "year" } }
+
+priv fn word(v: std.json.Value, field: str) -> str {
+    let x = v.get(field) ?? return ""
+    x.as_str() ?? ""
+}
+
+priv fn stripe(key: str, method: str, path: str, body: Option<Vec<u8>>, once: str) -> Answer needs { std.sys.Process, std.sys.Fs, std.sys.Random } {
+    let headers: Vec<str> = ["authorization: Bearer $key", "stripe-version: $STRIPE_VERSION"]
+    if once.len() > 0 { headers.push("idempotency-key: $once"); headers.push("content-type: application/x-www-form-urlencoded") }
+    curl(method, "https://api.stripe.com/v1/checkout/sessions$path", headers, body, 20)
+}
+
+/// What Stripe's answer about a checkout means for the order.
+pub fn state_in(v: std.json.Value) -> str {
+    let sub = word(v.get("subscription") ?? std.json.Value.Null, "status")
+    if sub == "canceled" || sub == "unpaid" || sub == "incomplete_expired" { return "ended" }
+    let paid = word(v, "payment_status")
+    if paid == "paid" || paid == "no_payment_required" { return "paid" }
+    let status = word(v, "status")
+    if status == "expired" { "expired" } else if status == "complete" { "waiting" } else { "open" }
+}
+
+priv fn order_in(r: Row) -> Option<Order> { (try std.json.decode<Order>(r.body)).ok() }
+
+/// Whether Stripe may know something newer than the order says.
+priv fn stale(o: Order, now: u64) -> bool {
+    if o.state == "open" || o.state == "waiting" { return o.checked + 5_000 < now }
+    o.state == "paid" && o.every != "once" && o.checked + 3_600_000 < now
+}
+
+/// Asks Stripe about one order and saves what changed.
+priv fn settle(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, r: Row) needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
+    let .Some(o) = order_in(r) else { return }
+    let key = if o.trial { rules.pay.trial.clone() } else { rules.pay.live.clone() }
+    if key.len() == 0 { return }
+    let a = stripe(key, "GET", "/${o.session}?expand%5B%5D=subscription", .None, "")
+    if a.status != 200 { return }
+    let v = std.json.decode<std.json.Value>(std.text.from_utf8_lossy(a.body)) catch { _ => return }
+    o.state = state_in(v)
+    o.checked = now_ms()
+    let email = word(v.get("customer_details") ?? std.json.Value.Null, "email")
+    if email.len() > 0 { o.email = email }
+    let row = Row { id: r.id.clone(), owner: r.owner.clone(), at: r.at, body: std.json.encode(o) }
+    let _ = change(db, { _s => Plan { changes: [Change { table: "_orders", row: row.clone() }], reply: answer_json("{}") } })?
+}
+
+/// Everyone's orders when `mine` is empty.
+priv fn orders_of(s: State, mine: str) -> Vec<Row> {
+    let out: Vec<Row> = []
+    for r in s.rows("_orders") { if mine.len() == 0 || r.owner == mine { out.push(r.clone()) } }
+    out
+}
+
+/// The orders of `mine`, newest first, after asking Stripe about the ones that may have moved on.
+priv fn orders(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, mine: str) -> Vec<Row> needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
+    let all = look(db, { s => orders_of(s, mine) })?
+    let now = now_ms()
+    let asked: u64 = 0
+    for i in 0..all.len() {
+        let r = all[all.len() - 1 - i]
+        let .Some(o) = order_in(r) else { continue }
+        if asked < ASKED && stale(o, now) { settle(db, rules, r)?; asked += 1 }
+    }
+    if asked == 0 { all } else { look(db, { s => orders_of(s, mine) })? }
+}
+
+/// The orders as JSON. What the app's own person sees has no email and no session in it.
+priv fn orders_json(rows: Vec<Row>, owner: bool) -> str {
+    let parts: Vec<str> = []
+    for i in 0..std.num.min(rows.len(), 100) {
+        let r = rows[rows.len() - 1 - i]
+        let .Some(o) = order_in(r) else { continue }
+        // A checkout that nobody finished is no order to the person who left it.
+        if !owner && (o.state == "open" || o.state == "expired") { continue }
+        parts.push(std.json.encode(vein.Order { id: r.id.clone(), price: o.item.clone(), label: o.label.clone(), quantity: o.quantity, cents: o.cents, currency: o.currency.clone(), every: o.every.clone(), note: o.note.clone(), state: o.state.clone(), at: r.at, email: if owner { o.email.clone() } else { "" }, trial: o.trial }))
+    }
+    "[${std.text.join(parts, ",")}]"
+}
+
+/// Where someone goes who comes back from Stripe's page.
+priv fn came_back(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
+    let first = look(db, { s => s.row("_orders", a.text) })?
+    let .Some(r) = first else { return Reply { status: 303, go: "/" } }
+    if allow(db, "paid ${a.text}", 10, 600) { settle(db, rules, r)? }
+    let now = look(db, { s => s.row("_orders", a.text) })? ?? r
+    let .Some(o) = order_in(now) else { return Reply { status: 303, go: "/" } }
+    Reply { status: 303, go: if o.state == "paid" || o.state == "waiting" { o.back.clone() } else { "/" } }
+}

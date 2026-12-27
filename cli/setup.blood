@@ -1,0 +1,140 @@
+/// The person's own accounts at Resend and Stripe, for one app, and the app's own domains. The keys
+/// are kept with the app's other secrets, and never go back to the studio.
+namespace lovablood
+
+@derive(std.Json)
+struct SetupAsk { op: str = "look", name: str = "", value: str = "", email: str = "" }
+
+priv fn starts(s: str, a: str, b: str) -> bool { (s.starts_with(a) || s.starts_with(b)) && s.len() > 12 && !s.contains(" ") }
+
+priv fn mail_address(s: str) -> bool {
+    let at = s.find("@") ?? return false
+    at > 0 && s.count("@") == 1 && s[at..s.len()].contains(".") && !s.contains(" ") && !s.contains("\n")
+}
+
+/// `Name <me@example.com>` or the address alone.
+pub fn sender(s: str) -> bool {
+    if s.contains("\n") || s.contains("\"") || s.len() > 200 { return false }
+    let open = s.find("<") ?? return mail_address(s)
+    s.ends_with(">") && mail_address(s[open + 1..s.len() - 1])
+}
+
+/// What the app needs from the two companies, and whether it has it.
+priv fn setup(dir: str, home: str, text: str) -> heart.Reply needs { std.sys.Fs, std.sys.Random } {
+    let q = std.json.decode<SetupAsk>(text) catch { _ => return heart.refuse(400, "That request isn't valid.") }
+    let kept = kept_of(dir, home)
+    let (name, value) = (q.name.trim(), q.value.trim())
+    match q.op {
+        "look" => {
+            let d = plan_of(dir)
+            let s = studio.Setup { resets: d.resets, accounts: d.accounts != .Off, mail: kept.mail.key.len() > 0, from: kept.mail.from.clone(), owner: kept.mail.owner.clone(), trial: kept.pay.trial.len() > 0, real: kept.pay.live.len() > 0, emails: d.emails.clone(), prices: d.prices.clone() }
+            return heart.answer_json(std.json.encode(s))
+        }
+        "mail" => {
+            if value.len() > 0 && !starts(value, "re_", "re_") { return heart.refuse(400, "A Resend key starts with re_.") }
+            if value.len() == 0 && kept.mail.key.len() == 0 { return heart.refuse(400, "Paste the Resend key.") }
+            if !sender(name) { return heart.refuse(400, "Write the sender as you@your-domain.com or Name <you@your-domain.com>.") }
+            if !mail_address(q.email.trim()) { return heart.refuse(400, "Enter the address where you read mail.") }
+            kept.mail = heart.Mail { key: if value.len() > 0 { value } else { kept.mail.key.clone() }, from: name, owner: q.email.trim() }
+        }
+        "pay" => {
+            if value.len() > 0 && !starts(value, "sk_test_", "rk_test_") { return heart.refuse(400, "A Stripe test key starts with sk_test_ or rk_test_.") }
+            if name.len() > 0 && !starts(name, "sk_live_", "rk_live_") { return heart.refuse(400, "A Stripe live key starts with sk_live_ or rk_live_.") }
+            if value.len() + name.len() == 0 { return heart.refuse(400, "Paste a key.") }
+            kept.pay = heart.Pay { trial: if value.len() > 0 { value } else { kept.pay.trial.clone() }, live: if name.len() > 0 { name } else { kept.pay.live.clone() } }
+        }
+        "no-mail" => kept.mail = heart.Mail {}
+        "no-pay" => kept.pay = heart.Pay {}
+        _ => return heart.refuse(404, "There is no such request.")
+    }
+    if keep_secrets(dir, home, kept) { heart.answer_json("{}") } else { heart.refuse(500, "The key could not be saved.") }
+}
+
+// Domains
+
+/// Where Cloud Run can show a service at a person's own domain.
+const DOMAIN_ZONES: Vec<str> = ["asia-east1", "asia-northeast1", "asia-southeast1", "europe-north1", "europe-west1", "europe-west4", "us-central1", "us-east1", "us-east4", "us-west1"]
+
+/// A domain as an argument: lowercase letters, digits, dots and dashes, with a dot inside.
+pub fn valid_domain(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    if b.len() < 4 || b.len() > 64 || !s.contains(".") || s.contains("..") { return false }
+    for i in [0u64, b.len() - 1] { if b[i] == '-' || b[i] == '.' { return false } }
+    for i in 0..b.len() { if !(std.text.is_ascii_lower(b[i]) || std.text.is_ascii_digit(b[i]) || b[i] == '-' || b[i] == '.') { return false } }
+    true
+}
+
+/// Whether one of the domains that Google knows to be the person's covers `name`.
+pub fn is_verified(list: str, name: str) -> bool {
+    for x in list.lines() { if x.trim().len() > 0 && (name == x.trim() || name.ends_with(".${x.trim()}")) { return true } }
+    false
+}
+
+priv fn mapping(verb: str, name: str, p: Place) -> Vec<str> {
+    ["gcloud", "beta", "run", "domain-mappings", verb.clone(), "--domain=$name", "--region=${p.zone}", "--project=${p.project}", "--quiet"]
+}
+
+/// Asks Google to show the published app at `name`. It works once the person's DNS says so too.
+pub fn add_domain(dir: str, name: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let place = place_of(dir)
+    if !valid_domain(name) { return }
+    if place.url.len() == 0 { log(dir, "fail", "Publish the app before you connect a domain.", false); return }
+    if !DOMAIN_ZONES.contains(place.zone) { log(dir, "fail", "Google can't connect a domain to an app in ${place.zone}. Take it offline and publish it in Iowa (us-central1), for example.", false); return }
+    if place.domains.contains(name) { log(dir, "fail", "$name is already connected. Its records are under Domains.", false); return }
+    log(dir, "step", "Checking that $name is yours", true)
+    let mine = run(["gcloud", "domains", "list-user-verified", "--format=value(id)", "--project=${place.project}", "--quiet"], "", 60)
+    if !mine.ok { log(dir, "fail", "Google Cloud refused: ${reason(mine.err)}", false); return }
+    if !is_verified(mine.out, name) { log(dir, "fail", "Google doesn't know yet that $name is yours. Add it in Search Console with the same Google account, then connect it again. The link is under Domains.", false); return }
+    let argv = mapping("create", name, place)
+    argv.push("--service=${place.service}")
+    argv.push("--format=json")
+    let r = run(argv, "", 180)
+    if !r.ok { log(dir, "fail", "$name was not connected: ${reason(r.err)}", false); return }
+    place.domains.push(name.clone())
+    keep(dir, place)
+    log(dir, "say", "$name is connected on Google's side. Now add the records shown under Domains where you bought it.", true)
+}
+
+/// Whether the domain no longer leads to the app.
+pub fn drop_domain(dir: str, name: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let place = place_of(dir)
+    if !place.domains.contains(name) { return true }
+    let r = run(mapping("delete", name, place), "", 180)
+    // Someone may have removed it in Google's console.
+    if !r.ok && !r.err.lower().contains("not found") && !r.err.lower().contains("cannot find") { log(dir, "fail", "$name is still connected: ${reason(r.err)}", false); return false }
+    place.domains.retain({ x => x != name })
+    keep(dir, place)
+    log(dir, "stop", "$name no longer leads to this app. You can delete its DNS records.", true)
+    true
+}
+
+/// Reads Google's description of one mapping.
+pub fn domain_in(name: str, text: str) -> studio.Domain {
+    let out = studio.Domain { name: name.clone() }
+    let v = std.json.decode<std.json.Value>(text) ?? std.json.Value.Null
+    let status = v.get("status") ?? std.json.Value.Null
+    let records = status.get("resourceRecords") ?? std.json.Value.Null
+    for i in 0..100u64 {
+        let r = records.at(i) ?? break
+        let host = at_str(r, "name")
+        out.records.push(studio.DnsRecord { kind: at_str(r, "type"), name: if host.len() == 0 { "@" } else { host }, value: at_str(r, "rrdata") })
+    }
+    let conditions = status.get("conditions") ?? std.json.Value.Null
+    for i in 0..100u64 {
+        let c = conditions.at(i) ?? break
+        if at_str(c, "type") == "Ready" { out.ready = at_str(c, "status") == "True"; out.note = at_str(c, "message") }
+    }
+    out
+}
+
+priv fn domains(dir: str) -> heart.Reply needs { std.sys.Fs, std.sys.Process } {
+    let place = place_of(dir)
+    let out: Vec<studio.Domain> = []
+    for name in place.domains {
+        let argv = mapping("describe", name, place)
+        argv.push("--format=json")
+        let r = run(argv, "", 60)
+        out.push(if r.ok { domain_in(name, r.out) } else { studio.Domain { name: name.clone(), note: "Google Cloud refused: ${reason(r.err)}" } })
+    }
+    heart.answer_json(std.json.encode(out))
+}

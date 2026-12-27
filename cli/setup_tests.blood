@@ -1,0 +1,33 @@
+namespace lovablood
+
+test "a written key is found, and words that only look like one are not" {
+    assert key_in("let k = \"sk_live_${"a1".repeat(12)}\"") == "Stripe"
+    assert key_in("AIza${"b".repeat(35)}") == "Google"
+    assert key_in("sk_live_short") == ""
+    assert key_in("more_${"x".repeat(40)}") == ""
+    assert key_in("task-ant-hill-with-a-very-long-name-here") == ""
+}
+
+test "only changing text drawn as HTML is a finding" {
+    assert !risky_html("v.trusted(\"<svg></svg>\")")
+    assert !risky_html("v.trusted(LOGO)")
+    assert risky_html("v.trusted(m.text)")
+    assert risky_html("v.trusted(\"<b>$${m.text}</b>\")")
+    assert !risky_html("v.text(\"p\", \"a\", \"\", m.text)")
+}
+
+test "a shared table is fine when only invited people sign in" {
+    let d = vein.Data { accounts: .Closed, tables: [vein.Table { name: "tasks", rule: .Team }] }
+    assert data_findings(d).len() == 0
+    d.accounts = .Open
+    assert data_findings(d)[0].level == "critical"
+}
+
+test "domains and senders hold nothing else" {
+    for good in ["example.com", "www.my-shop.co.uk"] { assert valid_domain(good) }
+    for bad in ["example", "-a.com", "a..com", "a.com/x", "a.com --force", "A.com", ".com."] { assert !valid_domain(bad) }
+    assert sender("Bakery <hello@shop.com>") && sender("hello@shop.com")
+    assert !sender("Bakery") && !sender("a@b.co\nBcc: x@y.co")
+    assert is_verified("other.com\nshop.com\n", "www.shop.com")
+    assert !is_verified("shop.com\n", "myshop.com")
+}

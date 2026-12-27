@@ -1,0 +1,87 @@
+/// What can be found wrong with an app's safety by reading its declaration and its code. Every
+/// check here is a plain rule that gives the same answer each time. None of them asks a model.
+namespace lovablood
+
+/// How a key of a known company starts, and how much has to follow for it to be a real one.
+const KEYS: Vec<(str, u64, str)> = [
+    ("sk-ant-", 20, "Anthropic"), ("sk-proj-", 20, "OpenAI"), ("sk_live_", 16, "Stripe"), ("rk_live_", 16, "Stripe")
+    ("sk_test_", 16, "Stripe"), ("rk_test_", 16, "Stripe"), ("re_", 28, "Resend"), ("ghp_", 30, "GitHub")
+    ("github_pat_", 30, "GitHub"), ("AIza", 30, "Google"), ("AKIA", 16, "AWS"), ("xoxb-", 20, "Slack")
+]
+
+priv fn in_key(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '_' || b == '-' }
+
+/// The company whose key is written in `text`, or an empty text.
+pub fn key_in(text: str) -> str {
+    if text.contains("-----BEGIN ") && text.contains("PRIVATE KEY-----") { return "private" }
+    let b = std.bytes.of_str(text)
+    for k in KEYS {
+        let from: u64 = 0
+        loop {
+            let at = from + (text[from..text.len()].find(k.0) ?? break)
+            let start = at + k.0.len()
+            let end = start
+            while end < b.len() && in_key(b[end]) { end += 1 }
+            if end - start >= k.1 && (at == 0 || !in_key(b[at - 1])) { return k.2.clone() }
+            from = start
+        }
+    }
+    ""
+}
+
+/// Whether a line hands `v.trusted` something other than fixed words of the program.
+pub fn risky_html(line: str) -> bool {
+    let at = line.find(".trusted(") ?? return false
+    let rest = line[at + 9..line.len()].trim()
+    if rest.starts_with("\"") { return rest.contains("$${") }
+    let b = std.bytes.of_str(rest)
+    // A constant is written in capitals.
+    b.len() < 2 || !(b[0] >= 'A' && b[0] <= 'Z' && ((b[1] >= 'A' && b[1] <= 'Z') || b[1] == '_'))
+}
+
+priv fn found(level: str, title: str, about: str, ask: str) -> studio.Finding {
+    studio.Finding { level: level.clone(), title: title.clone(), about: about.clone(), ask: ask.clone() }
+}
+
+/// What the declaration lets people do that its owner may not have meant.
+pub fn data_findings(d: vein.Data) -> Vec<studio.Finding> {
+    let out: Vec<studio.Finding> = []
+    for t in d.tables {
+        if t.rule == .Team && d.accounts == .Open {
+            out.push(found("critical", "Anyone who signs up can read and change everything in ${t.name}", "The table is shared by everyone who is signed in, and anyone can sign up.", "Protect the table ${t.name}: either only people I add can sign in, or each person sees only their own rows."))
+        }
+        if t.rule == .Wall { out.push(found("warning", "Anyone can write to ${t.name} without signing in", "What they write shows to everyone at once. That suits a guest book, and invites spam.", "Let only people who signed in write to ${t.name}.")) }
+    }
+    if d.uploads == .Everyone { out.push(found("warning", "Anyone can upload files without signing in", "Strangers can fill your storage, and you pay for it.", "Let only people who signed in upload files.")) }
+    for s in d.services {
+        if s.who == .Everyone { out.push(found("warning", "Anyone can use ${s.name} on your account without signing in", "There is a limit for each visitor, but many visitors together can still run up a bill at ${s.host()}.", "Let only people who signed in use the service ${s.name}.")) }
+    }
+    if d.uploads != .Nobody { out.push(found("info", "Whoever has a file's address can open the file", "Addresses can't be guessed, but people can pass them on.", "")) }
+    if d.prices.len() > 0 { out.push(found("info", "Paying doesn't lock anything by itself", "The app shows more to someone who paid, but the tables' rules alone decide who can read a row.", "")) }
+    out
+}
+
+pub fn code_findings(path: str, text: str) -> Vec<studio.Finding> {
+    let out: Vec<studio.Finding> = []
+    let owner = key_in(text)
+    if owner.len() > 0 { out.push(found("critical", if owner == "private" { "A private key is written in $path" } else { "A key for $owner is written in $path" }, "Everyone who opens the published app can read it. Make a new key there, because this one has been in the project's history.", "Take the key out of $path and use a service with a secret instead.")) }
+    let n: u64 = 0
+    for line in text.lines() {
+        n += 1
+        if line.trim().starts_with("//") { continue }
+        if risky_html(line) { out.push(found("critical", "Changing text is drawn as HTML", "$path, line $n. If someone else can write that text, they can run a script as your visitors.", "In $path, line $n, draw the text with v.text instead of v.trusted.")) }
+        if line.contains("\"http://") && !line.contains("http://localhost") { out.push(found("warning", "The app uses an address without encryption", "$path, line $n. Others on the same network can read and change what it answers.", "In $path, line $n, use https instead of http.")) }
+        let low = line.lower()
+        if low.contains("cmds.save(") && (low.contains("password") || low.contains("token")) { out.push(found("warning", "Something secret may be kept in the browser", "$path, line $n. Anyone who uses the same computer can read it.", "In $path, line $n, don't keep the password or token in the browser.")) }
+    }
+    out
+}
+
+/// The worst first.
+pub fn findings(dir: str) -> Vec<studio.Finding> needs { std.sys.Fs, std.sys.Process } {
+    let all = data_findings(plan_of(dir))
+    for f in files(dir) { if f.starts_with("app/") { for x in code_findings(f, read_or(std.path.join(dir, f), "")) { all.push(x.clone()) } } }
+    let out: Vec<studio.Finding> = []
+    for level in ["critical", "warning", "info"] { for x in all { if x.level == level { out.push(x.clone()) } } }
+    out
+}

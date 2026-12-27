@@ -33,12 +33,12 @@ priv fn known(rules: Rules, table: str) -> bool {
     false
 }
 
-pub fn manage(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, text: str) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random } {
+pub fn manage(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, text: str) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } {
     let q = std.json.decode<ManageAsk>(text) catch { _ => return refuse(400, "That request isn't valid.") }
     managed(db, rules, q) catch { Down { .. } => refuse(503, "The data can't be reached right now. Nothing was changed. Try again.") }
 }
 
-priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: ManageAsk) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random } fails { Down } {
+priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: ManageAsk) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
     if q.table.len() > 0 && !known(rules, q.table) { return refuse(404, "The app has no table ${q.table}.") }
     match q.op {
         "overview" => look(db, { s =>
@@ -68,6 +68,8 @@ priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: Man
             Plan { changes: [Change { table: q.table.clone(), gone: true, row: old }], reply: answer_json("{}") }
         })?
         "visits" => visits(db)?
+        "orders" => answer_json(orders_json(orders(db, rules, "")?, true))
+        "mail" => look(db, { s => answer_json(listed(s.rows("_mail"), PAGE)) })?
         "users" => look(db, { s =>
             let out: Vec<UserInfo> = []
             for r in s.rows("_users") { let p = person_in(r); out.push(UserInfo { id: r.id.clone(), email: p.email, admin: p.admin, at: r.at }) }

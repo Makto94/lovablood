@@ -1,0 +1,183 @@
+/// The Security, Emails, Payments and Domains screens: what could go wrong with the app, and what
+/// it does through the person's own accounts elsewhere.
+namespace studio
+
+/// `1500` and `usd` as `$15.00`.
+pub fn money(cents: u64, currency: str) -> str {
+    // These have no smaller unit, so Stripe counts them whole.
+    let whole: Vec<str> = ["bif", "clp", "djf", "gnf", "jpy", "kmf", "krw", "mga", "pyg", "rwf", "ugx", "vnd", "vuv", "xaf", "xof", "xpf"]
+    let n = if whole.contains(currency) { "$cents" } else { "${cents / 100}.${if cents % 100 < 10 { "0" } else { "" }}${cents % 100}" }
+    if currency == "usd" { "$$$n" } else { "$n ${currency.upper()}" }
+}
+
+priv fn every_words(every: str) -> str { if every == "month" || every == "Month" { " a month" } else if every == "year" || every == "Year" { " a year" } else { "" } }
+
+pub fn serious(list: Vec<Finding>) -> u64 { list.count({ f => f.level == "critical" }) }
+
+pub fn security(m: Model, mut v: vein.View<Msg>) {
+    v.text("h2", "h", "", "Security")
+    note(m.vault.note, mut v)
+    if !m.vault.loaded { v.text("p", "loading", "hint", "Looking through the app..."); return }
+    let asks = ""
+    let all = m.vault.findings
+    if !all.any({ f => f.ask.len() > 0 }) { v.text("p", "clean", "hint", "These checks found nothing to change.") }
+    v.el("ul", "findings", "findings") { mut v =>
+        for i in 0..all.len() {
+            let f = all[i]
+            if f.ask.len() > 0 { asks.push("\n- ${f.ask}") }
+            v.el("li", "f-$i", "look ${f.level}") { mut v =>
+                v.text("span", "level", "level", match f.level { "critical" => "Fix this first", "warning" => "Worth changing", _ => "Good to know" })
+                v.text("strong", "title", "", f.title)
+                v.text("p", "about", "hint", f.about)
+            }
+        }
+    }
+    v.el("div", "security-end", "row") { mut v =>
+        v.button("review", "quiet", "Ask the AI for a deeper look", .Draft("Look through this app for security problems. Check who can read and change each table, what the app shows to whom, and what a stranger could do. Explain what you find and don't change anything yet."))
+        if asks.len() > 0 { v.button("fix", "pill dark", "Ask to fix these", .Draft("Fix these security problems:$asks")) }
+    }
+    v.text("p", "limits", "hint", "These are fixed checks of the app's rules and code. They can't prove that an app is safe. Have a person review it before it holds anything sensitive. The app runs on Blood, which is young and hasn't been audited.")
+}
+
+priv fn setup_row(key: str, name: str, about: str, is_set: bool, open: bool, clear: str, m: Model, mut v: vein.View<Msg>) {
+    v.el("li", key, "") { mut v =>
+        v.el("span", "about", "open") { mut v => v.text("strong", "name", "", name); v.text("span", "to", "hint block", about) }
+        if !open {
+            v.text("span", "state", if is_set { "set" } else { "unset" }, if is_set { "Connected" } else { "Not connected" })
+            v.button("change-$key", "pill", if is_set { "Change" } else { "Connect" }, .Data(.Secret(key.clone())))
+            if is_set { delete_button(m, key, name, .ClearSecret(clear.clone()), mut v) }
+        }
+    }
+}
+
+priv fn again(m: Model) -> str { if m.at.live.len() > 0 { " The published app gets a change the next time you publish." } else { "" } }
+
+pub fn emails(m: Model, mut v: vein.View<Msg>) {
+    head(m, "Emails", mut v)
+    let d = m.vault
+    if !d.loaded { v.text("p", "loading", "hint", "Loading..."); return }
+    if d.setup.emails.len() == 0 && !d.setup.resets {
+        if d.note.len() == 0 { suggest("This app sends no email yet. It can tell you when someone writes, thank the person who signed up for something, or help someone who forgot a password.", "Email me when someone sends the form.", mut v) }
+        return
+    }
+    v.el("ul", "kinds", "file-list") { mut v =>
+        for e in d.setup.emails {
+            v.el("li", "e-${e.name}", "") { mut v =>
+                v.el("span", "about", "open") { mut v => v.text("strong", "subject", "", e.subject); v.text("span", "when", "hint block", "To ${if e.to == .Owner { "you" } else { "the person who added it" }}, for each new row in ${e.table}") }
+            }
+        }
+        if d.setup.resets { v.el("li", "resets", "") { mut v => v.el("span", "about", "open") { mut v => v.text("strong", "subject", "", "A code for a new password"); v.text("span", "when", "hint block", "To someone who forgot theirs") } } }
+    }
+    v.el("ul", "account", "file-list") { mut v =>
+        setup_row("mail", "Resend", if d.setup.mail { "From ${d.setup.from}. You read mail at ${d.setup.owner}." } else { "Sends the app's email from your own Resend account." }, d.setup.mail, d.secret == "mail", "no-mail", m, mut v)
+    }
+    if d.secret == "mail" {
+        v.form("mail-form", "row-form", .Data(.SaveSetup)) { mut v =>
+            v.el("p", "where", "hint") { mut v => v.text("span", "t", "", "Make a key with sending access at "); v.link("keys", "", "https://resend.com/api-keys", "resend.com/api-keys"); v.text("span", "u", "", ". To write to anyone but yourself, verify your domain there first.") }
+            v.text("span", "l-key", "label", "Resend key${if d.setup.mail { ", if it changed" } else { "" }}")
+            v.field("mail-key", "", "password", "Resend key", d.secret_text, { move s => .Data(.SecretText(s)) })
+            v.text("span", "l-from", "label", "Sender")
+            v.field("mail-from", "", "text", "Sender, such as Bakery <hello@your-domain.com>", d.second, { move s => .Data(.Second(s)) })
+            v.text("span", "l-owner", "label", "Where you read mail")
+            v.field("mail-owner", "", "email", "Your own address", d.email, { move s => .Data(.Email(s)) })
+            v.el("div", "form-end", "row") { mut v => v.button("cancel", "quiet", "Cancel", .Data(.Close)); v.button("save-setup", "pill dark", "Save", .Data(.SaveSetup)) }
+        }
+    }
+    v.text("p", "how", "hint", "The key stays on this computer and in the app's own server. The preview sends nothing: it shows here what would go out.${again(m)}")
+    v.text("h3", "log-title", "", "Latest")
+    if d.letters.len() == 0 { v.text("p", "none", "hint", "Nothing yet.") }
+    v.el("ul", "letters", "file-list") { mut v =>
+        for x in d.letters {
+            v.el("li", x.id, "") { mut v =>
+                v.el("span", "about", "open") { mut v =>
+                    v.text("strong", "subject", "", x.subject)
+                    v.text("span", "to", "hint block", if x.to.len() > 0 { "To ${x.to}" } else { "To you" })
+                    if x.text.len() > 0 { v.text("p", "text", "mail-text", x.text) }
+                }
+                v.text("span", "state", if x.state == "sent" { "set" } else if x.state == "preview" { "hint" } else { "unset" }, if x.state == "preview" { "Not sent" } else if x.state == "sent" { "Sent" } else if x.state == "not set up" { "Resend wasn't connected" } else { x.state.clone() })
+            }
+        }
+    }
+}
+
+pub fn payments(m: Model, mut v: vein.View<Msg>) {
+    head(m, "Payments", mut v)
+    let d = m.vault
+    if !d.loaded { v.text("p", "loading", "hint", "Loading..."); return }
+    if d.setup.prices.len() == 0 {
+        if d.note.len() == 0 { suggest("This app sells nothing yet. It can take one payment, or a subscription, on Stripe's own page. The money goes straight to your Stripe account.", "Let people pay in the app: ", mut v) }
+        return
+    }
+    v.el("ul", "prices", "file-list") { mut v =>
+        for p in d.setup.prices { v.el("li", "p-${p.name}", "") { mut v => v.text("strong", "label", "open", p.label); v.text("span", "money", "", "${money(p.cents, p.currency)}${every_words(match p.every { .Once => "", .Month => "month", .Year => "year" })}") } }
+    }
+    v.el("ul", "account", "file-list") { mut v =>
+        setup_row("pay", "Stripe", if d.setup.real { "Real payments work in the published app." } else if d.setup.trial { "Test payments only. No money moves until you add a live key." } else { "Takes payments in your own Stripe account." }, d.setup.trial || d.setup.real, d.secret == "pay", "no-pay", m, mut v)
+    }
+    if d.secret == "pay" {
+        v.form("pay-form", "row-form", .Data(.SaveSetup)) { mut v =>
+            v.el("p", "where", "hint") { mut v => v.text("span", "t", "", "The keys are at "); v.link("keys", "", "https://dashboard.stripe.com/apikeys", "dashboard.stripe.com/apikeys"); v.text("span", "u", "", ". A restricted key that can write Checkout Sessions and read Subscriptions is the safest.") }
+            v.text("span", "l-trial", "label", "Test key, for the preview")
+            v.field("pay-trial", "", "password", "Starts with sk_test_ or rk_test_", d.secret_text, { move s => .Data(.SecretText(s)) })
+            v.text("span", "l-live", "label", "Live key, for real money in the published app")
+            v.field("pay-live", "", "password", "Starts with sk_live_ or rk_live_", d.second, { move s => .Data(.Second(s)) })
+            v.el("div", "form-end", "row") { mut v => v.button("cancel", "quiet", "Cancel", .Data(.Close)); v.button("save-setup", "pill dark", "Save", .Data(.SaveSetup)) }
+        }
+    }
+    v.text("p", "how", "hint", "Card numbers go only to Stripe. Refunds and cancelled subscriptions are made in your Stripe dashboard.${again(m)}")
+    v.text("h3", "log-title", "", "Orders")
+    if d.orders.len() == 0 { v.text("p", "none", "hint", "Nobody has paid yet.") }
+    v.el("ul", "orders", "file-list") { mut v =>
+        for o in d.orders {
+            v.el("li", o.id, "") { mut v =>
+                v.el("span", "about", "open") { mut v =>
+                    v.text("strong", "label", "", if o.quantity > 1 { "${o.quantity} × ${o.label}" } else { o.label.clone() })
+                    v.text("span", "who", "hint block", "${money(o.cents, o.currency)}${every_words(o.every)}${if o.email.len() > 0 { ", ${o.email}" } else { "" }}${if o.trial { ", test" } else { "" }}")
+                }
+                v.text("span", "state", if o.state == "paid" { "set" } else { "hint" }, match o.state { "paid" => "Paid", "waiting" => "Waiting for the bank", "open" => "Not finished", "expired" => "Given up", "ended" => "Ended", _ => o.state.clone() })
+            }
+        }
+    }
+}
+
+const SEARCH_CONSOLE: str = "https://search.google.com/search-console/welcome"
+
+pub fn domain_list(m: Model, mut v: vein.View<Msg>) {
+    v.text("h2", "h", "", "Domains")
+    note(m.vault.note, mut v)
+    if m.at.live.len() == 0 { v.text("p", "off", "hint", "Publish the app first. Then it can answer at a domain of your own, such as www.example.com."); return }
+    v.text("p", "about", "hint", "The app is at ${m.at.live}. It can also answer at a domain you own.")
+    if !m.at.running {
+        v.form("add-domain", "line-form", .Data(.AddDomain)) { mut v =>
+            v.field("new-domain", "", "text", "www.example.com", m.vault.second, { move s => .Data(.Second(s)) })
+            v.button("add-domain-now", "pill dark", "Connect", .Data(.AddDomain))
+        }
+    } else { v.text("p", "busy", "hint", "Waiting for the current work to finish.") }
+    v.el("p", "prove", "hint") { mut v =>
+        v.text("span", "t", "", "Google has to know first that the domain is yours. Add it once in ")
+        v.link("console", "", SEARCH_CONSOLE, "Search Console")
+        v.text("span", "u", "", ", with the same Google account that publishes the app.")
+    }
+    if !m.vault.loaded { v.text("p", "loading", "hint", "Asking Google Cloud..."); return }
+    for d in m.vault.domains {
+        v.el("section", "d-${d.name}", "look") { mut v =>
+            v.el("div", "top", "row") { mut v =>
+                if d.ready { v.link("name", "live", "https://${d.name}", d.name) } else { v.text("strong", "name", "", d.name) }
+                v.text("span", "state", if d.ready { "set" } else { "hint" }, if d.ready { "Working" } else { "Not ready" })
+                if !m.at.running { delete_button(m, d.name, d.name, .DropDomain(d.name.clone()), mut v) }
+            }
+            if !d.ready {
+                v.text("p", "todo", "hint", if d.records.len() > 0 { "Add these records where you bought the domain. The certificate usually takes about 15 minutes after that, and up to a day." } else { "Google hasn't given the records yet. Check again in a minute." })
+                if d.note.len() > 0 { v.text("p", "note", "hint", "Google says: ${d.note}") }
+            }
+            if d.records.len() > 0 {
+                v.el("div", "grid", "grid") { mut v => v.el("table", "records", "") { mut v =>
+                    v.el("tr", "head", "") { mut v => for x in ["Type", "Name", "Value"] { v.text("th", x, "", x) } }
+                    for i in 0..d.records.len() { v.el("tr", "r-$i", "") { mut v => v.text("td", "kind", "", d.records[i].kind); v.text("td", "name", "", d.records[i].name); v.text("td", "value", "", d.records[i].value) } }
+                } }
+            }
+        }
+    }
+    if m.vault.domains.len() > 0 || m.at.running { v.button("check", "pill", "Check again", .Data(.Look)) }
+    v.text("p", "limits", "hint", "Google calls this way of connecting a domain a preview, and advises a load balancer for busy sites.")
+}

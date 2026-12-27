@@ -17,6 +17,10 @@ pub struct FileInfo { pub id: str, pub name: str, pub kind: str, pub size: u64, 
 @derive(std.Json)
 pub struct SecretInfo { pub name: str, pub service: str, pub host: str, pub is_set: bool }
 
+/// An email that the app sent, or would have.
+@derive(std.Json)
+pub struct Letter { pub id: str, pub to: str, pub subject: str, pub text: str = "", pub state: str }
+
 @derive(std.Json)
 struct Made { password: str = "" }
 
@@ -45,6 +49,11 @@ pub struct Vault {
     pub files: Vec<FileInfo> = []
     pub secrets: Vec<SecretInfo> = []
     pub days: Vec<Day> = []
+    pub findings: Vec<Finding> = []
+    pub setup: Setup = Setup {}
+    pub letters: Vec<Letter> = []
+    pub orders: Vec<vein.Order> = []
+    pub domains: Vec<Domain> = []
     /// The row in the form, as it is being typed; an empty id is a new row.
     pub form: Option<Row> = .None
     pub email: str = ""
@@ -53,6 +62,8 @@ pub struct Vault {
     pub password_of: str = ""
     pub secret: str = ""
     pub secret_text: str = ""
+    /// The form's other field: a sender, a live key or a new domain.
+    pub second: str = ""
     /// What a second click will delete.
     pub sure: str = ""
 }
@@ -81,9 +92,16 @@ pub enum DataMsg {
     SecretText(str)
     SaveSecret
     ClearSecret(str)
+    Second(str)
+    SaveSetup
+    AddDomain
+    DropDomain(str)
     /// An answer to a change. The flag says that a new password comes with it.
     Changed(bool, u64)
 }
+
+/// Tells answers apart that belong to another screen, or to the preview when the published app is shown.
+pub fn Model.asking(m: Model) -> u64 { m.visit * 2 + (if m.vault.live { 1 } else { 0 }) }
 
 priv fn tell(m: Model, place: str, a: DataAsk, move then: DataMsg, mut cmds: vein.Cmds<Msg>) {
     cmds.fetch("POST", "/api/p/${m.at.id}/data/$place", std.json.encode(a), .Data(then))
@@ -93,27 +111,36 @@ priv fn change(mut m: Model, a: DataAsk, mut cmds: vein.Cmds<Msg>) {
     m.vault.note = ""
     m.vault.sure = ""
     let secret = m.section == "secrets"
-    tell(m, if secret { "secrets" } else if m.vault.live { "live" } else { "preview" }, a, .Changed(a.op == "add-user" || a.op == "new-password", m.visit), mut cmds)
+    let own = m.section == "emails" || m.section == "payments"
+    tell(m, if own { "setup" } else if secret { "secrets" } else if m.vault.live { "live" } else { "preview" }, a, .Changed(a.op == "add-user" || a.op == "new-password", m.asking()), mut cmds)
 }
 
 /// Asks for what the open screen shows.
 priv fn look(mut m: Model, mut cmds: vein.Cmds<Msg>) {
-    if m.section == "secrets" { tell(m, "secrets", DataAsk { op: "list" }, .Loaded("secrets", m.visit), mut cmds); return }
+    if m.section == "secrets" { tell(m, "secrets", DataAsk { op: "list" }, .Loaded("secrets", m.asking()), mut cmds); return }
+    if m.section == "security" { tell(m, "security", DataAsk { op: "look" }, .Loaded("security", m.asking()), mut cmds); return }
+    if m.section == "domains" { if m.at.live.len() > 0 { tell(m, "domains", DataAsk { op: "look" }, .Loaded("domains", m.asking()), mut cmds) }; return }
+    if m.section == "emails" || m.section == "payments" {
+        let what = if m.section == "emails" { "mail" } else { "orders" }
+        tell(m, "setup", DataAsk { op: "look" }, .Loaded("setup", m.asking()), mut cmds)
+        tell(m, if m.vault.live { "live" } else { "preview" }, DataAsk { op: what.clone() }, .Loaded(what, m.asking()), mut cmds)
+        return
+    }
     if m.section == "analytics" || m.section == "seo" {
-        tell(m, "preview", DataAsk { op: "overview" }, .Loaded("overview", m.visit), mut cmds)
-        if m.section == "analytics" && m.at.live.len() > 0 { tell(m, "live", DataAsk { op: "visits" }, .Loaded("days", m.visit), mut cmds) }
+        tell(m, "preview", DataAsk { op: "overview" }, .Loaded("overview", m.asking()), mut cmds)
+        if m.section == "analytics" && m.at.live.len() > 0 { tell(m, "live", DataAsk { op: "visits" }, .Loaded("days", m.asking()), mut cmds) }
         return
     }
     if m.section != "database" && m.section != "users" && m.section != "storage" { return }
     let place = if m.vault.live { "live" } else { "preview" }
-    tell(m, place, DataAsk { op: "overview" }, .Loaded("overview", m.visit), mut cmds)
-    if m.section == "users" { tell(m, place, DataAsk { op: "users" }, .Loaded("users", m.visit), mut cmds) }
-    if m.section == "storage" { tell(m, place, DataAsk { op: "files" }, .Loaded("files", m.visit), mut cmds) }
+    tell(m, place, DataAsk { op: "overview" }, .Loaded("overview", m.asking()), mut cmds)
+    if m.section == "users" { tell(m, place, DataAsk { op: "users" }, .Loaded("users", m.asking()), mut cmds) }
+    if m.section == "storage" { tell(m, place, DataAsk { op: "files" }, .Loaded("files", m.asking()), mut cmds) }
     if m.section == "database" && m.vault.table.len() > 0 { look_rows(m, mut cmds) }
 }
 
 priv fn look_rows(m: Model, mut cmds: vein.Cmds<Msg>) {
-    tell(m, if m.vault.live { "live" } else { "preview" }, DataAsk { op: "rows", table: m.vault.table.clone(), skip: m.vault.skip }, .Loaded("rows:${m.vault.table}", m.visit), mut cmds)
+    tell(m, if m.vault.live { "live" } else { "preview" }, DataAsk { op: "rows", table: m.vault.table.clone(), skip: m.vault.skip }, .Loaded("rows:${m.vault.table}", m.asking()), mut cmds)
 }
 
 pub fn read_rows(body: str) -> Vec<Row> {
@@ -161,11 +188,12 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
         .Look => look(mut m, mut cmds)
         .Live(live) => { m.vault = Vault { live, table: m.vault.table.clone() }; look(mut m, mut cmds) }
         .Loaded(what, visit) => {
-            if visit != m.visit { return }
-            m.vault.loaded = true
+            if visit != m.asking() { return }
+            // The list of orders or emails can come before the screen knows what it is about.
+            if what != "mail" && what != "orders" { m.vault.loaded = true }
             if !cmds.reply.ok() {
                 // An older published app, or one without data, doesn't know this request yet.
-                m.vault.note = if what == "days" && (cmds.reply.status == 404 || cmds.reply.status == 409) { "The published version doesn't count visits yet. Publish again to start." } else { why(cmds.reply) }
+                m.vault.note = if what == "days" && (cmds.reply.status == 404 || cmds.reply.status == 409) { "The published version doesn't count visits yet. Publish again to start." } else if (what == "mail" || what == "orders") && (cmds.reply.status == 404 || cmds.reply.status == 409) { "The published version doesn't have this yet. Publish again to start." } else { why(cmds.reply) }
                 return
             }
             let body = cmds.reply.body.clone()
@@ -182,6 +210,11 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             else if what == "users" { m.vault.users = std.json.decode<Vec<UserInfo>>(body) ?? [] }
             else if what == "files" { m.vault.files = std.json.decode<Vec<FileInfo>>(body) ?? [] }
             else if what == "days" { m.vault.days = std.json.decode<Vec<Day>>(body) ?? [] }
+            else if what == "security" { m.vault.findings = std.json.decode<Vec<Finding>>(body) ?? [] }
+            else if what == "setup" { m.vault.setup = std.json.decode<Setup>(body) ?? Setup {} }
+            else if what == "domains" { m.vault.domains = std.json.decode<Vec<Domain>>(body) ?? [] }
+            else if what == "mail" { m.vault.letters = std.json.decode<Vec<Letter>>(body) ?? [] }
+            else if what == "orders" { m.vault.orders = std.json.decode<Vec<vein.Order>>(body) ?? [] }
             else if what == "secrets" { m.vault.secrets = std.json.decode<Vec<SecretInfo>>(body) ?? [] }
             else if what == "rows:${m.vault.table}" { m.vault.rows = read_rows(body) }
         }
@@ -201,7 +234,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             if i < r.cells.len() { r.cells[i].text = text }
             m.vault.form = .Some(r)
         }
-        .Close => { m.vault.form = .None; m.vault.secret = ""; m.vault.secret_text = ""; m.vault.password = ""; m.vault.sure = "" }
+        .Close => { m.vault.form = .None; m.vault.secret = ""; m.vault.secret_text = ""; m.vault.second = ""; m.vault.password = ""; m.vault.sure = "" }
         .SaveRow => {
             let .Some(r) = m.vault.form.clone() else { return }
             change(mut m, DataAsk { op: if r.id.len() == 0 { "insert" } else { "update" }, table: m.vault.table.clone(), id: r.id.clone(), row: row_json(r) }, mut cmds)
@@ -217,7 +250,11 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
         .Admin(id, admin) => change(mut m, DataAsk { op: "set-admin", id, admin }, mut cmds)
         .DeleteUser(id) => change(mut m, DataAsk { op: "delete-user", id }, mut cmds)
         .DeleteFile(id) => change(mut m, DataAsk { op: "delete-file", id }, mut cmds)
-        .Secret(name) => { m.vault.secret = name; m.vault.secret_text = "" }
+        .Secret(name) => {
+            if name == "mail" { m.vault.second = m.vault.setup.from.clone(); m.vault.email = m.vault.setup.owner.clone() }
+            m.vault.secret = name
+            m.vault.secret_text = ""
+        }
         .SecretText(text) => m.vault.secret_text = text
         .SaveSecret => if m.vault.secret_text.trim().len() > 0 {
             let a = DataAsk { op: "set", name: m.vault.secret.clone(), value: m.vault.secret_text.trim() }
@@ -225,14 +262,31 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             m.vault.secret_text = ""
             change(mut m, a, mut cmds)
         }
-        .ClearSecret(name) => change(mut m, DataAsk { op: "delete", name }, mut cmds)
+        .ClearSecret(name) => {
+            // Leaving out an account's keys is a request of its own.
+            let own = name == "no-mail" || name == "no-pay"
+            change(mut m, if own { DataAsk { op: name.clone() } } else { DataAsk { op: "delete", name } }, mut cmds)
+        }
+        .Second(text) => m.vault.second = text
+        .SaveSetup => {
+            let a = DataAsk { op: m.vault.secret.clone(), value: m.vault.secret_text.trim(), name: m.vault.second.trim(), email: m.vault.email.trim() }
+            m.vault.secret_text = ""
+            if m.vault.secret == "pay" { m.vault.second = "" }
+            change(mut m, a, mut cmds)
+        }
+        .AddDomain => {
+            let name = m.vault.second.trim().lower().replace("https://", "").replace("/", "")
+            if name.len() > 0 && !m.at.running { m.vault.second = ""; ask(mut m, Ask { mode: "domain", new: name }, mut cmds) }
+        }
+        .DropDomain(name) => if !m.at.running { m.vault.sure = ""; ask(mut m, Ask { mode: "undomain", new: name }, mut cmds) }
         .Changed(password, visit) => {
-            if visit != m.visit { return }
+            if visit != m.asking() { return }
             if !cmds.reply.ok() { m.vault.note = why(cmds.reply); return }
             m.vault.password = if password { (std.json.decode<Made>(cmds.reply.body) ?? Made {}).password } else { "" }
             if password { m.vault.email = "" }
             m.vault.form = .None
             m.vault.secret = ""
+            m.vault.second = ""
             look(mut m, mut cmds)
         }
     }
@@ -251,7 +305,7 @@ priv fn head(m: Model, title: str, mut v: vein.View<Msg>) {
         }
     }
     note(m.vault.note, mut v)
-    if m.vault.live && m.section != "secrets" { v.text("p", "careful", "hint", "This is the real data of the published app. Changes reach the people who use it.") }
+    if m.vault.live && m.section != "secrets" { v.text("p", "careful", "hint", if m.section == "emails" || m.section == "payments" { "This is what happened in the published app." } else { "This is the real data of the published app. Changes reach the people who use it." }) }
 }
 
 /// What to say when the app has nothing of this kind, with words to send that would add it.

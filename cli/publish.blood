@@ -6,7 +6,7 @@ namespace lovablood
 
 /// Where a project is published, in `.lovablood/publish.json`. The service keeps its name forever.
 @derive(std.Json)
-pub struct Place { service: str = "", project: str = "", zone: str = "", url: str = "", sha: str = "", bucket: str = "", secret_sha: str = "" }
+pub struct Place { service: str = "", project: str = "", zone: str = "", url: str = "", sha: str = "", bucket: str = "", secret_sha: str = "", domains: Vec<str> = [] }
 
 pub fn place_of(dir: str) -> Place needs { std.sys.Fs } {
     std.json.decode<Place>(read_or(own(dir, "publish.json"), "")) catch { _ => Place {} }
@@ -98,6 +98,9 @@ pub fn publish(dir: str, project: str, zone: str) needs { std.sys.Fs, std.sys.Pr
 pub fn unpublish(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     let place = place_of(dir)
     if place.url.len() == 0 { return }
+    // A domain would go on leading to nothing.
+    for d in place.domains.clone() { if !drop_domain(dir, d) { return } }
+    place = place_of(dir)
     let r = run(["gcloud", "run", "services", "delete", place.service.clone(), "--project=${place.project}", "--region=${place.zone}", "--quiet"], "", 300)
     if !r.ok { log(dir, "fail", "It is still online: ${reason(r.err)}", false); return }
     place.url = ""

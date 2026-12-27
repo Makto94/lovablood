@@ -101,14 +101,15 @@ priv fn files_problem(dir: str, names: Vec<str>) -> str needs { std.sys.Fs, std.
 /// Records what was asked and starts a worker.
 priv fn accept(dir: str, a: studio.Ask) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
     if running(dir) is .Some(_) { return refuse("Lovablood is still working on the last request.") }
-    let modes: Vec<str> = ["build", "plan", "chat", "text", "file", "publish", "unpublish"]
+    let modes: Vec<str> = ["build", "plan", "chat", "text", "file", "publish", "unpublish", "domain", "undomain"]
     if !modes.contains(a.mode) { return http.Response.text(400, "Unknown mode.") }
     if a.mode == "file" && !writable(a.pick) { return refuse("Only files in app/ can be changed here.") }
     if a.mode == "publish" && !(valid_cloud_name(a.new) && valid_cloud_name(a.pick)) { return refuse("That Google Cloud project or region isn't valid.") }
+    if (a.mode == "domain" || a.mode == "undomain") && !valid_domain(a.new) { return refuse("Write the domain alone, such as example.com or www.example.com.") }
     let wrong = files_problem(dir, a.files)
     if wrong.len() > 0 { return refuse(wrong) }
     if !take(dir, a.files) { return refuse("The attached files could not be kept.") }
-    let said = if a.mode == "publish" { "Publish to ${a.new} (${a.pick})" } else if a.mode == "unpublish" { "Take the app offline" } else if a.mode == "text" { "Change \"${short(a.old, 60)}\" to \"${short(a.new, 60)}\"" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
+    let said = if a.mode == "publish" { "Publish to ${a.new} (${a.pick})" } else if a.mode == "unpublish" { "Take the app offline" } else if a.mode == "domain" { "Connect ${a.new}" } else if a.mode == "undomain" { "Disconnect ${a.new}" } else if a.mode == "text" { "Change \"${short(a.old, 60)}\" to \"${short(a.new, 60)}\"" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
     if a.provider != "demo" { log_with(dir, "user", said, true, a.files) }
     if start(dir, a) { http.Response.text(200, "") } else { refuse("The worker could not start.") }
 }
@@ -149,6 +150,8 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())) }
         if route == 1 {
             let name = req.param(0) ?? ""
+            // Where Stripe sends someone who tried a payment in a preview.
+            if name == "paid" { return http.Response.text(200, "That was a test payment, so no money moved. Close this tab and go back to Lovablood.") }
             if name != "app.wasm" && name != "host.js" && name != "style.css" && name != "hanken-grotesk.woff2" && name != "duel.png" { return http.Response.text(404, "Not found.") }
             let dir = if name == "host.js" { "vein" } else { "studio" }
             return file(std.path.join(share_dir(), "$dir/$name"))

@@ -67,6 +67,7 @@ pub enum Msg {
     Publish
     Unpublish
     FixCrash
+    CloseCheckout
     ShowDetails(u64)
     ShowDiff(bool)
     /// Opens one of the small menus by name, or closes them all with an empty name.
@@ -118,6 +119,8 @@ pub struct Model {
     pub audit: Vec<PageLook> = []
     pub new_text: str = ""
     pub crash: str = ""
+    /// Stripe's page for a test payment that the app in the preview asked for.
+    pub checkout: str = ""
     pub path: str = ""
     pub file: str = ""
     pub file_saved: str = ""
@@ -321,7 +324,10 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if cmds.reply.ok() {
                 let before = m.at.events.len()
                 let old_preview = m.at.preview.clone()
+                let worked = m.at.running
                 m.at = std.json.decode<Project>(cmds.reply.body) ?? return
+                // What these two show may have changed with the work that just ended.
+                if worked && !m.at.running && m.pane == .More && (m.section == "domains" || m.section == "security") { on_data(mut m, .Look, mut cmds) }
                 m.note = ""
                 if m.at.events.len() != before { cmds.scroll_end("talk") }
                 if m.at.preview != old_preview { m.crash = ""; m.picking = false }
@@ -448,6 +454,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .FromPreview(text) => {
             let note = std.json.decode<Note>(text) catch { _ => return }
             if note.vein == "crash" { m.crash = note.text.clone() }
+            // The frame is the app's, so only Stripe's own page is offered.
+            if note.vein == "pay" && note.text.starts_with("https://checkout.stripe.com/") { m.checkout = note.text.clone() }
             if note.vein == "pages" {
                 m.app_pages = note.pages.clone()
                 // A new version starts at the first page, so go back to where the person was.
@@ -499,7 +507,10 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.publish_open = open
             m.share_open = false
             m.cloud_loaded = false
-            if open { cmds.fetch("GET", "/api/cloud", "", .CloudLoaded) }
+            if open {
+                cmds.fetch("GET", "/api/cloud", "", .CloudLoaded)
+                cmds.fetch("POST", "/api/p/${m.at.id}/data/security", "{}", .Data(.Loaded("security", m.asking())))
+            }
         }
         .CloudLoaded => {
             m.cloud_loaded = true
@@ -545,6 +556,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Section(name) => {
             m.section = name
             m.pane = .More
+            m.publish_open = false
             m.vault = Vault { live: m.vault.live && m.at.live.len() > 0, table: m.vault.table.clone() }
             on_data(mut m, .Look, mut cmds)
         }
@@ -565,6 +577,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             cmds.fetch("POST", "/api/p/${m.at.id}/answer", std.json.encode(a), .Answered)
         }
         .Answered => if cmds.reply.ok() { m.visit += 1; refresh(m, mut cmds) } else { m.note = why(cmds.reply) }
+        .CloseCheckout => m.checkout = ""
         .FixCrash => {
             m.mode = "build"
             m.draft = "The app crashed in the preview: ${m.crash}. Find out why, add a test that catches it, and fix it."

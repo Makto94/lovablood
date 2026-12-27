@@ -9,12 +9,14 @@ const MANAGE: u32 = 9004
 // Every address needs a number of its own.
 const PREFLIGHT: u32 = 9005
 const PREFLIGHT_UPLOAD: u32 = 9006
+const PAID: u32 = 9007
 
 /// Adds the addresses of this package below `base`.
 pub fn add_routes(mut b: http.RouterBuilder, base: str) fails { http.RouteConflict } {
     b.add_with_plan(.Post, "$base/_data/{op}", DATA, .Worker { max_bytes: .Some(200_000) })?
     b.add_with_plan(.Post, "$base/_files", UPLOAD, .Worker { max_bytes: .Some(MAX_FILE) })?
     b.add_with_plan(.Get, "$base/_files/{file}", FILE, .Worker {})?
+    b.add_with_plan(.Get, "$base/_paid/{order}", PAID, .Worker {})?
     b.add_with_plan(.Post, "$base/_manage", MANAGE, .Worker { max_bytes: .Some(200_000) })?
     // A preview's frame has no origin, so the browser asks before it sends a header.
     b.add_with_plan(.Options, "$base/_data/{op}", PREFLIGHT, .Worker {})?
@@ -38,6 +40,7 @@ pub fn want_of(req: http.Request, last: u64, session: str, from: str) -> Want {
     let route = req.route_id
     if route == PREFLIGHT || route == PREFLIGHT_UPLOAD { return .Preflight }
     if route == FILE { return .Data(Ask { op: "file", text: req.param(last) ?? "" }) }
+    if route == PAID { return .Data(Ask { op: "paid", text: req.param(last) ?? "" }) }
     // Another site can't send this header without asking first.
     if req.header("x-lovablood") is .None { return .Wrong }
     if route == MANAGE { return .Manage(text) }
@@ -51,6 +54,7 @@ pub fn want_of(req: http.Request, last: u64, session: str, from: str) -> Want {
 
 /// The answer without its session, which travels differently in a preview and on a real site.
 pub fn response(r: Reply) -> http.Response {
+    if r.go.len() > 0 { return http.Response.empty(303).with_header("location", r.go).with_header("cache-control", "no-store") }
     let out = http.Response.bytes(r.status.to_u16(), r.body.clone()).with_content_type(r.kind)
         .with_header("x-content-type-options", "nosniff")
         .with_header("cache-control", "no-store")
