@@ -68,7 +68,7 @@
 <p><code>cmds.scroll_end(key: str)</code></p>
 <p>Scrolls the element drawn with <code>key</code> to its end.</p>
 <p><code>cmds.list(table: str, move then: Msg)</code></p>
-<p>The rows of <code>table</code> that this person may read, newest first, 1000 at most, as a JSON list. Each row has its own fields and <code>id</code>, <code>owner</code> and <code>at</code>, which is when it was made, in milliseconds.</p>
+<p>The rows of <code>table</code> that this person may read, newest first, 1000 at most, as a JSON list. Each row has its own fields and <code>id</code>, <code>owner</code> and <code>at</code>, which is when it was made, in milliseconds. The status is 401 for someone who has to sign in, and 402 for someone who has to pay first.</p>
 <p><code>cmds.list_where(table: str, field: str, value: str, move then: Msg)</code></p>
 <p>Like <code>list</code>, for the rows whose <code>field</code> is <code>value</code>.</p>
 <p><code>cmds.insert(table: str, row: str, move then: Msg)</code></p>
@@ -93,6 +93,10 @@
 <p>Emails a code to someone who forgot their password. It answers 200 whether or not there is such an account.</p>
 <p><code>cmds.reset_password(email: str, code: str, next: str, move then: Msg)</code></p>
 <p>Sets a new password with the code from that email and signs in. The answer is a <code>vein.User</code>.</p>
+<p><code>cmds.confirm_email(code: str, move then: Msg)</code></p>
+<p>Confirms the signed-in person&#39;s address with the code they got by email. The answer is a <code>vein.User</code>.</p>
+<p><code>cmds.new_code(move then: Msg)</code></p>
+<p>Emails the signed-in person another code, which replaces the one before.</p>
 <p><code>cmds.buy(price: str, quantity: u64, note: str, back: str, move then: Msg)</code></p>
 <p>Opens Stripe&#39;s checkout for <code>quantity</code> of a price declared in <code>app.data()</code>. <code>note</code> is kept with the order, such as the id of a booking. After paying, the browser comes back to the page <code>back</code>. <code>then</code> arrives only to say why it did not open, or just before the browser leaves.</p>
 <p><code>cmds.orders(move then: Msg)</code></p>
@@ -115,8 +119,9 @@
 <p><code>Open</code>: anyone can sign up. <code>Closed</code>: people are added in Lovablood. <code>Off</code>: nobody signs in.</p>
 <pre tabindex="0"><code>enum vein.Who { Nobody, Members, Admins, Everyone }
 </code></pre>
-<pre tabindex="0"><code>struct vein.Table { name: str, rule: Rule }
+<pre tabindex="0"><code>struct vein.Table { name: str, rule: Rule, paid: Vec&lt;str&gt; = [] }
 </code></pre>
+<p><code>paid</code> names prices. Then only someone who paid for one of them, and still has it, may use the table, as far as <code>rule</code> lets them. Admins needn&#39;t pay.</p>
 <pre tabindex="0"><code>struct vein.Service { name: str, url: str, headers: Vec&lt;str&gt; = [], who: Who = .Members }
 </code></pre>
 <p>Another company&#39;s HTTP API that the server calls for the app, with secrets the browser never sees. <code>url</code> ends with <code>/</code>. <code>{NAME}</code> in <code>url</code> or a header stands for the secret of that name.</p>
@@ -143,6 +148,9 @@
     emails: Vec&lt;Email&gt; = []
     /// Whether people who forgot their password can get a code by email.
     resets: bool = false
+    /// Whether people who sign up show with a code by email that the address is theirs. Until then they
+    /// can look, but not add, change, upload, buy or use a service. Nobody who had an account before is asked.
+    confirms: bool = false
     prices: Vec&lt;Price&gt; = []
 }
 </code></pre>
@@ -154,9 +162,9 @@
 <pre tabindex="0"><code>struct vein.Speech { on: bool = false, text: str = &quot;&quot;, problem: str = &quot;&quot; }
 </code></pre>
 <p>Whether the microphone is on, and what was just said, if anything.</p>
-<pre tabindex="0"><code>struct vein.User { id: str = &quot;&quot;, email: str = &quot;&quot;, admin: bool = false }
+<pre tabindex="0"><code>struct vein.User { id: str = &quot;&quot;, email: str = &quot;&quot;, admin: bool = false, unconfirmed: bool = false }
 </code></pre>
-<p>Someone who signed in, as <code>cmds.me</code>, <code>cmds.sign_in</code> and <code>cmds.sign_up</code> answer.</p>
+<p>Someone who signed in, as <code>cmds.me</code>, <code>cmds.sign_in</code> and <code>cmds.sign_up</code> answer. <code>unconfirmed</code> means that the app has <code>confirms</code> and still waits for the code it emailed them.</p>
 <pre tabindex="0"><code>struct vein.File { id: str = &quot;&quot;, name: str = &quot;&quot;, kind: str = &quot;&quot;, size: u64 = 0, url: str = &quot;&quot; }
 </code></pre>
 <p>An uploaded file, as the server answers <code>v.files</code> with the url <code>_files</code>. <code>url</code> works in <code>v.image</code> and <code>v.link</code>.</p>

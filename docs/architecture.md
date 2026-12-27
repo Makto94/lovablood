@@ -32,18 +32,20 @@ Plan and Chat use the same conversation, and writing is refused by the tool, not
 
 `lovablood mcp` serves the product to an MCP client on standard input and output (`cli/mcp.blood`). It works on the same project folders as the studio, with the same worker for each request.
 
-- **An agent's own code goes through the same proof.** `change_app` keeps the files in `.lovablood/draft.json`, and a worker puts them into the app, proves them, and commits or takes them out again. So the app is always at a working version, and a fix is only the fix.
+- **An agent's own code goes through the same proof.** `change_app` keeps the files in `.lovablood/draft.json`, and a worker puts them into the app, proves them, and commits or takes them out again. So the app is always at a working version, and a fix is only the fix. A picture arrives as base64 in the same call. It is kept as an attachment, like a person's upload, and the draft only names it.
 - **Only a person starts what can't be taken back.** `cli/approvals.blood` keeps the exact step on this computer and puts a question in the studio. The answer names the step, and never describes it. Publishing, the published app's data and schedules go this way.
 
 ## A project
 
 An ordinary git repository. `app/` is the app, `vein/` its own copy of the view layer, `web/` the browser build, `heart/` what the server keeps, `server/` the standalone server. `.lovablood/` is ignored by git and holds `events.jsonl` (what the conversation shows), the transcripts, the compiler's cache and the last build.
 
+A copy of a project is a `git clone` with a fresh `.lovablood/`, so it can't have the original's address, secrets or data. Deleting (`cli/remove.blood`) first moves the folder out of the way under another name, checks once more that nothing runs in it and that the app is offline, and then takes the automations, the secrets and the folder.
+
 ## An app's data
 
 `app.data()` declares tables with a rule each, accounts, uploads and outside services (`vein/data.blood`). `starter/heart` enforces it. The same code answers for the preview, for an exported app and for a published one; only the place underneath differs, behind the four functions of `Bucket`.
 
-Emails and prices are part of the same declaration, so a browser can choose neither an email's words nor a price. `mail.blood` sends through Resend and `pay.blood` opens Stripe's checkout, each with the owner's key from the app's secret. An order becomes paid only when Stripe's answer says so. `cli/security.blood` reads the declaration and the code for known mistakes, and `cli/setup.blood` keeps the two accounts and connects domains.
+Emails and prices are part of the same declaration, so a browser can choose neither an email's words nor a price. `mail.blood` sends through Resend and `pay.blood` opens Stripe's checkout, each with the owner's key from the app's secret. An order becomes paid only when Stripe's answer says so. A table with `paid` opens only to someone with such an order; the answer is kept, so reading rows rarely waits for Stripe. With `confirms`, someone who signed up gets a code by email, and `route()` in `answer.blood` refuses every request that isn't reading until they enter it. `cli/security.blood` reads the declaration and the code for known mistakes, and `cli/setup.blood` keeps the two accounts and connects domains.
 
 Every change is one new numbered object, `log/00000000000000000042`, which can be created once and never replaced. A folder does that with a hard link, Google Cloud Storage with `ifGenerationMatch=0`. So two servers can't both write change 42: the loser reads what the winner wrote and decides again. The server holds all rows in memory and reads only what is new; a snapshot every 50 changes keeps the start quick.
 
@@ -69,7 +71,7 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 
 **Objects instead of a database server.** A managed PostgreSQL costs money every month while nobody visits, and SQLite on Cloud Run loses its file with the container. An append-only log in a bucket costs next to nothing when idle, works the same in a folder, and needs only "create if absent", which other clouds offer too. The price is the size limit in [support.md](/docs/support#known-limits).
 
-**The app declares, the server enforces.** A model writes no access checks, because a forgotten check looks like working code. It chooses one of six rules by name.
+**The app declares, the server enforces.** A model writes no access checks, because a forgotten check looks like working code. It chooses one of six rules by name, and can add the prices that open the table.
 
 ## What isn't Blood
 
@@ -79,7 +81,7 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 | CSS | It is how HTML is styled |
 | `curl` | Blood's TLS is unaudited. The key reaches curl on standard input |
 | `gcloud` | Publishing, with the sign-in you already have |
-| `git` | History, diffs, restore and export |
+| `git` | History, diffs, restore, export, and opening a project from its address |
 | `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
 | `tests/*.mjs` | Development only: driving a real browser |
 | `tests/suite.mjs` | What those suites share: the toolchain, free ports, and a cleanup that ends every process they started |
@@ -90,5 +92,7 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 - The server listens on 127.0.0.1, checks the `Host` header, and requires a header on every write that other sites can't send.
 - App code is compiled and tested without network, home folder or keys, with a limit on time, and on Linux on memory and file size too.
 - The preview runs in a frame without an origin, so it can't read Lovablood's page or API. It can reach the internet, as any web page can.
+- A project from a git address is somebody else's. Git gets one HTTPS connection to an address that was checked to be public and then pinned, an environment without your settings, sign-ins or keys, and limits on time and size. No file is checked out, so no hook, filter, link or submodule counts. Then the same function as for a project file takes the app's source, by name (`cli/clone.blood`, `open_parts` in `cli/files.blood`). `LOVABLOOD_TEST_GIT` lets `tests/git.mjs` use its own server at `http://127.0.0.1`. Nothing else should set it.
 - Keys saved in the app are in `~/.config/lovablood/keys`, readable only by you. They are not encrypted. Use environment variables if you prefer.
+- A connector's sign-in comes back to `/connectors/back`, the one address where another site may lead the browser to change something. It needs the `state` of a sign-in that Lovablood began, which works once and for 15 minutes. The code, the tokens and the client's secret reach curl on standard input, and are kept in `connectors.json`, readable only by you. Every address that a server names is checked like a connector's own, and one on the internet can't lead to this computer over plain HTTP (`cli/oauth.blood`).
 - A connector's token goes only to the address it was given for: redirects aren't followed, and the model never sees it. Results reach the model marked as data. Tools that don't say they only read stay off until you allow them, and then work in Build only. An outside text can still try to mislead a model, so allow only connectors you trust.

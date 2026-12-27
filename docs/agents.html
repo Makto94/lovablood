@@ -31,6 +31,17 @@ args = [&quot;mcp&quot;]
 }
 </code></pre>
 <p>It checks types and ownership, runs the tests, presses every control on the first screen, and builds. If all of that passes, the change is a new version, and the answer has the preview link, such as <code>http://localhost:4600/app/tip-splitter</code>. It stays the same, and works while Lovablood runs. If not, the answer has the errors. The app stays at its last working version, and the files that didn&#39;t pass are kept aside, so the next <code>change_app</code> sends only the fix.</p>
+<h3 id="pictures">Pictures</h3>
+<p>A logo or a photo goes into the same call as the code that shows it:</p>
+<pre tabindex="0"><code>{ &quot;path&quot;: &quot;app/pictures/logo.png&quot;, &quot;base64&quot;: &quot;iVBORw0KGgo...&quot; }
+</code></pre>
+<p>The app then shows it at <code>pictures/logo.png</code>. It is part of the version, so going back brings the old picture back. If the change doesn&#39;t pass, the picture is kept with the other files, and the fix doesn&#39;t send it again. <code>{&quot;path&quot;: &quot;app/pictures/logo.png&quot;, &quot;remove&quot;: true}</code> takes it out.</p>
+<ul>
+<li>PNG, JPEG, GIF and WebP. The first bytes decide what a file is, as for an upload in the studio, and the name has to fit. SVG files stay out, because they can hold scripts: draw inline SVG in the code instead.</li>
+<li>Only the bytes themselves. A path or a web address is never followed, so an agent can&#39;t use Lovablood to read your other files.</li>
+<li>The limit is 3.7 MB for one picture, and 30 pictures of 8 MB together for an app. In practice an agent writes every character of the base64 itself, which is slow and costs tokens. Make a picture smaller first, and aim for less than 20 KB. For a large photo, attach it in the studio.</li>
+<li>A PNG carries checksums, so one that was copied with a mistake is refused. JPEG, GIF and WebP don&#39;t, so look at the preview.</li>
+</ul>
 <p>A site can have several pages with their own addresses, and descriptions for search engines and shared links. <code>blood_guide</code> shows how, under &quot;Pages&quot; and &quot;Being found, and counting visits&quot;. The sitemap, <code>robots.txt</code> and the app&#39;s own <code>llms.txt</code> come by themselves.</p>
 <h2 id="what-an-agent-can-read">What an agent can read</h2>
 <p><code>blood_guide</code> has more than the guide, by topic:</p>
@@ -56,7 +67,7 @@ lovablood use change_app - &lt; change.json              # long input from a fil
 <tr><td><code>list_apps</code></td><td>All apps, the AI providers that are ready, and what this computer still needs</td></tr>
 <tr><td><code>create_app</code></td><td>A new blank app that already builds</td></tr>
 <tr><td><code>read_app</code></td><td>All files in <code>app/</code>, one file, or what a version changed</td></tr>
-<tr><td><code>change_app</code></td><td>Write, check, test, build and record, in one call</td></tr>
+<tr><td><code>change_app</code></td><td>Write files and pictures, check, test, build and record, in one call</td></tr>
 <tr><td><code>app_status</code></td><td>Waits for work to end, then: preview link, versions, latest events, what waits for you</td></tr>
 <tr><td><code>ask_lovablood</code></td><td>Hands the work to Lovablood&#39;s own AI, on your provider and at your cost</td></tr>
 <tr><td><code>stop_work</code></td><td>Stops it and returns to the latest version</td></tr>
