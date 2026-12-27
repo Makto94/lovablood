@@ -23,6 +23,11 @@ start() {
   for _ in $(seq 60); do curl -fs -o /dev/null http://localhost:4600/ && return; sleep 0.5; done
   echo "Lovablood did not start. See: docker logs lovablood" >&2; exit 1
 }
+# Docker removes a stopped container a moment after "stop" returns, and until then its name is taken.
+halt() {
+  docker stop lovablood >/dev/null 2>&1 || true
+  for _ in $(seq 40); do [ -z "$(docker ps -aq -f name='^lovablood$')" ] && return; sleep 0.25; done
+}
 running() { [ -n "$(docker ps -q -f name='^lovablood$')" ]; }
 
 case "${1:-start}" in
@@ -32,7 +37,7 @@ case "${1:-start}" in
     command -v open >/dev/null && open http://localhost:4600 || true ;;
   claude) running || start; docker exec -it lovablood claude ;;
   gcloud) running || start; docker exec -it lovablood gcloud init --console-only --skip-diagnostics ;;
-  update) docker build -t lovablood . && { running && docker stop lovablood >/dev/null || true; } && start && echo "Updated: http://localhost:4600" ;;
-  stop) docker stop lovablood >/dev/null; echo "Stopped. Your projects are kept." ;;
+  update) docker build -t lovablood . && halt && start && echo "Updated: http://localhost:4600" ;;
+  stop) halt; echo "Stopped. Your projects are kept." ;;
   *) sed -n '2,7p' "$0"; exit 2 ;;
 esac

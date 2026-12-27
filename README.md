@@ -58,6 +58,7 @@ No AI set up yet? Press **Duel example**. Its code is bundled, and everything af
 - **Point at it.** Select anything in the preview and say what should change, or edit its text directly without a model.
 - **Show it what you mean.** Pick, paste or drop screenshots, sketches, PDFs and text files into the box.
 - **One app, written once.** The same Blood code draws the page on the server and runs in the browser as WebAssembly. The only JavaScript is one [small file](vein/host.js) that never changes.
+- **Real data, real accounts.** An app can have a database, sign-in, uploads and outside services. See and change it all in the Database, Users, Storage and Secrets screens.
 - **Publish to your own cloud.** One button puts the app on Google Cloud Run in your account, through your `gcloud` sign-in. Another takes it offline.
 - **You own it.** Every project is an ordinary git repository. Export it and build it with `./build.sh`. It doesn't need Lovablood.
 - **Untrusted by default.** App code is compiled and tested in a sandbox without network, your home folder or your keys.
