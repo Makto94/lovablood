@@ -58,6 +58,9 @@ pub struct Model {
     pub dinner: Dinner = Dinner {}
 }
 
+/// Nothing is kept on a server.
+pub fn data() -> vein.Data { vein.Data {} }
+
 pub fn start(mut _m: Model, mut _cmds: vein.Cmds<Msg>) {}
 
 priv fn prompt_of(show: Show) -> str {
@@ -91,7 +94,7 @@ priv fn extend(mut m: Model) {
 
 pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
     match msg {
-        .Copy => cmds.to_clipboard(INSTALL, .CopyAnswered)
+        .Copy => cmds.to_clipboard_then(INSTALL, .CopyAnswered)
         .CopyAnswered => {
             m.copied = if cmds.reply.ok() { .Yes } else { .Refused }
             cmds.after(2500, .CopyRested)
@@ -264,5 +267,13 @@ priv fn install(m: Model, mut v: vein.View<Msg>) {
             fact("early", "Early days", "This is a first version. It makes web apps. You can read the script before you run it.", mut v)
         }
         v.link("script", "read", "$REPO/blob/gh-pages/install.sh", "Read the install script")
+        v.el("div", "agents", "agents") { mut v =>
+            v.text("h3", "agents-title", "", "Already work with an agent?")
+            v.text("p", "agents-text", "", "Once Lovablood is installed, Claude Code can build apps with it too.")
+            v.trusted("<pre tabindex=\"0\">")
+            v.text("code", "connect", "", "claude mcp add lovablood -- ~/.local/bin/lovablood mcp")
+            v.trusted("</pre>")
+            v.link("agents-more", "read", "$REPO/blob/HEAD/docs/agents.md", "Connect Claude Code, Cursor or Codex")
+        }
     }
 }

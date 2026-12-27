@@ -29,6 +29,7 @@ rm "$SRC/app/workspace.blood"
 cp -r landing/public "$OUT"
 # The one-line installer is served from the site: https://lovablood.dev/install.sh
 cp landing/style.css vein/host.js install.sh "$OUT/"
+scripts/llms.sh "$OUT"
 
 cd "$SRC"
 "$BLOOD" test

@@ -108,8 +108,8 @@ pub fn Cmds.visit<Msg>(mut c: Cmds<Msg>, path: str) {
 /// Puts `text` on the clipboard.
 pub fn Cmds.to_clipboard<Msg>(mut c: Cmds<Msg>, text: str) { c.queue("copy", text, "", "", .None) }
 
-/// Copies `text` to the clipboard. `then` arrives with status 200, or 0 when the browser refused.
-pub fn Cmds.to_clipboard<Msg>(mut c: Cmds<Msg>, text: str, move then: Msg) { c.add("copy", text, "", "", .Some(move then)) }
+/// Puts `text` on the clipboard and says how it went: `then` arrives with status 200, or 0 when the browser refused.
+pub fn Cmds.to_clipboard_then<Msg>(mut c: Cmds<Msg>, text: str, move then: Msg) { c.queue("copy", text, "", "", .Some(move then)) }
 
 /// Scrolls the element drawn with `key` to its end.
 pub fn Cmds.scroll_end<Msg>(mut c: Cmds<Msg>, key: str) { c.queue("scroll", key, "", "", .None) }
