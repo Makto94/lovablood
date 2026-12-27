@@ -118,8 +118,13 @@ dl > div { display: grid; grid-template-columns: 150px 1fr; gap: 20px; padding: 
 dl > div:first-child { border-top: 0; padding-top: 6px; }
 dt { font-weight: 600; }
 dd { color: var(--soft); }
-.band ol { list-style: none; padding: 0; display: grid; gap: 20px; }
-.band li > span { font-weight: 500; }
+.install { max-width: 1128px; margin: 0 auto; padding: 104px 24px 0; }
+.install h2 { font-size: clamp(28px, 3.4vw, 38px); }
+.line { display: flex; align-items: center; gap: 10px; margin: 22px 0 26px; padding: 10px 10px 10px 0; border-radius: 18px; background: var(--card); box-shadow: 0 10px 30px -18px #3b0a1259; }
+.line pre { flex: 1; margin: 0; padding: 10px 12px 10px 22px; border: 0; background: none; }
+.line code { font-size: clamp(14px, 1.7vw, 18px); white-space: pre; }
+.line .solid { flex: none; justify-content: center; min-width: 92px; min-height: 46px; border-radius: 12px; }
+.read { display: inline-block; margin-top: 10px; padding: 8px 0; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
 pre { margin-top: 6px; padding: 13px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow-x: auto; }
 code { font: 14px/1.7 ui-monospace, "SF Mono", Menlo, Consolas, monospace; user-select: all; }
 .foot { max-width: 1128px; margin: 96px auto 0; padding: 24px 24px 40px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px 32px; color: var(--soft); font-size: 15px; }
@@ -141,7 +146,8 @@ code { font: 14px/1.7 ui-monospace, "SF Mono", Menlo, Consolas, monospace; user-
   .chip { min-height: 40px; }
   .mini { padding: 26px 14px; }
   .people { padding-inline: 12px; } .people li { gap: 6px; grid-template-columns: 1fr auto 74px; } .people .n { width: 60px; } .people strong { font-size: 17px; }
-  .band, .foot { padding-inline: 20px; }
+  .band, .install, .foot { padding-inline: 20px; }
+  .line { flex-direction: column; align-items: stretch; padding: 8px; } .line pre { padding: 12px 10px; } .line code { white-space: pre-wrap; overflow-wrap: anywhere; }
   dl > div { grid-template-columns: minmax(0, 1fr); gap: 3px; }
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } html { scroll-behavior: auto; } }
