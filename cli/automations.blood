@@ -99,7 +99,6 @@ priv fn holds_clock() -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process }
         // A number can belong to another program after a restart.
         if alive && run(["ps", "-o", "args=", "-p", "$pid"], "", 5).out.contains(" clock ") { return false }
     }
-    std.sys.Fs.make_dir_all(projects_dir()) ?? ()
     std.sys.write_text(path, me) ?? ()
     // Read back, in case another clock wrote at the same moment.
     read_or(path, "").trim() == me

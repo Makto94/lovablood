@@ -112,4 +112,4 @@ try {
   ok('reload, small screens and no errors in the console')
 } catch (e) {
   await page.screenshot({ path: '/tmp/failed.png' }); console.log(errors); throw e
-} finally { await browser.close(); server.kill(); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
+} finally { await browser.close(); server.kill(); await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }

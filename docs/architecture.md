@@ -49,6 +49,8 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 
 **Pages are data too.** An app names its pages once in `start`, and gets a message when one opens. The server sends the same message before it draws, so every address arrives as a finished page, and Lovablood's page menu reads the same list. In a preview the frame has no address, so the page is only remembered there.
 
+**The app counts its own visits.** Another company's script would need cookies, consent and an account. A visitor leaves one mark in a HyperLogLog, a sketch of 1024 letters that can only be counted, and each day starts a new one with a different hash. No address, browser name or full referrer is kept. Counts are written at most once a minute, which keeps the number of objects in the bucket low.
+
 **A process per request.** A trap in a Blood HTTP handler ends the server, so risky work happens elsewhere.
 
 **Claude Code gets our tools only.** `claude -p` runs with its built-in tools, settings, memory and connectors off, in an empty folder, and with API keys removed from its environment so that your own plan is used.

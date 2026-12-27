@@ -6,8 +6,11 @@
 /// `HEART_SECRETS` holds the app's secrets as JSON, which is `heart.Kept`.
 namespace server
 
-/// Draws the page at `path` as the browser will. `None` when the app has no such page.
-priv fn page(path: str) -> Option<str> {
+/// A page as the browser will draw it, and what it says about itself.
+struct Drawn { title: str, body: str, about: str, picture: str }
+
+/// `None` when the app has no page at `path`.
+priv fn drawn(path: str) -> Option<Drawn> {
     let m = app.Model {}
     let c = vein.Cmds.new<app.Msg>()
     app.start(mut m, mut c)
@@ -20,11 +23,62 @@ priv fn page(path: str) -> Option<str> {
     } else if path != "/" { return .None }
     let v = vein.View.new<app.Msg>()
     app.draw(m, mut v)
-    let shown = ""
-    vein.escape_into(mut shown, title)
-    let whole = ""
-    vein.escape_into(mut whole, app.TITLE)
-    .Some("<!doctype html><html lang=\"en\" data-title=\"$whole\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"generator\" content=\"lovablood\"><title>$shown</title><base href=\"/\"><link rel=\"stylesheet\" href=\"/style.css\"></head><body><div id=\"app\">${v.out}</div><script type=\"module\" src=\"/host.js\"></script></body></html>")
+    .Some(Drawn { title, body: v.out.clone(), about: v.about.clone(), picture: v.picture.clone() })
+}
+
+/// The pages with one address each. Search engines find the others through links.
+priv fn paths() -> Vec<(str, str)> {
+    let m = app.Model {}
+    let c = vein.Cmds.new<app.Msg>()
+    app.start(mut m, mut c)
+    let out: Vec<(str, str)> = []
+    for p in c.routes { if !p.0.ends_with("*") { out.push((p.0.clone(), p.1.clone())) } }
+    if out.len() == 0 { out.push(("/", app.TITLE.clone())) }
+    out
+}
+
+priv fn safe(s: str) -> str {
+    let out = ""
+    vein.escape_into(mut out, s)
+    out
+}
+
+/// `site` is the address without a slash at its end.
+priv fn page(path: str, site: str) -> Option<str> {
+    let d = drawn(path) ?? return .None
+    let data = app.data()
+    let at = "$site${vein.plain_path(path)}"
+    let head = "<title>${safe(d.title)}</title><base href=\"/\"><link rel=\"canonical\" href=\"${safe(at)}\"><meta property=\"og:title\" content=\"${safe(d.title)}\"><meta property=\"og:type\" content=\"website\"><meta property=\"og:url\" content=\"${safe(at)}\">"
+    if d.about.len() > 0 { head.push("<meta name=\"description\" content=\"${safe(d.about)}\"><meta property=\"og:description\" content=\"${safe(d.about)}\">") }
+    if d.picture.len() > 0 {
+        let url = if d.picture.starts_with("http") { d.picture.clone() } else if d.picture.starts_with("/") { "$site${d.picture}" } else { "$site/${d.picture}" }
+        head.push("<meta property=\"og:image\" content=\"${safe(url)}\"><meta name=\"twitter:card\" content=\"summary_large_image\">")
+    }
+    if data.hidden { head.push("<meta name=\"robots\" content=\"noindex\">") }
+    let count = if data.visits { " data-visits" } else { "" }
+    .Some("<!doctype html><html lang=\"en\" data-title=\"${safe(app.TITLE)}\"$count><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"generator\" content=\"lovablood\">$head<link rel=\"stylesheet\" href=\"/style.css\"></head><body><div id=\"app\">${d.body}</div><script type=\"module\" src=\"/host.js\"></script></body></html>")
+}
+
+priv fn robots(site: str) -> str {
+    if app.data().hidden { "User-agent: *\nDisallow: /\n" } else { "User-agent: *\nAllow: /\nDisallow: /_\nSitemap: $site/sitemap.xml\n" }
+}
+
+priv fn sitemap(site: str) -> str {
+    let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">"
+    for p in paths() { out.push("<url><loc>${safe("$site${p.0}")}</loc></url>") }
+    "$out</urlset>"
+}
+
+/// The same in plain words, for AI assistants that look for it: llmstxt.org.
+priv fn for_assistants(site: str) -> str {
+    let out = "# ${app.TITLE}\n"
+    if drawn("/") is .Some(d) { if d.about.len() > 0 { out.push("\n> ${d.about}\n") } }
+    out.push("\n## Pages\n\n")
+    for p in paths() {
+        let about = if drawn(p.0) is .Some(d) { d.about } else { "" }
+        out.push("- [${p.1}]($site${p.0})${if about.len() > 0 { ": $about" } else { "" }}\n")
+    }
+    out
 }
 
 priv fn asset(path: str, kind: str) -> http.Response needs { std.sys.Fs } {
@@ -32,24 +86,31 @@ priv fn asset(path: str, kind: str) -> http.Response needs { std.sys.Fs } {
     http.Response.bytes(200, move bytes).with_content_type(kind)
 }
 
-layer Site: http.App needs { std.sys.Fs } {
+layer Site(public: bool): http.App needs { std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Get, "/app.wasm", 1)?
         b.add(.Get, "/host.js", 2)?
         b.add(.Get, "/style.css", 3)?
+        b.add(.Get, "/robots.txt", 4)?
+        b.add(.Get, "/sitemap.xml", 5)?
+        b.add(.Get, "/llms.txt", 6)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
+        let site = "${if public { "https" } else { "http" }}://${req.header("host") ?? "localhost"}"
         if http.unmatched_response(req) is .Some(answer) {
             // Any other address may be a page of the app.
-            if req.match_status == 404 && (req.method() is .Get) { if page(std.text.from_utf8_lossy(req.path())) is .Some(text) { return http.Response.html(200, html.Html.raw_trusted(text)) } }
+            if req.match_status == 404 && (req.method() is .Get) { if page(std.text.from_utf8_lossy(req.path()), site) is .Some(text) { return http.Response.html(200, html.Html.raw_trusted(text)) } }
             return answer
         }
         match req.route_id {
-            0 => http.Response.html(200, html.Html.raw_trusted(page("/") ?? ""))
+            0 => http.Response.html(200, html.Html.raw_trusted(page("/", site) ?? ""))
             1 => asset("app.wasm", "application/wasm")
             2 => asset("host.js", "text/javascript")
+            4 => http.Response.text(200, robots(site))
+            5 => http.Response.text(200, sitemap(site)).with_content_type("application/xml")
+            6 => if app.data().hidden { http.Response.text(404, "") } else { http.Response.text(200, for_assistants(site)) }
             _ => asset("style.css", "text/css")
         }
     }
@@ -60,7 +121,7 @@ layer Desk(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: heart.Kept, p
     needs { heart.Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
 {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
-        let rules = heart.Rules { data: app.data(), secrets: kept.secrets.clone() }
+        let rules = heart.Rules { data: app.data(), secrets: kept.secrets.clone(), salt: kept.key.clone() }
         let seen = (req.header("x-forwarded-for") ?? "").split(",")
         // The last address is the one that the platform's own front door added.
         let from = if public { seen[seen.len() - 1].trim() } else { "this computer" }
@@ -93,7 +154,7 @@ priv fn run(port: u64, public: bool) -> u8
     let db = heart.new_store()
     defer std.sync.Shared.release_mutex(move db)
     std.sys.Stdio.eprintln("Running at http://localhost:$port")
-    let ended = provide { Site, heart.WithData, Desk(db, kept, public) } { heart.serve(port.to_u16(), if public { 0 } else { http.LOOPBACK }) }
+    let ended = provide { Site(public), heart.WithData, Desk(db, kept, public) } { heart.serve(port.to_u16(), if public { 0 } else { http.LOOPBACK }) }
     if !ended { std.sys.Stdio.eprintln("could not start on port $port") }
     if ended { 0 } else { 1 }
 }

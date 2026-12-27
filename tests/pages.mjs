@@ -129,5 +129,5 @@ try {
   console.log('ok  a planned request waits for its time, and a missed one goes out once')
 } catch (e) { if (shots) await page.screenshot({ path: join(shots, 'pages-failed.png') }); throw e } finally {
   await browser.close(); server.kill(); mcp.closeAllConnections(); mcp.close(); model.close()
-  rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 })
 }

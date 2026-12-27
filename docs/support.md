@@ -16,6 +16,8 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Database, Users, Storage and Secrets screens | `tests/panels.mjs` on a preview; the server behind them in `tests/data.mjs`, with stand-ins for `gcloud` and the bucket |
 | Connectors and Automations | `tests/pages.mjs`, with stand-ins for the model and for MCP servers in both forms of the protocol. The list of tools was also read from three real servers: DeepWiki, Microsoft Learn and Cloudflare docs |
 | Apps with several pages: the page menu, links, Back, reload, and each address drawn by the exported server | `tests/routes.mjs` |
+| Analytics: visits counted by the published app, without bots, cookies or addresses | `tests/data.mjs`, with a stand-in for the bucket |
+| SEO: descriptions, shared-link previews, `sitemap.xml`, `robots.txt`, `llms.txt`, and the screen that reads every page | `tests/routes.mjs`. No search engine has been asked |
 | Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
@@ -47,6 +49,8 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - Without email there is no password reset by link. You set a new password for someone instead.
 - Whoever has the address of an uploaded file can open it. The address can't be guessed.
 - Passwords are hashed with Blood's own Argon2id, which nobody has audited. Don't use this for data whose loss or leak would do serious harm.
+- Analytics covers 30 days, in UTC. Visitors are an estimate within a few percent, and a server that stops can lose up to a minute of visits. Someone determined can send false visits.
+- Pages below an address such as `/recipes/*` are not in the sitemap. Search engines find them through links.
 - Taking an app offline leaves its bucket, secrets and service account in your Google Cloud, where storage costs a little.
 - Each project uses about 200 MB for the compiler's cache.
 

@@ -80,6 +80,11 @@ pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
 - `/recipes/*` has every address below it: take the id from `m.page["/recipes/".len()..m.page.len()]` after checking `starts_with`.
 - The server draws the asked page too, so search engines see it. Draw something useful before any data has arrived. Give each page one `h1`, and mark the open page in the navigation with a class.
 
+# Being found, and counting visits
+
+- For a site that people should find, call `v.describe("What this page is, in under 160 letters")` in `draw`, different for each page, and `v.share_picture(url)` when there is a fitting picture. The sitemap, `robots.txt`, `llms.txt` and titles come by themselves.
+- `vein.Data { visits: true }` makes the published app count its own visits, without cookies, for Lovablood's Analytics screen. Turn it on when asked. `hidden: true` asks search engines to leave the app out; it is not a lock.
+
 # Data, accounts and files: `app.data()`
 
 The app declares what its server keeps and who may see it. The server enforces that, locally and when published, so nobody can go around it from a browser. There is no SQL and no server code to write.

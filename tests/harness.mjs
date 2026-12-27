@@ -157,5 +157,5 @@ try {
 } finally {
   server.kill()
   model.close()
-  rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 })
 }

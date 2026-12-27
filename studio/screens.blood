@@ -557,10 +557,12 @@ priv fn more(m: Model, mut v: vein.View<Msg>) {
             side_item("s-users", "people", "Users", m.section == "users", .Section("users"), mut v)
             side_item("s-storage", "layers", "Storage", m.section == "storage", .Section("storage"), mut v)
             side_item("s-secrets", "key", "Secrets", m.section == "secrets", .Section("secrets"), mut v)
+            side_item("s-analytics", "chart", "Analytics", m.section == "analytics", .Section("analytics"), mut v)
+            side_item("s-seo", "search", "SEO", m.section == "seo", .Section("seo"), mut v)
             side_item("s-files", "file", "Files", m.section == "files", .Section("files"), mut v)
             side_item("s-publishing", "globe", "Publishing", m.section == "publishing", .Section("publishing"), mut v)
             side_item("s-ai", "spark", "AI", m.section == "ai", .Section("ai"), mut v)
-            side_item("s-usage", "chart", "Usage", m.section == "usage", .Section("usage"), mut v)
+            side_item("s-usage", "clock", "Usage", m.section == "usage", .Section("usage"), mut v)
         }
         v.el("div", "section", "section") { mut v =>
             if m.section == "publishing" {
@@ -575,6 +577,8 @@ priv fn more(m: Model, mut v: vein.View<Msg>) {
                 v.text("p", "now", "hint", if m.can_build() { if m.chosen() is .Some(s) { "${s.label} writes the code, with the model ${m.model}. It runs on your own account." } else { "" } } else { "No model is connected yet." })
                 v.button("section-model", "pill", "Choose the model", .ShowModels(true))
             } else if m.section == "usage" { usage(m, mut v) }
+            else if m.section == "analytics" { analytics(m, mut v) }
+            else if m.section == "seo" { seo(m, mut v) }
             else if m.section == "files" { shared_files(m, mut v) }
             else if m.section == "database" { database(m, mut v) }
             else if m.section == "users" { people(m, mut v) }

@@ -18,7 +18,7 @@ pub struct ManageAsk {
 pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64 }
 
 @derive(std.Json)
-pub struct Overview { pub accounts: str, pub tables: Vec<TableInfo>, pub users: u64, pub files: u64, pub bytes: u64, pub max_bytes: u64 }
+pub struct Overview { pub accounts: str, pub tables: Vec<TableInfo>, pub users: u64, pub files: u64, pub bytes: u64, pub max_bytes: u64, pub visits: bool, pub hidden: bool }
 
 @derive(std.Json)
 pub struct UserInfo { pub id: str, pub email: str, pub admin: bool, pub at: u64 }
@@ -44,7 +44,7 @@ priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: Man
         "overview" => look(db, { s =>
             let tables: Vec<TableInfo> = []
             for t in rules.data.tables { tables.push(TableInfo { name: t.name.clone(), rule: "${t.rule}".replace("vein.", "").replace("Rule.", ""), rows: s.count(t.name) }) }
-            answer_json(std.json.encode(Overview { accounts: "${rules.data.accounts}".replace("vein.", "").replace("Accounts.", ""), tables, users: s.count("_users"), files: s.count("_files"), bytes: s.bytes, max_bytes: MAX_BYTES }))
+            answer_json(std.json.encode(Overview { accounts: "${rules.data.accounts}".replace("vein.", "").replace("Accounts.", ""), tables, users: s.count("_users"), files: s.count("_files"), bytes: s.bytes, max_bytes: MAX_BYTES, visits: rules.data.visits, hidden: rules.data.hidden }))
         })?
         "rows" => look(db, { s =>
             let all = s.rows(q.table)
@@ -67,6 +67,7 @@ priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: Man
             let .Some(old) = s.row(q.table, q.id) else { return Plan { reply: refuse(404, "That row doesn't exist.") } }
             Plan { changes: [Change { table: q.table.clone(), gone: true, row: old }], reply: answer_json("{}") }
         })?
+        "visits" => visits(db)?
         "users" => look(db, { s =>
             let out: Vec<UserInfo> = []
             for r in s.rows("_users") { let p = person_in(r); out.push(UserInfo { id: r.id.clone(), email: p.email, admin: p.admin, at: r.at }) }

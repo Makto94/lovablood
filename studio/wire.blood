@@ -73,7 +73,7 @@ pub struct NewKey { pub id: str, pub key: str }
 
 /// What the preview posts when someone picks an element, the app crashes, or another page opens.
 @derive(std.Json)
-pub struct Note { pub vein: str = "", pub keys: Vec<str> = [], pub tag: str = "", pub text: str = "", pub pages: Vec<vein.Page> = [], pub at: str = "", pub first: bool = false }
+pub struct Note { pub vein: str = "", pub keys: Vec<str> = [], pub tag: str = "", pub text: str = "", pub pages: Vec<vein.Page> = [], pub at: str = "", pub first: bool = false, pub audit: Vec<PageLook> = [] }
 
 /// A question from the model, which goes on with `pick` until someone answers.
 @derive(std.Json)

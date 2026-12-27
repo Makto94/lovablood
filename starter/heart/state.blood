@@ -33,6 +33,10 @@ pub struct State {
     pub bytes: u64 = 0
     pub checked_ns: u64 = 0
     pub tries: Vec<Try> = []
+    /// Visits that are counted and not yet written.
+    pub waiting: Vec<Day> = []
+    pub written_ms: u64 = 0
+    pub visit_tries: Vec<Try> = []
 }
 
 @derive(std.Json)

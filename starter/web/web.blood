@@ -74,3 +74,11 @@ pub fn vein_cmds(h: u64, mut out: [u8]) -> u32 {
     if n.to_u64() <= out.len() { s.cmds.wire.clear() }
     n
 }
+
+/// What the page says about itself to search engines, as JSON.
+@export("vein_about")
+pub fn vein_about(h: u64, mut out: [u8]) -> u32 {
+    let .Some(s) = std.hot.try_box_take<Session>(h) else { return 0u32 }
+    defer { std.hot.box_put<Session>(h, move s) }
+    copy_out("{\"title\":${std.json.encode(app.TITLE)},\"about\":${std.json.encode(s.view.about)},\"picture\":${std.json.encode(s.view.picture)}}", mut out)
+}

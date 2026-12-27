@@ -36,11 +36,15 @@ pub struct Data {
     pub tables: Vec<Table> = []
     pub uploads: Who = .Nobody
     pub services: Vec<Service> = []
+    /// Whether the published app counts its visits, for Lovablood's Analytics screen.
+    pub visits: bool = false
+    /// Asks search engines to leave the app out. It is not a lock: anyone with the address gets in.
+    pub hidden: bool = false
 }
 
 /// Whether the app needs a server that remembers anything or holds a secret.
 pub fn Data.is_empty(d: Data) -> bool {
-    d.accounts == .Off && d.tables.len() == 0 && d.uploads == .Nobody && d.services.len() == 0
+    d.accounts == .Off && d.tables.len() == 0 && d.uploads == .Nobody && d.services.len() == 0 && !d.visits
 }
 
 /// Names that go into addresses and files: lowercase letters, digits and `_`, from a letter on.

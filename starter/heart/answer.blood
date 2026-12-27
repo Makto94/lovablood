@@ -11,6 +11,8 @@ pub struct Ask {
     /// An uploaded file's name and type.
     pub name: str = ""
     pub kind: str = ""
+    /// The browser, for telling visitors apart within a day.
+    pub agent: str = ""
 }
 
 /// `session` is a new one for the browser to hold; an empty one ends it.
@@ -32,7 +34,7 @@ pub struct Secret { pub name: str, pub host: str, pub value: str }
 pub struct Kept { pub key: str = "", pub secrets: Vec<Secret> = [] }
 
 /// What the app declared, and what the person who runs it keeps from it.
-pub struct Rules { pub data: vein.Data, pub secrets: Vec<Secret> = [] }
+pub struct Rules { pub data: vein.Data, pub secrets: Vec<Secret> = [], pub salt: str = "" }
 
 const MAX_ROW: u64 = 64_000
 pub const MAX_FILE: u64 = 10_000_000
@@ -133,6 +135,7 @@ priv fn route(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask, 
     needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down }
 {
     if a.op == "sign-up" || a.op == "sign-in" || a.op == "password" || a.op == "sign-out" { return account(db, rules, a)? }
+    if a.op == "visit" { return visit(db, rules, a)? }
     let who = person_of(db, a.session)?
     match a.op {
         "me" => if who.id.len() > 0 { answer_json(std.json.encode(who)) } else { refuse(401, "Nobody is signed in.") }

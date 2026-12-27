@@ -52,6 +52,16 @@ try {
   await frame.getByRole('heading', { name: 'All our recipes' }).waitFor({ timeout: 60000 })
   console.log('ok  the page menu follows the app, and a new version stays on the open page')
 
+  await page.getByRole('button', { name: 'More', exact: true }).click()
+  await page.getByRole('button', { name: 'SEO', exact: true }).click()
+  await page.getByText('with <five> ingredients', { exact: false }).waitFor()
+  assert.deepEqual(await page.locator('.look strong').allTextContents(), ['Cookbook', 'Recipes · Cookbook'])
+  await page.locator('.look').nth(1).getByText('It has no description', { exact: false }).waitFor()
+  if (shots) await page.screenshot({ path: join(shots, 'seo.png') })
+  await page.getByRole('button', { name: 'Ask to fix these' }).click()
+  await page.waitForFunction(() => [...document.querySelectorAll('textarea')].some(t => t.value.includes('Recipes: It has no description')))
+  console.log('ok  the SEO screen reads every page and says what to fix')
+
   const tar = join(home, 'app.tar.gz')
   writeFileSync(tar, Buffer.from(await (await fetch(`${at}/api/p/${id}/export`)).arrayBuffer()))
   mkdirSync(join(home, 'own'))
@@ -63,6 +73,11 @@ try {
   const text = await deep.text()
   assert.equal(deep.status, 200)
   assert.ok(text.includes('>Flatbread</h1>') && text.includes('<title>Recipe · Cookbook</title>'), text.slice(0, 600))
+  const front = await (await fetch(site + '/')).text()
+  assert.ok(front.includes('<meta name="description" content="Pick tonight&#39;s dinner from recipes with &lt;five&gt; ingredients or fewer.">') && front.includes(`<meta property="og:image" content="${site}/table.png">`) && front.includes(`<link rel="canonical" href="${site}/">`), front.slice(0, 900))
+  assert.ok((await (await fetch(site + '/robots.txt')).text()).includes(`Sitemap: ${site}/sitemap.xml`))
+  assert.deepEqual([...(await (await fetch(site + '/sitemap.xml')).text()).matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1]), [site + '/', site + '/recipes'])
+  assert.ok((await (await fetch(site + '/llms.txt')).text()).includes(`- [Recipes](${site}/recipes)`))
   assert.equal((await fetch(site + '/nothing')).status, 404)
   assert.equal((await fetch(site + '/server')).status, 404)
   await page.goto(site + '/recipes/1')
@@ -81,5 +96,5 @@ try {
   console.log('ok  an exported app draws each address on its server, and Back and reload work')
 } catch (e) { if (shots) await page.screenshot({ path: join(shots, 'routes-failed.png') }); throw e } finally {
   await browser.close(); server.kill(); app?.kill(); model.close()
-  rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 })
 }

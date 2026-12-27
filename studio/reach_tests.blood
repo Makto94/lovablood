@@ -1,0 +1,35 @@
+namespace studio
+
+priv fn a_day(day: str, views: u64) -> Day { Day { day: day.clone(), views, visitors: 1, pages: [Count { name: "/", n: views }], sources: [] } }
+
+test "days add up, and the chart holds any numbers" {
+    let days: Vec<Day> = [a_day("2026-12-26", 3), a_day("2026-12-27", 0), a_day("<b>", 40)]
+    assert summed(days, false)[0].n == 43
+    assert !chart(days).contains("<b>")
+    assert chart([]).contains("</svg>")
+    assert short_day("2026-01-05") == "Jan 5"
+    assert round_up(0) == 2
+    assert round_up(43) == 100
+    assert round_up(20) == 20
+}
+
+test "a page with everything has nothing to fix" {
+    assert page_issues(PageLook { about: "Pick dinner in a minute.", picture: "/a.png", headings: 1, words: 80 }).len() == 0
+    assert page_issues(PageLook {}).len() == 4
+}
+
+test "both screens draw" {
+    for name in ["analytics", "seo"] {
+        let m = Model { section: name.clone(), pane: .More }
+        m.at.id = "x"
+        m.at.preview = "/preview/x"
+        m.at.live = "https://a.example"
+        m.audit = [PageLook {}]
+        m.vault.loaded = true
+        m.vault.overview.visits = true
+        m.vault.days = [a_day("2026-12-27", 4)]
+        let v = vein.View.new<Msg>()
+        draw(m, mut v)
+        assert v.out.contains(if name == "seo" { "No description yet" } else { "Show as a table" })
+    }
+}

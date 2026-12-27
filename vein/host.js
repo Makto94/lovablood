@@ -108,8 +108,22 @@ function go(path) {
   if (!routes || !/^\/(?!\/)/.test(path)) return
   if (real && path !== location.pathname + location.search) history.pushState(null, '', path)
   arrive(path)
+  count()
 }
-addEventListener('popstate', () => { if (routes) arrive(location.pathname, true) })
+addEventListener('popstate', () => { if (routes) { arrive(location.pathname, true); count() } })
+// Tells the app's own server that a page was opened, when the app counts visits. Nothing is stored
+// in the browser, and of the page someone came from only the site's name is sent.
+function count(source = '') {
+  if (!real || document.documentElement.dataset.visits === undefined) return
+  server('_data/visit', { method: 'POST', keepalive: true, body: JSON.stringify({ path: location.pathname, source }) }).catch(() => {})
+}
+function cameFrom() {
+  // Reloading a page isn't coming to it again.
+  if (performance.getEntriesByType('navigation')[0]?.type === 'reload') return ''
+  const named = new URLSearchParams(location.search).get('utm_source')
+  if (named) return named
+  try { const from = new URL(document.referrer); return from.host === location.host ? '' : from.host.replace(/^www\./, '') } catch { return '' }
+}
 root.addEventListener('click', e => {
   if (!routes || picking || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
   const to = e.target.closest('a[href]')?.getAttribute('href')
@@ -251,6 +265,7 @@ addEventListener('message', e => {
   if (e.source === parent && parent !== window) {
     if (e.data === 'pick:on') picking = true
     if (typeof e.data === 'string' && e.data.startsWith('go:')) go(e.data.slice(3))
+    if (e.data === 'audit') parent.postMessage(JSON.stringify({ vein: 'audit', audit: audit() }), '*')
     if (e.data === 'pick:off') { picking = false; mark(null) }
     return
   }
@@ -268,4 +283,27 @@ addEventListener('click', e => {
   parent.postMessage(JSON.stringify({ vein: 'pick', keys: chain(node), tag: node.tagName.toLowerCase(), text }), '*')
 }, true)
 
+// What a search engine would read on each page, for Lovablood's SEO screen. Each page is drawn once in
+// a session of its own, and nothing that it asks for is run.
+function audit() {
+  const list = routes?.filter(p => !p.path.endsWith('*')) ?? [{ path: '/', name: '' }]
+  return list.map(p => {
+    const s = wasm.vein_open(), bytes = enc.encode(p.path), at = wasm.blood_alloc(bytes.length, 16) >>> 0
+    new Uint8Array(wasm.memory.buffer, at, bytes.length).set(bytes)
+    if (routes) wasm.vein_event(s, 3, 0n, 0n, at, bytes.length)
+    wasm.blood_free(at, bytes.length)
+    const box = document.createElement('template')
+    box.innerHTML = read((q, n) => wasm.vein_html(s, q, n))
+    const { title = '', about = '', picture = '' } = wasm.vein_about ? JSON.parse(read((q, n) => wasm.vein_about(s, q, n))) : {}
+    return {
+      path: p.path, name: p.name, title, about, picture,
+      headings: box.content.querySelectorAll('h1').length,
+      silent: [...box.content.querySelectorAll('img')].filter(i => !i.alt).length,
+      words: box.content.textContent.split(/\s+/).filter(Boolean).length,
+    }
+  })
+}
+
 step()
+count(cameFrom())
+if (parent !== window) parent.postMessage(JSON.stringify({ vein: 'ready' }), '*')

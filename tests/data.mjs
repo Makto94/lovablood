@@ -253,6 +253,30 @@ try {
     assert.equal((await ask({ 'x-manage-key': 'x'.repeat(64) })).status, 403)
   })
 
+  await step('visits are counted once each, without bots, cookies or addresses', async () => {
+    const before = await data('live', { op: 'visits' })
+    assert.equal(before.length, 30)
+    assert.equal(before.at(-1).views, 0, 'a headless browser was counted')
+    const as = (userAgent, referer) => browser.newContext({ userAgent }).then(async c => { const p = await c.newPage(); await p.goto(`http://localhost:${live}`, { referer }); await p.getByText('The club').waitFor(); await p.waitForTimeout(300); return p })
+    const one = await as('Mozilla/5.0 (Macintosh) Safari/605', 'https://www.example.org/a/private/page')
+    await one.reload(); await one.waitForTimeout(300)
+    await as('Mozilla/5.0 (iPhone) Safari/604')
+    await as('Mozilla/5.0 (compatible; Googlebot/2.1)')
+    const today = (await data('live', { op: 'visits' })).at(-1)
+    assert.deepEqual([today.views, today.visitors, today.pages], [3, 2, [{ name: '/', n: 3 }]])
+    assert.ok(JSON.stringify(today.sources) === '[{"name":"example.org","n":1}]', JSON.stringify(today.sources))
+    assert.equal((await one.context().cookies()).length, 0)
+    const kept = [...blobs.values()].map(String).join('')
+    assert.ok(kept.includes('_visits') && !kept.includes('127.0.0.1') && !kept.includes('iPhone') && !kept.includes('private/page'))
+    await page.getByRole('button', { name: 'More', exact: true }).click()
+    await page.getByRole('button', { name: 'Analytics', exact: true }).click()
+    await page.getByText('visitors today').waitFor()
+    await page.locator('.chart g').last().hover()
+    await page.getByText('3 views, 2 visitors').waitFor()
+    if (shots) await page.screenshot({ path: join(shots, 'analytics.png') })
+    await page.getByRole('button', { name: 'Back to the preview' }).click()
+  })
+
   await step('an unreachable bucket is said, and nothing is lost', async () => {
     bucketDown = true
     assert.match(await data('live', { op: 'insert', table: 'posts', row: '{"text":"never"}' }, 503), /Nothing was changed/)
@@ -277,5 +301,5 @@ try {
   studio.kill()
   if (existsSync(join(home, 'live.pid'))) try { process.kill(Number(readFileSync(join(home, 'live.pid'), 'utf8'))) } catch {}
   bucket.closeAllConnections(); bucket.close(); model.close()
-  rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 })
 }

@@ -6,7 +6,7 @@ namespace studio
 pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64 }
 
 @derive(std.Json)
-pub struct Overview { pub accounts: str = "Off", pub tables: Vec<TableInfo> = [], pub users: u64 = 0, pub files: u64 = 0, pub bytes: u64 = 0, pub max_bytes: u64 = 0 }
+pub struct Overview { pub accounts: str = "Off", pub tables: Vec<TableInfo> = [], pub users: u64 = 0, pub files: u64 = 0, pub bytes: u64 = 0, pub max_bytes: u64 = 0, pub visits: bool = false, pub hidden: bool = false }
 
 @derive(std.Json)
 pub struct UserInfo { pub id: str, pub email: str, pub admin: bool, pub at: u64 }
@@ -44,6 +44,7 @@ pub struct Vault {
     pub users: Vec<UserInfo> = []
     pub files: Vec<FileInfo> = []
     pub secrets: Vec<SecretInfo> = []
+    pub days: Vec<Day> = []
     /// The row in the form, as it is being typed; an empty id is a new row.
     pub form: Option<Row> = .None
     pub email: str = ""
@@ -98,6 +99,11 @@ priv fn change(mut m: Model, a: DataAsk, mut cmds: vein.Cmds<Msg>) {
 /// Asks for what the open screen shows.
 priv fn look(mut m: Model, mut cmds: vein.Cmds<Msg>) {
     if m.section == "secrets" { tell(m, "secrets", DataAsk { op: "list" }, .Loaded("secrets", m.visit), mut cmds); return }
+    if m.section == "analytics" || m.section == "seo" {
+        tell(m, "preview", DataAsk { op: "overview" }, .Loaded("overview", m.visit), mut cmds)
+        if m.section == "analytics" && m.at.live.len() > 0 { tell(m, "live", DataAsk { op: "visits" }, .Loaded("days", m.visit), mut cmds) }
+        return
+    }
     if m.section != "database" && m.section != "users" && m.section != "storage" { return }
     let place = if m.vault.live { "live" } else { "preview" }
     tell(m, place, DataAsk { op: "overview" }, .Loaded("overview", m.visit), mut cmds)
@@ -157,7 +163,11 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
         .Loaded(what, visit) => {
             if visit != m.visit { return }
             m.vault.loaded = true
-            if !cmds.reply.ok() { m.vault.note = why(cmds.reply); return }
+            if !cmds.reply.ok() {
+                // An older published app, or one without data, doesn't know this request yet.
+                m.vault.note = if what == "days" && (cmds.reply.status == 404 || cmds.reply.status == 409) { "The published version doesn't count visits yet. Publish again to start." } else { why(cmds.reply) }
+                return
+            }
             let body = cmds.reply.body.clone()
             if what == "overview" {
                 m.vault.overview = std.json.decode<Overview>(body) ?? Overview {}
@@ -171,6 +181,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             }
             else if what == "users" { m.vault.users = std.json.decode<Vec<UserInfo>>(body) ?? [] }
             else if what == "files" { m.vault.files = std.json.decode<Vec<FileInfo>>(body) ?? [] }
+            else if what == "days" { m.vault.days = std.json.decode<Vec<Day>>(body) ?? [] }
             else if what == "secrets" { m.vault.secrets = std.json.decode<Vec<SecretInfo>>(body) ?? [] }
             else if what == "rows:${m.vault.table}" { m.vault.rows = read_rows(body) }
         }

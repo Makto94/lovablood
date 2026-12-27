@@ -15,16 +15,19 @@ pub struct View<Msg> {
     priv want: u64
     priv text: str
     pub found: Option<Msg>
+    /// What search engines and shared links say about the page: see `describe`.
+    pub about: str
+    pub picture: str
 }
 
 pub fn View.new<Msg>() -> View<Msg> {
-    View<Msg> { out: "", clicks: [], inputs: 0, want: std.u64.MAX, text: "", found: .None }
+    View<Msg> { out: "", clicks: [], inputs: 0, want: std.u64.MAX, text: "", found: .None, about: "", picture: "" }
 }
 
 /// A view that asks input `index` which message `text` makes. Drawing again finds it, so a field's
 /// function can use anything `draw` can see and never has to be stored.
 pub fn View.asking<Msg>(index: u64, text: str) -> View<Msg> {
-    View<Msg> { out: "", clicks: [], inputs: 0, want: index, text: text.clone(), found: .None }
+    View<Msg> { out: "", clicks: [], inputs: 0, want: index, text: text.clone(), found: .None, about: "", picture: "" }
 }
 
 /// Appends `s` with the five HTML-significant characters escaped, for text and quoted attributes.
@@ -88,6 +91,12 @@ priv fn View.input_attr<Msg>(mut v: View<Msg>, send: (move str) -> Msg) {
     if n == v.want { v.found = .Some(send(v.text.clone())) }
     v.attr("data-input", "$n")
 }
+
+/// Says in one or two sentences what this page is, for search results and shared links.
+pub fn View.describe<Msg>(mut v: View<Msg>, about: str) { v.about = about.clone() }
+
+/// The picture that a shared link to this page shows.
+pub fn View.share_picture<Msg>(mut v: View<Msg>, url: str) { v.picture = if safe_url(url) { url.clone() } else { "" } }
 
 /// A container: `v.el("section", "hero", "hero wide") { mut v => ... }`.
 pub fn View.el<Msg>(mut v: View<Msg>, tag: str, key: str, class: str, body: (mut View<Msg>) -> ()) {

@@ -9,6 +9,7 @@ pub fn data() -> vein.Data {
         accounts: .Open
         tables: [vein.Table { name: "posts", rule: .Posts }, vein.Table { name: "notes", rule: .Private }]
         uploads: .Members
+        visits: true
         services: [vein.Service { name: "weather", url: "https://weather.example.com/v1/", headers: ["authorization: Bearer {WEATHER_KEY}"], who: .Members }]
     }
 }

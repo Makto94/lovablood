@@ -114,6 +114,8 @@ pub struct Model {
     /// The pages that the app in the preview has, and the open one.
     pub app_pages: Vec<vein.Page> = []
     pub app_page: str = "/"
+    /// What its pages tell search engines.
+    pub audit: Vec<PageLook> = []
     pub new_text: str = ""
     pub crash: str = ""
     pub path: str = ""
@@ -219,6 +221,7 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.pane = .Preview
     m.app_pages = []
     m.app_page = "/"
+    m.audit = []
     m.pick = Note {}
     m.picking = false
     m.crash = ""
@@ -450,6 +453,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 // A new version starts at the first page, so go back to where the person was.
                 if note.first && note.at != m.app_page { cmds.post("preview", "go:${m.app_page}") } else { m.app_page = note.at.clone() }
             }
+            if note.vein == "ready" && m.pane == .More && m.section == "seo" { cmds.post("seo", "audit") }
+            if note.vein == "audit" { m.audit = note.audit.clone() }
             if note.vein == "pick" && m.picking {
                 m.new_text = note.text.clone()
                 m.pick = move note

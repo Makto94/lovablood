@@ -31,6 +31,8 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
     v.el("main", "page", "page") { mut v =>
         if m.lost { v.text("h1", "title", "", "There is no such page"); return }
         if m.page == "/" {
+            v.describe("Pick tonight's dinner from recipes with <five> ingredients or fewer.")
+            v.share_picture("/table.png")
             v.text("h1", "title", "", "What's for dinner?")
             v.button("surprise", "primary", "Surprise me", .Surprise)
         } else if m.page == "/recipes" {
