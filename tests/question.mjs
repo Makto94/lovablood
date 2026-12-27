@@ -3,10 +3,11 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
+import { cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -24,7 +25,7 @@ const model = await fakeModel([
   demo('style.css'), demo('app.blood'),
   { text: 'Your app is ready. Add a few options, then pick between two at a time until one wins.' },
 ])
-const port = 5100 + (process.pid % 90)
+const port = await freePort()
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home, ANTHROPIC_API_KEY: 'made-up', LOVABLOOD_ANTHROPIC_URL: model.url }, stdio: ['ignore', 'ignore', 'inherit'] })
 const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1600, height: 820 }, deviceScaleFactor: shots ? 2 : 1 })
@@ -80,4 +81,4 @@ try {
   await press('Show or hide the sidebar')
   await shot('names')
   console.log('ok  projects have short names of their own, and can be renamed')
-} catch (e) { await page.screenshot({ path: '/tmp/failed-q.png' }); throw e } finally { await browser.close(); server.kill(); model.close(); await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
+} catch (e) { await page.screenshot({ path: '/tmp/failed-q.png' }).catch(() => {}); throw e } finally { await cleanUp(home, [server], browser, model) }

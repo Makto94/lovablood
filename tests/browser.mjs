@@ -3,9 +3,10 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -13,7 +14,7 @@ const shots = process.argv[2]
 if (shots) mkdirSync(shots, { recursive: true })
 const home = mkdtempSync(join(tmpdir(), 'lovablood-browser-'))
 // Browsers refuse 5060 and 5061.
-const port = 5000 + (process.pid % 60)
+const port = await freePort()
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home, ANTHROPIC_API_KEY: '' }, stdio: ['ignore', 'ignore', 'inherit'] })
 const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1360, height: 850 }, deviceScaleFactor: shots ? 2 : 1 })
@@ -112,5 +113,5 @@ try {
   assert.deepEqual(errors, [])
   ok('reload, small screens and no errors in the console')
 } catch (e) {
-  await page.screenshot({ path: '/tmp/failed.png' }); console.log(errors); throw e
-} finally { await browser.close(); server.kill(); await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
+  await page.screenshot({ path: '/tmp/failed.png' }).catch(() => {}); console.log(errors); throw e
+} finally { await cleanUp(home, [server], browser) }

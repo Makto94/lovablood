@@ -4,10 +4,11 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
+import { cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -15,7 +16,7 @@ const shots = process.argv[2]
 if (shots) mkdirSync(shots, { recursive: true })
 const home = mkdtempSync(join(tmpdir(), 'lovablood-files-'))
 const model = await fakeModel([{ text: 'A scoreboard, as in your sketch.' }, { text: 'Two people.' }, { text: 'It is a menu.' }])
-const port = 5200 + (process.pid % 90)
+const port = await freePort()
 const at = `http://localhost:${port}`
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home, ANTHROPIC_API_KEY: 'made-up', OPENAI_API_KEY: 'made-up', LOVABLOOD_ANTHROPIC_URL: model.url, LOVABLOOD_OPENAI_URL: model.url }, stdio: ['ignore', 'ignore', 'inherit'] })
 const browser = await chromium.launch()
@@ -86,4 +87,4 @@ try {
   await finished(id)
   assert.match(model.seen.at(-1).body.messages.at(-1).content[0].image_url.url, /^data:image\/png;base64,/)
   console.log('ok  other providers get pictures, and a clear answer about PDFs')
-} catch (error) { await page.screenshot({ path: '/tmp/files-failed.png' }); throw error } finally { await browser.close(); server.kill(); model.close(); await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
+} catch (error) { await page.screenshot({ path: '/tmp/files-failed.png' }).catch(() => {}); throw error } finally { await cleanUp(home, [server], browser, model) }

@@ -9,6 +9,7 @@ scripts/landing.sh
 "$BLOOD" check
 "$BLOOD" test
 tests/lob.sh
+node tests/cleanup.mjs
 node tests/harness.mjs
 node tests/browser.mjs
 node tests/question.mjs

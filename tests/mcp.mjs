@@ -4,10 +4,11 @@
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
+import { cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -36,7 +37,7 @@ while [ $# -gt 0 ]; do [ "$1" = -o ] && echo '[]' > "$2"; shift; done
 printf '200 application/json'
 `)
 const model = await fakeModel([{ text: 'It is a club page.' }])
-const port = 5600 + (process.pid % 90), at = `http://localhost:${port}`
+const port = await freePort(), at = `http://localhost:${port}`
 const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOVABLOOD_PORT: String(port), LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_LOCAL_URL: model.url }
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
@@ -184,4 +185,4 @@ try {
   for (let i = 0; i < 40 && !gone; i++) { await sleep(200); gone = await fetch(at).then(() => false, () => true) }
   assert.ok(gone, 'the studio that the agent opened outlived it')
   console.log('ok  the studio closes with the agent that opened it')
-} finally { await browser?.close(); agent.p.kill(); model.close(); await sleep(1500); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
+} finally { await cleanUp(home, [agent.p], browser, model) }

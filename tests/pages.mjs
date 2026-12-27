@@ -5,10 +5,11 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
+import { cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -48,7 +49,7 @@ const model = await fakeModel([
   { text: 'Your notes say red.' },
   { text: 'Everything still looks right.' },
 ])
-const port = 5600 + (process.pid % 90)
+const port = await freePort()
 const at = `http://localhost:${port}`
 const env = { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home, LOVABLOOD_LOCAL_URL: model.url }
 const start = () => spawn(join(root, 'dist/lovablood'), [String(port)], { env, stdio: ['ignore', 'ignore', 'inherit'] })
@@ -127,7 +128,6 @@ try {
   assert.equal(off.on, false)
   assert.deepEqual(await (await post('/api/automations', { op: 'remove', id: a.id })).json(), [])
   console.log('ok  a planned request waits for its time, and a missed one goes out once')
-} catch (e) { if (shots) await page.screenshot({ path: join(shots, 'pages-failed.png') }); throw e } finally {
-  await browser.close(); server.kill(); mcp.closeAllConnections(); mcp.close(); model.close()
-  await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+} catch (e) { if (shots) await page.screenshot({ path: join(shots, 'pages-failed.png') }).catch(() => {}); throw e } finally {
+  await cleanUp(home, [server], browser, mcp, model)
 }

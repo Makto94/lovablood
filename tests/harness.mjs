@@ -3,11 +3,12 @@
 //   node tests/harness.mjs
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
+import { blood, cleanUp, freePort } from './suite.mjs'
 
 const root = new URL('..', import.meta.url).pathname
 const home = mkdtempSync(join(tmpdir(), 'lovablood-test-'))
@@ -26,7 +27,7 @@ const steps = [
   { text: '# Plan\n- Add a reset button' },
 ]
 const model = await fakeModel(steps)
-const port = 4700 + (process.pid % 200)
+const port = await freePort()
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], {
   env: { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_LOCAL_URL: model.url, LOVABLOOD_ANTHROPIC_URL: model.url, ANTHROPIC_API_KEY: KEY },
   stdio: ['ignore', 'ignore', 'inherit'],
@@ -129,22 +130,23 @@ try {
   })
 
   await step('the export builds and runs without Lovablood', async () => {
+    const local = await freePort(), web = await freePort()
     const out = mkdtempSync(join(home, 'export-'))
     writeFileSync(join(out, 'app.tar.gz'), Buffer.from(await (await fetch(`${at}/api/p/${id}/export`)).arrayBuffer()))
     execFileSync('tar', ['xzf', 'app.tar.gz'], { cwd: out })
     const app = join(out, id)
     assert.ok(!existsSync(join(app, '.lovablood')))
-    execFileSync('./build.sh', { cwd: app, env: { PATH: process.env.PATH, HOME: process.env.HOME, BLOOD: join(process.env.HOME, '.blood/toolchains/v0.0.25/blood') }, stdio: ['ignore', 'ignore', 'inherit'] })
-    const run = spawn('./server', [String(port + 1)], { cwd: join(app, 'dist'), stdio: 'ignore' })
+    execFileSync('./build.sh', { cwd: app, env: { PATH: process.env.PATH, HOME: process.env.HOME, BLOOD: blood }, stdio: ['ignore', 'ignore', 'inherit'] })
+    const run = spawn('./server', [String(local)], { cwd: join(app, 'dist'), stdio: 'ignore' })
     try {
-      const own = `http://localhost:${port + 1}`
+      const own = `http://localhost:${local}`
       for (let i = 0; i < 50; i++) { try { await fetch(own); break } catch { await sleep(100) } }
       assert.match(await (await fetch(own)).text(), /A blank page/)
       assert.equal((await fetch(own + '/app.wasm')).headers.get('content-type'), 'application/wasm')
     } finally { run.kill() }
-    const open = spawn('./server', ['--public'], { cwd: join(app, 'dist'), stdio: 'ignore', env: { PORT: String(port + 2) } })
+    const open = spawn('./server', ['--public'], { cwd: join(app, 'dist'), stdio: 'ignore', env: { PORT: String(web) } })
     try {
-      const own = `http://localhost:${port + 2}`
+      const own = `http://localhost:${web}`
       for (let i = 0; i < 50; i++) { try { await fetch(own); break } catch { await sleep(100) } }
       assert.match(await (await fetch(own)).text(), /content="lovablood"/)
       const ask = (path, body) => fetch(own + path, { method: 'POST', headers: { 'x-lovablood': '1' }, body })
@@ -155,7 +157,5 @@ try {
   })
   console.log('all passed')
 } finally {
-  server.kill()
-  model.close()
-  await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  await cleanUp(home, [server], model)
 }

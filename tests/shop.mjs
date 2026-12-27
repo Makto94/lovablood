@@ -6,11 +6,12 @@ import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeBucket } from './fake_bucket.mjs'
 import { fakeModel } from './fake_model.mjs'
+import { blood, cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -20,7 +21,7 @@ const home = mkdtempSync(join(tmpdir(), 'lovablood-shop-'))
 const bin = join(home, 'bin')
 mkdirSync(bin)
 const TRIAL = 'sk_' + 'test_stand_in_for_a_key', LIVE = 'rk_' + 'live_stand_in_for_a_key', MAIL = 're_stand_in_for_a_key'
-const port = 5900 + (process.pid % 90), live = port + 100
+const port = await freePort(), live = await freePort()
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const bucket = await fakeBucket()
 
@@ -67,7 +68,7 @@ case "$*" in
   "secrets versions add"*) cat > ${given} ;;
   "run deploy"*)
     for a in "$@"; do case "$a" in --source=*) cd "\${a#--source=}" ;; --set-env-vars=*) export "\${a#--set-env-vars=}" ;; esac; done
-    BLOOD=$HOME/.blood/toolchains/v0.0.25/blood ./build.sh > ${home}/build.log 2>&1 || { echo "ERROR: build failed" >&2; exit 1; }
+    BLOOD=${blood} ./build.sh > ${home}/build.log 2>&1 || { echo "ERROR: build failed" >&2; exit 1; }
     cd dist
     PORT=${live} HEART_SECRETS="$(cat ${given})" HEART_GOOGLE=${bucket.url} HEART_GOOGLE_META=${bucket.url} setsid ./server --public > ${home}/live.log 2>&1 < /dev/null &
     echo $! > ${home}/live.pid
@@ -342,9 +343,7 @@ try {
   for (const f of ['build.log', 'live.log']) if (existsSync(join(home, f))) console.error(readFileSync(join(home, f), 'utf8').slice(-1500))
   throw error
 } finally {
-  await browser.close()
-  studio.kill()
-  if (existsSync(join(home, 'live.pid'))) try { process.kill(Number(readFileSync(join(home, 'live.pid'), 'utf8'))) } catch {}
-  bucket.close(); model.close(); others.closeAllConnections(); others.close()
-  await sleep(500); rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  // The published server has a session of its own, and only its pid file says where it is.
+  const published = existsSync(join(home, 'live.pid')) && Number(readFileSync(join(home, 'live.pid'), 'utf8'))
+  await cleanUp(home, [studio, published], browser, bucket, model, others)
 }

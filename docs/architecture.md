@@ -82,6 +82,7 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 | `git` | History, diffs, restore and export |
 | `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
 | `tests/*.mjs` | Development only: driving a real browser |
+| `tests/suite.mjs` | What those suites share: the toolchain, free ports, and a cleanup that ends every process they started |
 
 ## Security
 
