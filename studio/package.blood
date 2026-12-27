@@ -1,0 +1,2 @@
+/// Lovablood's own interface, drawn with the same view layer as the apps it builds.
+Package { name: "studio", version: "0.1.0", caps: [], deps: [Dep { name: "vein" }] }

@@ -1,0 +1,267 @@
+/// The build loop: understand, change, prove, record. The model only decides what to write.
+/// Checking, testing, building and versioning are ordinary code, so they can't be talked out of.
+namespace lovablood
+
+/// Rounds of tool use in one turn, and how often a failed proof goes back to the model.
+pub const MAX_STEPS: u64 = 60
+pub const MAX_REPAIRS: u64 = 6
+
+/// The tools are the same in every mode: providers refuse a conversation whose tools changed.
+/// `use_tool` is what refuses to write while planning.
+pub fn tools() -> Vec<Tool> {
+    [
+        Tool { name: "read_file", about: "Read one project file. Without a path, list every file.", schema: r#"{"type":"object","properties":{"path":{"type":"string"}}}"# }
+        Tool { name: "blood_guide", about: "Read a page of the installed Blood compiler's own guide. Topics: language, ownership, effects, traps, testing, std, style.", schema: r#"{"type":"object","properties":{"topic":{"type":"string"}},"required":["topic"]}"# }
+        Tool { name: "blood_lookup", about: "Look up real signatures and docs in the installed compiler, for example std.text.split, 'std.num.*' or 'vein.View.*'. Use it instead of guessing a name.", schema: r#"{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"# }
+        Tool { name: "write_file", about: "Create or replace a file under app/ (.blood, .css or .md).", schema: r#"{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}"# }
+        Tool { name: "edit_file", about: "Replace one exact piece of a file under app/. The old text must appear exactly once.", schema: r#"{"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"}},"required":["path","old","new"]}"# }
+        Tool { name: "check", about: "Type-check the project and run its tests, including one that presses every control on the first screen.", schema: r#"{"type":"object","properties":{}}"# }
+    ]
+}
+
+/// Files the model may change: source, style and notes directly inside `app`.
+pub fn writable(path: str) -> bool {
+    let name = path.strip_prefix("app/") ?? return false
+    if name.len() == 0 || name.starts_with(".") || name == "package.blood" { return false }
+    let b = std.bytes.of_str(name)
+    for i in 0..b.len() { if !(std.text.is_ascii_alnum(b[i]) || b[i] == '_' || b[i] == '-' || b[i] == '.') { return false } }
+    name.ends_with(".blood") || name.ends_with(".css") || name.ends_with(".md")
+}
+
+pub fn files(dir: str) -> Vec<str> needs { std.sys.Process } {
+    git(dir, ["ls-files", "--cached", "--others", "--exclude-standard"]).out.lines()
+}
+
+priv fn clip(s: str, max: u64) -> str {
+    if s.len() <= max { return s.clone() }
+    let end = s.floor_char_boundary(max)
+    "${s[0..end]}\n[cut: ${s.len() - end} more bytes]"
+}
+
+pub fn use_tool(dir: str, c: Call, writes: bool) -> (str, bool)
+    needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock }
+{
+    let path = at_str(c.input, "path")
+    if c.name == "read_file" {
+        let all = files(dir)
+        if path.len() == 0 { return (std.text.join(all, "\n"), true) }
+        if !all.contains(path) { return ("There is no file $path.", false) }
+        return (clip(read_or(std.path.join(dir, path), ""), 60_000), true)
+    }
+    if c.name == "blood_guide" {
+        let r = blood_in(dir, false, ["guide", at_str(c.input, "topic")])
+        return (clip("${r.out}${r.err}", 30_000), r.ok)
+    }
+    if c.name == "blood_lookup" {
+        let what = at_str(c.input, "query")
+        if what.starts_with("-") || what.len() == 0 { return ("Give a name such as std.text.split.", false) }
+        let r = if what.contains("*") { blood_in(dir, false, ["map", "--sig", what]) } else { blood_in(dir, false, ["show", "--docs", what]) }
+        return (clip("${r.out}${r.err}", 20_000), r.ok)
+    }
+    if !writes { return ("This mode can't change files.", false) }
+    if c.name == "check" {
+        let r = prove(dir)
+        return (r.report, r.ok)
+    }
+    if c.name != "write_file" && c.name != "edit_file" { return ("There is no tool ${c.name}.", false) }
+    if !writable(path) { return ("Only .blood, .css and .md files directly in app/ can be changed.", false) }
+    let full = std.path.join(dir, path)
+    let next = if c.name == "write_file" { at_str(c.input, "content") } else {
+        let now = read_or(full, "")
+        let old = at_str(c.input, "old")
+        let n = if old.len() == 0 { 0 } else { now.count(old) }
+        if n != 1 { return ("The old text appears $n times in $path; it must appear once.", false) }
+        now.replace(old, at_str(c.input, "new"))
+    }
+    if next.len() == 0 { return ("The new content is empty.", false) }
+    std.sys.write_text(full, next) catch { _ => return ("Could not write $path.", false) }
+    log(dir, "step", "Wrote $path", true)
+    ("Wrote $path.", true)
+}
+
+pub struct Proof { ok: bool, report: str }
+
+/// Checks, tests and builds the project, and leaves the new preview in `.lovablood/out`.
+pub fn prove(dir: str) -> Proof needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let stages: Vec<(str, Vec<str>)> = [
+        ("Types and ownership", ["check"])
+        ("Tests", ["test"])
+        ("Build", ["build", "web", "--cdylib", "--target", "wasm32-unknown-unknown", "-o", "/out/app.wasm"])
+    ]
+    for s in stages {
+        let r = blood_in(dir, s.0 == "Build", s.1)
+        log(dir, "check", "${s.0}: ${if r.ok { "passed" } else { "failed" }} in ${r.ms} ms", r.ok)
+        if !r.ok { return Proof { ok: false, report: clip("${s.0} failed:\n${r.out}\n${r.err}", 12_000) } }
+    }
+    let _ = run(["cp", std.path.join(dir, "app/style.css"), own(dir, "out/style.css")], "", 10)
+    // The preview reloads when this changes.
+    std.sys.write_text(own(dir, "out/stamp"), "${now_ms()}") ?? ()
+    Proof { ok: true, report: "Everything passed: types, tests and build." }
+}
+
+/// What stays the same for a whole conversation.
+pub fn system_prompt(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let guide = read_or(std.path.join(share_dir(), "guide.md"), "")
+    let language = blood_in(dir, false, ["guide", "language"]).out
+    "$guide\n\n# Blood language reference\n\n$language"
+}
+
+priv fn job(mode: str) -> str {
+    if mode == "plan" { "PLAN MODE. Investigate, then answer with a plan and change nothing. Write what the person will see, what is out of scope, and three to six acceptance checks that a test could prove. Keep it under 250 words." }
+    else if mode == "chat" { "CHAT MODE. Answer the question. Change nothing." }
+    else { "BUILD MODE. Make the change completely, prove it with tests, and finish with one or two plain sentences on what is new." }
+}
+
+/// The text the model sees for a request, with the element the person pointed at.
+pub fn request_text(dir: str, t: studio.Ask) -> str needs { std.sys.Fs } {
+    let s = "[${job(t.mode)}]\n\n${t.text}"
+    if t.pick.len() > 0 { s.push("\n\nThis is about the element drawn with these keys, outermost first: ${t.pick}") }
+    s.push("\n\nThe files as they are now (they may have changed since your last message):")
+    for f in ["app/app.blood", "app/app_tests.blood", "app/style.css"] {
+        s.push("\n\n<file path=\"$f\">\n${read_or(std.path.join(dir, f), "")}\n</file>")
+    }
+    s
+}
+
+/// Runs one turn to its end. This is the whole life of a worker process.
+pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let t = std.json.decode<studio.Ask>(read_or(own(dir, "turn.json"), "")) catch { _ => return }
+    if t.mode == "text" { edit_text(dir, t) }
+    else if t.mode == "file" { edit_file(dir, t) }
+    else if t.mode == "rebuild" { let _ = prove(dir) }
+    else if t.provider == "demo" { demo(dir, t) }
+    else if t.provider == CLAUDE_CODE { converse_claude(dir, t) }
+    else { converse(dir, t) }
+    std.sys.Fs.remove(own(dir, "run")) ?? ()
+}
+
+/// Records a proven change, or goes back to the last version and says why.
+pub fn settle(dir: str, title: str, p: Proof, by: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if p.ok {
+        if commit(dir, "${short(title, 72)}\n\nBuilt-with: Lovablood 0.1.0\nModel: $by\nBlood: $BLOOD_VERSION") { log(dir, "version", short(title, 72), true) }
+        return
+    }
+    std.sys.write_text(own(dir, "last-failure.txt"), p.report) ?? ()
+    let _ = git(dir, ["add", "-A"])
+    let _ = std.sys.write_text(own(dir, "last-attempt.patch"), git(dir, ["diff", "--cached"]).out) ?? ()
+    reset(dir)
+    log(dir, "fail", "This change never passed its checks, so I went back to the last working version. The attempt is saved in .lovablood/last-attempt.patch.", false)
+    let _ = prove(dir)
+}
+
+priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let .Some(p) = provider(t.provider) else { log(dir, "fail", "Choose a model first.", false); return }
+    if !ready(p) { log(dir, "fail", "${p.label} needs a key. Add it in the model menu.", false); return }
+    let model = if t.model.len() > 0 { t.model.clone() } else { p.model.clone() }
+    if model.len() == 0 { log(dir, "fail", "Name the ${p.label} model to use in the model menu.", false); return }
+    let key = key_of(p)
+    let writes = t.mode == "build"
+    let system = system_prompt(dir)
+    // The transcript only ever grows, and each model reads its own: providers refuse edited histories.
+    let record = own(dir, "transcript-${p.id}-${slug(model)}.jsonl")
+    let messages: Vec<str> = []
+    for l in read_or(record, "").lines() { if l.len() > 0 { messages.push(l.clone()) } }
+    let saved = messages.len()
+    messages.push(user_message(request_text(dir, t)))
+    let repairs: u64 = 0
+    let spent_in: u64 = 0
+    let spent_out: u64 = 0
+    let last: Proof = Proof { ok: true, report: "" }
+    let error = "This took more steps than one turn allows. Say \"continue\" to go on."
+    for _step in 0..MAX_STEPS {
+        let a = ask(p, key, request_body(p, model, system, tools(), messages), own(dir, "request.json")) catch {
+            ProviderError { message } => { error = message; break }
+        }
+        spent_in += a.tokens_in
+        spent_out += a.tokens_out
+        if a.refused { error = "The model declined this request."; break }
+        if a.cut_off {
+            messages.push(user_message("Your last answer was too long and was dropped. Continue in smaller pieces, with several files or edits."))
+            continue
+        }
+        messages.push(a.raw.clone())
+        if a.calls.len() > 0 {
+            if a.text.trim().len() > 0 { log(dir, "say", a.text.trim(), true) }
+            let results: Vec<(str, bool)> = []
+            for c in a.calls { results.push(use_tool(dir, c, writes)) }
+            for m in result_messages(p, a.calls, results) { messages.push(m.clone()) }
+            continue
+        }
+        if !writes {
+            log(dir, if t.mode == "plan" { "plan" } else { "say" }, a.text.trim(), true)
+            error = ""
+            break
+        }
+        last = prove(dir)
+        if last.ok || repairs >= MAX_REPAIRS {
+            if last.ok { log(dir, "say", a.text.trim(), true) }
+            error = ""
+            break
+        }
+        repairs += 1
+        log(dir, "step", "Fixing what the checks found ($repairs of $MAX_REPAIRS)", true)
+        messages.push(user_message("The project does not pass yet. Fix it.\n\n${last.report}"))
+    }
+    if error.len() > 0 {
+        log(dir, "fail", error, false)
+        // Keep finished work: a dropped connection is no reason to lose what already passes.
+        if writes && files_changed(dir) { settle(dir, t.text, prove(dir), model) }
+    } else {
+        for i in saved..messages.len() { append(record, "${messages[i]}\n") }
+        if writes { settle(dir, t.text, last, model) }
+    }
+    if spent_in + spent_out > 0 { log(dir, "usage", "$spent_in tokens in, $spent_out out, $model", true) }
+}
+
+pub fn files_changed(dir: str) -> bool needs { std.sys.Process } { git(dir, ["status", "--porcelain"]).out.trim().len() > 0 }
+
+/// Text as it is written in a Blood string literal.
+pub fn literal(s: str) -> str {
+    let out = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("$$", "$$$$")
+    "\"$out\""
+}
+
+/// Changes a text that someone edited in the preview, without a model: the literal must be unique.
+priv fn edit_text(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let hit = ""
+    let total: u64 = 0
+    for f in files(dir) {
+        if !writable(f) || !f.ends_with(".blood") || f.ends_with("_tests.blood") { continue }
+        let n = read_or(std.path.join(dir, f), "").count(literal(t.old))
+        if n > 0 { hit = f.clone() }
+        total += n
+    }
+    if total != 1 {
+        log(dir, "fail", if total == 0 { "That text is put together by the app, so I can't edit it in place. Describe the change instead." } else { "That text appears $total times in the code. Describe which one to change." }, false)
+        return
+    }
+    let full = std.path.join(dir, hit)
+    std.sys.write_text(full, read_or(full, "").replace(literal(t.old), literal(t.new))) ?? ()
+    settle(dir, "Changed \"${short(t.old, 30)}\" to \"${short(t.new, 30)}\"", prove(dir), "none, edited in the preview")
+}
+
+/// Saves a file that someone edited in the code view.
+priv fn edit_file(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if !writable(t.pick) { return }
+    std.sys.write_text(std.path.join(dir, t.pick), t.new) ?? ()
+    let p = prove(dir)
+    if !p.ok { log(dir, "say", p.report, false) }
+    settle(dir, "Edited ${t.pick} by hand", p, "none, edited by hand")
+}
+
+/// Builds the bundled example through the same proof as any other change. It never calls a model.
+priv fn demo(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if versions(dir).len() > 1 || t.mode != "build" {
+        log(dir, "fail", "The built-in example has no AI behind it. Connect a model to keep building.", false)
+        return
+    }
+    log(dir, "say", "This is the built-in example. The code was written ahead of time; the checks and the build are happening on your machine now.", true)
+    let from = std.path.join(share_dir(), "demo")
+    for f in ["app.blood", "app_tests.blood", "style.css"] {
+        let _ = run(["cp", std.path.join(from, f), std.path.join(dir, "app/$f")], "", 10)
+        log(dir, "step", "Wrote app/$f", true)
+    }
+    let p = prove(dir)
+    if p.ok { log(dir, "say", "Duel is ready. Add a few options and settle it. Connect a model to change anything.", true) }
+    settle(dir, "Duel: settle any choice head to head", p, "none, built-in example")
+}

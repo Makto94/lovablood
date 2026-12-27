@@ -1,0 +1,44 @@
+/// `lovablood` starts the app on this computer. `lovablood turn DIR` is one worker's whole life,
+/// and `lovablood tools DIR` serves that worker's tools to Claude Code.
+namespace lovablood
+
+const HELP: str = "Lovablood 0.1.0
+
+lovablood [PORT]     start on http://localhost:4600 (or PORT)
+lovablood doctor     say what this computer still needs
+lovablood --help     show this"
+
+/// What stops this computer from building apps, or an empty text.
+pub fn problem() -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    if !(std.sys.Fs.exists(std.path.join(toolchain_dir(), "blood")) ?? false) { return "Blood $BLOOD_VERSION isn't installed. See \"Install\" in the README." }
+    for tool in ["git", "curl", "cp", "tar", "setsid", "pkill", "prlimit"] {
+        if !run(["which", tool.clone()], "", 5).ok { return "Lovablood needs $tool on this computer." }
+    }
+    if !has_sandbox() { return "Lovablood needs bubblewrap (bwrap) to run app code safely. It works on Linux; macOS is not supported yet." }
+    ""
+}
+
+priv fn warm() -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let id = create("seed") catch { _ => return false }
+    prove(dir_of(id)).ok
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let args = std.os.args()
+        let first = if args.len() > 0 { args[0].clone() } else { "" }
+        if first == "--help" || first == "-h" { std.sys.Stdio.write_out("$HELP\n") ?? (); return 0 }
+        if first == "doctor" {
+            let p = problem()
+            std.sys.Stdio.write_out(if p.len() == 0 { "Everything is ready.\n" } else { "$p\n" }) ?? ()
+            return if p.len() == 0 { 0 } else { 1 }
+        }
+        if first == "tools" && args.len() == 2 { serve_tools(args[1]); return 0 }
+        if first == "turn" && args.len() == 2 { turn(args[1]); return 0 }
+        // Used by scripts/build.sh to fill the compiler cache that new projects start with.
+        if first == "warm" { return if warm() { 0 } else { 1 } }
+        let port = if first.len() == 0 { 4600 } else { std.num.parse_u64(first) ?? 0 }
+        if port == 0 || port > 65535 { std.sys.Stdio.eprintln(HELP); return 2 }
+        try { serve(port)?; 0 } catch { _ => { std.sys.Stdio.eprintln("Could not start on port $port. Is it in use?"); 1 } }
+    }
+}

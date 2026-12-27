@@ -1,0 +1,46 @@
+namespace app
+
+/// Plays a whole duel, always preferring the name that comes first in the alphabet.
+priv fn play(names: Vec<str>) -> Model {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    for n in names {
+        on(mut m, .Typed(n.clone()), mut c)
+        on(mut m, .Add, mut c)
+    }
+    on(mut m, .Begin, mut c)
+    while m.dueling() {
+        let a = m.s.waiting[m.s.waiting.len() - 1].clone()
+        let b = m.s.ranked[m.rival()].clone()
+        on(mut m, .Prefer(a < b), mut c)
+    }
+    m
+}
+
+test "consistent answers give the true order" {
+    let m = play(["D", "B", "H", "A", "F", "C", "G", "E"])
+    assert std.text.join(m.s.ranked, "") == "ABCDEFGH"
+    assert m.asked <= 17
+}
+
+test "blank and repeated options are left out" {
+    let m = play(["A", " ", "A", "B"])
+    assert m.s.options.len() == 2
+}
+
+test "one option is not a choice" {
+    let m = play(["A"])
+    assert !m.settled() && !m.dueling()
+}
+
+test "a visit in the middle of a duel can go on" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Suggest, mut c)
+    on(mut m, .Begin, mut c)
+    on(mut m, .Prefer(true), mut c)
+    let back = Model {}
+    c.reply = vein.Reply { status: 200, body: std.json.encode(m.s) }
+    on(mut back, .Loaded, mut c)
+    assert back.s == m.s && back.dueling()
+}

@@ -1,0 +1,206 @@
+/// The local server: the interface, a small JSON API and the previews.
+///
+/// It listens on 127.0.0.1 only. Other sites can't reach it: the `Host` must be this computer, and
+/// everything that changes something needs a header that a browser won't send across sites.
+namespace lovablood
+
+struct Gate { port: u64, token: str }
+
+service Local { fn gate() -> Gate }
+
+layer At(port: u64, token: str): Local { fn gate() -> Gate { Gate { port, token: token.clone() } } }
+
+priv fn page() -> str {
+    let m = studio.Model {}
+    let c = vein.Cmds.new<studio.Msg>()
+    studio.start(mut m, mut c)
+    let v = vein.View.new<studio.Msg>()
+    studio.draw(m, mut v)
+    shell(studio.TITLE, "/", v.out)
+}
+
+priv fn shell(title: str, base: str, body: str) -> str {
+    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>$title</title><link rel=\"icon\" href=\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%23c8102e' d='M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.3 2.2 4 4.6 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z'/%3E%3C/svg%3E\"><link rel=\"stylesheet\" href=\"${base}style.css\"></head><body><div id=\"app\">$body</div><script type=\"module\" src=\"${base}host.js\"></script></body></html>"
+}
+
+priv fn file(path: str) -> http.Response needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(path) catch { _ => return http.Response.text(404, "Not found.") }
+    let kind = if path.ends_with(".wasm") { "application/wasm" } else if path.ends_with(".js") { "text/javascript" } else if path.ends_with(".css") { "text/css" } else { "text/plain; charset=utf-8" }
+    http.Response.bytes(200, move bytes).with_content_type(kind).with_header("cache-control", "no-cache")
+}
+
+priv fn refuse(why: str) -> http.Response { http.Response.text(409, why.clone()) }
+
+priv fn home() -> studio.Home needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let h = studio.Home { problem: problem() }
+    // The most recently changed projects come first.
+    for id in run(["ls", "-1t", projects_dir()], "", 10).out.lines() {
+        if !valid_id(id) || !(std.sys.Fs.exists(own(dir_of(id), "info.json")) ?? false) { continue }
+        h.projects.push(studio.Card { id: id.clone(), name: name_of(dir_of(id), id) })
+    }
+    h.sources.push(studio.Source { id: CLAUDE_CODE, label: "Claude Code", model: "opus", ready: has_claude_code(), needs_key: false, key_env: "" })
+    for p in providers() {
+        let real = provider(p.id) ?? continue
+        h.sources.push(studio.Source { id: p.id.clone(), label: p.label.clone(), model: p.model.clone(), ready: ready(real), needs_key: p.needs_key, key_env: p.key_env.clone() })
+    }
+    h
+}
+
+priv fn name_of(dir: str, id: str) -> str needs { std.sys.Fs } {
+    let info = std.json.decode<Info>(read_or(own(dir, "info.json"), "")) catch { _ => return id.clone() }
+    info.name
+}
+
+priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let dir = dir_of(id)
+    let p = studio.Project { id: id.clone(), name: name_of(dir, id), running: running(dir) is .Some(_) }
+    let stamp = read_or(own(dir, "out/stamp"), "")
+    if stamp.len() > 0 { p.preview = "/preview/$token/$id/index.html?v=$stamp" }
+    let all = events(dir)
+    // Long records keep their latest part on screen; the file keeps everything.
+    for i in (if all.len() > 300 { all.len() - 300 } else { 0 })..all.len() { p.events.push(all[i].clone()) }
+    p.versions = versions(dir)
+    for f in files(dir) { if f.starts_with("app/") { p.files.push(f.clone()) } }
+    for f in files(dir) { if !f.starts_with("app/") { p.files.push(f.clone()) } }
+    p
+}
+
+/// Records what was asked and starts a worker.
+priv fn accept(dir: str, a: studio.Ask) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if running(dir) is .Some(_) { return refuse("Lovablood is still working on the last request.") }
+    let modes: Vec<str> = ["build", "plan", "chat", "text", "file"]
+    if !modes.contains(a.mode) { return http.Response.text(400, "Unknown mode.") }
+    if a.mode == "file" && !writable(a.pick) { return refuse("Only files in app/ can be changed here.") }
+    let said = if a.mode == "text" { "Change \"${short(a.old, 60)}\" to \"${short(a.new, 60)}\"" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
+    if a.provider != "demo" { log(dir, "user", said, true) }
+    if start(dir, a) { http.Response.text(200, "") } else { refuse("The worker could not start.") }
+}
+
+layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, Local } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", 0)?
+        b.add(.Get, "/{file}", 1)?
+        b.add(.Get, "/preview/{token}/{id}/{file}", 2)?
+        b.add(.Get, "/api/home", 3)?
+        b.add(.Get, "/api/p/{id}", 4)?
+        b.add(.Get, "/api/p/{id}/file", 5)?
+        b.add(.Get, "/api/p/{id}/changes/{sha}", 6)?
+        b.add(.Get, "/api/p/{id}/export", 7)?
+        b.add(.Post, "/api/projects", 8)?
+        b.add(.Post, "/api/p/{id}/ask", 9)?
+        b.add(.Post, "/api/p/{id}/stop", 10)?
+        b.add(.Post, "/api/p/{id}/restore/{sha}", 11)?
+        b.add(.Post, "/api/key", 12)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        let gate = Local.gate()
+        let host = req.header("host") ?? ""
+        if host != "localhost:${gate.port}" && host != "127.0.0.1:${gate.port}" { return http.Response.text(403, "This server only answers this computer.") }
+        if http.unmatched_response(req) is .Some(answer) { return answer }
+        let route = req.route_id
+        if route >= 8 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
+        if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())) }
+        if route == 1 {
+            let name = req.param(0) ?? ""
+            if name != "app.wasm" && name != "host.js" && name != "style.css" { return http.Response.text(404, "Not found.") }
+            let dir = if name == "host.js" { "vein" } else { "studio" }
+            return file(std.path.join(share_dir(), "$dir/$name"))
+        }
+        if route == 2 { return preview(req, gate) }
+        if route == 3 { return http.Response.json(200, home()) }
+        if route == 8 {
+            let a = std.json.decode<studio.Ask>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+            let why = problem()
+            if why.len() > 0 { return refuse(why) }
+            let id = create(a.text) catch { _ => return refuse("The project could not be created in ${projects_dir()}.") }
+            let r = accept(dir_of(id), a)
+            return if r.status == 200 { http.Response.text(200, id) } else { r }
+        }
+        if route == 12 {
+            let k = std.json.decode<studio.NewKey>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+            if provider(k.id) is .None { return http.Response.text(400, "Unknown provider.") }
+            save_key(k.id, k.key) catch { _ => return refuse("The key could not be saved.") }
+            return http.Response.text(200, "")
+        }
+        let id = req.param(0) ?? ""
+        if !valid_id(id) { return http.Response.text(404, "No such project.") }
+        let dir = dir_of(id)
+        if !(std.sys.Fs.exists(own(dir, "info.json")) ?? false) { return http.Response.text(404, "No such project.") }
+        match route {
+            4 => http.Response.json(200, view_of(id, gate.token))
+            5 => {
+                let query = std.text.from_utf8_lossy(req.query())
+                let path = (query.strip_prefix("path=") ?? "").clone()
+                // Only what git lists, so no path can lead out of the project.
+                if !files(dir).contains(path) { return http.Response.text(404, "No such file.") }
+                file(std.path.join(dir, path)).with_content_type("text/plain; charset=utf-8")
+            }
+            6 => {
+                let sha = req.param(1) ?? ""
+                if !is_sha(sha) { return http.Response.text(400, "Not a version.") }
+                let r = git(dir, ["show", "--format=", "--stat", "--patch", sha, "--", "app"])
+                http.Response.text(200, short_text(r.out, 200_000))
+            }
+            7 => export(dir, id)
+            9 => {
+                let a = std.json.decode<studio.Ask>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+                accept(dir, a)
+            }
+            10 => { stop(dir); http.Response.text(200, "") }
+            11 => {
+                let sha = req.param(1) ?? ""
+                if !is_sha(sha) { return http.Response.text(400, "Not a version.") }
+                if running(dir) is .Some(_) { return refuse("Wait for the current work to finish, or stop it.") }
+                restore(dir, sha)
+            }
+            _ => http.Response.text(404, "Not found.")
+        }
+    }
+}
+
+priv fn short_text(s: str, max: u64) -> str { if s.len() <= max { s.clone() } else { s[0..s.floor_char_boundary(max)].clone() } }
+
+/// The app being built. Its frame has no origin of its own, so it can't read this page or its API.
+priv fn preview(req: http.Request, gate: Gate) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let id = req.param(1) ?? ""
+    let name = req.param(2) ?? ""
+    if (req.param(0) ?? "") != gate.token || !valid_id(id) { return http.Response.text(404, "Not found.") }
+    let out = own(dir_of(id), "out")
+    let r = if name == "index.html" {
+        http.Response.html(200, html.Html.raw_trusted(shell("Preview", "", "")))
+    } else if name == "host.js" { file(std.path.join(share_dir(), "vein/host.js")) }
+    else if name == "app.wasm" || name == "style.css" { file(std.path.join(out, name)) }
+    else { return http.Response.text(404, "Not found.") }
+    r.with_header("access-control-allow-origin", "*").with_header("content-security-policy", "sandbox allow-scripts allow-forms")
+}
+
+/// The latest version as a project that builds without Lovablood.
+priv fn export(dir: str, id: str) -> http.Response needs { std.sys.Fs, std.sys.Process } {
+    let to = own(dir, "export.tar.gz")
+    if !git(dir, ["archive", "--format=tar.gz", "--prefix=$id/", "-o", to.clone(), "HEAD"]).ok { return refuse("The export failed.") }
+    let bytes = std.sys.Fs.read(to) catch { _ => return refuse("The export failed.") }
+    http.Response.bytes(200, move bytes).with_content_type("application/gzip").with_header("content-disposition", "attachment; filename=\"$id.tar.gz\"")
+}
+
+/// Makes an old version the latest one. Nothing is lost: it is a new version with the old content.
+priv fn restore(dir: str, sha: str) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let title = git(dir, ["show", "-s", "--format=%s", sha.clone()])
+    if !title.ok { return http.Response.text(404, "No such version.") }
+    if !git(dir, ["read-tree", "-u", "--reset", sha.clone()]).ok { return refuse("That version could not be restored.") }
+    let name = short(title.out, 56)
+    if !commit(dir, "Back to: $name") { return refuse("The app already looks like that version.") }
+    log(dir, "version", "Back to: $name", true)
+    if start(dir, studio.Ask { mode: "rebuild" }) { http.Response.text(200, "") } else { refuse("The worker could not start.") }
+}
+
+pub fn serve(port: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Random, std.sys.Net, std.sys.Poll } fails { std.sys.IoError, http.RouteConflict } {
+    let token = ""
+    for b in std.sys.Random.bytes(16) catch { std.os.Errno { .. } => fail std.sys.io(.NotFound, "random numbers") } { token.push("$b-") }
+    provide { At(port, token), Api } {
+        let why = problem()
+        if why.len() > 0 { std.sys.Stdio.eprintln(why) }
+        std.sys.Stdio.eprintln("Lovablood is running at http://localhost:$port")
+        http.serve(port.to_u16())?
+    }
+}

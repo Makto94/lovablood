@@ -1,0 +1,153 @@
+// Runs the real program against a scripted model: building, repairing, planning, stopping, restoring
+// and exporting, and the limits that keep other sites, project code and the model where they belong.
+//   node tests/harness.mjs
+import assert from 'node:assert/strict'
+import { spawn, execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, readdirSync, writeFileSync, existsSync, rmSync } from 'node:fs'
+import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fakeModel } from './fake_model.mjs'
+
+const root = new URL('..', import.meta.url).pathname
+const home = mkdtempSync(join(tmpdir(), 'lovablood-test-'))
+const KEY = 'sk-test-do-not-leak-4711'
+const counter = readFileSync(join(root, 'starter/app/app.blood'), 'utf8')
+  .replace('"Untitled"', '"Counter"').replace('A blank page', 'Counter')
+const steps = [
+  // 1. A build that breaks first, tries to leave app/, and is repaired after the proof fails.
+  { tool: 'write_file', input: { path: 'web/web.blood', content: 'namespace web' } },
+  { tool: 'write_file', input: { path: 'app/app.blood', content: counter.replace('m.started = true', 'm.missing = true') } },
+  { text: 'Done.' },
+  { tool: 'write_file', input: { path: 'app/app.blood', content: counter } },
+  { text: 'Your counter is ready.' },
+  // 2. A plan, in which a write is refused.
+  { tool: 'write_file', input: { path: 'app/app.blood', content: 'x' } },
+  { text: '# Plan\n- Add a reset button' },
+]
+const model = await fakeModel(steps)
+const port = 4700 + (process.pid % 200)
+const server = spawn(join(root, 'dist/lovablood'), [String(port)], {
+  env: { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_LOCAL_URL: model.url, LOVABLOOD_ANTHROPIC_URL: model.url, ANTHROPIC_API_KEY: KEY },
+  stdio: ['ignore', 'ignore', 'inherit'],
+})
+const at = `http://localhost:${port}`
+const post = (path, body = '', headers = { 'x-lovablood': '1' }) => fetch(at + path, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) })
+const project = async id => (await fetch(`${at}/api/p/${id}`)).json()
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+async function finished(id, limit = 90) {
+  for (let i = 0; i < limit * 5; i++) { const p = await project(id); if (!p.running) return p; await sleep(200) }
+  throw new Error('the turn never finished')
+}
+const withHost = host => new Promise((ok, no) => request({ port, host: '127.0.0.1', path: '/api/home', headers: { host } }, r => { r.resume(); ok(r.statusCode) }).on('error', no).end())
+const step = async (name, run) => { const t = Date.now(); await run(); console.log(`ok  ${name} (${((Date.now() - t) / 1000).toFixed(1)} s)`) }
+
+try {
+  for (let i = 0; i < 50; i++) { try { await fetch(at + '/api/home'); break } catch { await sleep(100) } }
+  let id, first
+
+  await step('other sites and other hosts are refused', async () => {
+    assert.equal(await withHost('evil.example'), 403)
+    assert.equal((await post('/api/projects', { text: 'x' }, {})).status, 403)
+    assert.equal((await fetch(at + '/preview/guess/seed/index.html')).status, 404)
+    assert.ok(!(await (await fetch(at + '/api/home')).text()).includes(KEY))
+  })
+
+  await step('a broken build is repaired before it becomes a version', async () => {
+    const environments = new Set()
+    const watch = setInterval(() => {
+      for (const pid of readdirSync('/proc')) try {
+        if (/^\d+$/.test(pid) && readFileSync(`/proc/${pid}/cmdline`, 'utf8').startsWith('bwrap')) environments.add(readFileSync(`/proc/${pid}/environ`, 'utf8'))
+      } catch {}
+    }, 5)
+    const made = await post('/api/projects', { mode: 'build', text: 'A counter', provider: 'local', model: 'scripted' })
+    assert.equal(made.status, 200)
+    id = await made.text()
+    const p = await finished(id)
+    clearInterval(watch)
+    assert.equal(p.versions.length, 2, JSON.stringify(p.events, null, 1))
+    first = p.versions[1].sha
+    assert.ok(p.events.some(e => e.kind === 'check' && !e.ok) && p.events.at(-2).kind === 'version')
+    assert.match(model.seen[1].body.messages.at(-1).content, /Only .*app\//)
+    assert.match(model.seen[3].body.messages.at(-1).content, /missing/)
+    assert.ok(environments.size > 0 && [...environments].every(e => !e.includes(KEY) && !e.includes('HOME=/')))
+    assert.match(execFileSync('git', ['-C', join(home, 'projects', id), 'log', '-1', '--format=%B'], { encoding: 'utf8' }), /Model: scripted/)
+  })
+
+  await step('a plan changes nothing', async () => {
+    await post(`/api/p/${id}/ask`, { mode: 'plan', text: 'Add a reset', provider: 'local', model: 'scripted' })
+    const p = await finished(id)
+    assert.equal(p.versions.length, 2)
+    assert.ok(p.events.some(e => e.kind === 'plan'))
+    assert.match(model.seen.at(-1).body.messages.at(-1).content, /can't change files/)
+    // Each request starts with everything the last one had: providers refuse edited histories.
+    const all = model.seen.map(s => JSON.stringify(s.body.messages.slice(1)).slice(1, -1))
+    for (let i = 1; i < all.length; i++) assert.ok(all[i].startsWith(all[i - 1]), 'history changed at request ' + i)
+  })
+
+  await step('the Anthropic format works, and a rate limit is waited out', async () => {
+    model.script.push({ status: 429 }, { text: 'Looking.', tool: 'read_file', input: { path: 'app/app.blood' } }, { text: 'It counts.' })
+    const from = model.seen.length
+    await post(`/api/p/${id}/ask`, { mode: 'chat', text: 'What does it do?', provider: 'anthropic', model: 'claude-opus-5-6' })
+    const p = await finished(id)
+    assert.ok(p.events.some(e => e.text === 'It counts.'), JSON.stringify(p.events.slice(-4)))
+    const last = model.seen.at(-1)
+    assert.equal(model.seen.length - from, 3)
+    assert.equal(last.headers['x-api-key'], KEY)
+    assert.equal(last.body.messages[1].content[0].signature, 'sig-' + (from + 2))
+    assert.equal(last.body.messages[2].content[0].type, 'tool_result')
+    // grep answers 1 when nothing matches.
+    assert.throws(() => execFileSync('grep', ['-rlF', KEY, join(home, 'projects')]), { status: 1 })
+  })
+
+  await step('stopping ends the work and keeps the last version', async () => {
+    model.script.length = 0
+    model.script.push({ tool: 'write_file', input: { path: 'app/app.blood', content: 'half' } }, { hang: true })
+    await post(`/api/p/${id}/ask`, { mode: 'build', text: 'Something long', provider: 'local', model: 'scripted' })
+    while (!(await project(id)).events.some(e => e.text === 'Wrote app/app.blood' && e.at > Date.now() - 5000)) await sleep(100)
+    await post(`/api/p/${id}/stop`)
+    assert.equal((await project(id)).running, false)
+    assert.equal(readFileSync(join(home, 'projects', id, 'app/app.blood'), 'utf8'), counter)
+  })
+
+  await step('a text edit needs no model, and a bad file is taken back', async () => {
+    await post(`/api/p/${id}/ask`, { mode: 'text', old: 'Wake it up', new: 'Say "hi" for $5' })
+    let p = await finished(id)
+    assert.equal(p.versions.length, 3, JSON.stringify(p.events.slice(-4)))
+    await post(`/api/p/${id}/ask`, { mode: 'file', pick: 'app/app.blood', new: 'namespace app' })
+    p = await finished(id)
+    assert.equal(p.versions.length, 3)
+    assert.match(readFileSync(join(home, 'projects', id, 'app/app.blood'), 'utf8'), /Say \\"hi\\" for \$\$5/)
+    assert.equal((await post(`/api/p/${id}/ask`, { mode: 'file', pick: 'web/web.blood', new: 'x' })).status, 409)
+  })
+
+  await step('an old version can be restored', async () => {
+    assert.equal((await post(`/api/p/${id}/restore/${first}`)).status, 200)
+    const p = await finished(id)
+    assert.equal(p.versions.length, 4)
+    assert.match(readFileSync(join(home, 'projects', id, 'app/app.blood'), 'utf8'), /"Untitled"/)
+  })
+
+  await step('the export builds and runs without Lovablood', async () => {
+    const out = mkdtempSync(join(home, 'export-'))
+    writeFileSync(join(out, 'app.tar.gz'), Buffer.from(await (await fetch(`${at}/api/p/${id}/export`)).arrayBuffer()))
+    execFileSync('tar', ['xzf', 'app.tar.gz'], { cwd: out })
+    const app = join(out, id)
+    assert.ok(!existsSync(join(app, '.lovablood')))
+    execFileSync('./build.sh', { cwd: app, env: { PATH: process.env.PATH, HOME: process.env.HOME, BLOOD: join(process.env.HOME, '.blood/toolchains/v0.0.25/blood') }, stdio: ['ignore', 'ignore', 'inherit'] })
+    const run = spawn('./server', [String(port + 1)], { cwd: join(app, 'dist'), stdio: 'ignore' })
+    try {
+      const own = `http://localhost:${port + 1}`
+      for (let i = 0; i < 50; i++) { try { await fetch(own); break } catch { await sleep(100) } }
+      assert.match(await (await fetch(own)).text(), /A blank page/)
+      assert.equal((await fetch(own + '/_store/a', { method: 'PUT', headers: { 'x-lovablood': '1' }, body: 'kept' })).status, 200)
+      assert.equal(await (await fetch(own + '/_store/a')).text(), 'kept')
+      assert.equal((await fetch(own + '/app.wasm')).headers.get('content-type'), 'application/wasm')
+    } finally { run.kill() }
+  })
+  console.log('all passed')
+} finally {
+  server.kill()
+  model.close()
+  rmSync(home, { recursive: true, force: true })
+}

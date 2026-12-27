@@ -1,0 +1,42 @@
+namespace vein
+
+@derive(Eq, Show)
+enum TMsg { Add, Typed(str), Loaded, Got }
+
+test "text and attributes are escaped" {
+    let v = View.new<TMsg>()
+    v.text("p", "a\"b", "", "<script>'&")
+    assert v.out == "<p data-key=\"a&quot;b\">&lt;script&gt;&#39;&amp;</p>"
+}
+
+test "script links are refused" {
+    assert !safe_url("javascript:alert(1)")
+    assert !safe_url("java\nscript:alert(1)")
+    assert !safe_url(" javascript:alert(1)")
+    assert !safe_url("data:text/html,x")
+    assert safe_url("/a:b")
+    assert safe_url("https://example.com/")
+    assert safe_url("#top")
+}
+
+test "a field makes its message from the new text" {
+    let row: u64 = 7
+    let v = View.asking<TMsg>(1, "hi")
+    v.field("a", "", "text", "A", "", { move s => TMsg.Typed("a$s") })
+    v.field("b", "", "text", "B", "", { move s => TMsg.Typed("$row$s") })
+    assert v.inputs == 2
+    assert v.found == Option.Some(TMsg.Typed("7hi"))
+}
+
+test "a command is answered once" {
+    let c = Cmds.new<TMsg>()
+    c.load("x", .Loaded)
+    c.fetch("GET", "/", "", .Got)
+    assert c.wire.len() == 2
+    assert c.answer(0, 200, "v") == Option.Some(TMsg.Loaded)
+    assert c.reply.body == "v"
+    assert c.answer(0, 200, "v") is .None
+    assert c.answer(1, 204, "") == Option.Some(TMsg.Got)
+    assert c.reply.ok()
+    assert c.answer(9, 200, "") is .None
+}

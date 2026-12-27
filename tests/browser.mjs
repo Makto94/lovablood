@@ -1,0 +1,97 @@
+// Uses the interface in a real browser, from the first screen to a running, edited app.
+//   node tests/browser.mjs [FOLDER FOR SCREENSHOTS]
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+const { chromium } = createRequire(import.meta.url)('playwright')
+
+const root = new URL('..', import.meta.url).pathname
+const shots = process.argv[2]
+if (shots) mkdirSync(shots, { recursive: true })
+const home = mkdtempSync(join(tmpdir(), 'lovablood-browser-'))
+const port = 5000 + (process.pid % 90)
+const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home, ANTHROPIC_API_KEY: '' }, stdio: ['ignore', 'ignore', 'inherit'] })
+const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 1360, height: 850 }, deviceScaleFactor: shots ? 2 : 1 })
+page.setDefaultTimeout(20000)
+const errors = []
+page.on('pageerror', e => errors.push(String(e)))
+page.on('console', m => { if (m.type() === 'error') errors.push(m.text()) })
+const shot = async name => shots && page.screenshot({ path: join(shots, name + '.png') })
+const ok = name => console.log('ok  ' + name)
+try {
+  await new Promise(r => setTimeout(r, 400))
+  await page.goto(`http://localhost:${port}`)
+  await page.getByRole('button', { name: /Duel example/ }).waitFor()
+  await shot('home')
+  await page.locator('[data-key=model]').click()
+  await page.getByRole('button', { name: 'Anthropic', exact: true }).click()
+  assert.equal(await page.getByLabel("The model's exact name").inputValue(), 'claude-opus-5-6')
+  await shot('models')
+  await page.getByRole('button', { name: 'Done' }).click()
+  ok('the first screen and the model menu')
+
+  const began = Date.now()
+  await page.getByRole('button', { name: /Duel example/ }).click()
+  const app = page.frameLocator('iframe')
+  await app.getByText("Can't decide?").waitFor()
+  ok(`the example was checked, tested, built and drawn in ${((Date.now() - began) / 1000).toFixed(1)} s`)
+
+  await page.getByText('settle any choice', { exact: false }).first().waitFor()
+  await app.getByRole('button', { name: 'Try it with dinner' }).click()
+  await app.getByLabel('Add an option').fill('Sushi')
+  await app.getByLabel('Add an option').press('Enter')
+  assert.equal(await app.locator('.options li').count(), 6)
+  await shot('workspace')
+  await app.getByRole('button', { name: 'Settle it' }).click()
+  await shot('duel')
+  while (await app.locator('.fighter').count()) await app.locator('.fighter').first().click()
+  await app.getByText('The winner').waitFor()
+  assert.equal(await app.locator('.ranking li').count(), 5)
+  await app.getByRole('button', { name: 'New question' }).click()
+  ok('the app works in the preview')
+
+  await page.getByRole('button', { name: 'Select', exact: true }).click()
+  await app.getByText("Can't decide?").click()
+  await page.getByText('Selected: title').waitFor()
+  await page.getByLabel('New text').fill('Still can\'t decide?')
+  await shot('select')
+  await page.getByRole('button', { name: 'Change text' }).click()
+  await app.getByText("Still can't decide?").waitFor()
+  ok('a text was changed by pointing at it')
+
+  await page.getByRole('button', { name: 'History' }).click()
+  await page.getByRole('button', { name: 'Changes', exact: true }).first().click()
+  await page.locator('.diff .add').first().waitFor()
+  await shot('history')
+  await page.getByRole('button', { name: 'Code' }).click()
+  await page.getByRole('button', { name: 'app/app.blood' }).click()
+  await page.waitForFunction(() => document.querySelector('.source')?.value.includes('namespace app'))
+  await shot('code')
+  await page.getByRole('button', { name: 'Preview', exact: true }).click()
+  await page.getByRole('button', { name: 'Phone' }).click()
+  await shot('phone-preview')
+  const download = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export' }).click()
+  assert.equal((await download).suggestedFilename(), 'duel.tar.gz')
+  ok('history, code and export')
+
+  await page.reload()
+  await app.getByText("Still can't decide?").waitFor()
+  await page.setViewportSize({ width: 390, height: 800 })
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the workspace is wider than a phone')
+  await shot('small')
+  await page.locator('[data-key=brand]').click()
+  await page.locator('.project').waitFor()
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the first screen is wider than a phone')
+  await page.setViewportSize({ width: 1360, height: 850 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('home-dark')
+  assert.deepEqual(errors, [])
+  ok('reload, small screens and no errors in the console')
+} catch (e) {
+  await page.screenshot({ path: '/tmp/failed.png' }); console.log(errors); throw e
+} finally { await browser.close(); server.kill(); rmSync(home, { recursive: true, force: true }) }

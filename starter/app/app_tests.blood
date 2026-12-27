@@ -1,0 +1,8 @@
+namespace app
+
+test "the button wakes the page" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Start, mut c)
+    assert m.started
+}

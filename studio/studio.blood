@@ -1,0 +1,303 @@
+/// The state of the interface and everything that changes it. `screens.blood` draws it.
+namespace studio
+
+pub const TITLE: str = "Lovablood"
+
+@derive(Copy, Eq)
+pub enum Pane { Preview, Code, History }
+
+@derive(Copy, Eq)
+pub enum Width { Desktop, Tablet, Phone }
+
+@derive(Eq)
+pub enum Msg {
+    HomeLoaded
+    ChoiceLoaded
+    PlaceLoaded
+    GoHome
+    OpenProject(str)
+    Tick(u64)
+    ProjectLoaded(u64)
+    Created
+    Asked
+    Draft(str)
+    Send
+    Example(str)
+    TryDemo
+    Mode(str)
+    BuildPlan
+    Stop
+    StopDone
+    ShowModels(bool)
+    ChooseSource(str)
+    ModelName(str)
+    KeyText(str)
+    SaveKey
+    KeySaved
+    ShowPane(Pane)
+    ShowWidth(Width)
+    Picking(bool)
+    FromPreview(str)
+    ClearPick
+    NewText(str)
+    SaveText
+    OpenFile(str)
+    FileLoaded(str)
+    FileText(str)
+    SaveFile
+    ShowChanges(str)
+    ChangesLoaded(str)
+    Restore(str)
+    Export
+    FixCrash
+}
+
+pub struct Model {
+    pub home: Home = Home {}
+    pub loaded: bool = false
+    pub draft: str = ""
+    pub mode: str = "build"
+    pub source: str = ""
+    pub model: str = ""
+    pub key: str = ""
+    pub models_open: bool = false
+    pub key_note: str = ""
+    /// The open project; its id is empty on the home screen.
+    pub at: Project = Project {}
+    /// Counts openings, so an answer that belongs to an earlier screen is dropped.
+    pub visit: u64 = 0
+    pub busy: bool = false
+    pub note: str = ""
+    pub pane: Pane = .Preview
+    pub width: Width = .Desktop
+    pub picking: bool = false
+    pub pick: Note = Note {}
+    pub new_text: str = ""
+    pub crash: str = ""
+    pub path: str = ""
+    pub file: str = ""
+    pub file_saved: str = ""
+    pub changes_of: str = ""
+    pub changes: str = ""
+}
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
+    cmds.fetch("GET", "/api/home", "", .HomeLoaded)
+    cmds.load("choice", .ChoiceLoaded)
+    cmds.load("place", .PlaceLoaded)
+}
+
+/// The chosen provider, if it exists.
+pub fn Model.chosen(m: Model) -> Option<Source> {
+    for s in m.home.sources { if s.id == m.source { return .Some(s.clone()) } }
+    .None
+}
+
+/// Whether a request can go out: a provider with a key, when it needs one, and a model name.
+pub fn Model.can_build(m: Model) -> bool {
+    if m.chosen() is .Some(s) { s.ready && m.model.trim().len() > 0 } else { false }
+}
+
+priv fn refresh(m: Model, mut cmds: vein.Cmds<Msg>) {
+    cmds.fetch("GET", "/api/p/${m.at.id}", "", .ProjectLoaded(m.visit))
+}
+
+priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
+    m.visit += 1
+    m.at = Project { id: id.clone() }
+    m.pane = .Preview
+    m.pick = Note {}
+    m.picking = false
+    m.crash = ""
+    m.path = ""
+    m.changes_of = ""
+    m.draft = ""
+    m.note = ""
+    m.busy = false
+    cmds.save("place", id)
+    refresh(m, mut cmds)
+}
+
+/// Shows why a request failed, in the server's words when it has any.
+priv fn why(r: vein.Reply) -> str {
+    if r.status == 0 { "Lovablood isn't running. Start it again in your terminal." }
+    else if r.body.len() > 0 && r.body.len() < 300 { r.body.clone() }
+    else { "Something went wrong (${r.status})." }
+}
+
+priv fn ask(mut m: Model, move a: Ask, mut cmds: vein.Cmds<Msg>) {
+    if m.busy { return }
+    m.busy = true
+    m.note = ""
+    cmds.fetch("POST", "/api/p/${m.at.id}/ask", std.json.encode(a), .Asked)
+}
+
+priv fn send_draft(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    let text = m.draft.trim()
+    if text.len() == 0 || m.busy || m.at.running { return }
+    if !m.can_build() { m.models_open = true; return }
+    let a = Ask { mode: m.mode.clone(), text, provider: m.source.clone(), model: m.model.trim(), pick: std.text.join(m.pick.keys, " > ") }
+    if m.at.id.len() == 0 {
+        m.busy = true
+        cmds.fetch("POST", "/api/projects", std.json.encode(a), .Created)
+    } else { ask(mut m, move a, mut cmds) }
+}
+
+priv fn stop_picking(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    m.picking = false
+    cmds.post("preview", "pick:off")
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .HomeLoaded => {
+            m.loaded = true
+            if !cmds.reply.ok() { m.note = why(cmds.reply); return }
+            m.home = std.json.decode<Home>(cmds.reply.body) ?? Home {}
+            if m.source.len() == 0 {
+                for s in m.home.sources { if s.ready && s.id != "local" && m.source.len() == 0 { m.source = s.id.clone(); m.model = s.model.clone() } }
+            }
+            if m.source.len() == 0 && m.home.sources.len() > 0 {
+                m.source = m.home.sources[0].id.clone()
+                m.model = m.home.sources[0].model.clone()
+            }
+        }
+        .ChoiceLoaded => {
+            let p = cmds.reply.body.splitn(" ", 2)
+            if p.len() == 2 { m.source = p[0].clone(); m.model = p[1].clone() }
+        }
+        .PlaceLoaded => if cmds.reply.body.len() > 0 { let id = cmds.reply.body.clone(); open_project(mut m, id, mut cmds) }
+        .GoHome => {
+            m.visit += 1
+            m.at = Project {}
+            m.draft = ""
+            m.note = ""
+            m.busy = false
+            m.mode = "build"
+            cmds.save("place", "")
+            cmds.fetch("GET", "/api/home", "", .HomeLoaded)
+        }
+        .OpenProject(id) => open_project(mut m, id, mut cmds)
+        .Tick(visit) => if visit == m.visit && m.at.id.len() > 0 { refresh(m, mut cmds) }
+        .ProjectLoaded(visit) => {
+            if visit != m.visit { return }
+            if cmds.reply.status == 404 { on(mut m, .GoHome, mut cmds); return }
+            if cmds.reply.ok() {
+                let before = m.at.events.len()
+                let old_preview = m.at.preview.clone()
+                m.at = std.json.decode<Project>(cmds.reply.body) ?? return
+                m.note = ""
+                if m.at.events.len() != before { cmds.scroll_end("talk") }
+                if m.at.preview != old_preview { m.crash = ""; m.picking = false }
+            } else { m.note = why(cmds.reply) }
+            cmds.after(if m.at.running { 600 } else { 2500 }, .Tick(visit))
+        }
+        .Created => {
+            m.busy = false
+            if cmds.reply.ok() { let id = cmds.reply.body.clone(); open_project(mut m, id, mut cmds) } else { m.note = why(cmds.reply) }
+        }
+        .Asked => {
+            m.busy = false
+            if cmds.reply.ok() {
+                m.draft = ""
+                m.pick = Note {}
+                m.at.running = true
+                // Start a new visit, so that only one refresh loop runs.
+                m.visit += 1
+                refresh(m, mut cmds)
+            } else { m.note = why(cmds.reply) }
+        }
+        .Draft(text) => m.draft = text
+        .Send => send_draft(mut m, mut cmds)
+        .Example(text) => { m.draft = text; send_draft(mut m, mut cmds) }
+        .TryDemo => {
+            if m.busy { return }
+            m.busy = true
+            cmds.fetch("POST", "/api/projects", std.json.encode(Ask { text: "Duel", provider: "demo" }), .Created)
+        }
+        .Mode(mode) => m.mode = mode
+        .BuildPlan => {
+            m.mode = "build"
+            m.draft = "Build the plan you just proposed."
+            send_draft(mut m, mut cmds)
+        }
+        .Stop => cmds.fetch("POST", "/api/p/${m.at.id}/stop", "", .StopDone)
+        .StopDone => { m.visit += 1; refresh(m, mut cmds) }
+        .ShowModels(open) => { m.models_open = open; m.key = ""; m.key_note = "" }
+        .ChooseSource(id) => {
+            m.source = id
+            m.key = ""
+            m.key_note = ""
+            if m.chosen() is .Some(s) { m.model = s.model.clone() }
+            cmds.save("choice", "${m.source} ${m.model}")
+        }
+        .ModelName(name) => { m.model = name; cmds.save("choice", "${m.source} ${m.model.trim()}") }
+        .KeyText(key) => m.key = key
+        .SaveKey => if m.key.trim().len() > 0 {
+            cmds.fetch("POST", "/api/key", std.json.encode(NewKey { id: m.source.clone(), key: m.key.trim() }), .KeySaved)
+            m.key = ""
+        }
+        .KeySaved => {
+            m.key_note = if cmds.reply.ok() { "Key saved on this computer." } else { why(cmds.reply) }
+            cmds.fetch("GET", "/api/home", "", .HomeLoaded)
+        }
+        .ShowPane(pane) => {
+            if m.picking { stop_picking(mut m, mut cmds) }
+            m.pane = pane
+        }
+        .ShowWidth(width) => m.width = width
+        .Picking(on_now) => {
+            m.pane = .Preview
+            m.picking = on_now
+            cmds.post("preview", if on_now { "pick:on" } else { "pick:off" })
+        }
+        .FromPreview(text) => {
+            let note = std.json.decode<Note>(text) catch { _ => return }
+            if note.vein == "crash" { m.crash = note.text.clone() }
+            if note.vein == "pick" && m.picking {
+                m.new_text = note.text.clone()
+                m.pick = move note
+                stop_picking(mut m, mut cmds)
+            }
+        }
+        .ClearPick => m.pick = Note {}
+        .NewText(text) => m.new_text = text
+        .SaveText => if m.new_text != m.pick.text && m.new_text.trim().len() > 0 {
+            let a = Ask { mode: "text", old: m.pick.text.clone(), new: m.new_text.clone() }
+            ask(mut m, move a, mut cmds)
+        }
+        .OpenFile(path) => {
+            m.path = path.clone()
+            m.file = ""
+            m.file_saved = ""
+            cmds.fetch("GET", "/api/p/${m.at.id}/file?path=$path", "", .FileLoaded(path))
+        }
+        .FileLoaded(path) => if path == m.path {
+            m.file = if cmds.reply.ok() { cmds.reply.body.clone() } else { "" }
+            m.file_saved = m.file.clone()
+        }
+        .FileText(text) => m.file = text
+        .SaveFile => {
+            let a = Ask { mode: "file", pick: m.path.clone(), new: m.file.clone() }
+            m.file_saved = m.file.clone()
+            ask(mut m, move a, mut cmds)
+        }
+        .ShowChanges(sha) => {
+            m.changes = ""
+            m.changes_of = if m.changes_of == sha { "" } else { sha.clone() }
+            if m.changes_of.len() > 0 { cmds.fetch("GET", "/api/p/${m.at.id}/changes/$sha", "", .ChangesLoaded(sha)) }
+        }
+        .ChangesLoaded(sha) => if sha == m.changes_of { m.changes = if cmds.reply.ok() { cmds.reply.body.clone() } else { why(cmds.reply) } }
+        .Restore(sha) => {
+            if m.busy || m.at.running { return }
+            m.busy = true
+            cmds.fetch("POST", "/api/p/${m.at.id}/restore/$sha", "", .Asked)
+        }
+        .Export => cmds.open("/api/p/${m.at.id}/export")
+        .FixCrash => {
+            m.mode = "build"
+            m.draft = "The app crashed in the preview: ${m.crash}. Find out why, add a test that catches it, and fix it."
+            send_draft(mut m, mut cmds)
+        }
+    }
+}

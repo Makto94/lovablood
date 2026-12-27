@@ -1,0 +1,162 @@
+// Vein's browser host: the only JavaScript in a Lovablood app. It loads the WebAssembly module,
+// copies the HTML that Blood draws into the page, and hands events back. App logic never goes here.
+const enc = new TextEncoder(), dec = new TextDecoder()
+const base = new URL('.', import.meta.url)
+const root = document.getElementById('app')
+const serverStore = document.querySelector('meta[name=vein-store]')?.content === 'server'
+const memory = new Map()
+
+const { instance } = await WebAssembly.instantiateStreaming(fetch(new URL('app.wasm', base)), {})
+const wasm = instance.exports
+wasm.__wasm_call_ctors?.()
+const session = wasm.vein_open()
+let dead = false
+
+function read(call) {
+  let size = 65536
+  for (;;) {
+    const p = wasm.blood_alloc(size, 16) >>> 0
+    const n = call(p, size) >>> 0
+    const text = n <= size ? dec.decode(new Uint8Array(wasm.memory.buffer, p, n)) : null
+    wasm.blood_free(p, size)
+    if (text !== null) return text
+    size = n
+  }
+}
+
+function send(kind, index, status = 0, text = '') {
+  if (dead) return
+  const bytes = enc.encode(text)
+  try {
+    const p = wasm.blood_alloc(bytes.length || 1, 16) >>> 0
+    new Uint8Array(wasm.memory.buffer, p, bytes.length).set(bytes)
+    wasm.vein_event(session, kind, BigInt(index), BigInt(status), p, bytes.length)
+    wasm.blood_free(p, bytes.length || 1)
+    step()
+  } catch (error) {
+    dead = true
+    document.body.dataset.crashed = 'true'
+    parent !== window && parent.postMessage(JSON.stringify({ vein: 'crash', text: String(error) }), '*')
+    throw error
+  }
+}
+
+function step() {
+  morph(root, read((p, n) => wasm.vein_html(session, p, n)))
+  for (const c of JSON.parse(read((p, n) => wasm.vein_cmds(session, p, n)))) run(c)
+}
+
+// Updates the page in place so that focus, selection, scrolling and frames survive a redraw.
+function morph(target, html) {
+  const next = document.createElement(target.tagName)
+  next.innerHTML = html
+  children(target, next)
+}
+function children(from, to) {
+  const keyed = new Map()
+  for (const n of from.childNodes) if (n.dataset?.key) keyed.set(n.tagName + n.dataset.key, n)
+  let at = from.firstChild
+  for (const want of [...to.childNodes]) {
+    let have = want.dataset?.key ? keyed.get(want.tagName + want.dataset.key) : null
+    if (!have && at && at.nodeName === want.nodeName && !at.dataset?.key && !want.dataset?.key) have = at
+    if (!have) { from.insertBefore(want, at); continue }
+    if (have === at) at = at.nextSibling
+    else from.insertBefore(have, at)
+    patch(have, want)
+  }
+  while (at) { const gone = at; at = at.nextSibling; gone.remove() }
+}
+function patch(have, want) {
+  if (have.nodeType !== 1) { if (have.data !== want.data) have.data = want.data; return }
+  for (const a of [...have.attributes]) if (!want.hasAttribute(a.name)) have.removeAttribute(a.name)
+  for (const a of want.attributes) if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value)
+  if (have.tagName === 'TEXTAREA') { if (have.value !== want.value) have.value = want.value; return }
+  if (have.tagName === 'INPUT') { if (have.value !== want.value) have.value = want.value; return }
+  if (have.tagName === 'IFRAME') return
+  children(have, want)
+  if (have.tagName === 'SELECT' && have.value !== want.value) have.value = want.value
+}
+
+const byKey = key => root.querySelector(`[data-key="${CSS.escape(key)}"]`)
+
+async function run(c) {
+  const answer = (status, text) => send(2, c.id, status, text)
+  if (c.op === 'after') setTimeout(() => answer(0, ''), Number(c.a))
+  else if (c.op === 'fetch') {
+    try {
+      const init = { method: c.a, headers: { 'x-lovablood': '1' } }
+      if (c.a !== 'GET') init.body = c.c
+      const r = await fetch(new URL(c.b, location.href), init)
+      answer(r.status, await r.text())
+    } catch { answer(0, '') }
+  } else if (c.op === 'save') {
+    if (serverStore) await fetch('/_store/' + encodeURIComponent(c.a), { method: 'PUT', headers: { 'x-lovablood': '1' }, body: c.b })
+    else try { localStorage.setItem('vein:' + c.a, c.b) } catch { memory.set(c.a, c.b) }
+  } else if (c.op === 'load') {
+    if (serverStore) {
+      const r = await fetch('/_store/' + encodeURIComponent(c.a)).catch(() => null)
+      answer(r?.status ?? 0, r?.ok ? await r.text() : '')
+    } else {
+      let value
+      try { value = localStorage.getItem('vein:' + c.a) } catch { value = memory.get(c.a) }
+      queueMicrotask(() => answer(200, value ?? ''))
+    }
+  } else if (c.op === 'post') root.querySelector(`iframe[data-key="${CSS.escape(c.a)}"]`)?.contentWindow?.postMessage(c.b, '*')
+  else if (c.op === 'open') location.assign(new URL(c.a, location.href))
+  else if (c.op === 'scroll') { const n = byKey(c.a); if (n) n.scrollTop = n.scrollHeight }
+}
+
+root.addEventListener('click', e => {
+  if (picking) return
+  const t = e.target.closest('[data-click]')
+  if (t && !t.disabled) send(0, t.dataset.click)
+})
+const input = e => { const t = e.target.closest('[data-input]'); if (t && t.tagName !== 'IFRAME') send(1, t.dataset.input, 0, t.value) }
+root.addEventListener('input', input)
+root.addEventListener('submit', e => { e.preventDefault(); send(0, e.target.dataset.submit) })
+root.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.tagName === 'TEXTAREA' && e.target.form) {
+    e.preventDefault()
+    e.target.form.requestSubmit()
+  }
+})
+
+// Lovablood's preview toolbar: report which element someone points at. Only the parent page can turn it on.
+let picking = false, outline
+const chain = node => {
+  const keys = []
+  for (let n = node.closest('[data-key]'); n && root.contains(n); n = n.parentElement?.closest('[data-key]')) keys.unshift(n.dataset.key)
+  return keys
+}
+function mark(node) {
+  if (!outline) {
+    outline = document.createElement('div')
+    outline.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #c8102e;border-radius:4px;transition:all .08s'
+    document.body.append(outline)
+  }
+  outline.hidden = !node
+  if (!node) return
+  const r = node.getBoundingClientRect()
+  Object.assign(outline.style, { left: r.left - 2 + 'px', top: r.top - 2 + 'px', width: r.width + 4 + 'px', height: r.height + 4 + 'px' })
+}
+addEventListener('message', e => {
+  if (e.source === parent && parent !== window) {
+    if (e.data === 'pick:on') picking = true
+    if (e.data === 'pick:off') { picking = false; mark(null) }
+    return
+  }
+  for (const f of root.querySelectorAll('iframe[data-input]'))
+    if (e.source === f.contentWindow && typeof e.data === 'string') send(1, f.dataset.input, 0, e.data)
+})
+addEventListener('mousemove', e => { if (picking) mark(e.target.closest?.('[data-key]')) })
+addEventListener('click', e => {
+  if (!picking) return
+  e.preventDefault()
+  e.stopPropagation()
+  const node = e.target.closest?.('[data-key]')
+  if (!node) return
+  const text = node.children.length ? '' : node.textContent
+  parent.postMessage(JSON.stringify({ vein: 'pick', keys: chain(node), tag: node.tagName.toLowerCase(), text }), '*')
+}, true)
+
+step()

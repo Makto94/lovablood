@@ -1,0 +1,51 @@
+/// What the server tells the interface. Both sides use these types, so they can't drift apart.
+namespace studio
+
+@derive(std.Json)
+pub struct Card { pub id: str, pub name: str }
+
+@derive(std.Json)
+pub struct Source { pub id: str, pub label: str, pub model: str, pub ready: bool, pub needs_key: bool, pub key_env: str }
+
+@derive(std.Json)
+pub struct Home { pub projects: Vec<Card> = [], pub sources: Vec<Source> = [], pub problem: str = "" }
+
+/// One line of a project's record. `kind`: `user`, `say`, `plan`, `step`, `check`, `fail`,
+/// `version`, `stop` or `usage`.
+@derive(std.Json)
+pub struct Event { pub kind: str, pub text: str, pub ok: bool = true, pub at: u64 = 0 }
+
+@derive(std.Json)
+pub struct Version { pub sha: str, pub title: str }
+
+@derive(std.Json)
+pub struct Project {
+    pub id: str = ""
+    pub name: str = ""
+    pub running: bool = false
+    pub preview: str = ""
+    pub events: Vec<Event> = []
+    pub versions: Vec<Version> = []
+    pub files: Vec<str> = []
+}
+
+/// One request to a project.
+@derive(std.Json)
+pub struct Ask {
+    /// `build`, `plan`, `chat`, `text` (edit one text) or `file` (save one file).
+    pub mode: str = "build"
+    pub text: str = ""
+    pub provider: str = ""
+    pub model: str = ""
+    /// The element someone pointed at, as its keys from the outside in; or a file's path.
+    pub pick: str = ""
+    pub old: str = ""
+    pub new: str = ""
+}
+
+@derive(std.Json)
+pub struct NewKey { pub id: str, pub key: str }
+
+/// What the preview posts when someone picks an element or the app crashes.
+@derive(std.Json)
+pub struct Note { pub vein: str = "", pub keys: Vec<str> = [], pub tag: str = "", pub text: str = "" }

@@ -1,0 +1,158 @@
+/// Duel settles a choice head to head. Each option is placed in the ranking by a binary search,
+/// so eight options take at most 17 questions instead of all 28 pairs.
+namespace app
+
+/// The name in the browser tab.
+pub const TITLE: str = "Duel"
+
+/// More would make the questions tiring.
+const MOST: u64 = 16
+
+@derive(Eq)
+pub enum Msg {
+    Typed(str)
+    Add
+    Remove(str)
+    Suggest
+    Begin
+    Prefer(bool)
+    Again
+    Clear
+    Loaded
+}
+
+/// What is saved between visits.
+@derive(std.Json, Eq)
+pub struct Saved {
+    pub options: Vec<str> = []
+    /// Best first.
+    pub ranked: Vec<str> = []
+    /// Options that still need a place; the last one is being placed.
+    pub waiting: Vec<str> = []
+}
+
+pub struct Model {
+    pub draft: str = ""
+    pub s: Saved = Saved {}
+    /// The part of `ranked` where the current option may still go: from `low` up to `high`.
+    pub low: u64 = 0
+    pub high: u64 = 0
+    pub asked: u64 = 0
+}
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) { cmds.load("duel", .Loaded) }
+
+/// Whether the questions are done and a ranking is on the screen.
+pub fn Model.settled(m: Model) -> bool { m.s.ranked.len() > 0 && m.s.waiting.len() == 0 }
+
+pub fn Model.dueling(m: Model) -> bool { m.s.waiting.len() > 0 && m.s.ranked.len() > 0 }
+
+/// The ranked option that the waiting one meets next.
+pub fn Model.rival(m: Model) -> u64 { std.num.min((m.low + m.high) / 2, m.s.ranked.len() - 1) }
+
+priv fn begin(mut m: Model) {
+    if m.s.options.len() < 2 { return }
+    m.s.waiting = m.s.options.clone()
+    m.s.ranked = []
+    let first = m.s.waiting.pop() ?? return
+    m.s.ranked.push(first)
+    m.asked = 0
+    m.low = 0
+    m.high = 1
+}
+
+priv fn prefer(mut m: Model, newcomer: bool) {
+    if !m.dueling() { return }
+    m.asked += 1
+    let mid = m.rival()
+    if newcomer { m.high = mid } else { m.low = mid + 1 }
+    if m.low < m.high { return }
+    let placed = m.s.waiting.pop() ?? return
+    let next: Vec<str> = []
+    for i in 0..m.s.ranked.len() {
+        if i == m.low { next.push(placed.clone()) }
+        next.push(m.s.ranked[i].clone())
+    }
+    if m.low >= m.s.ranked.len() { next.push(placed.clone()) }
+    m.s.ranked = next
+    m.low = 0
+    m.high = m.s.ranked.len()
+}
+
+priv fn add(mut m: Model, text: str) {
+    let t = text.trim()
+    if t.len() > 0 && t.len() <= 80 && m.s.options.len() < MOST && !m.s.options.contains(t) { m.s.options.push(t.clone()) }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Typed(text) => { m.draft = text; return }
+        .Add => { let t = m.draft.clone(); add(mut m, t); m.draft = "" }
+        .Remove(name) => {
+            let kept: Vec<str> = []
+            for o in m.s.options { if o != name { kept.push(o.clone()) } }
+            m.s.options = kept
+        }
+        .Suggest => for o in ["Tacos", "Ramen", "Pizza", "Thai", "Burgers"] { add(mut m, o) }
+        .Begin => begin(mut m)
+        .Prefer(newcomer) => prefer(mut m, newcomer)
+        .Again => { m.s.ranked = []; m.s.waiting = [] }
+        .Clear => { m.s = Saved {}; m.draft = "" }
+        .Loaded => {
+            m.s = std.json.decode<Saved>(cmds.reply.body) catch { _ => return }
+            m.low = 0
+            m.high = m.s.ranked.len()
+            return
+        }
+    }
+    cmds.save("duel", std.json.encode(m.s))
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        if m.dueling() { duel(m, mut v) } else if m.settled() { verdict(m, mut v) } else { setup(m, mut v) }
+    }
+}
+
+priv fn setup(m: Model, mut v: vein.View<Msg>) {
+    v.text("h1", "title", "", "Can't decide?")
+    v.text("p", "intro", "intro", "List your options. Then pick between two at a time until there's a winner.")
+    v.form("add", "add", .Add) { mut v =>
+        v.field("option", "", "text", "Add an option", m.draft, { move s => .Typed(s) })
+        v.button("add-button", "plain", "Add", .Add)
+    }
+    if m.s.options.len() == 0 { v.button("suggest", "link", "Try it with dinner", .Suggest) }
+    v.el("ul", "options", "options") { mut v =>
+        for o in m.s.options {
+            v.el("li", "option-$o", "") { mut v =>
+                v.text("span", "name", "", o)
+                v.press("remove", "remove", "Remove $o", .Remove(o.clone())) { mut v => v.text("span", "x", "", "×") }
+            }
+        }
+    }
+    if m.s.options.len() >= 2 { v.button("begin", "primary", "Settle it", .Begin) }
+}
+
+priv fn duel(m: Model, mut v: vein.View<Msg>) {
+    let a = m.s.waiting[m.s.waiting.len() - 1]
+    let b = m.s.ranked[m.rival()]
+    v.text("p", "count", "count", "Question ${m.asked + 1}")
+    v.text("h1", "title", "", "Which one?")
+    v.el("div", "ring", "ring") { mut v =>
+        v.button("left", "fighter", a, .Prefer(true))
+        v.text("span", "or", "or", "or")
+        v.button("right", "fighter", b, .Prefer(false))
+    }
+}
+
+priv fn verdict(m: Model, mut v: vein.View<Msg>) {
+    v.text("p", "count", "count", "The winner")
+    v.text("h1", "title", "winner", m.s.ranked[0])
+    v.el("ol", "ranking", "ranking") { mut v =>
+        for i in 1..m.s.ranked.len() { v.text("li", "rank-$i", "", m.s.ranked[i]) }
+    }
+    v.el("div", "after", "after") { mut v =>
+        v.button("again", "primary", "Go again", .Again)
+        v.button("clear", "plain", "New question", .Clear)
+    }
+}

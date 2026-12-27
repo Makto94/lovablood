@@ -1,0 +1,7 @@
+/// The interface's browser build. `scripts/build.sh` makes `web.blood` here from `starter/web`,
+/// so Lovablood runs on exactly the glue that every app gets.
+Package {
+    name: "web"
+    deps: [Dep { name: "studio" }, Dep { name: "vein" }]
+    ffi: Ffi { symbols: ["vein_*"] }
+}

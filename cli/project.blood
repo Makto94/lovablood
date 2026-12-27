@@ -1,0 +1,165 @@
+/// A project is a folder with a git history. Lovablood's own state sits in `.lovablood`, which git ignores.
+namespace lovablood
+
+@derive(std.Json)
+pub struct Info { name: str, demo: bool = false }
+
+/// Project ids name folders, so only lowercase letters, digits and single dashes are allowed.
+pub fn valid_id(id: str) -> bool {
+    if id.len() == 0 || id.len() > 60 || id.starts_with("-") { return false }
+    let b = std.bytes.of_str(id)
+    for i in 0..b.len() {
+        if !(std.text.is_ascii_lower(b[i]) || std.text.is_ascii_digit(b[i]) || b[i] == '-') { return false }
+    }
+    true
+}
+
+/// A folder name from the first words of a request.
+pub fn slug(text: str) -> str {
+    let out = ""
+    let b = std.bytes.of_str(text)
+    let i: u64 = 0
+    while i < b.len() && out.len() < 32 {
+        let c = std.text.ascii_lower(b[i])
+        if std.text.is_ascii_alnum(c) { out.push_byte(c) } else if out.len() > 0 && !out.ends_with("-") { out.push("-") }
+        i += 1
+    }
+    let t = out.trim_matches("-")
+    if t.len() == 0 { "app" } else { t }
+}
+
+/// The start of `text` on one line, cut at a character boundary.
+pub fn short(text: str, max: u64) -> str {
+    let line = text.trim().replace("\n", " ")
+    if line.len() <= max { return line }
+    let end = line.floor_char_boundary(max)
+    "${line[0..end].trim()}..."
+}
+
+pub fn dir_of(id: str) -> str needs { std.sys.Env } { std.path.join(projects_dir(), id) }
+
+pub fn own(dir: str, name: str) -> str { std.path.join(std.path.join(dir, ".lovablood"), name) }
+
+pub fn read_or(path: str, other: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(path) catch { _ => other.clone() }
+}
+
+pub fn git(dir: str, args: Vec<str>) -> Ran needs { std.sys.Process } {
+    let a: Vec<str> = ["git", "-c", "core.hooksPath=/dev/null", "-c", "user.name=Lovablood", "-c", "user.email=lovablood@localhost", "-c", "commit.gpgsign=false"]
+    for x in args { a.push(x.clone()) }
+    run(a, dir, 60)
+}
+
+/// Adds one event. Each is a single short write in append mode, so readers never see half a line.
+pub fn log(dir: str, kind: str, text: str, ok: bool) needs { std.sys.Fs, std.sys.Clock } {
+    let line = std.json.encode(studio.Event { kind: kind.clone(), text: text.clone(), ok, at: now_ms() })
+    append(own(dir, "events.jsonl"), "$line\n")
+}
+
+pub fn now_ms() -> u64 needs { std.sys.Clock } { std.num.max(std.sys.Clock.wall().ns / 1_000_000, 0).to_u64() }
+
+pub fn append(path: str, text: str) needs { std.sys.Fs } {
+    try {
+        let fd = std.sys.Fs.open(path, .Append)?
+        defer std.sys.Fs.close_quiet(move fd)
+        std.sys.Fs.write_all(fd, text)?
+    } catch { std.sys.IoError { .. } => () }
+}
+
+pub fn events(dir: str) -> Vec<studio.Event> needs { std.sys.Fs } {
+    let out: Vec<studio.Event> = []
+    for line in read_or(own(dir, "events.jsonl"), "").lines() {
+        if line.len() == 0 { continue }
+        let e = std.json.decode<studio.Event>(line) catch { _ => continue }
+        out.push(move e)
+    }
+    out
+}
+
+/// Makes a project from the starter and records its first version.
+pub fn create(name: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(projects_dir())?
+    let base = slug(name)
+    let id = base.clone()
+    let n: u64 = 2
+    while std.sys.Fs.exists(dir_of(id))? {
+        id = "$base-$n"
+        n += 1
+    }
+    let dir = dir_of(id)
+    let share = share_dir()
+    let copied = run(["cp", "-r", "--no-preserve=ownership", std.path.join(share, "starter"), dir.clone()], "", 60)
+    if !copied.ok { fail std.sys.io(.NotFound, std.path.join(share, "starter")) }
+    let _ = run(["cp", "-r", std.path.join(share, "vein"), std.path.join(dir, "vein")], "", 60)
+    prepare(dir)?
+    // A warmed compiler cache makes the first build take about a second. It is only a cache.
+    let seed = std.path.join(share, "seed-db")
+    if std.sys.Fs.exists(seed)? { let _ = run(["cp", "-r", "--reflink=auto", "$seed/.", own(dir, "db")], "", 120) }
+    std.sys.write_text(own(dir, "info.json"), std.json.encode(Info { name: short(name, 48) }))?
+    let _ = git(dir, ["init", "-q", "-b", "main"])
+    let _ = commit(dir, "A blank page")
+    id
+}
+
+/// Makes the private folders that a build writes to.
+pub fn prepare(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for d in ["db", "out"] { std.sys.Fs.make_dir_all(own(dir, d))? }
+    std.sys.write_text(own(dir, "workspace.blood"), PREVIEW_WORKSPACE)?
+}
+
+/// Records everything as a version. `false` when nothing had changed.
+pub fn commit(dir: str, message: str) -> bool needs { std.sys.Process } {
+    let _ = git(dir, ["add", "-A"])
+    git(dir, ["commit", "-q", "-m", message.clone()]).ok
+}
+
+/// Drops unrecorded changes, so the project is its latest version again.
+pub fn reset(dir: str) needs { std.sys.Process } {
+    let _ = git(dir, ["reset", "-q", "--hard"])
+    let _ = git(dir, ["clean", "-fdq"])
+}
+
+pub fn versions(dir: str) -> Vec<studio.Version> needs { std.sys.Process } {
+    let out: Vec<studio.Version> = []
+    for line in git(dir, ["log", "-60", "--format=%H%x09%s"]).out.lines() {
+        let p = line.splitn("\t", 2)
+        if p.len() == 2 { out.push(studio.Version { sha: p[0].clone(), title: p[1].clone() }) }
+    }
+    out
+}
+
+pub fn is_sha(s: str) -> bool {
+    let b = std.bytes.of_str(s)
+    if b.len() != 40 { return false }
+    for i in 0..40u64 { if !std.text.is_ascii_hexdigit(b[i]) { return false } }
+    true
+}
+
+/// The worker's process id while a turn runs. A worker that died without cleaning up counts as stopped.
+pub fn running(dir: str) -> Option<u64> needs { std.sys.Fs, std.sys.Process } {
+    let pid = std.num.parse_u64(read_or(own(dir, "run"), "").trim()) ?? return .None
+    try { std.sys.Process.kill(pid, 0)?; .Some(pid) } catch { std.os.Errno { .. } => .None }
+}
+
+/// Starts a turn in its own process, so a crash or a cancelled build never takes the server down.
+pub fn start(dir: str, turn: studio.Ask) -> bool needs { std.sys.Fs, std.sys.Process } {
+    if running(dir) is .Some(_) { return false }
+    try {
+        std.sys.write_text(own(dir, "turn.json"), std.json.encode(turn))?
+        let me = std.sys.Process.self_path()?
+        let script = "setsid \"$$0\" turn \"$$1\" >>\"$$2\" 2>&1 </dev/null & echo $$!"
+        let r = run(["sh", "-c", script, me, dir.clone(), own(dir, "worker.log")], "", 10)
+        std.sys.write_text(own(dir, "run"), r.out.trim())?
+        r.ok
+    } catch { std.sys.IoError { .. } => false }
+}
+
+/// Stops the running turn with everything it started and goes back to the latest version.
+pub fn stop(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if running(dir) is .Some(pid) {
+        let _ = run(["pkill", "-KILL", "-s", "$pid"], "", 5)
+        reset(dir)
+        log(dir, "stop", "Stopped. The project is back at its latest version.", true)
+    }
+    std.sys.Fs.remove(own(dir, "run")) ?? ()
+}

@@ -1,0 +1,12 @@
+/// The `lovablood` program: the local server, the project store and the build harness.
+Package {
+    name: "lovablood"
+    version: "0.1.0"
+    entry: "lovablood.main"
+    deps: [
+        Dep { name: "studio" }
+        Dep { name: "vein" }
+        Dep { name: "html", source: .Blood }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+}

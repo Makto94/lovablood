@@ -1,0 +1,22 @@
+namespace lovablood
+
+test "the model can only write source inside app" {
+    for bad in ["app/../web/web.blood", "/etc/passwd", "web/web.blood", "app/package.blood", "app/.x.blood", "app/run.sh", "app/a/b.blood", "vein/view.blood", "app/"] {
+        assert !writable(bad)
+    }
+    for good in ["app/app.blood", "app/scoring_tests.blood", "app/style.css", "app/NOTES.md"] { assert writable(good) }
+}
+
+test "edited text can't leave its literal" {
+    assert literal("Hi") == "\"Hi\""
+    assert literal("a\"b") == "\"a\\\"b\""
+    assert literal("\\") == "\"\\\\\""
+    assert literal("a$$b") == "\"a$$$$b\""
+}
+
+test "a Claude Code result is read, and an error is not success" {
+    let good = read_result("{\"type\":\"system\"}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Done.\",\"session_id\":\"s1\",\"usage\":{\"input_tokens\":2,\"output_tokens\":3}}")
+    assert good.ok && good.text == "Done." && good.session == "s1" && good.tokens_in == 2
+    let bad = read_result("{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"Not logged in\"}")
+    assert !bad.ok && bad.text == "Not logged in"
+}

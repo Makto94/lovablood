@@ -1,0 +1,146 @@
+/// Building with the Claude Code that is already on this computer, through `claude -p`: the
+/// person's own sign-in, and no key to paste.
+///
+/// Claude Code gets none of its own tools, settings, memory or connectors. It sees the same tools
+/// as any other model, served by `lovablood tools DIR MODE` over MCP, and the same proof decides.
+namespace lovablood
+
+pub const CLAUDE_CODE: str = "claude-code"
+
+pub fn has_claude_code() -> bool needs { std.sys.Process } { run(["which", "claude"], "", 5).ok }
+
+/// What one run of Claude Code ended with.
+pub struct Said { ok: bool, text: str, session: str, tokens_in: u64, tokens_out: u64 }
+
+/// Reads the lines that `--output-format stream-json` prints; the last `result` line decides.
+pub fn read_result(out: str) -> Said {
+    let s = Said { ok: false, text: "", session: "", tokens_in: 0, tokens_out: 0 }
+    for line in out.lines() {
+        if !line.contains("\"result\"") { continue }
+        let v = std.json.decode<std.json.Value>(line) catch { _ => continue }
+        if at_str(v, "type") != "result" { continue }
+        s.ok = at_str(v, "subtype") == "success" && !((v.get("is_error") ?? std.json.Value.Null) is .Bool(true))
+        s.text = at_str(v, "result")
+        s.session = at_str(v, "session_id")
+        let u = v.get("usage") ?? std.json.Value.Null
+        s.tokens_in = at_u64(u, "input_tokens") + at_u64(u, "cache_read_input_tokens") + at_u64(u, "cache_creation_input_tokens")
+        s.tokens_out = at_u64(u, "output_tokens")
+    }
+    s
+}
+
+/// One run of `claude -p` that goes on with `session`, or starts a conversation when it is empty.
+priv fn claude(dir: str, model: str, session: str, text: str) -> Said needs { std.sys.Process, std.sys.Fs, std.sys.Env } {
+    let me = std.sys.Process.self_path() ?? "lovablood"
+    // An API key in the environment would silently be billed instead of the person's own plan.
+    let argv: Vec<str> = [
+        "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN", "ENABLE_TOOL_SEARCH=false", "claude", "-p"
+        "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"
+        "--tools", "", "--allowedTools", "mcp__lovablood", "--permission-mode", "dontAsk"
+        "--setting-sources", "", "--strict-mcp-config", "--mcp-config", own(dir, "mcp.json")
+        "--settings", "{\"autoMemoryEnabled\":false,\"includeGitInstructions\":false,\"disableClaudeAiConnectors\":true}"
+        "--system-prompt-file", own(dir, "system.md"), "--max-turns", "$MAX_STEPS", "--model", model.clone()
+    ]
+    if session.len() > 0 { for x in ["--resume", session.clone()] { argv.push(x.clone()) } }
+    let failed = Said { ok: false, text: "Claude Code could not be started.", session: "", tokens_in: 0, tokens_out: 0 }
+    try {
+        // It runs in an empty folder, so it finds no project of its own to read.
+        std.sys.Fs.make_dir_all(own(dir, "claude"))?
+        let servers = "{\"mcpServers\":{\"lovablood\":{\"command\":${std.json.encode(me)},\"args\":[\"tools\",${std.json.encode(dir)}],\"alwaysLoad\":true,\"env\":{\"LOVABLOOD_SHARE\":${std.json.encode(share_dir())},\"LOVABLOOD_TOOLCHAIN\":${std.json.encode(toolchain_dir())}}}}}"
+        std.sys.write_text(own(dir, "mcp.json"), servers)?
+        let cmd = std.sys.argv_command(argv)
+        std.sys.in_dir(mut cmd, own(dir, "claude"))
+        std.sys.timeout(mut cmd, 3_600_000_000_000)
+        let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+        // `client_composed` keeps "@name" and "/name" in the person's words as plain text.
+        let line = "{\"type\":\"user\",\"message\":${user_message(text)},\"parent_tool_use_id\":null,\"client_composed\":true}\n"
+        try { c.write_all(line)? } catch { std.sys.IoError { .. } => () }
+        let o = std.sys.IoChild.close(move c)?
+        let s = read_result(o.stdout)
+        if s.text.len() == 0 && !s.ok { s.text = if o.stderr.trim().len() > 0 { short(o.stderr, 400) } else { "Claude Code ended before it answered." } }
+        s
+    } catch { std.sys.IoError { .. } => failed }
+}
+
+/// A turn with Claude Code: it works with the tools until it is done, then the proof runs, and what
+/// fails goes back into the same conversation.
+pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if !has_claude_code() { log(dir, "fail", "Claude Code isn't installed on this computer. Install it, run claude once to sign in, and try again.", false); return }
+    let model = if t.model.len() > 0 { t.model.clone() } else { "opus" }
+    let writes = t.mode == "build"
+    std.sys.write_text(own(dir, "system.md"), system_prompt(dir)) ?? ()
+    let session = read_or(own(dir, "claude-session"), "").trim()
+    let text = request_text(dir, t)
+    let repairs: u64 = 0
+    let spent_in: u64 = 0
+    let spent_out: u64 = 0
+    loop {
+        let s = claude(dir, model, session, text)
+        if !s.ok && session.len() > 0 && s.text.contains("No conversation found") {
+            session = ""
+            continue
+        }
+        spent_in += s.tokens_in
+        spent_out += s.tokens_out
+        if s.session.len() > 0 {
+            session = s.session.clone()
+            std.sys.write_text(own(dir, "claude-session"), session) ?? ()
+        }
+        if !s.ok {
+            log(dir, "fail", "Claude Code: ${short(s.text, 400)}", false)
+            if writes && files_changed(dir) { settle(dir, t.text, prove(dir), "$model through Claude Code") }
+            break
+        }
+        if !writes { log(dir, if t.mode == "plan" { "plan" } else { "say" }, s.text.trim(), true); break }
+        let p = prove(dir)
+        if p.ok || repairs >= MAX_REPAIRS {
+            if p.ok { log(dir, "say", s.text.trim(), true) }
+            settle(dir, t.text, p, "$model through Claude Code")
+            break
+        }
+        repairs += 1
+        log(dir, "step", "Fixing what the checks found ($repairs of $MAX_REPAIRS)", true)
+        text = "The project does not pass yet. Fix it.\n\n${p.report}"
+    }
+    if spent_in + spent_out > 0 { log(dir, "usage", "$spent_in tokens in, $spent_out out, $model through Claude Code", true) }
+}
+
+/// Answers one MCP message, or nothing when it is a notification.
+pub fn mcp_answer(dir: str, writes: bool, line: str) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let v = std.json.decode<std.json.Value>(line) catch { _ => return .None }
+    let id = (v.get("id") ?? return .None).encode()
+    let method = at_str(v, "method")
+    let params = v.get("params") ?? std.json.Value.Null
+    let result = if method == "initialize" {
+        let version = at_str(params, "protocolVersion")
+        "{\"protocolVersion\":${std.json.encode(version)},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"lovablood\",\"version\":\"0.1.0\"}}"
+    } else if method == "tools/list" {
+        let list: Vec<str> = []
+        for t in tools() { list.push("{\"name\":${std.json.encode(t.name)},\"description\":${std.json.encode(t.about)},\"inputSchema\":${t.schema}}") }
+        "{\"tools\":[${std.text.join(list, ",")}]}"
+    } else if method == "tools/call" {
+        let r = use_tool(dir, Call { id: "", name: at_str(params, "name"), input: params.get("arguments") ?? std.json.Value.Null }, writes)
+        "{\"content\":[{\"type\":\"text\",\"text\":${std.json.encode(r.0)}}],\"isError\":${!r.1}}"
+    } else if method == "ping" { "{}" }
+    else { return .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32601,\"message\":\"Unknown method\"}}") }
+    .Some("{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":$result}")
+}
+
+/// Serves the tools on standard input and output until the other side closes. Whether files may
+/// change is read from the turn itself, never from what the model sends.
+pub fn serve_tools(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio } {
+    let t = std.json.decode<studio.Ask>(read_or(own(dir, "turn.json"), "")) catch { _ => return }
+    let got: std.bytes.Bytes = std.bytes.Bytes.new()
+    let line: Vec<u8> = []
+    loop {
+        got.clear()
+        let n = std.sys.Stdio.read_in(mut got) ?? 0
+        if n == 0 { return }
+        for b in got.view_of() {
+            if b != '\n' { line.push(b); continue }
+            let text = std.text.from_utf8_lossy(line.view_of())
+            line.clear()
+            if mcp_answer(dir, t.mode == "build", text) is .Some(answer) { std.sys.Stdio.write_out("$answer\n") catch { _ => return } }
+        }
+    }
+}

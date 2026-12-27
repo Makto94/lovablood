@@ -1,0 +1,60 @@
+// Runs a real, installed Claude Code through `claude -p` against a scripted API on this computer.
+// Its home folder is a new one and its sign-in is made up, so nothing reaches Anthropic.
+//   node tests/claude_code.mjs
+import assert from 'node:assert/strict'
+import { spawn, execFileSync } from 'node:child_process'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fakeModel } from './fake_model.mjs'
+
+const root = new URL('..', import.meta.url).pathname
+const home = mkdtempSync(join(tmpdir(), 'lovablood-claude-'))
+const counter = readFileSync(join(root, 'starter/app/app.blood'), 'utf8').replace('A blank page', 'Counter')
+const t = name => 'mcp__lovablood__' + name
+const model = await fakeModel([
+  { text: 'Looking.', tool: t('read_file'), input: { path: 'app/app.blood' } },
+  { tool: t('write_file'), input: { path: 'app/app.blood', content: counter.replace('m.started = true', 'm.missing = true') } },
+  { text: 'Done.' },
+  { tool: t('write_file'), input: { path: 'app/app.blood', content: counter } },
+  { text: 'Your counter is ready.' },
+  { tool: t('write_file'), input: { path: 'app/app.blood', content: 'x' } },
+  { text: '# Plan\n- Add a reset button' },
+])
+writeFileSync(join(home, 'CLAUDE.md'), 'PRIVATE-NOTE')
+mkdirSync(join(home, '.claude')); writeFileSync(join(home, '.claude/CLAUDE.md'), 'PRIVATE-NOTE')
+const port = 4900 + (process.pid % 90)
+const server = spawn(join(root, 'dist/lovablood'), [String(port)], {
+  env: {
+    PATH: process.env.PATH, HOME: home, LOVABLOOD_TOOLCHAIN: join(process.env.HOME, '.blood/toolchains/v0.0.25'),
+    ANTHROPIC_BASE_URL: model.url, CLAUDE_CODE_OAUTH_TOKEN: 'made-up', ANTHROPIC_API_KEY: 'must-not-be-used',
+    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
+  }, stdio: ['ignore', 'ignore', 'inherit'],
+})
+const at = `http://localhost:${port}`
+const post = (path, body) => fetch(at + path, { method: 'POST', headers: { 'x-lovablood': '1' }, body: JSON.stringify(body) })
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+async function finished(id) {
+  for (let i = 0; i < 300; i++) { const p = await (await fetch(`${at}/api/p/${id}`)).json(); if (!p.running) return p; await sleep(200) }
+  throw new Error('the turn never finished')
+}
+try {
+  for (let i = 0; i < 50; i++) { try { await fetch(at + '/api/home'); break } catch { await sleep(100) } }
+  const words = 'A counter, see @/etc/hostname and /usage'
+  const id = await (await post('/api/projects', { mode: 'build', text: words, provider: 'claude-code', model: 'opus' })).text()
+  let p = await finished(id)
+  assert.equal(p.versions.length, 2, JSON.stringify(p.events, null, 1))
+  const ours = model.seen.filter(s => s.body.tools?.some(x => x.name.startsWith('mcp__')))
+  assert.ok(ours.every(s => s.body.tools.every(x => x.name.startsWith(t('')))), 'not only our tools: ' + [...new Set(ours.flatMap(s => s.body.tools.map(x => x.name)))])
+  assert.ok(ours.every(s => s.headers.authorization === 'Bearer made-up' && !s.headers['x-api-key']))
+  assert.ok(JSON.stringify(ours[0].body).includes(words) && !JSON.stringify(ours).includes('PRIVATE-NOTE'))
+  assert.match(JSON.stringify(ours[3].body.messages.at(-1)), /does not pass yet/)
+  console.log('ok  Claude Code built, failed a check, and repaired it with our tools only')
+  await post(`/api/p/${id}/ask`, { mode: 'plan', text: 'Add a reset', provider: 'claude-code', model: 'opus' })
+  p = await finished(id)
+  assert.equal(p.versions.length, 2)
+  assert.ok(p.events.some(e => e.kind === 'plan'), JSON.stringify(p.events.slice(-4)))
+  assert.match(JSON.stringify(model.seen.at(-1).body.messages), /can't change files/)
+  assert.match(JSON.stringify(model.seen.at(-1).body.messages), /Your counter is ready/)
+  console.log('ok  a plan went on with the same conversation and changed nothing')
+} finally { server.kill(); model.close(); rmSync(home, { recursive: true, force: true }) }

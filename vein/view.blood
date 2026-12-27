@@ -1,0 +1,218 @@
+/// Vein turns a model into real HTML. `draw` writes elements into a `View`; each interactive
+/// element keeps the message it sends, and the host reports events by index.
+///
+/// Every element has a `key`. It is unique among its siblings and it is how Lovablood finds the
+/// line of code behind an element that someone clicks in the preview.
+namespace vein
+
+/// What `draw` writes into.
+pub struct View<Msg> {
+    pub out: str
+    pub clicks: Vec<Msg>
+    /// How many fields and frames were drawn.
+    pub inputs: u64
+    /// While looking for the message of one input: its index and its new text.
+    priv want: u64
+    priv text: str
+    pub found: Option<Msg>
+}
+
+pub fn View.new<Msg>() -> View<Msg> {
+    View<Msg> { out: "", clicks: [], inputs: 0, want: std.u64.MAX, text: "", found: .None }
+}
+
+/// A view that asks input `index` which message `text` makes. Drawing again finds it, so a field's
+/// function can use anything `draw` can see and never has to be stored.
+pub fn View.asking<Msg>(index: u64, text: str) -> View<Msg> {
+    View<Msg> { out: "", clicks: [], inputs: 0, want: index, text: text.clone(), found: .None }
+}
+
+/// Appends `s` with the five HTML-significant characters escaped, for text and quoted attributes.
+pub fn escape_into(mut out: str, s: str) {
+    let from: u64 = 0
+    let bytes = std.bytes.of_str(s)
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        let rep = if b == '&' { "&amp;" } else if b == '<' { "&lt;" } else if b == '>' { "&gt;" } else if b == '"' { "&quot;" } else if b == '\'' { "&#39;" } else { "" }
+        if rep.len() > 0 {
+            out.push(s[from..i])
+            out.push(rep)
+            from = i + 1
+        }
+    }
+    out.push(s[from..s.len()])
+}
+
+/// Whether `url` is safe to put in `href` or `src`: relative, or http, https, mailto or tel.
+pub fn safe_url(url: str) -> bool {
+    let bytes = std.bytes.of_str(url)
+    for i in 0..bytes.len() {
+        if bytes[i] <= 32 || bytes[i] == '\\' { return false }
+    }
+    let colon = url.find(":") ?? return true
+    let slash = url.find("/") ?? colon
+    if slash < colon { return true }
+    url.starts_with("http:") || url.starts_with("https:") || url.starts_with("mailto:") || url.starts_with("tel:")
+}
+
+priv fn View.open<Msg>(mut v: View<Msg>, tag: str, key: str, class: str) {
+    v.out.push("<")
+    v.out.push(tag)
+    v.attr("data-key", key)
+    if class.len() > 0 { v.attr("class", class) }
+}
+
+priv fn View.attr<Msg>(mut v: View<Msg>, name: str, value: str) {
+    v.out.push(" ")
+    v.out.push(name)
+    v.out.push("=\"")
+    escape_into(mut v.out, value)
+    v.out.push("\"")
+}
+
+priv fn View.close<Msg>(mut v: View<Msg>, tag: str) {
+    v.out.push("</")
+    v.out.push(tag)
+    v.out.push(">")
+}
+
+priv fn View.click_attr<Msg>(mut v: View<Msg>, move msg: Msg) {
+    let n = v.clicks.len()
+    v.clicks.push(move msg)
+    v.attr("data-click", "$n")
+}
+
+priv fn View.input_attr<Msg>(mut v: View<Msg>, send: (move str) -> Msg) {
+    let n = v.inputs
+    v.inputs += 1
+    if n == v.want { v.found = .Some(send(v.text.clone())) }
+    v.attr("data-input", "$n")
+}
+
+/// A container: `v.el("section", "hero", "hero wide") { mut v => ... }`.
+pub fn View.el<Msg>(mut v: View<Msg>, tag: str, key: str, class: str, body: (mut View<Msg>) -> ()) {
+    v.open(tag, key, class)
+    v.out.push(">")
+    body(mut v)
+    v.close(tag)
+}
+
+/// A container that sends `msg` when clicked, reachable by keyboard.
+pub fn View.press<Msg>(mut v: View<Msg>, key: str, class: str, label: str, move msg: Msg, body: (mut View<Msg>) -> ()) {
+    v.open("button", key, class)
+    v.attr("type", "button")
+    if label.len() > 0 { v.attr("aria-label", label) }
+    v.click_attr(move msg)
+    v.out.push(">")
+    body(mut v)
+    v.close("button")
+}
+
+/// An element holding only text: `v.text("h1", "title", "big", "Hello")`.
+pub fn View.text<Msg>(mut v: View<Msg>, tag: str, key: str, class: str, s: str) {
+    v.open(tag, key, class)
+    v.out.push(">")
+    escape_into(mut v.out, s)
+    v.close(tag)
+}
+
+pub fn View.button<Msg>(mut v: View<Msg>, key: str, class: str, label: str, move msg: Msg) {
+    v.open("button", key, class)
+    v.attr("type", "button")
+    v.click_attr(move msg)
+    v.out.push(">")
+    escape_into(mut v.out, label)
+    v.close("button")
+}
+
+/// A button that shows an on or off state to assistive technology too.
+pub fn View.toggle<Msg>(mut v: View<Msg>, key: str, class: str, label: str, on: bool, move msg: Msg) {
+    v.open("button", key, if on { "$class on" } else { class.clone() })
+    v.attr("type", "button")
+    v.attr("aria-pressed", if on { "true" } else { "false" })
+    v.click_attr(move msg)
+    v.out.push(">")
+    escape_into(mut v.out, label)
+    v.close("button")
+}
+
+pub fn View.link<Msg>(mut v: View<Msg>, key: str, class: str, href: str, label: str) {
+    v.open("a", key, class)
+    v.attr("href", if safe_url(href) { href.clone() } else { "#" })
+    v.out.push(">")
+    escape_into(mut v.out, label)
+    v.close("a")
+}
+
+pub fn View.image<Msg>(mut v: View<Msg>, key: str, class: str, src: str, alt: str) {
+    v.open("img", key, class)
+    v.attr("src", if safe_url(src) { src.clone() } else { "" })
+    v.attr("alt", alt)
+    v.out.push(">")
+}
+
+/// A one-line field. `send` makes a message from the new text.
+/// `kind` is an HTML input type such as `text`, `number`, `email`, `date` or `password`.
+pub fn View.field<Msg>(mut v: View<Msg>, key: str, class: str, kind: str, label: str, value: str, send: (move str) -> Msg) {
+    v.open("input", key, class)
+    v.attr("type", kind)
+    v.attr("aria-label", label)
+    v.attr("placeholder", label)
+    v.attr("value", value)
+    v.input_attr(send)
+    v.out.push(">")
+}
+
+/// A field for several lines of text.
+pub fn View.area<Msg>(mut v: View<Msg>, key: str, class: str, label: str, value: str, send: (move str) -> Msg) {
+    v.open("textarea", key, class)
+    v.attr("aria-label", label)
+    v.attr("placeholder", label)
+    v.input_attr(send)
+    // HTML drops one newline right after the tag, so a value that starts with one needs another.
+    v.out.push(">\n")
+    escape_into(mut v.out, value)
+    v.close("textarea")
+}
+
+/// A menu of `(value, label)` pairs.
+pub fn View.select<Msg>(mut v: View<Msg>, key: str, class: str, label: str, value: str, options: Vec<(str, str)>, send: (move str) -> Msg) {
+    v.open("select", key, class)
+    v.attr("aria-label", label)
+    v.input_attr(send)
+    v.out.push(">")
+    for o in options {
+        v.out.push("<option")
+        v.attr("value", o.0)
+        if o.0 == value { v.out.push(" selected") }
+        v.out.push(">")
+        escape_into(mut v.out, o.1)
+        v.out.push("</option>")
+    }
+    v.close("select")
+}
+
+/// Groups fields so that Enter sends `msg`. In a text area, Enter sends and Shift+Enter adds a line.
+pub fn View.form<Msg>(mut v: View<Msg>, key: str, class: str, move msg: Msg, body: (mut View<Msg>) -> ()) {
+    v.open("form", key, class)
+    let n = v.clicks.len()
+    v.clicks.push(move msg)
+    v.attr("data-submit", "$n")
+    v.out.push(">")
+    body(mut v)
+    v.close("form")
+}
+
+/// A sandboxed frame without access to this page. Text it posts arrives through `send`.
+pub fn View.frame<Msg>(mut v: View<Msg>, key: str, class: str, src: str, title: str, send: (move str) -> Msg) {
+    v.open("iframe", key, class)
+    v.attr("src", if safe_url(src) { src.clone() } else { "about:blank" })
+    v.attr("title", title)
+    v.attr("sandbox", "allow-scripts allow-forms")
+    v.input_attr(send)
+    v.out.push(">")
+    v.close("iframe")
+}
+
+/// Writes `markup` as it is. Only for constants in your own code, such as an inline SVG.
+pub fn View.trusted<Msg>(mut v: View<Msg>, markup: str) { v.out.push(markup) }

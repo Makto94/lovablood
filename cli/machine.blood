@@ -1,0 +1,96 @@
+/// Running programs: on this machine for trusted tools, and in a sandbox for project code.
+namespace lovablood
+
+/// The Blood release that every new project is pinned to.
+pub const BLOOD_VERSION: str = "0.0.25"
+
+pub struct Ran { ok: bool, out: str, err: str, ms: u64 }
+
+pub fn env_or(name: str, other: str) -> str needs { std.sys.Env } {
+    let v = std.sys.Env.var(name) ?? ""
+    if v.len() > 0 { v } else { other.clone() }
+}
+
+/// Where the installed files that come with the program are: `starter`, `studio`, `vein`, `demo`.
+pub fn share_dir() -> str needs { std.sys.Env, std.sys.Process } {
+    let set = env_or("LOVABLOOD_SHARE", "")
+    if set.len() > 0 { return set }
+    let me = std.sys.Process.self_path() catch { _ => return "share" }
+    let bin = std.path.parent(me) ?? "."
+    std.path.join(bin, "share")
+}
+
+pub fn projects_dir() -> str needs { std.sys.Env } {
+    env_or("LOVABLOOD_HOME", std.path.join(env_or("HOME", "."), "Lovablood"))
+}
+
+pub fn toolchain_dir() -> str needs { std.sys.Env } {
+    env_or("LOVABLOOD_TOOLCHAIN", std.path.join(env_or("HOME", "."), ".blood/toolchains/v$BLOOD_VERSION"))
+}
+
+/// Runs a trusted tool such as `git`, waiting at most `seconds`.
+pub fn run(argv: Vec<str>, cwd: str, seconds: u64) -> Ran needs { std.sys.Process } {
+    let cmd = std.sys.argv_command(argv)
+    std.sys.in_dir(mut cmd, cwd)
+    finish(cmd, seconds)
+}
+
+priv fn finish(move cmd: std.sys.Command, seconds: u64) -> Ran needs { std.sys.Process } {
+    std.sys.timeout(mut cmd, seconds * 1_000_000_000)
+    // `argv_command` drops the output unless told otherwise.
+    cmd.stdout = .Capture
+    let o = std.sys.Process.run_status(cmd) catch {
+        std.sys.IoError { kind, .. } => {
+            let why = if kind is .TimedOut { "stopped after $seconds seconds" } else { "could not start ${cmd.program}" }
+            return Ran { ok: false, out: "", err: why, ms: 0 }
+        }
+    }
+    Ran { ok: o.status == std.sys.Exit.Code { code: 0 }, out: o.stdout.clone(), err: o.stderr.clone(), ms: o.elapsed_ms }
+}
+
+/// The workspace a sandbox sees: the app and its browser build, which need nothing from the network.
+const PREVIEW_WORKSPACE: str = "Workspace { members: [\"vein\", \"app\", \"web\"], toolchain: \"0.0.25\" }\n"
+
+/// Whether this machine can isolate project code.
+pub fn has_sandbox() -> bool needs { std.sys.Process } {
+    run(["bwrap", "--ro-bind", "/", "/", "true"], "", 10).ok
+}
+
+/// Arguments that isolate one `blood` command. The project is read-only, there is no network and no
+/// home directory, and only the compiler's cache and, for a build, `out` can be written.
+pub fn sandbox_args(project: str, toolchain: str, writes_out: bool, blood: Vec<str>) -> Vec<str> {
+    let priv_dir = std.path.join(project, ".lovablood")
+    let a: Vec<str> = [
+        "bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv"
+        "--setenv", "PATH", "/toolchain:/usr/bin:/bin"
+        "--setenv", "HOME", "/tmp"
+        "--setenv", "BLOOD_TOOLCHAIN", "local"
+        "--setenv", "BLOOD_OFFLINE", "1"
+        "--ro-bind", "/usr", "/usr"
+        "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64"
+        "--ro-bind-try", "/etc/alternatives", "/etc/alternatives"
+        "--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache"
+        "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"
+        "--ro-bind", toolchain.clone(), "/toolchain"
+        "--ro-bind", std.path.join(project, "vein"), "/work/vein"
+        "--ro-bind", std.path.join(project, "app"), "/work/app"
+        "--ro-bind", std.path.join(project, "web"), "/work/web"
+        "--ro-bind", std.path.join(priv_dir, "workspace.blood"), "/work/workspace.blood"
+        "--bind", std.path.join(priv_dir, "db"), "/db"
+    ]
+    if writes_out {
+        for x in ["--bind", std.path.join(priv_dir, "out"), "/out"] { a.push(x.clone()) }
+    }
+    for x in ["--chdir", "/work", "prlimit", "--cpu=300", "--fsize=1073741824", "--data=8589934592", "--core=0", "blood", "--db", "/db"] { a.push(x.clone()) }
+    for x in blood { a.push(x.clone()) }
+    a
+}
+
+/// Runs `blood` on a project without trusting the project.
+pub fn blood_in(project: str, writes_out: bool, args: Vec<str>) -> Ran needs { std.sys.Process, std.sys.Env } {
+    let cmd = std.sys.argv_command(sandbox_args(project, toolchain_dir(), writes_out, args))
+    // The sandbox's first process keeps the environment it was started with, and project code can
+    // read it in /proc. So it starts with nothing but a path: no provider key can leak from there.
+    cmd.env = .Some(["PATH=/usr/bin:/bin"])
+    finish(move cmd, 180)
+}

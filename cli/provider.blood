@@ -1,0 +1,254 @@
+/// Model providers. Two wire formats cover them all: Anthropic's Messages API and the
+/// chat-completions format that OpenAI, Gemini, OpenRouter, Ollama and many others accept.
+///
+/// Requests go through `curl`, because Blood's own TLS is unaudited before 1.0.
+namespace lovablood
+
+@derive(Copy, Eq)
+pub enum Format { Anthropic, Chat }
+
+pub struct Provider {
+    id: str
+    label: str
+    format: Format
+    base: str
+    /// The environment variable that holds the key.
+    key_env: str
+    /// The model to start with. Empty when the user has to name one.
+    model: str
+    needs_key: bool
+}
+
+pub fn providers() -> Vec<Provider> {
+    [
+        Provider { id: "anthropic", label: "Anthropic", format: .Anthropic, base: "https://api.anthropic.com/v1", key_env: "ANTHROPIC_API_KEY", model: "claude-opus-5-6", needs_key: true }
+        Provider { id: "openai", label: "OpenAI", format: .Chat, base: "https://api.openai.com/v1", key_env: "OPENAI_API_KEY", model: "", needs_key: true }
+        Provider { id: "gemini", label: "Google Gemini", format: .Chat, base: "https://generativelanguage.googleapis.com/v1beta/openai", key_env: "GEMINI_API_KEY", model: "", needs_key: true }
+        Provider { id: "openrouter", label: "OpenRouter", format: .Chat, base: "https://openrouter.ai/api/v1", key_env: "OPENROUTER_API_KEY", model: "", needs_key: true }
+        Provider { id: "local", label: "Local model", format: .Chat, base: "http://localhost:11434/v1", key_env: "LOVABLOOD_LOCAL_KEY", model: "", needs_key: false }
+    ]
+}
+
+/// The provider with its address, which `LOVABLOOD_<ID>_URL` can replace with any compatible one.
+pub fn provider(id: str) -> Option<Provider> needs { std.sys.Env } {
+    for p in providers() {
+        if p.id == id {
+            let q = p.clone()
+            q.base = env_or("LOVABLOOD_${id.upper()}_URL", p.base).trim_matches("/")
+            return .Some(move q)
+        }
+    }
+    .None
+}
+
+priv fn key_path(id: str) -> str needs { std.sys.Env } {
+    std.path.join(env_or("XDG_CONFIG_HOME", std.path.join(env_or("HOME", "."), ".config")), "lovablood/keys/$id")
+}
+
+/// The key from the environment, or else the one saved in the app.
+pub fn key_of(p: Provider) -> str needs { std.sys.Env, std.sys.Fs } {
+    env_or(p.key_env, read_or(key_path(p.id), "").trim())
+}
+
+pub fn ready(p: Provider) -> bool needs { std.sys.Env, std.sys.Fs } { !p.needs_key || key_of(p).len() > 0 }
+
+/// Saves a key in a file that only this user can read. An empty key removes it.
+pub fn save_key(id: str, key: str) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let path = key_path(id)
+    let dir = std.path.parent(path) ?? "."
+    std.sys.Fs.make_dir_all(std.path.parent(dir) ?? ".")?
+    if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 0o700)? }
+    if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+    if key.len() == 0 { return }
+    let fd = std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .CreateNew, 0o600)?
+    defer std.sys.Fs.close_quiet(move fd)
+    std.sys.Fs.write_all(fd, key)?
+}
+
+pub struct Tool { name: str, about: str, schema: str }
+
+pub struct Call { id: str, name: str, input: std.json.Value }
+
+/// A model's answer. `raw` is its message exactly as it came, to be sent back unchanged.
+pub struct Answer { raw: str, text: str, calls: Vec<Call>, cut_off: bool, refused: bool, tokens_in: u64, tokens_out: u64 }
+
+@derive(Eq, Show)
+pub struct ProviderError { message: str }
+
+priv fn q(s: str) -> str { std.json.encode(s) }
+
+/// Text at `key`, or an empty text.
+pub fn at_str(v: std.json.Value, key: str) -> str {
+    match v.get(key) ?? std.json.Value.Null {
+        .Str(s) => s
+        _ => ""
+    }
+}
+
+pub fn at_u64(v: std.json.Value, key: str) -> u64 {
+    std.num.parse_u64((v.get(key) ?? std.json.Value.Null).encode()) ?? 0
+}
+
+pub fn items_at(v: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = []
+    let list = v.get(key) ?? return out
+    let i: u64 = 0
+    loop {
+        let x = list.at(i) ?? break
+        out.push(move x)
+        i += 1
+    }
+    out
+}
+
+/// Whether the model is one whose refusals the API can hand to another model.
+priv fn has_fallback(model: str) -> bool {
+    model.starts_with("claude-opus-5") || model.starts_with("claude-fable-5") || model.starts_with("claude-sonnet-5-")
+}
+
+pub fn request_body(p: Provider, model: str, system: str, tools: Vec<Tool>, messages: Vec<str>) -> str {
+    let list = std.text.join(messages, ",")
+    let t: Vec<str> = []
+    for x in tools {
+        t.push(match p.format {
+            .Anthropic => "{\"name\":${q(x.name)},\"description\":${q(x.about)},\"input_schema\":${x.schema}}"
+            .Chat => "{\"type\":\"function\",\"function\":{\"name\":${q(x.name)},\"description\":${q(x.about)},\"parameters\":${x.schema}}}"
+        })
+    }
+    let tool_list = std.text.join(t, ",")
+    match p.format {
+        .Anthropic => {
+            let extra = if has_fallback(model) { "\"fallbacks\":\"default\",\"output_config\":{\"effort\":\"medium\"}," } else { "" }
+            "{\"model\":${q(model)},\"max_tokens\":16000,$extra\"cache_control\":{\"type\":\"ephemeral\"},\"system\":${q(system)},\"tools\":[$tool_list],\"messages\":[$list]}"
+        }
+        .Chat => "{\"model\":${q(model)},\"tools\":[$tool_list],\"messages\":[{\"role\":\"system\",\"content\":${q(system)}},$list]}"
+    }
+}
+
+pub fn user_message(text: str) -> str { "{\"role\":\"user\",\"content\":${q(text)}}" }
+
+/// The results of every call in one answer. Anthropic wants them in one message, the others one each.
+pub fn result_messages(p: Provider, calls: Vec<Call>, results: Vec<(str, bool)>) -> Vec<str> {
+    let parts: Vec<str> = []
+    for i in 0..calls.len() {
+        let text = results[i].0
+        let bad = !results[i].1
+        parts.push(match p.format {
+            .Anthropic => "{\"type\":\"tool_result\",\"tool_use_id\":${q(calls[i].id)},\"is_error\":$bad,\"content\":${q(text)}}"
+            .Chat => "{\"role\":\"tool\",\"tool_call_id\":${q(calls[i].id)},\"content\":${q(text)}}"
+        })
+    }
+    match p.format {
+        .Anthropic => ["{\"role\":\"user\",\"content\":[${std.text.join(parts, ",")}]}"]
+        .Chat => parts
+    }
+}
+
+pub fn parse_answer(p: Provider, body: str) -> Answer fails { ProviderError } {
+    let v = std.json.decode<std.json.Value>(body) catch { _ => fail ProviderError { message: "The provider sent something that isn't JSON." } }
+    let a = Answer { raw: "", text: "", calls: [], cut_off: false, refused: false, tokens_in: 0, tokens_out: 0 }
+    let usage = v.get("usage") ?? std.json.Value.Null
+    match p.format {
+        .Anthropic => {
+            let content = v.get("content") ?? fail ProviderError { message: "The provider's answer has no content." }
+            a.raw = "{\"role\":\"assistant\",\"content\":${content.encode()}}"
+            for b in items_at(v, "content") {
+                let kind = at_str(b, "type")
+                if kind == "text" { a.text.push(at_str(b, "text")) }
+                if kind == "tool_use" { a.calls.push(Call { id: at_str(b, "id"), name: at_str(b, "name"), input: b.get("input") ?? std.json.Value.Null }) }
+            }
+            let stop = at_str(v, "stop_reason")
+            a.cut_off = stop == "max_tokens"
+            a.refused = stop == "refusal"
+            if stop != "tool_use" { a.calls.clear() }
+            a.tokens_in = at_u64(usage, "input_tokens") + at_u64(usage, "cache_read_input_tokens") + at_u64(usage, "cache_creation_input_tokens")
+            a.tokens_out = at_u64(usage, "output_tokens")
+        }
+        .Chat => {
+            let choices = items_at(v, "choices")
+            if choices.len() == 0 { fail ProviderError { message: "The provider's answer has no choices." } }
+            let m = choices[0].get("message") ?? fail ProviderError { message: "The provider's answer has no message." }
+            a.raw = m.encode()
+            a.text = at_str(m, "content")
+            for c in items_at(m, "tool_calls") {
+                let f = c.get("function") ?? continue
+                // Broken arguments become null; the tool then reports what is missing and the model retries.
+                let input = std.json.decode<std.json.Value>(at_str(f, "arguments")) ?? std.json.Value.Null
+                a.calls.push(Call { id: at_str(c, "id"), name: at_str(f, "name"), input: move input })
+            }
+            a.cut_off = at_str(choices[0], "finish_reason") == "length"
+            a.tokens_in = at_u64(usage, "prompt_tokens")
+            a.tokens_out = at_u64(usage, "completion_tokens")
+        }
+    }
+    a
+}
+
+/// Explains an HTTP failure in words that say what to do next.
+pub fn explain(p: Provider, status: u64, body: str) -> str {
+    let detail = match std.json.decode<std.json.Value>(body) ?? std.json.Value.Null {
+        .Object { .. } => {
+            let v = std.json.decode<std.json.Value>(body) ?? std.json.Value.Null
+            short(at_str(v.get("error") ?? std.json.Value.Null, "message"), 300)
+        }
+        _ => ""
+    }
+    let what = if status == 401 || status == 403 { "${p.label} refused the key. Check it in the model menu." }
+        else if status == 404 { "${p.label} doesn't know this model or address." }
+        else if status == 429 { "${p.label} says you reached a rate or spending limit." }
+        else if status == 0 { "${p.label} can't be reached at ${p.base}." }
+        else { "${p.label} answered with error $status." }
+    if detail.len() > 0 { "$what It said: $detail" } else { what }
+}
+
+/// Sends one request, retrying what is worth retrying.
+pub fn ask(p: Provider, key: str, body: str, scratch: str) -> Answer
+    needs { std.sys.Process, std.sys.Fs, std.sys.Clock }
+    fails { ProviderError }
+{
+    let wait: u64 = 2
+    for attempt in 0..4u64 {
+        let (status, text) = post(p, key, body, scratch)
+        if status == 200 { return parse_answer(p, text)? }
+        let again = status == 0 || status == 408 || status == 429 || status >= 500
+        if !again || attempt == 3 { fail ProviderError { message: explain(p, status, text) } }
+        std.sys.Clock.sleep(std.time.seconds(wait.to_i64()))
+        wait = wait * 3
+    }
+    fail ProviderError { message: "${p.label} did not answer." }
+}
+
+/// One POST. The key reaches curl on its standard input, so it is in no argument list and no file.
+priv fn post(p: Provider, key: str, body: str, scratch: str) -> (u64, str) needs { std.sys.Process, std.sys.Fs } {
+    try {
+        std.sys.write_text(scratch, body)?
+        defer std.sys.Fs.remove(scratch) ?? ()
+        let path = match p.format { .Anthropic => "/messages", .Chat => "/chat/completions" }
+        let cmd = std.sys.argv_command(["curl", "-sS", "--max-time", "900", "--proto", "=https,http", "-w", "\n%{http_code}", "--data-binary", "@$scratch", "-K", "-", "${p.base}$path"])
+        std.sys.timeout(mut cmd, 910_000_000_000)
+        let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+        let sent = try { c.write_all(curl_config(p, key))?; true } catch { std.sys.IoError { .. } => false }
+        let o = std.sys.IoChild.close(move c)?
+        if !sent { return (0, "") }
+        let cut = o.stdout.rfind("\n") ?? return (0, "")
+        let status = std.num.parse_u64(o.stdout[cut + 1..o.stdout.len()].trim()) ?? 0
+        (status, o.stdout[0..cut].clone())
+    } catch { std.sys.IoError { .. } => (0, "") }
+}
+
+/// curl's `-K` syntax: one quoted value per line. A key can't add a line of its own.
+pub fn curl_config(p: Provider, key: str) -> str {
+    let safe = ""
+    let b = std.bytes.of_str(key)
+    for i in 0..b.len() { if b[i] > 32 && b[i] < 127 && b[i] != '"' && b[i] != '\\' { safe.push_byte(b[i]) } }
+    let c = "header = \"content-type: application/json\"\n"
+    match p.format {
+        .Anthropic => {
+            c.push("header = \"anthropic-version: 2026-10-21\"\n")
+            c.push("header = \"anthropic-beta: server-side-fallback-2026-07-01\"\n")
+            c.push("header = \"x-api-key: $safe\"\n")
+        }
+        .Chat => if safe.len() > 0 { c.push("header = \"authorization: Bearer $safe\"\n") }
+    }
+    c
+}

@@ -1,0 +1,27 @@
+namespace lovablood
+
+test "ids can't leave the projects folder" {
+    for bad in ["", "..", "../x", "a/b", "A", "-rf", ".git", "a b", "a\n"] { assert !valid_id(bad) }
+    assert valid_id("tip-splitter-2")
+}
+
+test "a request makes a valid id" {
+    assert slug("A Tip splitter, please!") == "a-tip-splitter-please"
+    for t in ["", "???", "é", "../../etc", "--help", "x".repeat(200)] { assert valid_id(slug(t)) }
+}
+
+test "short cuts between characters" {
+    assert short("ab\ncd", 20) == "ab cd"
+    assert short("éééé", 3) == "é..."
+}
+
+test "the sandbox gets no network, home or writable source" {
+    let a = sandbox_args("/p", "/t", false, ["test"])
+    let line = std.text.join(a, " ")
+    assert line.contains("--unshare-all")
+    assert line.contains("--clearenv")
+    assert line.contains("--ro-bind /p/app /work/app")
+    assert !line.contains("/out")
+    assert !line.contains("--share-net")
+    assert line.ends_with("blood --db /db test")
+}

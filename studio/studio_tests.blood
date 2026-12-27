@@ -1,0 +1,49 @@
+namespace studio
+
+priv fn ready() -> Model {
+    let m = Model {}
+    m.home.sources = [Source { id: "x", label: "X", model: "x-1", ready: true, needs_key: true, key_env: "X" }]
+    m.source = "x"
+    m.model = "x-1"
+    m
+}
+
+test "sending without a model opens the model menu and keeps the words" {
+    let m = Model { draft: "a clock" }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Send, mut c)
+    assert m.models_open && m.draft == "a clock" && c.wire.len() == 0
+}
+
+test "sending from home creates a project once" {
+    let m = ready()
+    m.draft = "a clock"
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Send, mut c)
+    on(mut m, .Send, mut c)
+    assert c.wire.len() == 1 && c.wire[0].b == "/api/projects"
+}
+
+test "an answer for a project that was left is dropped" {
+    let m = ready()
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .OpenProject("one"), mut c)
+    let visit = m.visit
+    on(mut m, .OpenProject("two"), mut c)
+    c.reply = vein.Reply { status: 200, body: std.json.encode(Project { id: "one" }) }
+    on(mut m, .ProjectLoaded(visit), mut c)
+    assert m.at.id == "two"
+}
+
+test "every pane draws" {
+    let m = ready()
+    m.at = Project { id: "a", name: "A", preview: "/p", events: [Event { kind: "plan", text: "# Plan\n- one" }], versions: [Version { sha: "s", title: "t" }], files: ["app/app.blood"] }
+    m.models_open = true
+    m.pick = Note { vein: "pick", keys: ["page", "title"], tag: "h1", text: "Hi" }
+    for p in [Pane.Preview, Pane.Code, Pane.History] {
+        m.pane = p
+        let v = vein.View.new<Msg>()
+        draw(m, mut v)
+        assert v.out.contains("Build this plan") && v.out.contains("Change text")
+    }
+}

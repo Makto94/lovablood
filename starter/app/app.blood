@@ -1,0 +1,24 @@
+namespace app
+
+/// The name in the browser tab.
+pub const TITLE: str = "Untitled"
+
+@derive(Eq)
+pub enum Msg { Start }
+
+pub struct Model { started: bool = false }
+
+/// Runs once, before the first draw.
+pub fn start(mut _m: Model, mut _cmds: vein.Cmds<Msg>) {}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "A blank page")
+        v.text("p", "intro", "", if m.started { "It's alive." } else { "Describe what you want to build." })
+        v.button("start", "primary", "Wake it up", .Start)
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut _cmds: vein.Cmds<Msg>) {
+    match msg { .Start => m.started = true }
+}
