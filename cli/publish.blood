@@ -29,7 +29,7 @@ pub fn cloud() -> studio.Cloud needs { std.sys.Process } {
     let v = std.json.decode<std.json.Value>(r.out) ?? std.json.Value.Null
     let core = v.get("core") ?? std.json.Value.Null
     let account = at_str(core, "account")
-    if account.len() == 0 { return studio.Cloud { problem: "gcloud isn't signed in. Run gcloud auth login in a terminal and open this again." } }
+    if account.len() == 0 { return studio.Cloud { problem: if env_or("LOVABLOOD_CONTAINER", "").len() > 0 { "Google Cloud isn't signed in here yet. Lovablood runs in Docker and can't see a sign-in outside it. Run lob gcloud in a terminal and open this again." } else { "gcloud isn't signed in. Run gcloud auth login in a terminal and open this again." } } }
     let zone = at_str(v.get("run") ?? std.json.Value.Null, "region")
     studio.Cloud { account, project: at_str(core, "project"), zone: if zone.len() > 0 { zone } else { "us-central1" } }
 }
