@@ -64,6 +64,22 @@ There is no JavaScript and there are no event handlers. State lives in `Model`; 
 - `cmds.save(name, text)` and `cmds.load(name, .Loaded)` keep something small in this one browser, such as a theme or a draft. In the preview it lasts until a reload. The answer is in `cmds.reply.body`, empty when nothing was saved. Anything that must last, or that other people or devices should see, belongs on the server: see the next part.
 - `cmds.fetch(method, url, body, .Answered)` calls a public HTTP API that allows cross-origin requests. Look at `cmds.reply.status`; it is 0 when there was no answer. Never put a secret in an app; use a service, below.
 
+# Pages
+
+An app that is one tool stays one page. A site or a larger app has pages with addresses:
+
+```blood
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
+    cmds.pages([("/", "Home"), ("/recipes", "Recipes"), ("/recipes/*", "Recipe")], .Moved)
+}
+// in `on`:  .Moved => { m.page = cmds.reply.body.clone(); m.lost = cmds.reply.status == 404 }
+// in `draw`: choose the screen by `m.page`, and show a way home when `m.lost`
+```
+
+- `.Moved` arrives at once and each time the page changes. `v.link(key, class, "/recipes", "Recipes")` and `cmds.go("/recipes")` open a page. The Back button, bookmarks and the title in the tab work by themselves.
+- `/recipes/*` has every address below it: take the id from `m.page["/recipes/".len()..m.page.len()]` after checking `starts_with`.
+- The server draws the asked page too, so search engines see it. Draw something useful before any data has arrived. Give each page one `h1`, and mark the open page in the navigation with a class.
+
 # Data, accounts and files: `app.data()`
 
 The app declares what its server keeps and who may see it. The server enforces that, locally and when published, so nobody can go around it from a browser. There is no SQL and no server code to write.

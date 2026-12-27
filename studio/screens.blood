@@ -169,7 +169,7 @@ priv fn my_cards(m: Model, mut v: vein.View<Msg>) {
         v.el("article", "card-${p.id}", "card") { mut v =>
             v.el("div", "thumb", "thumb") { mut v =>
                 // The app itself, small. Only the first ones run, so a long list stays light.
-                if p.preview.len() > 0 && shown <= 9 { v.frame("live-${p.id}", "", p.preview, p.name, { move _s => .Find("") }) } else { v.trusted(DROP) }
+                if p.preview.len() > 0 && shown <= 9 { v.frame("live-${p.id}", "", p.preview, p.name, { move _s => .Find(m.find.clone()) }) } else { v.trusted(DROP) }
             }
             v.button("open-card", "card-name", p.name, .OpenProject(p.id.clone()))
         }
@@ -266,7 +266,12 @@ priv fn stage_bar(m: Model, mut v: vein.View<Msg>) {
                 v.press("turn", "bare", match m.width { .Desktop => "Desktop view, switch to tablet", .Tablet => "Tablet view, switch to phone", .Phone => "Phone view, switch to desktop" }, .Turn) { mut v => icon(match m.width { .Desktop => "desktop", .Tablet => "tablet", .Phone => "phone" }, mut v) }
                 v.el("span", "place", "place") { mut v =>
                     v.press("reload", "bare", "Reload the app", .Reload) { mut v => icon("reload", mut v) }
-                    v.text("span", "page", "page", "Homepage")
+                    if m.app_pages.len() < 2 { v.text("span", "page", "page", "Homepage") } else {
+                        let list: Vec<(str, str)> = []
+                        for p in m.app_pages { if !p.path.ends_with("*") { list.push((p.path.clone(), p.name.clone())) } }
+                        if !list.any({ x => x.0 == m.app_page }) { list.push((m.app_page.clone(), m.app_page.clone())) }
+                        v.select("page-menu", "page-menu", "Page", m.app_page, list, { move s => .GoTo(s) })
+                    }
                 }
                 let url = ""
                 vein.escape_into(mut url, m.at.preview)

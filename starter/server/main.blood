@@ -6,13 +6,25 @@
 /// `HEART_SECRETS` holds the app's secrets as JSON, which is `heart.Kept`.
 namespace server
 
-priv fn page() -> str {
+/// Draws the page at `path` as the browser will. `None` when the app has no such page.
+priv fn page(path: str) -> Option<str> {
     let m = app.Model {}
     let c = vein.Cmds.new<app.Msg>()
     app.start(mut m, mut c)
+    let title = app.TITLE.clone()
+    if c.moved.get_cloned(0) is .Some(moved) {
+        let name = vein.page_at(c.routes, vein.plain_path(path)) ?? return .None
+        if vein.plain_path(path) != "/" { title = "$name · ${app.TITLE}" }
+        c.visit(path)
+        app.on(mut m, move moved, mut c)
+    } else if path != "/" { return .None }
     let v = vein.View.new<app.Msg>()
     app.draw(m, mut v)
-    "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"generator\" content=\"lovablood\"><title>${app.TITLE}</title><link rel=\"stylesheet\" href=\"/style.css\"></head><body><div id=\"app\">${v.out}</div><script type=\"module\" src=\"/host.js\"></script></body></html>"
+    let shown = ""
+    vein.escape_into(mut shown, title)
+    let whole = ""
+    vein.escape_into(mut whole, app.TITLE)
+    .Some("<!doctype html><html lang=\"en\" data-title=\"$whole\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"generator\" content=\"lovablood\"><title>$shown</title><base href=\"/\"><link rel=\"stylesheet\" href=\"/style.css\"></head><body><div id=\"app\">${v.out}</div><script type=\"module\" src=\"/host.js\"></script></body></html>")
 }
 
 priv fn asset(path: str, kind: str) -> http.Response needs { std.sys.Fs } {
@@ -29,9 +41,13 @@ layer Site: http.App needs { std.sys.Fs } {
     }
 
     fn handle(mut req: http.Request) -> http.Response {
-        if http.unmatched_response(req) is .Some(answer) { return answer }
+        if http.unmatched_response(req) is .Some(answer) {
+            // Any other address may be a page of the app.
+            if req.match_status == 404 && (req.method() is .Get) { if page(std.text.from_utf8_lossy(req.path())) is .Some(text) { return http.Response.html(200, html.Html.raw_trusted(text)) } }
+            return answer
+        }
         match req.route_id {
-            0 => http.Response.html(200, html.Html.raw_trusted(page()))
+            0 => http.Response.html(200, html.Html.raw_trusted(page("/") ?? ""))
             1 => asset("app.wasm", "application/wasm")
             2 => asset("host.js", "text/javascript")
             _ => asset("style.css", "text/css")

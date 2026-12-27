@@ -28,6 +28,17 @@ test "a field makes its message from the new text" {
     assert v.found == Option.Some(TMsg.Typed("7hi"))
 }
 
+test "an address finds its page" {
+    let c = Cmds.new<TMsg>()
+    c.pages([("/", "Home"), ("/recipes", "Recipes"), ("/recipes/*", "Recipe")], .Got)
+    for x in [("/", "/", 200u64), ("/recipes/?a=1", "/recipes", 200), ("/recipes/12", "/recipes/12", 200), ("/recipe", "/recipe", 404), ("", "/", 200)] {
+        c.visit(x.0)
+        assert c.reply.body == x.1
+        assert c.reply.status == x.2
+    }
+    assert page_at(c.routes, "/recipes/12") == .Some("Recipe")
+}
+
 test "a command is answered once" {
     let c = Cmds.new<TMsg>()
     c.load("x", .Loaded)
