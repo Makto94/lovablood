@@ -1,0 +1,170 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Lovablood docs API",
+    "version": "1.0.0",
+    "description": "The pages of lovablood.dev as JSON, read-only and without a key. Building apps doesn't happen here but on the person's own computer: see https://lovablood.dev/mcp.",
+    "license": {
+      "name": "MIT",
+      "identifier": "MIT"
+    }
+  },
+  "externalDocs": {
+    "description": "How to use it",
+    "url": "https://lovablood.dev/api/"
+  },
+  "servers": [
+    {
+      "url": "https://lovablood.dev/api/v1"
+    }
+  ],
+  "security": [],
+  "tags": [
+    {
+      "name": "pages",
+      "description": "The pages of the site"
+    }
+  ],
+  "paths": {
+    "/pages.json": {
+      "get": {
+        "operationId": "listPages",
+        "tags": [
+          "pages"
+        ],
+        "summary": "List the pages",
+        "description": "Lists every page of the site with its title and what it is about. The list is always complete.",
+        "responses": {
+          "200": {
+            "description": "All pages, in reading order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pages/{id}.json": {
+      "get": {
+        "operationId": "getPage",
+        "tags": [
+          "pages"
+        ],
+        "summary": "Read one page",
+        "description": "Returns one page with its whole text as Markdown.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "A page's id, from listPages",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z-]+$"
+            },
+            "example": "docs-agents"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageText"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There is no such page. The body is a web page, not JSON.",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Page": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "description",
+          "url",
+          "json"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The page's name in this API",
+            "examples": [
+              "docs-agents"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "description": "What the page is about, in one sentence"
+          },
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "The page for people"
+          },
+          "json": {
+            "type": "string",
+            "format": "uri",
+            "description": "The page in this API"
+          }
+        }
+      },
+      "PageList": {
+        "type": "object",
+        "required": [
+          "pages"
+        ],
+        "properties": {
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Page"
+            }
+          }
+        }
+      },
+      "PageText": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Page"
+          },
+          {
+            "type": "object",
+            "required": [
+              "markdown"
+            ],
+            "properties": {
+              "markdown": {
+                "type": "string",
+                "description": "The whole text of the page"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

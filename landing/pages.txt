@@ -12,7 +12,9 @@ docs/support|docs/support.md|What works|What works in Lovablood, and what doesn'
 docs/architecture|docs/architecture.md|How it works|How Lovablood works|The parts of Lovablood, the decisions behind them, and the security model.
 developers|landing/pages/developers.md|Developers|Lovablood for developers: from nothing to a running app|Install Lovablood, build a first app from the terminal, and try it in a local preview. No account and no key.
 mcp|landing/pages/mcp.md|MCP server|Lovablood MCP server|Connect an AI agent to the Lovablood MCP server, which runs on your own computer and builds web apps.
+api/index|landing/pages/api.md|Docs API|Lovablood docs API|This site's pages as JSON, read-only and without a key: two requests, and an OpenAPI description.
 cli|landing/pages/cli.md|CLI|Lovablood CLI: the lob command|Every command of the Lovablood CLI, lob, and how to call the agent tools from a shell.
+auth|landing/pages/auth.md|Signing in|Signing in to Lovablood, for agents|Agents need no account, key or token. What waits for the person, and which keys only they can type.
 pricing|landing/pages/pricing.md|Pricing|Lovablood pricing: free and open source|Lovablood is free under the MIT license. What your AI provider and your own cloud may charge.
 about|landing/pages/about.md|About|About Lovablood|What Lovablood is, who makes it, and what state it is in.
 privacy|landing/pages/privacy.md|Privacy|Lovablood privacy|What this site and Lovablood on your computer send, to whom, and what they keep.

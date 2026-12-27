@@ -1,7 +1,7 @@
 // Offers this site's documentation as tools to an AI agent that works in the browser, through WebMCP:
 // https://webmachinelearning.github.io/webmcp/. Browsers without it do nothing here.
 // Blood can't reach this API from WebAssembly, which is why it is JavaScript.
-const PAGES = ['docs/index', 'docs/agents', 'docs/guide', 'docs/reference', 'docs/examples', 'docs/mistakes', 'docs/studio', 'docs/project', 'docs/support', 'docs/architecture', 'developers', 'mcp', 'cli', 'pricing', 'about', 'privacy']
+const PAGES = ['docs/index', 'docs/agents', 'docs/guide', 'docs/reference', 'docs/examples', 'docs/mistakes', 'docs/studio', 'docs/project', 'docs/support', 'docs/architecture', 'developers', 'mcp', 'api/index', 'cli', 'auth', 'pricing', 'about', 'privacy']
 
 async function text(address) {
   const answer = await fetch(address)
@@ -17,6 +17,35 @@ const tools = [
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true },
     execute: async () => (await text('/llms.txt')).split(/^## Docs$/m)[0],
+  },
+  {
+    name: 'list_docs_pages',
+    title: 'List the documentation pages',
+    description: 'Lists every page of lovablood.dev with its title, address and what it is about, in reading order. Use it to find your way before read_docs_page.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true },
+    execute: async () => {
+      const { pages } = JSON.parse(await text('/api/v1/pages.json'))
+      return PAGES.map((page, i) => `${page}: ${pages[i].title}. ${pages[i].description} ${pages[i].url}`).join('\n')
+    },
+  },
+  {
+    name: 'open_docs_page',
+    title: 'Open a documentation page',
+    description: 'Takes the browser to one page of lovablood.dev, so that the person sees it. To only read a page yourself, use read_docs_page.',
+    inputSchema: {
+      type: 'object',
+      properties: { page: { type: 'string', enum: PAGES, description: 'Which page to open. list_docs_pages says what each is about.' } },
+      required: ['page'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false },
+    execute: async ({ page }) => {
+      if (!PAGES.includes(page)) throw new Error(`There is no page "${page}". Pages: ${PAGES.join(', ')}.`)
+      // A moment later, so that the answer arrives before this page is gone.
+      setTimeout(() => location.assign(`/${page.replace(/index$/, '')}`), 50)
+      return `Opening https://lovablood.dev/${page.replace(/index$/, '')}`
+    },
   },
   {
     name: 'search_docs',
@@ -71,10 +100,10 @@ for (const tool of tools) {
   try {
     if (context) await context.registerTool(tool)
     else if (window.toolManager) {
-      const { name, title, description, inputSchema, execute } = tool
+      const { name, title, description, inputSchema, annotations, execute } = tool
       await window.toolManager.registerTool({
         name, execute,
-        naturalLanguageProperties: { title, description, inputSchema, outputSchema: { type: 'string' }, annotations: { effectHint: 'none', outputTrustHint: 'trusted' } },
+        naturalLanguageProperties: { title, description, inputSchema, outputSchema: { type: 'string' }, annotations: { effectHint: annotations.readOnlyHint ? 'none' : 'modifies', outputTrustHint: 'trusted' } },
       })
     }
   } catch (error) { console.warn(`WebMCP refused ${tool.name}:`, error) }
