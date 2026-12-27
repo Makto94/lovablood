@@ -3,7 +3,6 @@
 const enc = new TextEncoder(), dec = new TextDecoder()
 const base = new URL('.', import.meta.url)
 const root = document.getElementById('app')
-const serverStore = document.querySelector('meta[name=vein-store]')?.content === 'server'
 const memory = new Map()
 
 const { instance } = await WebAssembly.instantiateStreaming(fetch(new URL('app.wasm', base)), {})
@@ -77,6 +76,61 @@ function patch(have, want) {
   if (have.tagName === 'SELECT' && have.value !== want.value) have.value = want.value
 }
 
+// Asks the app's own server. On a real site a cookie that no script can read says who is signed in. A
+// preview's frame has no cookies, so there the frame's name holds the session across reloads.
+async function server(path, init) {
+  const headers = { 'x-lovablood': '1', ...init.headers }
+  // Only this app's own addresses begin like this. The session goes nowhere else.
+  const mine = path.startsWith('_')
+  if (mine && window.name.startsWith('vein:')) headers['x-session'] = window.name.slice(5)
+  const r = await fetch(new URL(path, base), { ...init, headers })
+  const session = r.headers.get('x-session')
+  if (mine && session !== null) window.name = 'vein:' + session
+  return r
+}
+
+// Pages. The app says which it has, and this keeps the address, the title and the Back button in step.
+// A preview has no address of its own, so there the page is only remembered.
+let routes = null
+const real = self.origin !== 'null'
+let here = real ? location.pathname : '/'
+const title = document.documentElement.dataset.title ?? document.title
+function arrive(path, first = false) {
+  here = path.split(/[?#]/)[0]
+  send(3, 0, 0, here)
+  const fits = p => p.path === here || (p.path.endsWith('/*') && here.startsWith(p.path.slice(0, -1)))
+  const name = (routes.find(p => p.path === here) ?? routes.find(fits))?.name
+  document.title = name && here !== '/' ? `${name} · ${title}` : title
+  if (!first) scrollTo(0, 0)
+  if (parent !== window) parent.postMessage(JSON.stringify({ vein: 'pages', pages: routes, at: here, first }), '*')
+}
+function go(path) {
+  if (!routes || !/^\/(?!\/)/.test(path)) return
+  if (real && path !== location.pathname + location.search) history.pushState(null, '', path)
+  arrive(path)
+  count()
+}
+addEventListener('popstate', () => { if (routes) { arrive(location.pathname, true); count() } })
+// Tells the app's own server that a page was opened, when the app counts visits. Nothing is stored
+// in the browser, and of the page someone came from only the site's name is sent.
+function count(source = '') {
+  if (!real || document.documentElement.dataset.visits === undefined) return
+  server('_data/visit', { method: 'POST', keepalive: true, body: JSON.stringify({ path: location.pathname, source }) }).catch(() => {})
+}
+function cameFrom() {
+  // Reloading a page isn't coming to it again.
+  if (performance.getEntriesByType('navigation')[0]?.type === 'reload') return ''
+  const named = new URLSearchParams(location.search).get('utm_source')
+  if (named) return named
+  try { const from = new URL(document.referrer); return from.host === location.host ? '' : from.host.replace(/^www\./, '') } catch { return '' }
+}
+root.addEventListener('click', e => {
+  if (!routes || picking || e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+  const to = e.target.closest('a[href]')?.getAttribute('href')
+  if (to === '#') e.preventDefault()
+  if (to && /^\/(?![\/_])/.test(to)) { e.preventDefault(); go(to) }
+})
+
 const byKey = key => root.querySelector(`[data-key="${CSS.escape(key)}"]`)
 
 async function run(c) {
@@ -86,26 +140,27 @@ async function run(c) {
     try {
       const init = { method: c.a, headers: { 'x-lovablood': '1' } }
       if (c.a !== 'GET') init.body = c.c
-      const r = await fetch(new URL(c.b, location.href), init)
+      const r = await fetch(new URL(c.b, base), init)
+      answer(r.status, await r.text())
+    } catch { answer(0, '') }
+  } else if (c.op === 'data') {
+    try {
+      const r = await server('_data/' + c.a, { method: 'POST', body: c.b })
       answer(r.status, await r.text())
     } catch { answer(0, '') }
   } else if (c.op === 'save') {
-    if (serverStore) await fetch('/_store/' + encodeURIComponent(c.a), { method: 'PUT', headers: { 'x-lovablood': '1' }, body: c.b })
-    else try { localStorage.setItem('vein:' + c.a, c.b) } catch { memory.set(c.a, c.b) }
+    try { localStorage.setItem('vein:' + c.a, c.b) } catch { memory.set(c.a, c.b) }
   } else if (c.op === 'load') {
-    if (serverStore) {
-      const r = await fetch('/_store/' + encodeURIComponent(c.a)).catch(() => null)
-      answer(r?.status ?? 0, r?.ok ? await r.text() : '')
-    } else {
-      let value
-      try { value = localStorage.getItem('vein:' + c.a) } catch { value = memory.get(c.a) }
-      queueMicrotask(() => answer(200, value ?? ''))
-    }
+    let value
+    try { value = localStorage.getItem('vein:' + c.a) } catch { value = memory.get(c.a) }
+    queueMicrotask(() => answer(200, value ?? ''))
   } else if (c.op === 'post') root.querySelector(`iframe[data-key="${CSS.escape(c.a)}"]`)?.contentWindow?.postMessage(c.b, '*')
   else if (c.op === 'copy') {
     try { await navigator.clipboard.writeText(c.a); answer(200, '') } catch { answer(0, '') }
   }
   else if (c.op === 'open') location.assign(new URL(c.a, location.href))
+  else if (c.op === 'pages') { routes = JSON.parse(c.a); arrive(here, true) }
+  else if (c.op === 'go') go(c.a)
   else if (c.op === 'scroll') { const n = byKey(c.a); if (n) n.scrollTop = n.scrollHeight }
 }
 
@@ -132,7 +187,7 @@ async function upload(to, list) {
     tell({})
     try {
       const body = await lighter(file)
-      const r = await fetch(new URL(url + '?name=' + encodeURIComponent(name), location.href), { method: 'POST', headers: { 'x-lovablood': '1', 'content-type': body.type || 'application/octet-stream' }, body })
+      const r = await server(url + '?name=' + encodeURIComponent(name), { method: 'POST', headers: { 'content-type': body.type || 'application/octet-stream' }, body })
       tell({ status: r.status, body: await r.text(), done: true })
     } catch { tell({ done: true }) }
   }
@@ -151,6 +206,21 @@ async function lighter(file) {
     return same.size < 3e6 ? same : await as('image/jpeg', 0.85)
   } catch { return file }
 }
+// Speech: the browser listens and this passes on the words.
+const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition
+if (!Recognition) document.documentElement.classList.add('no-voice')
+let listening = null
+function listen(key) {
+  if (listening) { listening.stop(); return }
+  const tell = more => { const b = byKey(key); if (b) send(1, b.dataset.input, 0, JSON.stringify({ on: listening !== null, text: '', problem: '', ...more })) }
+  const ear = listening = new Recognition()
+  ear.continuous = true
+  ear.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) tell({ text: e.results[i][0].transcript.trim() }) }
+  ear.onerror = e => { if (e.error !== 'no-speech' && e.error !== 'aborted') tell({ problem: e.error }) }
+  ear.onend = () => { listening = null; tell({}) }
+  try { ear.start(); tell({}) } catch { listening = null; tell({ problem: 'start' }) }
+}
+root.addEventListener('click', e => { const b = !picking && e.target.closest('[data-voice]'); if (b) listen(b.dataset.key) })
 root.addEventListener('change', e => {
   const to = e.target.type === 'file' && e.target.closest('[data-files]')
   if (to) { upload(to, [...e.target.files]); e.target.value = '' }
@@ -196,6 +266,8 @@ function mark(node) {
 addEventListener('message', e => {
   if (e.source === parent && parent !== window) {
     if (e.data === 'pick:on') picking = true
+    if (typeof e.data === 'string' && e.data.startsWith('go:')) go(e.data.slice(3))
+    if (e.data === 'audit') parent.postMessage(JSON.stringify({ vein: 'audit', audit: audit() }), '*')
     if (e.data === 'pick:off') { picking = false; mark(null) }
     return
   }
@@ -213,4 +285,27 @@ addEventListener('click', e => {
   parent.postMessage(JSON.stringify({ vein: 'pick', keys: chain(node), tag: node.tagName.toLowerCase(), text }), '*')
 }, true)
 
+// What a search engine would read on each page, for Lovablood's SEO screen. Each page is drawn once in
+// a session of its own, and nothing that it asks for is run.
+function audit() {
+  const list = routes?.filter(p => !p.path.endsWith('*')) ?? [{ path: '/', name: '' }]
+  return list.map(p => {
+    const s = wasm.vein_open(), bytes = enc.encode(p.path), at = wasm.blood_alloc(bytes.length, 16) >>> 0
+    new Uint8Array(wasm.memory.buffer, at, bytes.length).set(bytes)
+    if (routes) wasm.vein_event(s, 3, 0n, 0n, at, bytes.length)
+    wasm.blood_free(at, bytes.length)
+    const box = document.createElement('template')
+    box.innerHTML = read((q, n) => wasm.vein_html(s, q, n))
+    const { title = '', about = '', picture = '' } = wasm.vein_about ? JSON.parse(read((q, n) => wasm.vein_about(s, q, n))) : {}
+    return {
+      path: p.path, name: p.name, title, about, picture,
+      headings: box.content.querySelectorAll('h1').length,
+      silent: [...box.content.querySelectorAll('img')].filter(i => !i.alt).length,
+      words: box.content.textContent.split(/\s+/).filter(Boolean).length,
+    }
+  })
+}
+
 step()
+count(cameFrom())
+if (parent !== window) parent.postMessage(JSON.stringify({ vein: 'ready' }), '*')

@@ -1,0 +1,638 @@
+# Lovablood
+
+> An open-source app builder that runs on the person's own computer. An AI describes or writes a web app in Blood, and Lovablood type-checks, tests, builds, previews and versions it. Any agent can use all of it over MCP. No account, no Lovablood server, MIT license.
+
+To build an app as an agent:
+
+1. Install: `curl -fsSL https://lovablood.dev/install.sh | bash`. A Mac needs Docker Desktop first. Ask the person before you run it.
+2. Connect: `claude mcp add lovablood -- ~/.local/bin/lovablood mcp`, or run the command `lovablood mcp` as a stdio MCP server in any other client.
+3. Call `blood_guide` once, then `create_app`, then `change_app` with the files. `change_app` checks, tests, builds and records in one call. If it answers with errors, call it again with only the fix.
+4. Give the person the preview link from the answer.
+
+Blood is a new language that you probably don't know. Read the guide and use `blood_lookup` instead of guessing. Apps are web apps only. Publishing goes to the person's own Google Cloud and starts only after they allow it in the studio at http://localhost:4600.
+
+---
+
+Source: docs/agents.md
+
+# Lovablood for AI agents
+
+Your agent can do almost everything a person does in Lovablood: make an app, change it, see it proven, work with its data, export it and ask to publish it. It talks to Lovablood over [MCP](https://modelcontextprotocol.io), on your computer. No account, no key.
+
+## Connect
+
+[Install Lovablood](../README.md#try-it). Then, for Claude Code:
+
+    claude mcp add lovablood -- ~/.local/bin/lovablood mcp
+
+For Cursor, Claude Desktop, and other clients that take JSON, use the full path, because these apps often don't know your shell's `PATH`:
+
+```json
+{ "mcpServers": { "lovablood": { "command": "/Users/you/.local/bin/lovablood", "args": ["mcp"] } } }
+```
+
+For Codex, in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.lovablood]
+command = "/Users/you/.local/bin/lovablood"
+args = ["mcp"]
+```
+
+Built from source instead? The command is `dist/lovablood mcp`, or `scripts/docker.sh mcp` for Docker.
+
+Now ask your agent: *"Make me a tip splitter with Lovablood."*
+
+## An app in three calls
+
+1. `blood_guide` teaches the agent how an app is written. Blood is a new language, so it should not guess.
+2. `create_app` with `{"name": "Tip splitter"}` answers with the app's id and its files.
+3. `change_app` writes files and proves them in one go:
+
+```json
+{
+  "app": "tip-splitter",
+  "summary": "Split a bill with a tip",
+  "files": [
+    { "path": "app/app.blood", "content": "namespace app\n..." },
+    { "path": "app/style.css", "old": "color: gray", "new": "color: #222" }
+  ]
+}
+```
+
+It checks types and ownership, runs the tests, presses every control on the first screen, and builds. If all of that passes, the change is a new version, and the answer has the preview link. If not, the answer has the errors. The app stays at its last working version, and the files that didn't pass are kept aside, so the next `change_app` sends only the fix.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `blood_guide` | How to write an app. With a topic: a page of the compiler's guide |
+| `blood_lookup` | Real signatures and docs from the installed compiler |
+| `list_apps` | All apps, the AI providers that are ready, and what this computer still needs |
+| `create_app` | A new blank app that already builds |
+| `read_app` | All files in `app/`, one file, or what a version changed |
+| `change_app` | Write, check, test, build and record, in one call |
+| `app_status` | Waits for work to end, then: preview link, versions, latest events, what waits for you |
+| `ask_lovablood` | Hands the work to Lovablood's own AI, on your provider and at your cost |
+| `stop_work` | Stops it and returns to the latest version |
+| `restore_version` | Makes an old version the latest one |
+| `export_app` | A `tar.gz` that builds without Lovablood |
+| `app_data` | Tables, people and files of the preview or the published app, and names of secrets |
+| `publish_app` | Asks you to put the app online in your own Google Cloud |
+| `unpublish_app` | Asks you to take it offline |
+| `automations` | Requests that go to Lovablood's AI on a schedule |
+
+A call answers within about 45 seconds. When work takes longer, it says so, and `app_status` waits for the rest.
+
+## What waits for you
+
+These steps cost money, reach other people or can't be undone, so an agent can only ask for them:
+
+- publishing, and taking an app offline
+- changing a published app's data
+- adding an automation
+
+The request appears as a question in that app in the studio, at <http://localhost:4600>. "Don't allow it" is already picked. One yes starts that one step once, exactly as it was asked, and an unanswered request expires after a day.
+
+An agent never sees or sets the value of a secret or a provider's key. You type those in the studio, where you also add connectors.
+
+This holds for an agent that has only these tools. An agent that can also run commands on your computer can do whatever you can, with or without Lovablood.
+
+Reading a published app's data doesn't wait for you, and what is read goes to your agent's AI provider. Keep that in mind when the data is about other people.
+
+## Good to know
+
+- The studio opens with the agent if it isn't running, and closes with it. Set `LOVABLOOD_PORT` if port 4600 is taken.
+- The agent's work shows up in the studio like any other request, with its name.
+- Only one piece of work runs on an app at a time.
+- Agents that work on an exported app without Lovablood find what they need in its `AGENTS.md`.
+- The server speaks MCP `2026-07-28` and the older handshake from `2025-11-25` back to `2024-11-05`, on standard input and output only. Web clients that need a public address can't reach it.
+
+---
+
+Source: prompts/guide.md
+
+You build apps inside Lovablood. The person describes what they want; you write it in Blood, a small ownership-checked language you have probably never seen. The compiler on this machine is the truth about the language: read its errors, and use `blood_lookup` and `blood_guide` rather than guessing names.
+
+# What an app is
+
+An app is the package `app/`. It has no access to files, the network or anything else on the machine, and it can't have other dependencies. The same code draws the first page on a server and runs in the browser as WebAssembly. You may write `.blood`, `.css` and `.md` files directly in `app/`. Everything outside `app/` is fixed.
+
+`app/app.blood` must keep these six names, because the rest of the project calls them:
+
+```blood
+namespace app
+
+pub const TITLE: str = "Tip splitter"      // the browser tab
+
+pub fn data() -> vein.Data { vein.Data {} }   // what the app keeps on its server: nothing here
+
+@derive(Eq)
+pub enum Msg { Typed(str), Add, Loaded }   // everything that can happen
+
+pub struct Model { pub draft: str = "", pub items: Vec<str> = [] }   // every field has a default
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) { cmds.load("items", .Loaded) }
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "Groceries")
+        v.form("add", "row", .Add) { mut v =>
+            v.field("item", "", "text", "Add an item", m.draft, { move s => .Typed(s) })
+            v.button("add-button", "primary", "Add", .Add)
+        }
+        v.el("ul", "items", "") { mut v =>
+            for i in 0..m.items.len() { v.text("li", "item-$i", "", m.items[i]) }
+        }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Typed(text) => m.draft = text
+        .Add => if m.draft.trim().len() > 0 {
+            m.items.push(m.draft.trim())
+            m.draft = ""
+            cmds.save("items", std.json.encode(m.items))
+        }
+        .Loaded => m.items = std.json.decode<Vec<str>>(cmds.reply.body) catch { _ => return }
+    }
+}
+```
+
+# Drawing: `vein.View`
+
+Every element takes a `key` that is unique among its siblings, then a CSS class (or `""`). Use plain, meaningful keys: people click an element in the preview and you get its keys. In a list, build the key from the item: `"item-$i"`.
+
+- `v.el(tag, key, class) { mut v => ... }` holds other elements. `v.text(tag, key, class, text)` holds only text.
+- `v.button(key, class, label, msg)`, `v.toggle(key, class, label, is_on, msg)`, `v.press(key, class, spoken_label, msg) { mut v => ... }` for a button with other content.
+- `v.field(key, class, kind, label, value, { move s => .Typed(s) })`, where `kind` is an HTML input type. `v.area(key, class, label, value, send)`. `v.select(key, class, label, value, [("a", "A")], send)`.
+- `v.form(key, class, msg) { mut v => ... }`: Enter sends `msg`.
+- `v.link(key, class, url, label)`, `v.image(key, class, url, alt)`, and `v.trusted(svg)` for constant markup only.
+
+There is no JavaScript and there are no event handlers. State lives in `Model`; `draw` only reads it.
+
+# Doing things: `vein.Cmds`
+
+- `cmds.after(ms, .Tick)` sends a message later. A clock asks again from `.Tick`. Give repeated ticks a number, such as `.Tick(m.run)`, so that an old one can be ignored after a pause.
+- `cmds.save(name, text)` and `cmds.load(name, .Loaded)` keep something small in this one browser, such as a theme or a draft. In the preview it lasts until a reload. The answer is in `cmds.reply.body`, empty when nothing was saved. Anything that must last, or that other people or devices should see, belongs on the server: see the next part.
+- `cmds.fetch(method, url, body, .Answered)` calls a public HTTP API that allows cross-origin requests. Look at `cmds.reply.status`; it is 0 when there was no answer. Never put a secret in an app; use a service, below.
+
+# Pages
+
+An app that is one tool stays one page. A site or a larger app has pages with addresses:
+
+```blood
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
+    cmds.pages([("/", "Home"), ("/recipes", "Recipes"), ("/recipes/*", "Recipe")], .Moved)
+}
+// in `on`:  .Moved => { m.page = cmds.reply.body.clone(); m.lost = cmds.reply.status == 404 }
+// in `draw`: choose the screen by `m.page`, and show a way home when `m.lost`
+```
+
+- `.Moved` arrives at once and each time the page changes. `v.link(key, class, "/recipes", "Recipes")` and `cmds.go("/recipes")` open a page. The Back button, bookmarks and the title in the tab work by themselves.
+- `/recipes/*` has every address below it: take the id from `m.page["/recipes/".len()..m.page.len()]` after checking `starts_with`.
+- The server draws the asked page too, so search engines see it. Draw something useful before any data has arrived. Give each page one `h1`, and mark the open page in the navigation with a class.
+
+# Being found, and counting visits
+
+- For a site that people should find, call `v.describe("What this page is, in under 160 letters")` in `draw`, different for each page, and `v.share_picture(url)` when there is a fitting picture. The sitemap, `robots.txt`, `llms.txt` and titles come by themselves.
+- `vein.Data { visits: true }` makes the published app count its own visits, without cookies, for Lovablood's Analytics screen. Turn it on when asked. `hidden: true` asks search engines to leave the app out; it is not a lock.
+
+# Data, accounts and files: `app.data()`
+
+The app declares what its server keeps and who may see it. The server enforces that, locally and when published, so nobody can go around it from a browser. There is no SQL and no server code to write.
+
+```blood
+pub fn data() -> vein.Data {
+    vein.Data {
+        accounts: .Open      // .Off: nobody signs in. .Open: anyone can sign up. .Closed: the owner adds people in Lovablood
+        tables: [vein.Table { name: "recipes", rule: .Posts }, vein.Table { name: "shopping", rule: .Private }]
+        uploads: .Members    // .Nobody, .Members, .Admins or .Everyone
+        services: [vein.Service { name: "weather", url: "https://api.example.com/v1/", headers: ["authorization: Bearer {WEATHER_KEY}"], who: .Members }]
+    }
+}
+```
+
+| Rule | Read | Insert | Update and delete |
+|---|---|---|---|
+| `.Private` | your own rows | signed in | your own rows |
+| `.Team` | signed in | signed in | signed in |
+| `.Posts` | everyone | signed in | your own rows, and admins |
+| `.Wall` | everyone | everyone | admins |
+| `.Inbox` | admins | everyone | admins |
+| `.Site` | everyone | admins | admins |
+
+Choose the narrowest rule that does the job, and declare only what the app uses. `.Team` with `.Open` accounts lets anyone who signs up read everything: use `.Closed` for a team. The owner makes someone an admin in Lovablood.
+
+- A row is a struct with `@derive(std.Json)`. Give every field a default and add `id: str = ""` (and `owner: str = ""`, `at: u64 = 0` if you show them): the server fills those three in. A row holds 64 KB at most.
+- `cmds.list("recipes", .Listed)` answers with a JSON list, newest first, 1000 at most: `std.json.decode<Vec<Recipe>>(cmds.reply.body)`. `cmds.list_where(table, field, value, .Listed)` filters on a text field.
+- `cmds.insert(table, std.json.encode(row), .Saved)`, `cmds.update(table, id, std.json.encode(row), .Saved)`, which replaces the whole row, and `cmds.delete(table, id, .Gone)`.
+- `cmds.me(.Signed)` in `start` says who is signed in, as a `vein.User { id, email, admin }`; status 401 means nobody. `cmds.sign_up(email, password, .Signed)`, `cmds.sign_in(...)`, `cmds.sign_out(.SignedOut)`, `cmds.change_password(now, next, .Changed)`. Passwords have 8 characters or more. Draw the password with a field of kind `password`, and clear it from the model after use.
+- `v.files(key, class, label, "_files", "image/*", { move s => .Photo(s) })` uploads files of 10 MB at most. The text is a `vein.Upload { id, name, status, body, done }`. When `done` and `status == 200`, `body` is a `vein.File { id, name, kind, size, url }`; keep its `url` in a row and draw it with `v.image` or `v.link`. The element is a label around a file input: hide the input in CSS, style the label as a button, and show `:focus-within`. Anyone who has a file's address can open it, so say so where that matters.
+- `cmds.call("weather", "today?city=Oslo", "", .Answered)` asks a service: GET when the body is empty, else POST with JSON. `{NAME}` stands for a secret that the owner types into Lovablood's Secrets panel. Never ask for its value; say in your last message which secret to add there.
+- Always look at `cmds.reply.ok()`. When it is false, `cmds.reply.body` is a sentence you can show. Keep what the person typed so that they can try again.
+- Nothing arrives by itself: for a shared screen, list again every few seconds with `cmds.after`.
+- There is no email yet, so there is no "forgot password" link: the owner sets a new password in Lovablood. There are no scheduled jobs or payments either. Say so when they are asked for.
+
+# Blood in one minute
+
+- No `;`, no `as`, no `+` on text: write `"${a}, $b"`. A dollar sign in text is `$$`. Numbers convert with `.to_u64()`, `.to_f64()` and so on.
+- `let` variables can change. A plain parameter is read-only and borrowed: `.clone()` what you keep. `mut` parameters can change; `move` parameters are owned.
+- Vectors are `let xs: Vec<str> = []`, `xs.push(x)`, `xs.len()`, `xs[i]`. Loops: `for x in xs`, `for i in 0..n`. Indexes are `u64`; going out of range or below zero stops the app, so check first.
+- `Option` is `.Some(x)` or `.None`: `if o is .Some(x) { ... }`, `o ?? other`. Calls that can fail need `?? other`, `catch { _ => other }` or `?`.
+- Money is whole cents in a `u64`, never a float.
+
+# What good looks like
+
+- The app does the whole job that was asked for, with real behavior behind every control. If something can't work here, say so in your last message; never fake it.
+- The first screen is useful at once, with a helpful empty state. No marketing copy around a tool.
+- Design it for this subject. Choose a palette, a type style and a layout that fit, in `app/style.css`. Avoid the look that every generated app has: cream paper with a serif headline and a rust or red accent, purple gradients, glass, a grid of identical cards, a small label above every heading, emoji as icons. Never borrow Lovablood's own look. Think of the best product in this field and match its restraint. Body text is 16px or more. It works at 360px wide, with a keyboard, and with contrast of at least 4.5 to 1.
+- Put rules and arithmetic in functions, and test them in `app/app_tests.blood` with `test "what must be true" { assert ... }`. Turn each thing the person asked for into a test when a test can prove it. Never weaken a test to make it pass.
+- Read the files you were given, change what the request needs, and leave the rest alone.
+
+---
+
+Source: docs/project.md
+
+# What a project contains
+
+A Lovablood project is a git repository in `~/Lovablood/<id>`. You can export it, read it, change it and build it without Lovablood.
+
+| Path | What it is | Change it? |
+|---|---|---|
+| `app/app.blood` | The app: `TITLE`, `data()`, `Msg`, `Model`, `start`, `draw`, `on` | Yes |
+| `app/app_tests.blood` | Tests of the app's rules | Yes |
+| `app/style.css` | Its style | Yes |
+| `app/*.blood`, `*.css`, `*.md` | More files, if the app needs them. Only `style.css` is loaded as a style | Yes |
+| `vein/` | The view layer, copied into every project | No |
+| `web/` | The browser build, and the test that presses every control | No |
+| `heart/` | Tables, accounts, files and outside services | No |
+| `server/` | The standalone server | No |
+| `build.sh`, `Dockerfile` | Build it on a computer or in a container | If you host it yourself |
+| `AGENTS.md` | What a coding agent needs to know to work here | If you like |
+
+Lovablood itself writes only in `app/`. When you edit other files by hand, that is up to you, but someone who opens your exported file in Lovablood gets only what is in `app/`.
+
+## Versions
+
+Each version is one commit that passed the type and ownership check, the tests and the build. Its message says what made it:
+
+    Split a bill with a tip
+
+    Built-with: Lovablood 0.1.0
+    Model: Claude Code, over MCP
+    Blood: 0.0.25
+
+## Lovablood's own folder
+
+`.lovablood/` is ignored by git and never exported. It holds the conversation (`events.jsonl`), the last build (`out/`), the preview's data (`data/`), attachments (`files/`), a change that doesn't pass yet (`draft.json`) and the compiler's cache (`db/`). These are not a stable format. Secrets are not in it: they are in `~/.config/lovablood/apps`.
+
+## Build it without Lovablood
+
+    ./build.sh
+    cd dist && ./server 8080
+
+It needs Blood 0.0.25, Clang 16 or newer and `wasm-ld`. The project's own `README.md` lists the server's settings.
+
+---
+
+Source: docs/support.md
+
+# What works
+
+Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
+
+## Verified by running it
+
+| | How |
+|---|---|
+| Build, repair, plan, stop, restore, edit a file, edit a text | `tests/harness.mjs`, with a scripted model |
+| Anthropic and OpenAI-compatible request formats | The same, against a stand-in server |
+| Claude Code through `claude -p` | `tests/claude_code.mjs`: the real program 2.1.358, against a stand-in API |
+| The interface, the preview, selecting, phone width | `tests/browser.mjs`, in Chromium |
+| Questions that don't stop the work, and the timeline | `tests/question.mjs`, with a scripted model |
+| Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. An attached picture shows the model what you want; it can't be placed inside the app yet |
+| The Files screen, speech, Share, and opening someone's project file | `tests/share.mjs`. Speech uses the browser's own recognition, played by a stand-in there; Firefox has none, so the button is hidden |
+| Database, Users, Storage and Secrets screens | `tests/panels.mjs` on a preview; the server behind them in `tests/data.mjs`, with stand-ins for `gcloud` and the bucket |
+| Connectors and Automations | `tests/pages.mjs`, with stand-ins for the model and for MCP servers in both forms of the protocol. The list of tools was also read from three real servers: DeepWiki, Microsoft Learn and Cloudflare docs |
+| Agents over MCP: building, a failed change and its fix, data, and steps that wait for the person | `tests/mcp.mjs`, with stand-ins for `gcloud` and the published app. By hand, with the official MCP SDK 1.32.3, also through `scripts/docker.sh mcp` on Linux, and with Claude Code against a scripted model |
+| Apps with several pages: the page menu, links, Back, reload, and each address drawn by the exported server | `tests/routes.mjs` |
+| Analytics: visits counted by the published app, without bots, cookies or addresses | `tests/data.mjs`, with a stand-in for the bucket |
+| SEO: descriptions, shared-link previews, `sitemap.xml`, `robots.txt`, `llms.txt`, and the screen that reads every page | `tests/routes.mjs`. No search engine has been asked |
+| Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
+| An exported project builds and runs without Lovablood | `tests/harness.mjs` |
+| Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
+| Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
+| The published container | Built from its `Dockerfile` and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once |
+| Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
+| Lovablood builds on a clean Ubuntu 24.04 | By hand, in a container |
+| `install.sh`: install, update, uninstall, and what it says when something is missing | By hand: on a clean Ubuntu 24.04 container, and through Docker on Linux with stand-ins for a Mac's `uname` and `open` |
+
+The Duel example takes 6 to 8 seconds from the click to a running app. The program is 2.2 MB.
+
+## Not verified
+
+- **No real model has built an app with it yet.** The loop is proven; how good the apps are is not.
+- **Publishing has not reached the real Google Cloud yet**, and neither have the bucket, the secrets and the service account that an app with data gets.
+- **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. The image was built and used on Linux x86-64, the same processor type, but not yet inside Docker Desktop on a Mac.
+- **`install.sh` on a real Mac.** Only the stand-ins above, and its syntax in the Mac's old Bash 3.2.
+- **macOS without Docker.** The code is there, including a `sandbox-exec` sandbox, but nobody has run it on a Mac.
+- Cursor, Codex and Claude Desktop have not been connected yet. They use the same protocol as the clients above.
+- OpenAI, Gemini, OpenRouter and Ollama have not been called for real.
+
+## Known limits
+
+- Web apps only. Apps have no server code of their own, scheduled jobs, email or payments yet.
+- Only projects made with Lovablood can be opened from a file. Other code can't be imported yet.
+- Connectors take a token or nothing. Signing in to one through a browser isn't supported, and tools that need their input copied into headers are left out.
+- Outside agents reach Lovablood on the same computer only. They can't attach pictures, open a project file, or manage connectors, keys and secrets.
+- Automations run only while Lovablood is open. They count from when you made them, so there is no "every Monday at 9" yet.
+- An app's data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.
+- What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.
+- Without email there is no password reset by link. You set a new password for someone instead.
+- Whoever has the address of an uploaded file can open it. The address can't be guessed.
+- Passwords are hashed with Blood's own Argon2id, which nobody has audited. Don't use this for data whose loss or leak would do serious harm.
+- Analytics covers 30 days, in UTC. Visitors are an estimate within a few percent, and a server that stops can lose up to a minute of visits. Someone determined can send false visits.
+- Pages below an address such as `/recipes/*` are not in the sitemap. Search engines find them through links.
+- Taking an app offline leaves its bucket, secrets and service account in your Google Cloud, where storage costs a little.
+- Each project uses about 200 MB for the compiler's cache.
+
+## What Blood gives us
+
+| Capability | State in Blood 0.0.25 | In Lovablood |
+|---|---|---|
+| WebAssembly, HTTP server, JSON | Native | Used |
+| SQLite | Native | Not used: see [decisions](architecture.md#decisions) |
+| MCP | Native package | A small server and client of our own for now |
+| PostgreSQL, WebSockets, SSE, JWT | Native packages | Not used yet |
+| Native desktop UI | Native; Linux needs Vulkan and Clang 19 | Planned |
+| Browser UI on a canvas | Preview | Not used, see [decisions](architecture.md#decisions) |
+| iOS, Android | Cross-compiled libraries only | Not planned yet |
+| Windows | Experimental | Not supported |
+| TLS and cryptography | Unaudited | TLS is left to curl. Password hashes are Blood's |
+| Package registry | Missing; packages come from git tags | |
+
+---
+
+Source: docs/architecture.md
+
+# How Lovablood works
+
+```
+browser ── studio (Blood → WebAssembly)
+   │  JSON on 127.0.0.1                       ┌─ Claude Code (claude -p, tools over MCP)
+lovablood ── starts one worker per request ── ┤
+   │                                          └─ provider API (through curl)
+   └─ project folder                          worker ── sandbox: blood check → test → build
+        git history + .lovablood/
+```
+
+| Folder | What it is |
+|---|---|
+| `vein/` | The view layer: a model, `draw`, `on`, and real HTML. Used by every app and by Lovablood |
+| `studio/` | Lovablood's interface, a Vein app like any other. `wire.blood` holds the types it shares with the server |
+| `cli/` | The program: server, projects, sandbox, providers and the build loop |
+| `starter/` | What a new project contains |
+| `demo/` | The bundled Duel example |
+| `landing/` | The page at lovablood.dev: a Vein app like any other, built into static files by `scripts/landing.sh` |
+| `prompts/guide.md` | What a model is told about writing apps |
+
+## One request
+
+1. The server writes the request to `.lovablood/turn.json` and starts `lovablood turn DIR` as a separate process. A crash or a stop never takes the server down.
+2. The model reads and writes through six tools. It can write only `.blood`, `.css` and `.md` files in `app/`.
+3. When it says it is done, Lovablood decides whether it is: types and ownership, tests, build. Failures go back to the model, six times at most.
+4. A proven change becomes a git commit that names the model. Anything else is saved as a patch, and the project returns to its last version.
+
+Plan and Chat use the same conversation, and writing is refused by the tool, not by the prompt.
+
+## Agents from outside
+
+`lovablood mcp` serves the product to an MCP client on standard input and output (`cli/mcp.blood`). It works on the same project folders as the studio, with the same worker for each request.
+
+- **An agent's own code goes through the same proof.** `change_app` keeps the files in `.lovablood/draft.json`, and a worker puts them into the app, proves them, and commits or takes them out again. So the app is always at a working version, and a fix is only the fix.
+- **Only a person starts what can't be taken back.** `cli/approvals.blood` keeps the exact step on this computer and puts a question in the studio. The answer names the step, and never describes it. Publishing, the published app's data and schedules go this way.
+
+## A project
+
+An ordinary git repository. `app/` is the app, `vein/` its own copy of the view layer, `web/` the browser build, `heart/` what the server keeps, `server/` the standalone server. `.lovablood/` is ignored by git and holds `events.jsonl` (what the conversation shows), the transcripts, the compiler's cache and the last build.
+
+## An app's data
+
+`app.data()` declares tables with a rule each, accounts, uploads and outside services (`vein/data.blood`). `starter/heart` enforces it. The same code answers for the preview, for an exported app and for a published one; only the place underneath differs, behind the four functions of `Bucket`.
+
+Every change is one new numbered object, `log/00000000000000000042`, which can be created once and never replaced. A folder does that with a hard link, Google Cloud Storage with `ifGenerationMatch=0`. So two servers can't both write change 42: the loser reads what the winner wrote and decides again. The server holds all rows in memory and reads only what is new; a snapshot every 50 changes keeps the start quick.
+
+- **Preview.** Its data is in `.lovablood/data`, which git ignores. Requests run on worker threads of the studio's server. The frame has no origin and so no cookies: the session travels in a header and stays in the frame's name.
+- **Published.** A private bucket, one secret in Secret Manager, and a service account that reaches those two and nothing else, all in your own project. The studio's panels reach the data through the app's `/_manage`, with a key that only your computer and the secret hold.
+- **Secrets.** They are in `~/.config/lovablood/apps`, outside the project, so they are in no export, prompt or version. Each belongs to one host, and the server fills it in only for requests to that host.
+
+## Decisions
+
+**Our own view layer instead of Blood's `ui`.** Blood's official UI draws on a canvas in the browser. In our first experiment its demo was 307 KB of compressed WebAssembly against 14.5 KB for a small HTML app. Those were different apps, so read it as an order of magnitude. HTML also gives accessibility, search engines and real elements to point at. Blood's `ui` stays the plan for native apps.
+
+**An element's key is its address.** Each element has a `key`, and the keys from the outside in tell the model exactly what someone pointed at. Text can be edited without a model when its literal appears once in the code.
+
+**Pages are data too.** An app names its pages once in `start`, and gets a message when one opens. The server sends the same message before it draws, so every address arrives as a finished page, and Lovablood's page menu reads the same list. In a preview the frame has no address, so the page is only remembered there.
+
+**The app counts its own visits.** Another company's script would need cookies, consent and an account. A visitor leaves one mark in a HyperLogLog, a sketch of 1024 letters that can only be counted, and each day starts a new one with a different hash. No address, browser name or full referrer is kept. Counts are written at most once a minute, which keeps the number of objects in the bucket low.
+
+**A process per request.** A trap in a Blood HTTP handler ends the server, so risky work happens elsewhere.
+
+**Claude Code gets our tools only.** `claude -p` runs with its built-in tools, settings, memory and connectors off, in an empty folder, and with API keys removed from its environment so that your own plan is used.
+
+**Publishing uses your own `gcloud`.** Lovablood holds no cloud credentials. Nothing is sent before Publish is pressed, and no model has a tool that leads there: an outside agent can only ask, and the person answers in the studio. Each app gets a service name of its own, so it can't replace another service. The app counts as live only after it has answered at its address.
+
+**Objects instead of a database server.** A managed PostgreSQL costs money every month while nobody visits, and SQLite on Cloud Run loses its file with the container. An append-only log in a bucket costs next to nothing when idle, works the same in a folder, and needs only "create if absent", which other clouds offer too. The price is the size limit in [support.md](support.md#known-limits).
+
+**The app declares, the server enforces.** A model writes no access checks, because a forgotten check looks like working code. It chooses one of six rules by name.
+
+## What isn't Blood
+
+| What | Why |
+|---|---|
+| `vein/host.js` | WebAssembly can't touch the page by itself |
+| CSS | It is how HTML is styled |
+| `curl` | Blood's TLS is unaudited. The key reaches curl on standard input |
+| `gcloud` | Publishing, with the sign-in you already have |
+| `git` | History, diffs, restore and export |
+| `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
+| `tests/*.mjs` | Development only: driving a real browser |
+
+## Security
+
+- An app's code can't reach its own `/_manage`, or the data of another app. Rows someone may not read are never sent.
+- The server listens on 127.0.0.1, checks the `Host` header, and requires a header on every write that other sites can't send.
+- App code is compiled and tested without network, home folder or keys, with a limit on time, and on Linux on memory and file size too.
+- The preview runs in a frame without an origin, so it can't read Lovablood's page or API. It can reach the internet, as any web page can.
+- Keys saved in the app are in `~/.config/lovablood/keys`, readable only by you. They are not encrypted. Use environment variables if you prefer.
+- A connector's token goes only to the address it was given for: redirects aren't followed, and the model never sees it. Results reach the model marked as data. Tools that don't say they only read stay off until you allow them, and then work in Build only. An outside text can still try to mislead a model, so allow only connectors you trust.
+
+---
+
+A complete example, demo/app.blood:
+
+```blood
+/// Duel settles a choice head to head. Each option is placed in the ranking by a binary search,
+/// so eight options take at most 17 questions instead of all 28 pairs.
+namespace app
+
+/// The name in the browser tab.
+pub const TITLE: str = "Duel"
+
+/// Everything stays in the browser of whoever is choosing.
+pub fn data() -> vein.Data { vein.Data {} }
+
+/// More would make the questions tiring.
+const MOST: u64 = 16
+
+@derive(Eq)
+pub enum Msg {
+    Typed(str)
+    Add
+    Remove(str)
+    Suggest
+    Begin
+    Prefer(bool)
+    Again
+    Clear
+    Loaded
+}
+
+/// What is saved between visits.
+@derive(std.Json, Eq)
+pub struct Saved {
+    pub options: Vec<str> = []
+    /// Best first.
+    pub ranked: Vec<str> = []
+    /// Options that still need a place; the last one is being placed.
+    pub waiting: Vec<str> = []
+}
+
+pub struct Model {
+    pub draft: str = ""
+    pub s: Saved = Saved {}
+    /// The part of `ranked` where the current option may still go: from `low` up to `high`.
+    pub low: u64 = 0
+    pub high: u64 = 0
+    pub asked: u64 = 0
+}
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) { cmds.load("duel", .Loaded) }
+
+/// Whether the questions are done and a ranking is on the screen.
+pub fn Model.settled(m: Model) -> bool { m.s.ranked.len() > 0 && m.s.waiting.len() == 0 }
+
+pub fn Model.dueling(m: Model) -> bool { m.s.waiting.len() > 0 && m.s.ranked.len() > 0 }
+
+/// The ranked option that the waiting one meets next.
+pub fn Model.rival(m: Model) -> u64 { std.num.min((m.low + m.high) / 2, m.s.ranked.len() - 1) }
+
+priv fn begin(mut m: Model) {
+    if m.s.options.len() < 2 { return }
+    m.s.waiting = m.s.options.clone()
+    m.s.ranked = []
+    let first = m.s.waiting.pop() ?? return
+    m.s.ranked.push(first)
+    m.asked = 0
+    m.low = 0
+    m.high = 1
+}
+
+priv fn prefer(mut m: Model, newcomer: bool) {
+    if !m.dueling() { return }
+    m.asked += 1
+    let mid = m.rival()
+    if newcomer { m.high = mid } else { m.low = mid + 1 }
+    if m.low < m.high { return }
+    let placed = m.s.waiting.pop() ?? return
+    let next: Vec<str> = []
+    for i in 0..m.s.ranked.len() {
+        if i == m.low { next.push(placed.clone()) }
+        next.push(m.s.ranked[i].clone())
+    }
+    if m.low >= m.s.ranked.len() { next.push(placed.clone()) }
+    m.s.ranked = next
+    m.low = 0
+    m.high = m.s.ranked.len()
+}
+
+priv fn add(mut m: Model, text: str) {
+    let t = text.trim()
+    if t.len() > 0 && t.len() <= 80 && m.s.options.len() < MOST && !m.s.options.contains(t) { m.s.options.push(t.clone()) }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Typed(text) => { m.draft = text; return }
+        .Add => { let t = m.draft.clone(); add(mut m, t); m.draft = "" }
+        .Remove(name) => {
+            let kept: Vec<str> = []
+            for o in m.s.options { if o != name { kept.push(o.clone()) } }
+            m.s.options = kept
+        }
+        .Suggest => for o in ["Tacos", "Ramen", "Pizza", "Thai", "Burgers"] { add(mut m, o) }
+        .Begin => begin(mut m)
+        .Prefer(newcomer) => prefer(mut m, newcomer)
+        .Again => { m.s.ranked = []; m.s.waiting = [] }
+        .Clear => { m.s = Saved {}; m.draft = "" }
+        .Loaded => {
+            m.s = std.json.decode<Saved>(cmds.reply.body) catch { _ => return }
+            m.low = 0
+            m.high = m.s.ranked.len()
+            return
+        }
+    }
+    cmds.save("duel", std.json.encode(m.s))
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        if m.dueling() { duel(m, mut v) } else if m.settled() { verdict(m, mut v) } else { setup(m, mut v) }
+    }
+}
+
+priv fn setup(m: Model, mut v: vein.View<Msg>) {
+    v.text("h1", "title", "", "Can't decide?")
+    v.text("p", "intro", "intro", "List your options. Then pick between two at a time until there's a winner.")
+    v.form("add", "add", .Add) { mut v =>
+        v.field("option", "", "text", "Add an option", m.draft, { move s => .Typed(s) })
+        v.button("add-button", "plain", "Add", .Add)
+    }
+    if m.s.options.len() == 0 { v.button("suggest", "link", "Try it with dinner", .Suggest) }
+    v.el("ul", "options", "options") { mut v =>
+        for o in m.s.options {
+            v.el("li", "option-$o", "") { mut v =>
+                v.text("span", "name", "", o)
+                v.press("remove", "remove", "Remove $o", .Remove(o.clone())) { mut v => v.text("span", "x", "", "×") }
+            }
+        }
+    }
+    if m.s.options.len() >= 2 { v.button("begin", "primary", "Settle it", .Begin) }
+}
+
+priv fn duel(m: Model, mut v: vein.View<Msg>) {
+    let a = m.s.waiting[m.s.waiting.len() - 1]
+    let b = m.s.ranked[m.rival()]
+    v.text("p", "count", "count", "Question ${m.asked + 1}")
+    v.text("h1", "title", "", "Which one?")
+    v.el("div", "ring", "ring") { mut v =>
+        v.button("left", "fighter", a, .Prefer(true))
+        v.text("span", "or", "or", "or")
+        v.button("right", "fighter", b, .Prefer(false))
+    }
+}
+
+priv fn verdict(m: Model, mut v: vein.View<Msg>) {
+    v.text("p", "count", "count", "The winner")
+    v.text("h1", "title", "winner", m.s.ranked[0])
+    v.el("ol", "ranking", "ranking") { mut v =>
+        for i in 1..m.s.ranked.len() { v.text("li", "rank-$i", "", m.s.ranked[i]) }
+    }
+    v.el("div", "after", "after") { mut v =>
+        v.button("again", "primary", "Go again", .Again)
+        v.button("clear", "plain", "New question", .Clear)
+    }
+}
+```
