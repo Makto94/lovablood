@@ -52,6 +52,9 @@ pub fn Cmds.post<Msg>(mut c: Cmds<Msg>, key: str, text: str) { c.add("post", key
 /// Opens `url`: a download, or another page.
 pub fn Cmds.open<Msg>(mut c: Cmds<Msg>, url: str) { c.add("open", url, "", "", .None) }
 
+/// Copies `text` to the clipboard. `then` arrives with status 200, or 0 when the browser refused.
+pub fn Cmds.to_clipboard<Msg>(mut c: Cmds<Msg>, text: str, move then: Msg) { c.add("copy", text, "", "", .Some(move then)) }
+
 /// Scrolls the element drawn with `key` to its end.
 pub fn Cmds.scroll_end<Msg>(mut c: Cmds<Msg>, key: str) { c.add("scroll", key, "", "", .None) }
 

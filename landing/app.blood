@@ -7,6 +7,7 @@ pub const TITLE: str = "Lovablood: vibe coding with a little blood"
 pub const ABOUT: str = "Describe an app and Lovablood builds it on your computer, with the AI you already have. Open source, and written in Blood."
 
 const REPO: str = "https://github.com/adirbenyossef/lovablood"
+const INSTALL: str = "curl -fsSL https://lovablood.dev/install.sh | bash"
 const DROP: str = "<svg viewBox=\"0 0 32 32\" aria-hidden=\"true\"><path d=\"M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.200 4 4.600 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z\"/></svg>"
 const ARROW: str = "<svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"M10 16V4M5 9l5-5 5 5\"/></svg>"
 
@@ -21,7 +22,13 @@ const DINNER: str = "We can never pick dinner. Show us two options at a time unt
 pub enum Show { Tips, Pour, Dinner, Own(str) }
 
 @derive(Eq)
+pub enum Copied { No, Yes, Refused }
+
+@derive(Eq)
 pub enum Msg {
+    Copy
+    CopyAnswered
+    CopyRested
     Draft(str)
     Send
     Pick(Show)
@@ -45,6 +52,7 @@ pub struct Model {
     pub extended: bool = false
     pub dark: bool = false
     pub code: bool = false
+    pub copied: Copied = .No
     pub tips: Tips = Tips {}
     pub pour: Pour = Pour {}
     pub dinner: Dinner = Dinner {}
@@ -83,6 +91,12 @@ priv fn extend(mut m: Model) {
 
 pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
     match msg {
+        .Copy => cmds.to_clipboard(INSTALL, .CopyAnswered)
+        .CopyAnswered => {
+            m.copied = if cmds.reply.ok() { .Yes } else { .Refused }
+            cmds.after(2500, .CopyRested)
+        }
+        .CopyRested => m.copied = .No
         .Draft(text) => m.draft = text
         .Send => {
             let text = m.draft.trim().clone()
@@ -125,7 +139,7 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
             workspace(m, mut v)
         }
         facts(mut v)
-        install(mut v)
+        install(m, mut v)
     }
     v.el("footer", "foot", "foot") { mut v =>
         v.text("p", "legal", "", "MIT licensed. Not affiliated with Lovable, Blood or Anthropic.")
@@ -234,28 +248,21 @@ priv fn fact(key: str, name: str, text: str, mut v: vein.View<Msg>) {
     }
 }
 
-priv fn install(mut v: vein.View<Msg>) {
+priv fn install(m: Model, mut v: vein.View<Msg>) {
     v.trusted("<div id=\"install\"></div>")
-    v.el("section", "install", "band") { mut v =>
-        v.el("div", "words", "") { mut v =>
-            v.text("h2", "install-title", "", "Install it")
-            v.text("p", "needs", "", "You need Linux. On a Mac with Apple Silicon it should run on macOS 15, but nobody has tried it yet. Blood has no build for Intel Macs.")
-            v.text("p", "early", "", "This is an early version, and today it builds web apps.")
+    v.el("section", "install", "install") { mut v =>
+        v.text("h2", "install-title", "", "Install it with one line")
+        v.el("div", "line", "line") { mut v =>
+            v.trusted("<pre tabindex=\"0\">")
+            v.text("code", "command", "", INSTALL)
+            v.trusted("</pre>")
+            v.button("copy", "solid", match m.copied { .No => "Copy", .Yes => "Copied", .Refused => "Select it instead" }, .Copy)
         }
-        v.el("ol", "steps", "") { mut v =>
-            step("tools", "Get the tools it builds with", "sudo apt install git curl perl procps clang lld bubblewrap", mut v)
-            step("clone", "Get Lovablood", "git clone $REPO\ncd lovablood", mut v)
-            step("build", "Install Blood, then build", "scripts/install-blood.sh\nscripts/build.sh", mut v)
-            step("run", "Start it and open localhost:4600", "dist/lovablood", mut v)
+        v.el("dl", "systems", "") { mut v =>
+            fact("linux", "Ubuntu, Debian", "It gets the tools it needs and builds on your computer.", mut v)
+            fact("mac", "Mac", "Install Docker Desktop first, and Lovablood runs inside it. We haven't tried this on a real Mac yet.", mut v)
+            fact("early", "Early days", "This is a first version. It makes web apps. You can read the script before you run it.", mut v)
         }
-    }
-}
-
-priv fn step(key: str, what: str, command: str, mut v: vein.View<Msg>) {
-    v.el("li", key, "") { mut v =>
-        v.text("span", "what", "", what)
-        v.trusted("<pre tabindex=\"0\">")
-        v.text("code", "command", "", command)
-        v.trusted("</pre>")
+        v.link("script", "read", "$REPO/blob/gh-pages/install.sh", "Read the install script")
     }
 }

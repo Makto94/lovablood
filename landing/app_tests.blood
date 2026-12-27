@@ -85,3 +85,16 @@ test "the code on the page is the code of the app, as written" {
     assert POUR_SOURCE.contains("const DONE: u64 = 180\n")
     assert DINNER_SOURCE.starts_with("const FOOD")
 }
+
+test "the copy button says whether it copied" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Copy, mut c)
+    assert c.wire[0].op == "copy" && c.wire[0].a == INSTALL
+    c.reply = vein.Reply { status: 0 }
+    on(mut m, .CopyAnswered, mut c)
+    assert m.copied == .Refused
+    c.reply = vein.Reply { status: 200 }
+    on(mut m, .CopyAnswered, mut c)
+    assert m.copied == .Yes
+}
