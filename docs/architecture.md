@@ -27,6 +27,13 @@ lovablood ── starts one worker per request ── ┤
 
 Plan and Chat use the same conversation, and writing is refused by the tool, not by the prompt.
 
+## Agents from outside
+
+`lovablood mcp` serves the product to an MCP client on standard input and output (`cli/mcp.blood`). It works on the same project folders as the studio, with the same worker for each request.
+
+- **An agent's own code goes through the same proof.** `change_app` keeps the files in `.lovablood/draft.json`, and a worker puts them into the app, proves them, and commits or takes them out again. So the app is always at a working version, and a fix is only the fix.
+- **Only a person starts what can't be taken back.** `cli/approvals.blood` keeps the exact step on this computer and puts a question in the studio. The answer names the step, and never describes it. Publishing, the published app's data and schedules go this way.
+
 ## A project
 
 An ordinary git repository. `app/` is the app, `vein/` its own copy of the view layer, `web/` the browser build, `heart/` what the server keeps, `server/` the standalone server. `.lovablood/` is ignored by git and holds `events.jsonl` (what the conversation shows), the transcripts, the compiler's cache and the last build.
@@ -55,7 +62,7 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 
 **Claude Code gets our tools only.** `claude -p` runs with its built-in tools, settings, memory and connectors off, in an empty folder, and with API keys removed from its environment so that your own plan is used.
 
-**Publishing uses your own `gcloud`.** Lovablood holds no cloud credentials. Nothing is sent before Publish is pressed, and no model has a tool that leads there. Each app gets a service name of its own, so it can't replace another service. The app counts as live only after it has answered at its address.
+**Publishing uses your own `gcloud`.** Lovablood holds no cloud credentials. Nothing is sent before Publish is pressed, and no model has a tool that leads there: an outside agent can only ask, and the person answers in the studio. Each app gets a service name of its own, so it can't replace another service. The app counts as live only after it has answered at its address.
 
 **Objects instead of a database server.** A managed PostgreSQL costs money every month while nobody visits, and SQLite on Cloud Run loses its file with the container. An append-only log in a bucket costs next to nothing when idle, works the same in a folder, and needs only "create if absent", which other clouds offer too. The price is the size limit in [support.md](support.md#known-limits).
 

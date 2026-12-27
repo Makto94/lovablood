@@ -1,5 +1,7 @@
 # For coding agents
 
+This file is for working on Lovablood itself. To build apps with it, read `docs/agents.md`.
+
 Read `docs/architecture.md` first. It says where everything is and why.
 
 - Build: `scripts/build.sh`. Check: `scripts/check.sh`. Both need Blood 0.0.25 exactly; `scripts/install-blood.sh` installs it.
@@ -9,4 +11,5 @@ Read `docs/architecture.md` first. It says where everything is and why.
 - State has one home: a project's git history and its `.lovablood/` folder. Don't add a second one.
 - Whatever a model or an app wrote is untrusted. It is compiled only through `blood_in` in `cli/machine.blood`.
 - Keys never go into arguments, logs, prompts or project files.
+- What an outside agent can do is `offers()` in `cli/mcp.blood`, and `docs/agents.md` lists the same tools; `tests/mcp.mjs` compares them. A step that costs money, reaches other people or can't be undone goes through `cli/approvals.blood`.
 - A new rule comes with a test that fails without it. Don't claim support that nobody has run: update `docs/support.md`.

@@ -1,0 +1,39 @@
+# What a project contains
+
+A Lovablood project is a git repository in `~/Lovablood/<id>`. You can export it, read it, change it and build it without Lovablood.
+
+| Path | What it is | Change it? |
+|---|---|---|
+| `app/app.blood` | The app: `TITLE`, `data()`, `Msg`, `Model`, `start`, `draw`, `on` | Yes |
+| `app/app_tests.blood` | Tests of the app's rules | Yes |
+| `app/style.css` | Its style | Yes |
+| `app/*.blood`, `*.css`, `*.md` | More files, if the app needs them. Only `style.css` is loaded as a style | Yes |
+| `vein/` | The view layer, copied into every project | No |
+| `web/` | The browser build, and the test that presses every control | No |
+| `heart/` | Tables, accounts, files and outside services | No |
+| `server/` | The standalone server | No |
+| `build.sh`, `Dockerfile` | Build it on a computer or in a container | If you host it yourself |
+| `AGENTS.md` | What a coding agent needs to know to work here | If you like |
+
+Lovablood itself writes only in `app/`. When you edit other files by hand, that is up to you, but someone who opens your exported file in Lovablood gets only what is in `app/`.
+
+## Versions
+
+Each version is one commit that passed the type and ownership check, the tests and the build. Its message says what made it:
+
+    Split a bill with a tip
+
+    Built-with: Lovablood 0.1.0
+    Model: Claude Code, over MCP
+    Blood: 0.0.25
+
+## Lovablood's own folder
+
+`.lovablood/` is ignored by git and never exported. It holds the conversation (`events.jsonl`), the last build (`out/`), the preview's data (`data/`), attachments (`files/`), a change that doesn't pass yet (`draft.json`) and the compiler's cache (`db/`). These are not a stable format. Secrets are not in it: they are in `~/.config/lovablood/apps`.
+
+## Build it without Lovablood
+
+    ./build.sh
+    cd dist && ./server 8080
+
+It needs Blood 0.0.25, Clang 16 or newer and `wasm-ld`. The project's own `README.md` lists the server's settings.

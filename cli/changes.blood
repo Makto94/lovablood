@@ -1,0 +1,93 @@
+/// Changes that an agent outside Lovablood wrote itself: checked, tested, built and recorded by the
+/// same proof as everything else.
+///
+/// What doesn't pass never stays in the app. It waits in `.lovablood/draft`, so the agent sends only
+/// the fix. A draft belongs to one version: when the app moves on, the draft is dropped.
+namespace lovablood
+
+/// One file of a change: whole `content`, or one `old` piece replaced by `new`, or `remove`.
+@derive(std.Json)
+pub struct FileChange { pub path: str = "", pub content: str = "", pub old: str = "", pub new: str = "", pub remove: bool = false }
+
+@derive(std.Json)
+pub struct SourceFile { pub path: str, pub text: str }
+
+@derive(std.Json)
+pub struct Draft { pub base: str = "", pub by: str = "", pub title: str = "", pub files: Vec<SourceFile> = [] }
+
+@derive(std.Json)
+pub struct Outcome { pub ok: bool, pub report: str }
+
+priv fn draft_path(dir: str) -> str { own(dir, "draft.json") }
+
+pub fn outcome_path(dir: str) -> str { own(dir, "outcome.json") }
+
+priv fn head(dir: str) -> str needs { std.sys.Process } { git(dir, ["rev-parse", "HEAD"]).out.trim() }
+
+/// The unfinished change that the latest version is waiting for, if there is one.
+pub fn draft_of(dir: str) -> Option<Draft> needs { std.sys.Fs, std.sys.Process } {
+    let d = std.json.decode<Draft>(read_or(draft_path(dir), "")) catch { _ => return .None }
+    if d.base == head(dir) { .Some(d) } else { .None }
+}
+
+pub fn has_old_draft(dir: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    (std.sys.Fs.exists(draft_path(dir)) ?? false) && (draft_of(dir) is .None)
+}
+
+pub fn drop_draft(dir: str) needs { std.sys.Fs } { std.sys.Fs.remove(draft_path(dir)) ?? () }
+
+/// The app's own files as an agent should see them: its unfinished change, or else the latest version.
+pub fn app_files(dir: str) -> Vec<SourceFile> needs { std.sys.Fs, std.sys.Process } {
+    if draft_of(dir) is .Some(d) { return d.files.clone() }
+    let out: Vec<SourceFile> = []
+    for f in files(dir) { if writable(f) { out.push(SourceFile { path: f.clone(), text: read_or(std.path.join(dir, f), "") }) } }
+    out
+}
+
+/// Works `changes` into `now`. Nothing is written: a mistake in one of them refuses them all.
+pub fn merge(now: Vec<SourceFile>, changes: Vec<FileChange>) -> Vec<SourceFile> fails { ProviderError } {
+    let out: Vec<SourceFile> = []
+    for f in now { out.push(f.clone()) }
+    for c in changes {
+        if !writable(c.path) { fail ProviderError { message: "\"${c.path}\" can't be changed. Only .blood, .css and .md files directly in app/ can." } }
+        let was = ""
+        let there = false
+        for f in out { if f.path == c.path { was = f.text.clone(); there = true } }
+        if (c.remove || c.old.len() > 0) && !there { fail ProviderError { message: "There is no file ${c.path}." } }
+        let next = if c.old.len() > 0 {
+            let n = was.count(c.old)
+            if n != 1 { fail ProviderError { message: "The old text appears $n times in ${c.path}; it must appear once. Nothing was changed." } }
+            was.replace(c.old, c.new)
+        } else { c.content.clone() }
+        if !c.remove && next.trim().len() == 0 { fail ProviderError { message: "${c.path} would be empty. Give content, or old and new, or remove." } }
+        out.retain({ f => f.path != c.path })
+        if !c.remove { out.push(SourceFile { path: c.path.clone(), text: next }) }
+    }
+    out
+}
+
+/// Writes the draft down and starts the worker that proves it.
+pub fn start_draft(dir: str, by: str, title: str, files: Vec<SourceFile>) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let d = Draft { base: head(dir), by: by.clone(), title: title.clone(), files: files.clone() }
+    std.sys.Fs.remove(outcome_path(dir)) ?? ()
+    std.sys.write_text(draft_path(dir), std.json.encode(d)) catch { _ => return false }
+    start(dir, studio.Ask { mode: "draft" })
+}
+
+/// The worker's side: the draft becomes a version, or the app stays as it was and the draft stays too.
+pub fn settle_draft(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let .Some(d) = draft_of(dir) else { return }
+    for f in files(dir) { if writable(f) && !d.files.any({ x => x.path == f }) { std.sys.Fs.remove(std.path.join(dir, f)) ?? () } }
+    for f in d.files { if writable(f.path) { std.sys.write_text(std.path.join(dir, f.path), f.text) ?? () } }
+    let p = prove(dir)
+    if p.ok {
+        settle(dir, d.title, p, "${d.by}, over MCP")
+        drop_draft(dir)
+    } else {
+        reset(dir)
+        log(dir, "say", "That didn't pass yet, so the app stays at its last working version while ${d.by} fixes it.", true)
+        // A proof that failed after the build has already replaced the preview.
+        if p.report.starts_with("app.data()") { let _ = prove(dir) }
+    }
+    std.sys.write_text(outcome_path(dir), std.json.encode(Outcome { ok: p.ok, report: p.report.clone() })) ?? ()
+}

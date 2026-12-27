@@ -10,6 +10,7 @@
 | Add an AI provider with an OpenAI-compatible API | One line in `providers()` in `cli/provider.blood` |
 | Teach models to write better apps | `prompts/guide.md` |
 | Give models a new tool | `tools()` and `use_tool()` in `cli/agent.blood` |
+| Let outside agents do something new | `offers()` and `use_offer()` in `cli/mcp.blood`, and the table in `docs/agents.md` |
 | Add an element every app can use | `vein/view.blood` |
 | Add what every new project starts with | `starter/` |
 

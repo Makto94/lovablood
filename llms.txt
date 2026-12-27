@@ -1,0 +1,28 @@
+# Lovablood
+
+> An open-source app builder that runs on the person's own computer. An AI describes or writes a web app in Blood, and Lovablood type-checks, tests, builds, previews and versions it. Any agent can use all of it over MCP. No account, no Lovablood server, MIT license.
+
+To build an app as an agent:
+
+1. Install: `curl -fsSL https://lovablood.dev/install.sh | bash`. A Mac needs Docker Desktop first. Ask the person before you run it.
+2. Connect: `claude mcp add lovablood -- ~/.local/bin/lovablood mcp`, or run the command `lovablood mcp` as a stdio MCP server in any other client.
+3. Call `blood_guide` once, then `create_app`, then `change_app` with the files. `change_app` checks, tests, builds and records in one call. If it answers with errors, call it again with only the fix.
+4. Give the person the preview link from the answer.
+
+Blood is a new language that you probably don't know. Read the guide and use `blood_lookup` instead of guessing. Apps are web apps only. Publishing goes to the person's own Google Cloud and starts only after they allow it in the studio at http://localhost:4600.
+
+## Docs
+
+- [For AI agents](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/docs/agents.md): connecting each client, all tools, and what waits for the person
+- [How to write an app](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/prompts/guide.md): the structure, view and data functions, access rules, and Blood in one minute
+- [What a project contains](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/docs/project.md): folders, versions, and building without Lovablood
+- [What works and what doesn't](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/docs/support.md): what was tested, and the known limits
+
+## Optional
+
+- [All of these in one file](https://lovablood.dev/llms-full.txt)
+- [How Lovablood works](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/docs/architecture.md)
+- [README](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/README.md)
+- [A complete example app](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/demo/app.blood)
+- [Contributing](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/CONTRIBUTING.md)
+- [Blood's language guide](https://blood-lang.org)

@@ -137,17 +137,30 @@ pub fn mcp_answer(dir: str, writes: bool, line: str) -> Option<str> needs { std.
 /// change is read from the turn itself, never from what the model sends.
 pub fn serve_tools(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Stdio, std.sys.Random } {
     let t = std.json.decode<studio.Ask>(read_or(own(dir, "turn.json"), "")) catch { _ => return }
-    let got: std.bytes.Bytes = std.bytes.Bytes.new()
+    let lines = Lines {}
+    loop {
+        let .Some(text) = lines.next() else { return }
+        if mcp_answer(dir, t.mode == "build", text) is .Some(answer) { std.sys.Stdio.write_out("$answer\n") catch { _ => return } }
+    }
+}
+
+/// The lines that come in on standard input.
+pub struct Lines { got: Vec<u8> = [], at: u64 = 0 }
+
+/// The next whole line, or nothing when the other side has closed.
+pub fn Lines.next(mut l: Lines) -> Option<str> needs { std.sys.Stdio } {
     let line: Vec<u8> = []
     loop {
-        got.clear()
-        let n = std.sys.Stdio.read_in(mut got) ?? 0
-        if n == 0 { return }
-        for b in got.view_of() {
-            if b != '\n' { line.push(b); continue }
-            let text = std.text.from_utf8_lossy(line.view_of())
-            line.clear()
-            if mcp_answer(dir, t.mode == "build", text) is .Some(answer) { std.sys.Stdio.write_out("$answer\n") catch { _ => return } }
+        while l.at < l.got.len() {
+            let b = l.got[l.at]
+            l.at += 1
+            if b == '\n' { return .Some(std.text.from_utf8_lossy(line.view_of())) }
+            line.push(b)
         }
+        let more: std.bytes.Bytes = std.bytes.Bytes.new()
+        let n = std.sys.Stdio.read_in(mut more) ?? 0
+        if n == 0 { return .None }
+        l.got = more.view_of().to_vec()
+        l.at = 0
     }
 }

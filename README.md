@@ -50,6 +50,14 @@ No AI set up yet? Press **Duel example**. Its code is bundled, and everything af
 | **Anthropic, OpenAI, Gemini, OpenRouter** | Your API key, from the environment or a private file |
 | **Local model** | Ollama or any OpenAI-compatible server. The model must support tools |
 
+## Use it from your own agent
+
+Claude Code, Cursor, Codex and any other MCP client can do almost everything you can do here:
+
+    claude mcp add lovablood -- ~/.local/bin/lovablood mcp
+
+Then ask: *"Make me a tip splitter with Lovablood."* The agent writes the app, Lovablood proves it, and you get a preview link. Publishing waits for your yes. [Setup for other clients, all tools and the limits](docs/agents.md) · [llms.txt](llms.txt)
+
 ## What makes it different
 
 - **A change counts only when it is proven.** Every change must pass Blood's type and ownership checker, the app's tests, a test that presses every control on the first screen, and a build. If it doesn't, the model gets the errors. If it never does, you are back at the last working version.
@@ -69,6 +77,6 @@ Blood is pre-alpha and so is Lovablood. [What works and what doesn't](docs/suppo
 
 ## Join in
 
-[How it works](docs/architecture.md) · [What's next](docs/plan.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
+[For AI agents](docs/agents.md) · [How it works](docs/architecture.md) · [What a project contains](docs/project.md) · [What's next](docs/plan.md) · [Contributing](CONTRIBUTING.md) · [MIT license](LICENSE)
 
 Lovablood is an independent project. It is not affiliated with Lovable, Blood or Anthropic.
