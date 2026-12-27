@@ -225,6 +225,6 @@ pub fn serve(port: u64) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sy
         // In a container, "this computer" is the container itself, so it has to listen more widely there.
         // scripts/docker.sh opens the port to the host's own loopback only, and `Host` is still checked.
         let addr: u32 = if env_or("LOVABLOOD_CONTAINER", "") == "1" { 0 } else { http.LOOPBACK }
-        http.serve_with(port.to_u16(), http.ServeOptions { addr }, { _ => .Continue })?
+        if !serve_studio(Gate { port, token }, addr) { fail std.sys.io(.Other, "listening on port $port") }
     }
 }

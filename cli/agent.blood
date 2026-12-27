@@ -134,6 +134,7 @@ pub fn prove(dir: str) -> Proof needs { std.sys.Fs, std.sys.Process, std.sys.Env
         log(dir, "check", "${s.0}: ${if r.ok { "passed" } else { "failed" }} in ${r.ms} ms", r.ok)
         if !r.ok { return Proof { ok: false, report: clip("${s.0} failed:\n${r.out}\n${r.err}", 12_000) } }
     }
+    if !save_plan(dir) { return Proof { ok: false, report: "app.data() could not be read." } }
     let _ = run(["cp", std.path.join(dir, "app/style.css"), own(dir, "out/style.css")], "", 10)
     // The preview reloads when this changes.
     std.sys.write_text(own(dir, "out/stamp"), "${now_ms()}") ?? ()

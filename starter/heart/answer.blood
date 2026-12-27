@@ -27,6 +27,10 @@ pub struct Reply {
 @derive(std.Json)
 pub struct Secret { pub name: str, pub host: str, pub value: str }
 
+/// What the server is given besides its code. `key` lets Lovablood manage a published app's data.
+@derive(std.Json)
+pub struct Kept { pub key: str = "", pub secrets: Vec<Secret> = [] }
+
 /// What the app declared, and what the person who runs it keeps from it.
 pub struct Rules { pub data: vein.Data, pub secrets: Vec<Secret> = [] }
 

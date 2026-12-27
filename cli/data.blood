@@ -1,0 +1,252 @@
+/// The data of the app being built: for its preview, for the panels that show it, and for publishing.
+///
+/// A preview runs the same code as a published app, `starter/heart`, on a folder in `.lovablood`.
+/// Secrets and the key to a published app's data are outside the project, so they are in no export
+/// and no build can read them.
+namespace lovablood
+
+/// Keeps what `app.data()` answers. It runs in the sandbox, because it is project code.
+pub fn save_plan(dir: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    // Projects from before there was data have nothing to ask.
+    if !(std.sys.Fs.exists(std.path.join(dir, "web/data.blood")) ?? false) { return true }
+    let r = blood_in(dir, false, ["run", "web.main"])
+    let plan = std.json.decode<vein.Data>(r.out.trim()) catch { _ => return false }
+    std.sys.write_text(own(dir, "plan.json"), std.json.encode(plan)) ?? ()
+    r.ok
+}
+
+pub fn plan_of(dir: str) -> vein.Data needs { std.sys.Fs } {
+    std.json.decode<vein.Data>(read_or(own(dir, "plan.json"), "")) ?? vein.Data {}
+}
+
+/// Where the secrets of all projects are, readable only by this user.
+pub fn secrets_home() -> str needs { std.sys.Env } {
+    std.path.join(env_or("XDG_CONFIG_HOME", std.path.join(env_or("HOME", "."), ".config")), "lovablood/apps")
+}
+
+/// Each project has a number of its own there, so a new project never finds an old one's secrets.
+priv fn secrets_path(dir: str, home: str) -> str needs { std.sys.Fs, std.sys.Random } fails { heart.Down } {
+    let id = read_or(own(dir, "secrets-id"), "").trim()
+    if id.len() != 32 {
+        id = heart.random_hex(16)?
+        std.sys.write_text(own(dir, "secrets-id"), id) catch { _ => fail heart.Down {} }
+    }
+    std.path.join(home, id)
+}
+
+pub fn kept_of(dir: str, home: str) -> heart.Kept needs { std.sys.Fs, std.sys.Random } {
+    let path = secrets_path(dir, home) catch { heart.Down { .. } => return heart.Kept {} }
+    std.json.decode<heart.Kept>(read_or(path, "")) ?? heart.Kept {}
+}
+
+/// Files are made with mode 0600, in a folder that only this user can open.
+priv fn keep_secrets(dir: str, home: str, k: heart.Kept) -> bool needs { std.sys.Fs, std.sys.Random } {
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(home) ?? ".")?
+        if !std.sys.Fs.exists(home)? { std.sys.Fs.create_dir_mode(home, 0o700)? }
+        std.sys.write_text(secrets_path(dir, home)?, std.json.encode(k))?
+        true
+    } catch { _ => false }
+}
+
+// The studio's panels
+
+@derive(std.Json)
+struct SecretAsk { op: str = "list", name: str = "", value: str = "" }
+
+/// A secret as the panel shows it: never its value.
+@derive(std.Json)
+struct SecretInfo { name: str, service: str, host: str, is_set: bool }
+
+/// The secrets that the app's services name. Only those can be set, each for its own host.
+priv fn secrets(dir: str, home: str, text: str) -> heart.Reply needs { std.sys.Fs, std.sys.Random } {
+    let q = std.json.decode<SecretAsk>(text) catch { _ => return heart.refuse(400, "That request isn't valid.") }
+    let kept = kept_of(dir, home)
+    let list: Vec<SecretInfo> = []
+    for s in plan_of(dir).services {
+        for name in s.secrets() {
+            let host = s.host()
+            list.push(SecretInfo { name: name.clone(), service: s.name.clone(), host: host.clone(), is_set: kept.secrets.any({ x => x.name == name && x.host == host }) })
+        }
+    }
+    if q.op == "list" { return heart.answer_json(std.json.encode(list)) }
+    if q.op != "set" && q.op != "delete" { return heart.refuse(404, "There is no such request.") }
+    if q.op == "set" && q.value.trim().len() == 0 { return heart.refuse(400, "Enter the secret.") }
+    let known = false
+    for x in list {
+        if x.name != q.name { continue }
+        known = true
+        kept.secrets.retain({ old => !(old.name == x.name && old.host == x.host) })
+        if q.op == "set" { kept.secrets.push(heart.Secret { name: x.name.clone(), host: x.host.clone(), value: q.value.trim() }) }
+    }
+    if !known { return heart.refuse(404, "The app uses no secret called ${q.name}.") }
+    if keep_secrets(dir, home, kept) { heart.answer_json("{}") } else { heart.refuse(500, "The secret could not be saved.") }
+}
+
+/// Manages the data of the published app, through the app itself.
+priv fn live(dir: str, home: str, text: str) -> heart.Reply needs { std.sys.Fs, std.sys.Random, std.sys.Process } {
+    let place = place_of(dir)
+    let kept = kept_of(dir, home)
+    if place.url.len() == 0 || place.bucket.len() == 0 || kept.key.len() == 0 { return heart.refuse(409, "The published app has no data yet. Publish it first.") }
+    let r = heart.curl("POST", "${place.url}/_manage", ["x-lovablood: 1", "x-manage-key: ${kept.key}", "content-type: application/json"], .Some(std.bytes.of_str(text)), 40)
+    if r.status == 0 { return heart.refuse(502, "The published app didn't answer.") }
+    // Its answer is data: a page would not be an answer to this.
+    heart.Reply { status: r.status, kind: if r.kind.starts_with("application/json") { "application/json" } else { "text/plain; charset=utf-8" }, body: r.body.clone() }
+}
+
+const PANEL: u32 = 9100
+
+/// The studio's own addresses, the data of previews, and the panels.
+layer Front: http.Exchange needs { http.App } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        http.App.routes(mut b)?
+        heart.add_routes(mut b, "/preview/{token}/{id}")?
+        b.add_with_plan(.Post, "/api/p/{id}/data/{where}", PANEL, .Worker { max_bytes: .Some(200_000) })?
+    }
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome { .Reply(http.App.handle(mut req)) }
+}
+
+/// Answers on worker threads, so that a slow one never holds up the studio.
+layer Backend(gate: Gate, projects: str, home: str): http.WorkerHandler
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock }
+{
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        .Reply(if req.route_id == PANEL { panel(req, gate, projects, home) } else { preview_data(req, gate, projects, home) })
+    }
+}
+
+priv fn panel(req: http.Request, gate: Gate, projects: str, home: str) -> http.Response
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock }
+{
+    let host = req.header("host") ?? ""
+    if host != "localhost:${gate.port}" && host != "127.0.0.1:${gate.port}" || req.header("x-lovablood") is .None { return http.Response.text(403, "forbidden") }
+    let id = req.param(0) ?? ""
+    let dir = std.path.join(projects, id)
+    if !valid_id(id) || !(std.sys.Fs.exists(own(dir, "info.json")) ?? false) { return http.Response.text(404, "No such project.") }
+    let text = std.text.from_utf8_lossy(req.body_bytes())
+    let place = req.param(1) ?? ""
+    heart.response(if place == "secrets" { secrets(dir, home, text) } else if place == "live" { live(dir, home, text) } else if place == "preview" {
+        let db = heart.new_store()
+        defer std.sync.Shared.release_mutex(move db)
+        provide { heart.Folder(own(dir, "data")) } { heart.manage(db, heart.Rules { data: plan_of(dir) }, text) }
+    } else { heart.refuse(404, "There is no such data.") })
+}
+
+/// What the app in the preview asks its server. Its frame has no origin, so the answers say that any
+/// page may read them; the token in the address is what keeps others out.
+priv fn preview_data(req: http.Request, gate: Gate, projects: str, home: str) -> http.Response
+    needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock }
+{
+    let id = req.param(1) ?? ""
+    let dir = std.path.join(projects, id)
+    if (req.param(0) ?? "") != gate.token || !valid_id(id) || !(std.sys.Fs.exists(own(dir, "info.json")) ?? false) { return http.Response.text(404, "Not found.") }
+    let want = heart.want_of(req, 2, req.header("x-session") ?? "", "preview")
+    if want is .Preflight {
+        return http.Response.empty(204).with_header("access-control-allow-origin", "*")
+            .with_header("access-control-allow-methods", "POST")
+            .with_header("access-control-allow-headers", "content-type, x-lovablood, x-session")
+    }
+    let db = heart.new_store()
+    defer std.sync.Shared.release_mutex(move db)
+    let rules = heart.Rules { data: plan_of(dir), secrets: kept_of(dir, home).secrets }
+    let r = provide { heart.Folder(own(dir, "data")) } {
+        match want {
+            .Data(a) => heart.answer(db, rules, a, [])
+            .Upload(a) => heart.answer(db, rules, a, req.body_bytes().to_vec())
+            // The app can't manage itself: that is for the studio.
+            .Manage(_) | .Preflight | .Wrong => heart.refuse(403, "forbidden")
+        }
+    }
+    let out = heart.response(r).with_header("access-control-allow-origin", "*")
+    let .Some(s) = r.session else { return out }
+    out.with_header("x-session", s).with_header("access-control-expose-headers", "x-session")
+}
+
+// Publishing
+
+/// Runs `gcloud` with `input` on its standard input, where no other program can read it.
+priv fn run_with(argv: Vec<str>, input: str) -> Ran needs { std.sys.Process } {
+    try {
+        let cmd = std.sys.argv_command(argv)
+        std.sys.timeout(mut cmd, 120_000_000_000)
+        let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+        let sent = try { c.write_all(input)?; true } catch { std.sys.IoError { .. } => false }
+        let o = std.sys.IoChild.close(move c)?
+        Ran { ok: sent && (o.status == std.sys.Exit.Code { code: 0 }), out: o.stdout.clone(), err: o.stderr.clone(), ms: o.elapsed_ms }
+    } catch { std.sys.IoError { .. } => Ran { ok: false, out: "", err: "could not start ${argv[0]}", ms: 0 } }
+}
+
+/// The address of a project's own service account. A project of an organization is `example.com:name`.
+pub fn account_of(name: str, project: str) -> str {
+    let parts = project.splitn(":", 2)
+    if parts.len() == 2 { "$name@${parts[1]}.${parts[0]}.iam.gserviceaccount.com" } else { "$name@$project.iam.gserviceaccount.com" }
+}
+
+/// Makes what the app's data needs in the person's own project, and answers with what to add to the
+/// deployment: a private bucket, the app's secrets, and an account that can reach those two and
+/// nothing else. `.None` when Google refused, which is then in the record.
+pub fn data_in_cloud(dir: str, mut place: Place) -> Option<Vec<str>> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
+    // One copy of the server at a time sees every change at once. Memory holds all rows and password hashes.
+    if plan_of(dir).is_empty() && place.bucket.len() == 0 { return .Some(["--max-instances=2", "--memory=256Mi"]) }
+    log(dir, "step", "Preparing a private bucket for the app's data", true)
+    let project = place.project.clone()
+    let on = run(["gcloud", "services", "enable", "storage.googleapis.com", "secretmanager.googleapis.com", "iam.googleapis.com", "--project=$project", "--quiet"], "", 300)
+    if !on.ok { log(dir, "fail", "Google Cloud refused: ${reason(on.err)}", false); return .None }
+    let name = place.service.clone()
+    let bucket = "$name-data"
+    let email = account_of("lb-${name[name.len() - 6..name.len()]}", project)
+    let made: Vec<(Vec<str>, Vec<str>)> = [
+        (["iam", "service-accounts", "describe", email.clone()], ["iam", "service-accounts", "create", email.split("@")[0].clone(), "--display-name=$name, made with Lovablood"])
+        (["storage", "buckets", "describe", "gs://$bucket"], ["storage", "buckets", "create", "gs://$bucket", "--location=${place.zone}", "--uniform-bucket-level-access", "--public-access-prevention"])
+        (["secrets", "describe", name.clone()], ["secrets", "create", name.clone(), "--replication-policy=automatic"])
+    ]
+    for m in made {
+        if gcloud(m.0, project).ok { continue }
+        let r = gcloud(m.1, project)
+        if !r.ok { log(dir, "fail", "Google Cloud refused: ${reason(r.err)}", false); return .None }
+    }
+    place.bucket = bucket.clone()
+    let home = secrets_home()
+    let kept = kept_of(dir, home)
+    if kept.key.len() == 0 {
+        kept.key = heart.random_hex(32) catch { heart.Down { .. } => return .None }
+        if !keep_secrets(dir, home, kept) { log(dir, "fail", "The app's key could not be saved on this computer.", false); return .None }
+    }
+    let payload = std.json.encode(kept)
+    let sha = std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(payload)))
+    if sha != place.secret_sha {
+        let r = run_with(["gcloud", "secrets", "versions", "add", name.clone(), "--data-file=-", "--project=$project", "--quiet"], payload)
+        if !r.ok { log(dir, "fail", "Google Cloud refused: ${reason(r.err)}", false); return .None }
+        place.secret_sha = sha
+    }
+    let may: Vec<Vec<str>> = [
+        ["storage", "buckets", "add-iam-policy-binding", "gs://$bucket", "--member=serviceAccount:$email", "--role=roles/storage.objectUser"]
+        ["secrets", "add-iam-policy-binding", name.clone(), "--member=serviceAccount:$email", "--role=roles/secretmanager.secretAccessor"]
+    ]
+    for m in may {
+        let r = gcloud(m, project)
+        // Google can take a while to notice an account it has just made.
+        for wait in [5i64, 10, 20] { if !r.ok { std.sys.Clock.sleep(std.time.seconds(wait)); r = gcloud(m, project) } }
+        if !r.ok { log(dir, "fail", "Google Cloud refused: ${reason(r.err)}", false); return .None }
+    }
+    .Some([
+        "--max-instances=1", "--memory=512Mi", "--service-account=$email"
+        "--set-env-vars=HEART_BUCKET=$bucket", "--set-secrets=HEART_SECRETS=$name:latest"
+    ])
+}
+
+priv fn gcloud(args: Vec<str>, project: str) -> Ran needs { std.sys.Process } {
+    let a: Vec<str> = ["gcloud"]
+    for x in args { a.push(x.clone()) }
+    a.push("--project=$project")
+    a.push("--quiet")
+    run(a, "", 120)
+}
+
+/// Serves the studio until it is stopped, or answers `false` when the port is taken.
+pub fn serve_studio(gate: Gate, addr: u32) -> bool
+    needs { http.App, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock, std.sys.Net, std.sys.Poll, std.tasks.Tasks }
+{
+    let port = gate.port.to_u16()
+    provide { Front, Backend(gate, projects_dir(), secrets_home()) } { heart.serve(port, addr) }
+}

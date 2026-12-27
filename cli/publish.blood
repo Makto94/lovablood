@@ -6,13 +6,13 @@ namespace lovablood
 
 /// Where a project is published, in `.lovablood/publish.json`. The service keeps its name forever.
 @derive(std.Json)
-pub struct Place { service: str = "", project: str = "", zone: str = "", url: str = "", sha: str = "" }
+pub struct Place { service: str = "", project: str = "", zone: str = "", url: str = "", sha: str = "", bucket: str = "", secret_sha: str = "" }
 
 pub fn place_of(dir: str) -> Place needs { std.sys.Fs } {
     std.json.decode<Place>(read_or(own(dir, "publish.json"), "")) catch { _ => Place {} }
 }
 
-priv fn keep(dir: str, p: Place) needs { std.sys.Fs } { std.sys.write_text(own(dir, "publish.json"), std.json.encode(p)) ?? () }
+pub fn keep(dir: str, p: Place) needs { std.sys.Fs } { std.sys.write_text(own(dir, "publish.json"), std.json.encode(p)) ?? () }
 
 /// Project ids and regions become arguments, so they hold nothing but letters, digits and `-.:`.
 pub fn valid_cloud_name(s: str) -> bool {
@@ -67,12 +67,16 @@ pub fn publish(dir: str, project: str, zone: str) needs { std.sys.Fs, std.sys.Pr
     log(dir, "step", "Turning on Cloud Run in $project", true)
     let on = run(["gcloud", "services", "enable", "run.googleapis.com", "cloudbuild.googleapis.com", "artifactregistry.googleapis.com", "--project=$project", "--quiet"], "", 300)
     if !on.ok { log(dir, "fail", "Google Cloud refused: ${reason(on.err)}", false); return }
+    let .Some(extra) = data_in_cloud(dir, mut place) else { return }
+    keep(dir, place)
     log(dir, "step", "Uploading and building in your account. This takes several minutes the first time.", true)
-    let up = run([
+    let deploy: Vec<str> = [
         "gcloud", "run", "deploy", place.service.clone(), "--source=$source", "--project=$project", "--region=$zone"
-        "--allow-unauthenticated", "--max-instances=2", "--memory=256Mi", "--port=8080", "--labels=made-with=lovablood"
+        "--allow-unauthenticated", "--port=8080", "--labels=made-with=lovablood"
         "--format=value(status.url)", "--quiet"
-    ], "", 1800)
+    ]
+    for x in extra { deploy.push(x.clone()) }
+    let up = run(deploy, "", 1800)
     if !up.ok { log(dir, "fail", "Publishing failed: ${reason(up.err)}", false); return }
     let url = up.out.trim()
     if !url.starts_with("https://") { log(dir, "fail", "Google Cloud finished but gave no address.", false); return }
@@ -83,7 +87,7 @@ pub fn publish(dir: str, project: str, zone: str) needs { std.sys.Fs, std.sys.Pr
     for wait in [0i64, 3, 6, 12] {
         std.sys.Clock.sleep(std.time.seconds(wait))
         let page = run(["curl", "-sS", "--max-time", "30", url.clone()], "", 40)
-        if page.ok && page.out.contains("name=\"vein-store\"") { log(dir, "live", url, true); return }
+        if page.ok && (page.out.contains("content=\"lovablood\"") || page.out.contains("name=\"vein-store\"")) { log(dir, "live", url, true); return }
     }
     log(dir, "fail", "The app was uploaded, but $url doesn't show it. Your organization may not allow public services.", false)
 }
@@ -97,7 +101,7 @@ pub fn unpublish(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } 
     place.url = ""
     place.sha = ""
     keep(dir, place)
-    log(dir, "stop", "The app is offline.", true)
+    log(dir, "stop", if place.bucket.len() > 0 { "The app is offline. Its data is still in your bucket ${place.bucket}, and comes back when you publish again." } else { "The app is offline." }, true)
 }
 
 /// A folder's name, short enough for a service name.

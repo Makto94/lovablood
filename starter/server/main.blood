@@ -3,7 +3,7 @@
 /// `./server [PORT]` listens on this computer only. `./server --public` listens on every address at
 /// `$$PORT`, for a container behind HTTPS. What the app keeps goes into a folder, `data` unless
 /// `HEART_DIR` names another, or into the Google Cloud Storage bucket named by `HEART_BUCKET`.
-/// `HEART_SECRETS` holds the app's secrets as JSON.
+/// `HEART_SECRETS` holds the app's secrets as JSON, which is `heart.Kept`.
 namespace server
 
 priv fn page() -> str {
@@ -19,10 +19,6 @@ priv fn asset(path: str, kind: str) -> http.Response needs { std.sys.Fs } {
     let bytes = std.sys.Fs.read("public/$path") catch { _ => return http.Response.text(404, "missing public/$path") }
     http.Response.bytes(200, move bytes).with_content_type(kind)
 }
-
-/// The secrets of `HEART_SECRETS`. `key` lets Lovablood manage the data of a published app.
-@derive(std.Json)
-struct Kept { key: str = "", secrets: Vec<heart.Secret> = [] }
 
 layer Site: http.App needs { std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
@@ -44,7 +40,7 @@ layer Site: http.App needs { std.sys.Fs } {
 }
 
 /// Answers for the data. The session is in a cookie that scripts can't read and other sites can't use.
-layer Desk(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: Kept, public: bool): http.WorkerHandler
+layer Desk(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: heart.Kept, public: bool): http.WorkerHandler
     needs { heart.Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
 {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
@@ -77,11 +73,11 @@ priv fn run(port: u64, public: bool) -> u8
     needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks, heart.Bucket }
 {
     let given = std.sys.Env.var("HEART_SECRETS") ?? "{}"
-    let kept = std.json.decode<Kept>(given) catch { _ => { std.sys.Stdio.eprintln("HEART_SECRETS isn't valid JSON"); return 1 } }
+    let kept = std.json.decode<heart.Kept>(given) catch { _ => { std.sys.Stdio.eprintln("HEART_SECRETS isn't valid JSON"); return 1 } }
     let db = heart.new_store()
     defer std.sync.Shared.release_mutex(move db)
     std.sys.Stdio.eprintln("Running at http://localhost:$port")
-    let ended = provide { Site, heart.WithData(""), Desk(db, kept, public) } { heart.serve(port.to_u16(), if public { 0 } else { http.LOOPBACK }) }
+    let ended = provide { Site, heart.WithData, Desk(db, kept, public) } { heart.serve(port.to_u16(), if public { 0 } else { http.LOOPBACK }) }
     if !ended { std.sys.Stdio.eprintln("could not start on port $port") }
     if ended { 0 } else { 1 }
 }

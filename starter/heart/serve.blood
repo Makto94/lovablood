@@ -10,17 +10,22 @@ const MANAGE: u32 = 9004
 const PREFLIGHT: u32 = 9005
 const PREFLIGHT_UPLOAD: u32 = 9006
 
-/// The provided `http.App`, and below `base` the addresses of this package.
-pub layer WithData(base: str): http.Exchange needs { http.App } {
+/// Adds the addresses of this package below `base`.
+pub fn add_routes(mut b: http.RouterBuilder, base: str) fails { http.RouteConflict } {
+    b.add_with_plan(.Post, "$base/_data/{op}", DATA, .Worker { max_bytes: .Some(200_000) })?
+    b.add_with_plan(.Post, "$base/_files", UPLOAD, .Worker { max_bytes: .Some(MAX_FILE) })?
+    b.add_with_plan(.Get, "$base/_files/{file}", FILE, .Worker {})?
+    b.add_with_plan(.Post, "$base/_manage", MANAGE, .Worker { max_bytes: .Some(200_000) })?
+    // A preview's frame has no origin, so the browser asks before it sends a header.
+    b.add_with_plan(.Options, "$base/_data/{op}", PREFLIGHT, .Worker {})?
+    b.add_with_plan(.Options, "$base/_files", PREFLIGHT_UPLOAD, .Worker {})?
+}
+
+/// The provided `http.App` together with those addresses.
+pub layer WithData: http.Exchange needs { http.App } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         http.App.routes(mut b)?
-        b.add_with_plan(.Post, "$base/_data/{op}", DATA, .Worker { max_bytes: .Some(200_000) })?
-        b.add_with_plan(.Post, "$base/_files", UPLOAD, .Worker { max_bytes: .Some(MAX_FILE) })?
-        b.add_with_plan(.Get, "$base/_files/{file}", FILE, .Worker {})?
-        b.add_with_plan(.Post, "$base/_manage", MANAGE, .Worker { max_bytes: .Some(200_000) })?
-        // A preview's frame has no origin, so the browser asks before it sends a header.
-        b.add_with_plan(.Options, "$base/_data/{op}", PREFLIGHT, .Worker {})?
-        b.add_with_plan(.Options, "$base/_files", PREFLIGHT_UPLOAD, .Worker {})?
+        add_routes(mut b, "")?
     }
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome { .Reply(http.App.handle(mut req)) }
 }
