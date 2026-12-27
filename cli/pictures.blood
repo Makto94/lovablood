@@ -1,0 +1,85 @@
+/// Pictures inside an app. They are ordinary files in `app/pictures`, so every version has its own,
+/// and an exported or a published app shows them without Lovablood.
+///
+/// Only a picture that was attached to the same project can become one, and only by being copied:
+/// a model names it and never sees or writes its bytes.
+namespace lovablood
+
+pub const MAX_PICTURES: u64 = 30
+/// All pictures of an app together. A shared project has to stay small enough to be opened again.
+pub const MAX_PICTURE_BYTES: u64 = 8_000_000
+
+/// Whether `path` can only be a picture of the app. SVG is not one, because it can hold scripts.
+pub fn is_app_picture(path: str) -> bool {
+    let name = path.strip_prefix("app/pictures/") ?? return false
+    valid_file(name) && studio.is_picture(name)
+}
+
+/// Whether the ending of `name` tells the truth about `b`.
+pub fn is_picture_as_named(name: str, b: [u8]) -> bool {
+    let low = name.lower()
+    match kind_of(b) ?? return false {
+        .Picture(t) => if t == "image/jpeg" { low.ends_with(".jpg") || low.ends_with(".jpeg") } else { low.ends_with(".${t[6..t.len()]}") }
+        _ => false
+    }
+}
+
+/// A picture in the project, or nothing. It is never read through a link.
+pub fn picture_at(path: str) -> Option<std.bytes.Bytes> needs { std.sys.Fs } { picture_at_named(path, path) }
+
+/// The same for a file that will only later be called `name`.
+pub fn picture_at_named(path: str, name: str) -> Option<std.bytes.Bytes> needs { std.sys.Fs } {
+    let b = std.sys.Fs.read_regular_bounded_nofollow(path, MAX_FILE) catch { _ => return .None }
+    if is_picture_as_named(name, b.view_of()) { .Some(b) } else { .None }
+}
+
+/// The app's pictures by the addresses that its code uses, such as `pictures/logo.png`.
+pub fn pictures(dir: str) -> Vec<str> needs { std.sys.Process, std.sys.Fs } {
+    let out: Vec<str> = []
+    // Git still lists a file that was just removed.
+    for f in files(dir) { if is_app_picture(f) && (std.sys.Fs.exists(std.path.join(dir, f)) ?? false) { out.push(f[4..f.len()].clone()) } }
+    out
+}
+
+/// What a model can choose from, in words for the model.
+pub fn attached_pictures(dir: str) -> str needs { std.sys.Process } {
+    let names: Vec<str> = []
+    for n in attachments(dir) { if studio.is_picture(n) { names.push(n.clone()) } }
+    if names.len() == 0 { "No picture is attached to this project." } else { "Attached pictures, newest first: ${std.text.join(names, ", ")}" }
+}
+
+/// Copies an attached picture into the app as `name`, or takes `name` out when `from` is empty.
+pub fn use_picture(dir: str, from: str, name: str) -> (str, bool) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let to = (name.strip_prefix("pictures/") ?? name.clone()).lower()
+    if from.len() == 0 {
+        if !pictures(dir).contains("pictures/$to") { return ("Give the attachment to use. ${attached_pictures(dir)}", false) }
+        std.sys.Fs.remove(std.path.join(dir, "app/pictures/$to")) catch { _ => return ("Could not remove pictures/$to.", false) }
+        log(dir, "step", "Removed app/pictures/$to", true)
+        return ("Removed pictures/$to. Nothing in the app may use it now.", true)
+    }
+    // A project keeps the server it began with, and an older one would leave the picture out.
+    if !read_or(std.path.join(dir, "build.sh"), "").contains("app/pictures") { return ("This project began with an earlier Lovablood, so its own server can't show pictures. Draw it as inline SVG if you can. Tell the person: Share, Download the project, then \"Open a project file\" makes a copy that can.", false) }
+    if !valid_file(from) || !attachments(dir).contains(from) { return ("There is no attachment $from. ${attached_pictures(dir)}", false) }
+    let b = std.sys.Fs.read_regular_bounded_nofollow(attached(dir, from), MAX_FILE) catch { _ => return ("The attachment $from can't be read.", false) }
+    let kind = kind_of(b.view_of()) ?? FileKind.Text
+    let .Picture(_) = kind else { return ("$from isn't a picture. Only PNG, JPEG, GIF and WebP can be placed in the app.", false) }
+    if !is_app_picture("app/pictures/$to") || !is_picture_as_named(to, b.view_of()) {
+        return ("Name it with letters, digits and dashes, and the ending that fits this file, such as ${file_name("logo", kind)}.", false)
+    }
+    let count: u64 = 1
+    let bytes = b.len()
+    for p in pictures(dir) {
+        if p == "pictures/$to" { continue }
+        count += 1
+        if picture_at(std.path.join(dir, "app/$p")) is .Some(other) { bytes += other.len() }
+    }
+    if count > MAX_PICTURES || bytes > MAX_PICTURE_BYTES { return ("An app can hold $MAX_PICTURES pictures of 8 MB together. Remove one that it doesn't use: call use_picture with only its name.", false) }
+    keep_picture(dir, "app/pictures/$to", b.view_of()) catch { _ => return ("Could not write pictures/$to.", false) }
+    log(dir, "step", "Wrote app/pictures/$to", true)
+    ("The picture is in the app. Its address is \"pictures/$to\", in v.image and in style.css.", true)
+}
+
+pub fn keep_picture(dir: str, path: str, b: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(std.path.join(dir, "app/pictures"))?
+    std.sys.Fs.write_atomic(std.path.join(dir, path), b)?
+}

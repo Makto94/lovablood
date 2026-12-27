@@ -7,11 +7,11 @@ The studio is what the person sees at <http://localhost:4600>. An agent can't pr
 | Command | What it does |
 |---|---|
 | `curl -fsSL https://lovablood.dev/install.sh \| bash` | Installs it. A Mac needs Docker Desktop, running, first |
-| `lob` | Starts it and shows the address |
+| `lob` | Starts it, or says that it runs already, and shows the address |
 | `lob doctor` | Says what is wrong and how to fix it. Start here when anything fails |
 | `lob claude` | Signs in to Claude Code, for building with the person's own Claude plan |
 | `lob gcloud` | Signs in to Google Cloud, for publishing |
-| `lob stop`, `lob update`, `lob version`, `lob uninstall` | What they say. Projects are kept |
+| `lob stop`, `lob update`, `lob version`, `lob uninstall` | What they say. Projects are kept, and so are the preview's data |
 
 `lovablood` does the same as `lob`, and is the only name when the computer already had another `lob`.
 
@@ -58,7 +58,7 @@ The start page has New, Projects, Connectors, Automations and Models.
 
 | What they see | What helps |
 |---|---|
-| The page doesn't open | `lob doctor`, then `lob` |
+| The page or a preview link doesn't open | Lovablood isn't running: `lob`. If that fails, `lob doctor` |
 | Port 4600 is taken | Close the other program, or set `LOVABLOOD_PORT` for an agent's server |
 | Docker isn't answering | Start Docker Desktop and wait until it is ready |
 | "No model is connected yet." | Needed only for Lovablood's own AI. Press "Connect a model". An agent that uses `change_app` needs none |

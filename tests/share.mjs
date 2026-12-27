@@ -3,16 +3,17 @@
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
 const shots = process.argv[2]
 if (shots) mkdirSync(shots, { recursive: true })
 const home = mkdtempSync(join(tmpdir(), 'lovablood-share-'))
-const port = 5300 + (process.pid % 90)
+const port = await freePort()
 const at = `http://localhost:${port}`
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home }, stdio: ['ignore', 'ignore', 'inherit'] })
 const browser = await chromium.launch()
@@ -81,4 +82,4 @@ try {
   assert.equal(p.versions[0].title, 'Opened from a file')
   await shot('opened')
   console.log('ok  a project went to someone else through a file, and only its source came along')
-} catch (error) { await page.screenshot({ path: '/tmp/share-failed.png' }); throw error } finally { await browser.close(); server.kill(); await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
+} catch (error) { await page.screenshot({ path: '/tmp/share-failed.png' }).catch(() => {}); throw error } finally { await cleanUp(home, [server], browser) }

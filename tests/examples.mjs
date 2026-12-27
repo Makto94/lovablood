@@ -4,14 +4,15 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
 const home = mkdtempSync(join(tmpdir(), 'lovablood-examples-'))
-const port = 6100 + (process.pid % 90), at = `http://localhost:${port}`
+const port = await freePort(), at = `http://localhost:${port}`
 const env = { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_PORT: String(port) }
 const program = join(root, 'dist/lovablood')
 const file = f => readFileSync(join(root, 'examples', f), 'utf8')
@@ -28,10 +29,14 @@ const listed = [...file('README.md').matchAll(/^\| \[([\w-]+)\]/gm)].map(m => m[
 assert.deepEqual([...listed].sort(), [...names].sort(), 'examples/README.md lists other examples')
 
 assert.match((await use('list_apps', {})).text, /isn't running/)
-const studio = spawn(program, [String(port)], { env, stdio: 'ignore' })
+const start = async () => {
+  const p = spawn(program, [String(port)], { env, stdio: 'ignore' })
+  for (let i = 0; i < 50 && !(await fetch(at).catch(() => 0)); i++) await new Promise(r => setTimeout(r, 100))
+  return p
+}
+let studio = await start()
 let browser
 try {
-  for (let i = 0; i < 50 && !(await fetch(at).catch(() => 0)); i++) await new Promise(r => setTimeout(r, 100))
   const preview = {}
   const prove = async name => {
     const made = await use('create_app', { name })
@@ -105,6 +110,18 @@ try {
   await sees(p, 'No photos yet.')
   console.log('ok  photos: sign up, upload, post, remove')
 
+  // The person keeps the link, so it has to outlive a restart. No other page may show it in a frame.
+  assert.equal(preview.notes, `${at}/app/notes`)
+  const before = (await fetch(preview.notes)).url
+  studio.kill()
+  await new Promise(r => studio.on('exit', r))
+  studio = await start()
+  const after = await fetch(preview.notes)
+  assert.ok(after.ok && after.url !== before)
+  assert.equal((await fetch(preview.notes, { headers: { 'sec-fetch-dest': 'iframe' } })).status, 403)
+  assert.equal((await fetch(`${at}/app/nothing`)).status, 404)
+  console.log('ok  a preview link works after a restart, and not inside another page')
+
   // These two need Stripe and a secret, which nobody has connected here.
   p = await open('classes')
   await press(p, 'One class, $18')
@@ -113,8 +130,5 @@ try {
   await p.locator('h1').waitFor()
   console.log('ok  classes says that Stripe is missing, and assistant opens')
 } finally {
-  await browser?.close()
-  studio.kill()
-  await new Promise(r => setTimeout(r, 300))
-  rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  await cleanUp(home, [studio], browser)
 }

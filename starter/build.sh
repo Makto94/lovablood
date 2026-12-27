@@ -9,4 +9,7 @@ mkdir -p dist/public
 "$BLOOD" build web --cdylib --target wasm32-unknown-unknown -o dist/public/app.wasm
 "$BLOOD" build server -o dist/server
 cp vein/host.js app/style.css dist/public/
+# The app's pictures, if it has any.
+rm -rf dist/public/pictures
+if [ -d app/pictures ]; then cp -R app/pictures dist/public/; fi
 echo "Start it with: cd dist && ./server 8080"

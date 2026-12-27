@@ -6,11 +6,12 @@ import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeBucket } from './fake_bucket.mjs'
 import { fakeModel } from './fake_model.mjs'
+import { blood, cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -20,12 +21,12 @@ const home = mkdtempSync(join(tmpdir(), 'lovablood-shop-'))
 const bin = join(home, 'bin')
 mkdirSync(bin)
 const TRIAL = 'sk_' + 'test_stand_in_for_a_key', LIVE = 'rk_' + 'live_stand_in_for_a_key', MAIL = 're_stand_in_for_a_key'
-const port = 5900 + (process.pid % 90), live = port + 100
+const port = await freePort(), live = await freePort()
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const bucket = await fakeBucket()
 
-const letters = [], sessions = new Map()
-let mailDown = false
+const letters = [], sessions = new Map(), looks = []
+let mailDown = false, noCharges = false
 const others = createServer(async (req, res) => {
   let raw = ''
   for await (const c of req) raw += c
@@ -47,7 +48,14 @@ const others = createServer(async (req, res) => {
   }
   const s = sessions.get(u.pathname.split('/').at(-1))
   if (!s || s.key !== key) return say(404, { error: { message: 'No such checkout session' } })
-  const { form, key: _, once, ...shown } = s
+  // Like Stripe, it gives only an id for what wasn't asked for, and refuses a key that may not read it.
+  const wants = u.searchParams.getAll('expand[]'), { form, key: _, once, charge, ...shown } = s
+  looks.push({ id: s.id, wants })
+  if (charge && wants.includes('payment_intent.latest_charge')) {
+    if (noCharges) return say(403, { error: { message: 'The provided key does not have the required permissions for this endpoint' } })
+    shown.payment_intent = { id: 'pi_1', latest_charge: { id: 'ch_1', ...charge } }
+  } else if (charge) shown.payment_intent = 'pi_1'
+  if (shown.subscription && !wants.includes('subscription')) shown.subscription = 'sub_1'
   say(200, shown)
 })
 await new Promise(r => others.listen(0, '127.0.0.1', r))
@@ -67,7 +75,7 @@ case "$*" in
   "secrets versions add"*) cat > ${given} ;;
   "run deploy"*)
     for a in "$@"; do case "$a" in --source=*) cd "\${a#--source=}" ;; --set-env-vars=*) export "\${a#--set-env-vars=}" ;; esac; done
-    BLOOD=$HOME/.blood/toolchains/v0.0.25/blood ./build.sh > ${home}/build.log 2>&1 || { echo "ERROR: build failed" >&2; exit 1; }
+    BLOOD=${blood} ./build.sh > ${home}/build.log 2>&1 || { echo "ERROR: build failed" >&2; exit 1; }
     cd dist
     PORT=${live} HEART_SECRETS="$(cat ${given})" HEART_GOOGLE=${bucket.url} HEART_GOOGLE_META=${bucket.url} setsid ./server --public > ${home}/live.log 2>&1 < /dev/null &
     echo $! > ${home}/live.pid
@@ -308,6 +316,59 @@ try {
     if (shots) await page.screenshot({ path: join(shots, 'payments.png') })
   })
 
+  await step('a refund shows to the buyer and the owner, and a part of one only to the owner', async () => {
+    await visitor.getByRole('button', { name: 'Buy a class' }).click()
+    await visitor.getByText('Pay here').waitFor()
+    const s = [...sessions.values()].at(-1), member = [...sessions.values()].find(x => x.subscription)
+    const back = x => visitor.goto(site + new URL(x.form.success_url).pathname)
+    const mine = async () => (await orders()).find(o => o.price === 'class' && o.email === 'kim@example.com' && o.at === newest)
+    Object.assign(s, { status: 'complete', payment_status: 'paid', customer_details: { email: 'kim@example.com' }, charge: { refunded: false, amount_refunded: 0 } })
+    await back(s)
+    await visitor.getByText('One class: paid').waitFor()
+    const newest = (await orders())[0].at
+
+    // Looking again makes no request: what Stripe said is recent.
+    const before = looks.length
+    await orders(); await orders()
+    await visitor.reload()
+    await visitor.getByText('One class: paid').waitFor()
+    assert.deepEqual(looks.slice(before).filter(l => l.id === s.id || l.id === member.id), [])
+
+    // A key that may not read charges loses nothing, and the owner hears of it.
+    noCharges = true
+    await back(s)
+    assert.deepEqual([(await mine()).state, (await mine()).blind], ['paid', true])
+    noCharges = false
+
+    s.charge = { refunded: false, amount_refunded: 900 }
+    await back(s)
+    assert.equal(new URL(visitor.url()).pathname, '/thanks')
+    await visitor.getByText('One class: paid').waitFor()
+    assert.deepEqual([(await mine()).state, (await mine()).refunded, (await mine()).blind], ['paid', 900, false])
+    const seen = await visitor.evaluate(async () => (await fetch('/_data/orders', { method: 'POST', headers: { 'x-lovablood': '1' } })).json())
+    assert.ok(seen.length === 2 && seen.every(o => !o.refunded && !o.email), JSON.stringify(seen))
+    await open('emails')
+    await open('payments')
+    await page.getByText('$36.00, kim@example.com, $9.00 refunded').waitFor()
+    if (shots) await page.screenshot({ path: join(shots, 'refunds.png') })
+
+    s.charge = { refunded: true, amount_refunded: 3600 }
+    await back(s)
+    assert.equal(new URL(visitor.url()).pathname, '/')
+    await visitor.getByText('One class: refunded').waitFor()
+    await open('emails')
+    await open('payments')
+    await page.getByText('Refunded', { exact: true }).waitFor()
+
+    // Refunding a month doesn't end a subscription. Cancelling it does.
+    await back(member)
+    await visitor.getByText('Membership: paid').waitFor()
+    member.subscription = { status: 'canceled' }
+    await back(member)
+    await visitor.getByText('Membership: ended').waitFor()
+    assert.deepEqual(looks.at(-1), { id: member.id, wants: ['subscription'] })
+  })
+
   await step('a domain is connected once Google knows whose it is', async () => {
     assert.equal((await post(`/api/p/${id}/ask`, { mode: 'domain', new: 'example.com --x' })).status >= 400, true)
     writeFileSync(verified, 'another.example\n')
@@ -342,9 +403,7 @@ try {
   for (const f of ['build.log', 'live.log']) if (existsSync(join(home, f))) console.error(readFileSync(join(home, f), 'utf8').slice(-1500))
   throw error
 } finally {
-  await browser.close()
-  studio.kill()
-  if (existsSync(join(home, 'live.pid'))) try { process.kill(Number(readFileSync(join(home, 'live.pid'), 'utf8'))) } catch {}
-  bucket.close(); model.close(); others.closeAllConnections(); others.close()
-  await sleep(500); rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  // The published server has a session of its own, and only its pid file says where it is.
+  const published = existsSync(join(home, 'live.pid')) && Number(readFileSync(join(home, 'live.pid'), 'utf8'))
+  await cleanUp(home, [studio, published], browser, bucket, model, others)
 }

@@ -93,3 +93,39 @@ test "the conversation is alone until the first file is written" {
     m.at.events.push(Event { kind: "step", text: "Wrote app/app.blood" })
     assert !m.only_talk()
 }
+
+priv fn ended(events: Vec<Event>, again: bool) -> str {
+    let m = ready()
+    m.at = Project { id: "a", name: "A", again, events: [Event { kind: "user", text: "x", at: 1 }] }
+    for e in events { m.at.events.push(e.clone()) }
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    v.out
+}
+
+test "a request that failed or was stopped can be sent again" {
+    let fail = Event { kind: "fail", text: "No answer.", ok: false, at: 2 }
+    let usage = Event { kind: "usage", text: "10 tokens in", at: 4 }
+    assert ended([fail.clone()], true).contains("Send it again")
+    assert ended([Event { kind: "stop", text: "Stopped.", at: 2 }], true).contains("Send it again")
+    assert ended([fail.clone(), Event { kind: "check", text: "Tests: passed", at: 3 }, usage.clone()], true).contains("Send it again")
+    assert !ended([fail.clone()], false).contains("Send it again")
+    assert !ended([Event { kind: "say", text: "Done.", at: 2 }, usage.clone()], true).contains("Send it again")
+    assert !ended([fail.clone(), Event { kind: "version", text: "x", at: 3 }], true).contains("Send it again")
+}
+
+test "nothing is sent again while something is running, or before the sign-in" {
+    let m = ready()
+    m.at = Project { id: "a", again: true, running: true, events: [Event { kind: "fail", text: "No answer.", ok: false }] }
+    assert !m.can_repeat()
+    m.at.running = false
+    m.at.events = [Event { kind: "fail", text: SIGN_IN_FIRST, ok: false }, Event { kind: "usage", text: "10 tokens in" }]
+    assert m.stopped_at_signin()
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains("Sign in") && !v.out.contains("Send it again")
+    m.signin = SignIn { known: true, installed: true, signed_in: true }
+    let v2 = vein.View.new<Msg>()
+    draw(m, mut v2)
+    assert v2.out.contains("Send it again")
+}

@@ -56,6 +56,8 @@ Every element takes a `key` that is unique among its siblings, then a CSS class 
 - `v.form(key, class, msg) { mut v => ... }`: Enter sends `msg`.
 - `v.link(key, class, url, label)`, `v.image(key, class, url, alt)`, and `v.trusted(svg)` for constant markup only.
 
+A picture that the person attached can be part of the app. `use_picture` copies it in, for example as `logo.png`. Its address is then `"pictures/logo.png"` on every page: `v.image("logo", "", "pictures/logo.png", "Corner bakery")`, `v.share_picture("pictures/logo.png")`, or `url("pictures/logo.png")` in `style.css`. Always write the address without a slash in front, or the preview won't find it. PNG, JPEG, GIF and WebP work, up to 30 pictures of 8 MB together. Use the picture itself when it is a logo, a product or a photo; a sketch or a screenshot only shows what to build. Never invent an address: a picture that nobody attached isn't there, so draw simple shapes as inline SVG or CSS.
+
 There is no JavaScript and there are no event handlers. State lives in `Model`; `draw` only reads it.
 
 # Doing things: `vein.Cmds`
@@ -134,7 +136,7 @@ Both are declared in `app.data()`, so a browser can change neither the words of 
 - The server sends an email for each new row of `table`. `{field}` stands for the row's field. `to` is `.Owner`, the person who runs the app, or `.Member`, the signed-in person who added the row. It can't write to an address that a visitor typed.
 - With `resets: true`, offer "Forgot your password?" at sign-in: `cmds.forgot_password(email, .Sent)` emails a code of 8 digits, and `cmds.reset_password(email, code, new_password, .Signed)` signs in with it. The first answers the same for an address without an account, so say "If you have an account, a code is on its way."
 - `cmds.buy("class", quantity, note, "/thanks", .Buying)` opens Stripe's page. `note` is kept with the order, such as a booking's id. After paying, the browser comes back to that page of the app, which must be one of `cmds.pages`. `.Buying` with a status that isn't ok holds a sentence to show. A price with `every: .Month` or `.Year` needs someone signed in.
-- `cmds.orders(.Bought)` lists what the signed-in person bought, as `vein.Order` with `price`, `label`, `quantity`, `cents`, `note`, `at` and `state`: `paid`, `waiting` or `ended`. Trust this, not the page that someone came back to: anyone can open `/thanks`.
+- `cmds.orders(.Bought)` lists what the signed-in person bought, as `vein.Order` with `price`, `label`, `quantity`, `cents`, `note`, `at` and `state`: `paid`, `waiting`, `refunded` when all the money went back, or `ended` for a subscription that is over. Only `paid` still counts as bought. A refund can take a while to show. Trust this, not the page that someone came back to: anyone can open `/thanks`.
 - Paying doesn't protect data. The tables' rules alone do. Say so when someone wants to sell access to something secret.
 - In your last message, say to connect Resend under Emails or Stripe under Payments in Lovablood. The preview sends no email, and shows there what it would send.
 

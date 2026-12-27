@@ -45,7 +45,7 @@ Restart the client if the tools don't show up. Then ask your agent: *"Make me a 
 }
 ```
 
-It checks types and ownership, runs the tests, presses every control on the first screen, and builds. If all of that passes, the change is a new version, and the answer has the preview link. If not, the answer has the errors. The app stays at its last working version, and the files that didn't pass are kept aside, so the next `change_app` sends only the fix.
+It checks types and ownership, runs the tests, presses every control on the first screen, and builds. If all of that passes, the change is a new version, and the answer has the preview link, such as `http://localhost:4600/app/tip-splitter`. It stays the same, and works while Lovablood runs. If not, the answer has the errors. The app stays at its last working version, and the files that didn't pass are kept aside, so the next `change_app` sends only the fix.
 
 A site can have several pages with their own addresses, and descriptions for search engines and shared links. `blood_guide` shows how, under "Pages" and "Being found, and counting visits". The sitemap, `robots.txt` and the app's own `llms.txt` come by themselves.
 
@@ -87,7 +87,7 @@ The same steps wait for you. The exit code is 0 when it worked.
 | `app_data` | Tables, people and files of the preview or the published app, its daily visits, and names of secrets |
 | `publish_app` | Asks you to put the app online in your own Google Cloud |
 | `unpublish_app` | Asks you to take it offline |
-| `automations` | Requests that go to Lovablood's AI on a schedule |
+| `automations` | Requests that go to Lovablood's AI on a schedule: every hour, day or week, and also at a time such as every Monday at 9:00 in your time zone |
 
 A call answers within about 45 seconds. When work takes longer, it says so, and `app_status` waits for the rest.
 

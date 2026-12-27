@@ -7,6 +7,7 @@ import { createRequire } from 'node:module'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, chmodSync, rmSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -25,7 +26,7 @@ esac
 put('curl', `#!/bin/sh
 echo '<meta name="generator" content="lovablood">'
 `)
-const port = 5100 + (process.pid % 90)
+const port = await freePort()
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home }, stdio: ['ignore', 'ignore', 'inherit'] })
 const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1360, height: 850 }, deviceScaleFactor: process.argv[2] ? 2 : 1 })
@@ -69,5 +70,5 @@ try {
   await page.getByText('The app is offline.').waitFor()
   assert.match(asked().at(-1), /^run services delete app-duel-[a-z]{6} --project=my-shop-1 --region=us-central1 --quiet$/)
   console.log('ok  taking it offline deletes that service only')
-} catch (e) { await page.screenshot({ path: '/tmp/failed.png' }); throw e }
-finally { await browser.close(); server.kill(); await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
+} catch (e) { await page.screenshot({ path: '/tmp/failed.png' }).catch(() => {}); throw e }
+finally { await cleanUp(home, [server], browser) }

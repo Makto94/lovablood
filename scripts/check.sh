@@ -10,10 +10,12 @@ scripts/landing.sh
 "$BLOOD" test
 tests/lob.sh
 node scripts/reference.mjs --check
+node tests/cleanup.mjs
 node tests/harness.mjs
 node tests/browser.mjs
 node tests/question.mjs
 node tests/files.mjs
+node tests/pictures.mjs
 node tests/share.mjs
 node tests/panels.mjs
 node tests/pages.mjs

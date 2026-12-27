@@ -69,9 +69,9 @@ Install them with your package manager and run this line again, or use Docker in
       has sudo || die "It needs these tools, and there is no sudo to install them with:$missing."
       sudo=sudo
     fi
-    say "Installing what Blood needs: $sudo apt-get install git perl procps clang lld bubblewrap"
+    say "Installing what Blood needs: $sudo apt-get install git perl procps clang lld bubblewrap tzdata"
     $sudo apt-get update -qq </dev/null
-    $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git perl procps clang lld bubblewrap </dev/null >/dev/null
+    $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git perl procps clang lld bubblewrap tzdata </dev/null >/dev/null
   fi
   clang_ok || die "Blood needs Clang 16 or newer, and this computer has $(clang -dumpversion 2>/dev/null || echo none).
 With Docker it works anyway:

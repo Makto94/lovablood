@@ -3,10 +3,11 @@
 //   node tests/claude_code.mjs
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
+import { cleanUp, freePort, toolchain } from './suite.mjs'
 
 const root = new URL('..', import.meta.url).pathname
 const home = mkdtempSync(join(tmpdir(), 'lovablood-claude-'))
@@ -18,16 +19,17 @@ const model = await fakeModel([
   { tool: t('write_file'), input: { path: 'app/app.blood', content: counter.replace('m.started = true', 'm.missing = true') } },
   { text: 'Done.' },
   { tool: t('write_file'), input: { path: 'app/app.blood', content: counter } },
+  { tool: t('use_picture'), get input() { return { attachment: JSON.stringify(model.seen).match(/\d+-sketch\.png/)[0], name: 'sketch.png' } } },
   { text: 'Your counter is ready.' },
   { tool: t('write_file'), input: { path: 'app/app.blood', content: 'x' } },
   { text: '# Plan\n- Add a reset button' },
 ])
 writeFileSync(join(home, 'CLAUDE.md'), 'PRIVATE-NOTE')
 mkdirSync(join(home, '.claude')); writeFileSync(join(home, '.claude/CLAUDE.md'), 'PRIVATE-NOTE')
-const port = 4900 + (process.pid % 90)
+const port = await freePort()
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], {
   env: {
-    PATH: process.env.PATH, HOME: home, LOVABLOOD_TOOLCHAIN: join(process.env.HOME, '.blood/toolchains/v0.0.25'),
+    PATH: process.env.PATH, HOME: home, LOVABLOOD_TOOLCHAIN: toolchain,
     ANTHROPIC_BASE_URL: model.url, CLAUDE_CODE_OAUTH_TOKEN: 'made-up', ANTHROPIC_API_KEY: 'must-not-be-used',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1', DISABLE_AUTOUPDATER: '1',
   }, stdio: ['ignore', 'ignore', 'inherit'],
@@ -53,6 +55,7 @@ try {
   assert.ok(ours.every(s => s.headers.authorization === 'Bearer made-up' && !s.headers['x-api-key']))
   assert.ok(JSON.stringify(ours[0].body).includes(words) && !JSON.stringify(ours).includes('PRIVATE-NOTE'))
   assert.match(JSON.stringify(ours[3].body.messages.at(-1)), /does not pass yet/)
+  assert.ok(p.files.includes('app/pictures/sketch.png'), JSON.stringify(p.events, null, 1))
   const sent = JSON.stringify(ours[0].body.messages)
   assert.ok(sent.includes('"type":"image"') && sent.includes('"type":"document"'), 'the attachments did not get through')
   console.log('ok  Claude Code passed the attached picture and PDF on')
@@ -64,4 +67,4 @@ try {
   assert.match(JSON.stringify(model.seen.at(-1).body.messages), /can't change files/)
   assert.match(JSON.stringify(model.seen.at(-1).body.messages), /Your counter is ready/)
   console.log('ok  a plan went on with the same conversation and changed nothing')
-} finally { server.kill(); model.close(); await new Promise(r => setTimeout(r, 500)); rmSync(home, { recursive: true, force: true, maxRetries: 5 }) }
+} finally { await cleanUp(home, [server], model) }

@@ -7,6 +7,7 @@ mkdir -p "$OUT"
 cp llms.txt "$OUT/llms.txt"
 {
   sed '/^## Docs$/,$d' llms.txt
+  sed -n '/^## Who is Ash?$/,$p' llms.txt; echo
   for f in docs/agents.md prompts/guide.md docs/mistakes.md docs/reference.md docs/studio.md docs/project.md docs/support.md docs/architecture.md; do
     printf -- '---\n\nSource: %s\n\n' "$f"; cat "$f"; echo
   done

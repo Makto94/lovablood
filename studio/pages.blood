@@ -13,7 +13,7 @@ pub struct Pages {
     pub token: str = ""
     pub automations: Vec<Automation> = []
     /// The automation in the form.
-    pub new: Automation = Automation {}
+    pub new: Automation = Automation { at: "09:00", day: "monday" }
 }
 
 @derive(Eq)
@@ -30,6 +30,9 @@ pub enum PageMsg {
     Project(str)
     Text(str)
     Every(str)
+    Day(str)
+    At(str)
+    Zone
     Mode(str)
     Schedule
     Pause(str, bool)
@@ -71,7 +74,8 @@ pub fn on_page(mut m: Model, move msg: PageMsg, mut cmds: vein.Cmds<Msg>) {
             on(mut m, .GoHome, mut cmds)
             m.pages = Pages { open: name.clone() }
             if m.home.projects.len() > 0 { m.pages.new.project = m.home.projects[0].id.clone() }
-            if name == "connectors" { ask_connectors(mut m, ConnectorAsk { op: "list" }, mut cmds) } else { ask_automations(mut m, AutomationAsk { op: "list" }, mut cmds) }
+            if name == "connectors" { ask_connectors(mut m, ConnectorAsk { op: "list" }, mut cmds) }
+            else { ask_automations(mut m, AutomationAsk { op: "list" }, mut cmds); cmds.zone(.Page(.Zone)) }
         }
         .Connectors => {
             m.pages.busy = false
@@ -101,11 +105,17 @@ pub fn on_page(mut m: Model, move msg: PageMsg, mut cmds: vein.Cmds<Msg>) {
         .Project(id) => m.pages.new.project = id
         .Text(text) => m.pages.new.text = text
         .Every(every) => m.pages.new.every = every
+        .Day(day) => m.pages.new.day = day
+        .At(at) => m.pages.new.at = at
+        // Lovablood may run in a container, whose own clock knows nothing about where the person is.
+        .Zone => if cmds.reply.ok() { m.pages.new.zone = cmds.reply.body.clone() }
         .Mode(mode) => m.pages.new.mode = mode
         .Schedule => {
             if !m.can_build() { m.models_open = true; return }
             if m.pages.new.text.trim().len() == 0 { return }
             let a = m.pages.new.clone()
+            if a.every == "hour" { a.at = "" } else if a.at.len() == 0 { m.pages.note = "Choose a time."; return }
+            if a.every != "week" { a.day = "" }
             // The form may be up before the projects arrive, and then shows the first one.
             if a.project.len() == 0 && m.home.projects.len() > 0 { a.project = m.home.projects[0].id.clone() }
             a.text = a.text.trim()
@@ -188,12 +198,10 @@ priv fn automations_page(m: Model, mut v: vein.View<Msg>) {
             for a in p.automations {
                 let project = a.project.clone()
                 for x in m.home.projects { if x.id == a.project { project = x.name.clone() } }
-                let every = ""
-                for t in TIMES { if t.0 == a.every { every = t.1.clone() } }
                 v.el("li", a.id, "") { mut v =>
                     v.el("span", "what", "open") { mut v =>
                         v.text("strong", "text", "", a.text)
-                        v.text("span", "when", "hint block", "$project · $every, ${if a.on { "next ${wait_words(a.wait)}" } else { "paused" }} · ${a.model}")
+                        v.text("span", "when", "hint block", "$project · Every ${rhythm(a)}, ${if a.on { "next ${wait_words(a.wait)}" } else { "paused" }} · ${a.model}")
                     }
                     v.button("open-project", "quiet", "Open", .OpenProject(a.project.clone()))
                     v.toggle("active", "pill small", if a.on { "On" } else { "Paused" }, a.on, .Page(.Pause(a.id.clone(), !a.on)))
@@ -211,8 +219,20 @@ priv fn automations_page(m: Model, mut v: vein.View<Msg>) {
         let projects: Vec<(str, str)> = []
         for x in m.home.projects { projects.push((x.id.clone(), x.name.clone())) }
         v.select("project", "", "Project", p.new.project, projects, { move s => .Page(.Project(s)) })
-        v.text("span", "l-every", "label", "How often, starting one round from now")
+        v.text("span", "l-every", "label", "How often")
         v.select("every", "", "How often", p.new.every, TIMES, { move s => .Page(.Every(s)) })
+        if p.new.every == "week" {
+            v.text("span", "l-day", "label", "On")
+            let days: Vec<(str, str)> = []
+            for d in WEEKDAYS { days.push((d.clone(), "${d[0..1].upper()}${d[1..d.len()]}")) }
+            v.select("day", "", "Weekday", p.new.day, days, { move s => .Page(.Day(s)) })
+        }
+        if p.new.every == "hour" { v.text("p", "from-now", "hint", "The first one goes out one hour from now.") }
+        else {
+            v.text("span", "l-at", "label", "At")
+            v.field("at", "", "time", "Time", p.new.at, { move s => .Page(.At(s)) })
+            v.text("p", "zone", "hint", if p.new.zone.len() > 0 { "In your time zone, ${p.new.zone.replace("_", " ")}." } else { "Your browser doesn't say which time zone you are in, so a time can't be planned." })
+        }
         v.text("span", "l-mode", "label", "What it may do")
         v.select("mode", "", "What it may do", p.new.mode, [("build", "Change the app"), ("plan", "Only suggest a plan"), ("chat", "Only answer")], { move s => .Page(.Mode(s)) })
         v.el("div", "auto-end", "row") { mut v =>

@@ -300,7 +300,7 @@ priv fn clock(ms: u64) -> str {
     if s < 60 { "${s}s" } else { "${s / 60}m ${s % 60}s" }
 }
 
-priv fn is_work(e: Event) -> bool { e.kind == "step" || e.kind == "check" || e.kind == "usage" || e.kind == "ask" }
+pub fn is_work(e: Event) -> bool { e.kind == "step" || e.kind == "check" || e.kind == "usage" || e.kind == "ask" }
 
 /// What a stretch of work came to, in one line.
 priv fn summary(m: Model, from: u64, to: u64) -> str {
@@ -330,6 +330,8 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
         v.el("div", "talk", "talk") { mut v =>
             let last_plan: u64 = std.u64.MAX
             for i in 0..m.at.events.len() { if m.at.events[i].kind == "plan" { last_plan = i } else if m.at.events[i].kind == "user" { last_plan = std.u64.MAX } }
+            let last_signin: u64 = std.u64.MAX
+            if m.stopped_at_signin() { for i in 0..m.at.events.len() { if asks_signin(m.at.events[i]) { last_signin = i } } }
             let i: u64 = 0
             let turn: u64 = if m.at.events.len() > 0 { m.at.events[0].at } else { 0 }
             while i < m.at.events.len() {
@@ -359,9 +361,7 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
                 } else if asks_signin(e) {
                     v.el("div", "e$i", "event fail bad signin") { mut v =>
                         v.text("p", "why", "", if m.signin.signed_in { "Claude Code wasn't signed in. It is now." } else { "Claude Code isn't signed in here yet." })
-                        if i + 1 == m.at.events.len() && !m.at.running {
-                            if m.signin.signed_in { v.button("again", "pill blood", "Send it again", .Again) } else { v.button("signin", "pill blood", "Sign in", .ShowSignIn(true)) }
-                        }
+                        if i == last_signin && !m.signin.signed_in { v.button("signin", "pill blood", "Sign in", .ShowSignIn(true)) }
                     }
                 } else if e.kind == "version" { v.button("e$i", class, e.text, .ShowDetails(turn)) }
                 else {
@@ -377,6 +377,8 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
                 }
                 i += 1
             }
+            // Without a sign-in, that comes first.
+            if m.can_repeat() && (m.signin.signed_in || !m.stopped_at_signin()) { v.button("again", "pill", "Send it again", .Again) }
         }
         if m.at.running {
             let last = if m.at.events.len() > 0 { m.at.events[m.at.events.len() - 1].clone() } else { Event { kind: "user", text: "" } }
@@ -798,7 +800,7 @@ priv fn signin(m: Model, mut v: vein.View<Msg>) {
                 v.text("span", "gap", "", "")
                 if !s.signed_in { v.button("signin-cancel", "quiet", "Not now", .ShowSignIn(false)) }
                 else if m.draft.trim().len() > 0 { v.button("signin-send", "pill blood", if m.at.id.len() == 0 { "Build it" } else { "Send my request" }, .SendNow) }
-                else if m.stopped_at_signin() { v.button("signin-again", "pill blood", "Send my request again", .Again) }
+                else if m.stopped_at_signin() && m.at.again { v.button("signin-again", "pill blood", "Send my request again", .Again) }
                 else { v.button("signin-done", "pill dark", "Done", .ShowSignIn(false)) }
             }
             v.trusted("</div>")

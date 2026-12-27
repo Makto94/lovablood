@@ -110,6 +110,11 @@ one browser needs belongs in a table: see `insert`.
 Reads what `save` stored under `name`. `then` arrives with it in `cmds.reply.body`, which is
 empty when nothing was saved yet.
 
+`cmds.zone(move then: Msg)`
+
+Asks in which time zone this browser is. `then` arrives with a name such as `America/New_York` in
+`cmds.reply.body`.
+
 `cmds.post(key: str, text: str)`
 
 Posts `text` to the frame drawn with `key`.
@@ -310,8 +315,10 @@ struct vein.File { id: str = "", name: str = "", kind: str = "", size: u64 = 0, 
 An uploaded file, as the server answers `v.files` with the url `_files`. `url` works in `v.image` and `v.link`.
 
 ```blood
-struct vein.Order { id: str = "", price: str = "", label: str = "", quantity: u64 = 1, cents: u64 = 0, currency: str = "", every: str = "", note: str = "", state: str = "", at: u64 = 0, email: str = "", trial: bool = false }
+struct vein.Order { id: str = "", price: str = "", label: str = "", quantity: u64 = 1, cents: u64 = 0, currency: str = "", every: str = "", note: str = "", state: str = "", at: u64 = 0, email: str = "", trial: bool = false, refunded: u64 = 0, blind: bool = false }
 ```
 
-What someone bought. `state` is `paid`, `waiting` while a bank is slow, or `ended` for a
-subscription that is over. `cents` is the total. `trial` marks a test payment, with no real money.
+What someone bought. `state` is `paid`, `waiting` while a bank is slow, `refunded` when all the
+money went back, or `ended` for a subscription that is over. `cents` is the total. `trial` marks a
+test payment, with no real money. Only the owner's own screen gets `email`, `refunded`, which is how
+much went back, and `blind`, when the Stripe key may not look for refunds.
