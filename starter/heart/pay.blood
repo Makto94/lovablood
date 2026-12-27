@@ -2,7 +2,7 @@
 /// prices are the app's declaration, so a browser can't change one. No card number comes near here.
 ///
 /// Stripe is asked what became of a payment when someone comes back from its page or looks at the
-/// orders, so there is no webhook to set up.
+/// orders, so there is no webhook to set up. Refunds are found the same way.
 namespace heart
 
 /// Two keys of the owner's Stripe account. A preview uses only the test key.
@@ -18,8 +18,12 @@ struct Order {
     currency: str
     every: str
     note: str = ""
-    /// `open`, `paid`, `waiting`, `expired` or, for a subscription, `ended`.
+    /// `open`, `paid`, `waiting`, `expired`, `refunded` in full or, for a subscription, `ended`.
     state: str = "open"
+    /// How much of a single payment went back, also when that is only a part.
+    refunded: u64 = 0
+    /// Stripe doesn't let the key look for refunds.
+    blind: bool = false
     email: str = ""
     trial: bool
     session: str
@@ -102,18 +106,62 @@ priv fn stripe(key: str, method: str, path: str, body: Option<Vec<u8>>, once: st
 pub fn state_in(v: std.json.Value) -> str {
     let sub = word(v.get("subscription") ?? std.json.Value.Null, "status")
     if sub == "canceled" || sub == "unpaid" || sub == "incomplete_expired" { return "ended" }
+    if yes(charge_in(v), "refunded") { return "refunded" }
     let paid = word(v, "payment_status")
     if paid == "paid" || paid == "no_payment_required" { return "paid" }
     let status = word(v, "status")
     if status == "expired" { "expired" } else if status == "complete" { "waiting" } else { "open" }
 }
 
+/// The charge behind a single payment, when it was asked for. A subscription has none here: each of
+/// its invoices has its own, and refunding one doesn't end the subscription.
+priv fn charge_in(v: std.json.Value) -> std.json.Value {
+    let intent = v.get("payment_intent") ?? return .Null
+    intent.get("latest_charge") ?? .Null
+}
+
+priv fn yes(v: std.json.Value, field: str) -> bool {
+    let x = v.get(field) ?? return false
+    x.as_bool() ?? false
+}
+
+/// How much of a single payment was given back, in Stripe's answer about its checkout.
+pub fn refunded_in(v: std.json.Value) -> u64 {
+    let x = charge_in(v).get("amount_refunded") ?? return 0
+    x.as_u64() ?? 0
+}
+
+/// Whether what was bought still counts. A refund of a part leaves it `paid`.
+priv fn still_bought(o: Order) -> bool { o.state == "paid" }
+
 priv fn order_in(r: Row) -> Option<Order> { (try std.json.decode<Order>(r.body)).ok() }
 
-/// Whether Stripe may know something newer than the order says.
-priv fn stale(o: Order, now: u64) -> bool {
-    if o.state == "open" || o.state == "waiting" { return o.checked + 5_000 < now }
-    o.state == "paid" && o.every != "once" && o.checked + 3_600_000 < now
+const SOON: u64 = 5_000
+const HOUR: u64 = 3_600_000
+const DAY: u64 = 86_400_000
+
+/// How long Stripe's last answer about an order is good for. None when it is final.
+priv fn pace(o: Order, age: u64) -> Option<u64> {
+    if o.state == "open" || o.state == "waiting" { return .Some(if age < DAY { SOON } else { HOUR }) }
+    // The bank can send a refund back, so a refunded order isn't final either.
+    if !still_bought(o) && o.state != "refunded" { return .None }
+    .Some(if o.every != "once" || age < 30 * DAY { HOUR } else { DAY })
+}
+
+/// The orders to ask Stripe about now, ASKED at most: first those someone may be waiting for, then
+/// the ones that weren't asked about for longest, so that each gets its turn.
+priv fn due(rows: Vec<Row>, now: u64) -> Vec<Row> {
+    let found: Vec<(u64, Row)> = []
+    for i in 0..rows.len() {
+        let r = rows[rows.len() - 1 - i]
+        let .Some(o) = order_in(r) else { continue }
+        let .Some(wait) = pace(o, std.u64.saturating_sub(now, r.at)) else { continue }
+        if o.checked + wait < now { found.push((if wait == SOON { 0 } else { o.checked }, r.clone())) }
+    }
+    found.sort_by_key({ x => x.0 })
+    let out: Vec<Row> = []
+    for i in 0..std.num.min(found.len(), ASKED) { out.push(found[i].1.clone()) }
+    out
 }
 
 /// Asks Stripe about one order and saves what changed.
@@ -121,13 +169,21 @@ priv fn settle(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, r: Row)
     let .Some(o) = order_in(r) else { return }
     let key = if o.trial { rules.pay.trial.clone() } else { rules.pay.live.clone() }
     if key.len() == 0 { return }
-    let a = stripe(key, "GET", "/${o.session}?expand%5B%5D=subscription", .None, "")
-    if a.status != 200 { return }
-    let v = std.json.decode<std.json.Value>(std.text.from_utf8_lossy(a.body)) catch { _ => return }
-    o.state = state_in(v)
+    // Refunds are asked for only once it is paid: a key that may not read them can still see that.
+    let refunds = o.every == "once" && (still_bought(o) || o.state == "refunded")
+    let a = stripe(key, "GET", "/${o.session}?expand%5B%5D=${if refunds { "payment_intent.latest_charge" } else { "subscription" }}", .None, "")
+    if a.status == 200 {
+        let v = std.json.decode<std.json.Value>(std.text.from_utf8_lossy(a.body)) catch { _ => return }
+        o.state = state_in(v)
+        o.refunded = refunded_in(v)
+        o.blind = false
+        let email = word(v.get("customer_details") ?? std.json.Value.Null, "email")
+        if email.len() > 0 { o.email = email }
+    } else if a.status >= 400 && a.status < 500 {
+        // A refusal is an answer too: asking again at once would only take another order's turn.
+        o.blind = refunds && a.status == 403
+    } else { return }
     o.checked = now_ms()
-    let email = word(v.get("customer_details") ?? std.json.Value.Null, "email")
-    if email.len() > 0 { o.email = email }
     let row = Row { id: r.id.clone(), owner: r.owner.clone(), at: r.at, body: std.json.encode(o) }
     let _ = change(db, { _s => Plan { changes: [Change { table: "_orders", row: row.clone() }], reply: answer_json("{}") } })?
 }
@@ -142,17 +198,13 @@ priv fn orders_of(s: State, mine: str) -> Vec<Row> {
 /// The orders of `mine`, newest first, after asking Stripe about the ones that may have moved on.
 priv fn orders(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, mine: str) -> Vec<Row> needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
     let all = look(db, { s => orders_of(s, mine) })?
-    let now = now_ms()
-    let asked: u64 = 0
-    for i in 0..all.len() {
-        let r = all[all.len() - 1 - i]
-        let .Some(o) = order_in(r) else { continue }
-        if asked < ASKED && stale(o, now) { settle(db, rules, r)?; asked += 1 }
-    }
-    if asked == 0 { all } else { look(db, { s => orders_of(s, mine) })? }
+    let asked = due(all, now_ms())
+    for r in asked { settle(db, rules, r)? }
+    if asked.len() == 0 { all } else { look(db, { s => orders_of(s, mine) })? }
 }
 
-/// The orders as JSON. What the app's own person sees has no email and no session in it.
+/// The orders as JSON. What the app's own person sees has no email and no session in it, and
+/// nothing about a refund of a part.
 priv fn orders_json(rows: Vec<Row>, owner: bool) -> str {
     let parts: Vec<str> = []
     for i in 0..std.num.min(rows.len(), 100) {
@@ -160,7 +212,7 @@ priv fn orders_json(rows: Vec<Row>, owner: bool) -> str {
         let .Some(o) = order_in(r) else { continue }
         // A checkout that nobody finished is no order to the person who left it.
         if !owner && (o.state == "open" || o.state == "expired") { continue }
-        parts.push(std.json.encode(vein.Order { id: r.id.clone(), price: o.item.clone(), label: o.label.clone(), quantity: o.quantity, cents: o.cents, currency: o.currency.clone(), every: o.every.clone(), note: o.note.clone(), state: o.state.clone(), at: r.at, email: if owner { o.email.clone() } else { "" }, trial: o.trial }))
+        parts.push(std.json.encode(vein.Order { id: r.id.clone(), price: o.item.clone(), label: o.label.clone(), quantity: o.quantity, cents: o.cents, currency: o.currency.clone(), every: o.every.clone(), note: o.note.clone(), state: o.state.clone(), at: r.at, email: if owner { o.email.clone() } else { "" }, trial: o.trial, refunded: if owner { o.refunded } else { 0 }, blind: owner && o.blind }))
     }
     "[${std.text.join(parts, ",")}]"
 }
