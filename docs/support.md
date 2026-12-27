@@ -18,6 +18,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
 | The published container | Built from its `Dockerfile` and run by hand with a read-only disk and 256 MB of memory |
 | Lovablood builds on a clean Ubuntu 24.04 | By hand, in a container |
+| `install.sh`: install, update, uninstall, and what it says when something is missing | By hand: on a clean Ubuntu 24.04 container, and through Docker on Linux with stand-ins for a Mac's `uname` and `open` |
 
 The Duel example takes 6 to 8 seconds from the click to a running app. The program is 1.3 MB.
 
@@ -26,6 +27,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - **No real model has built an app with it yet.** The loop is proven; how good the apps are is not.
 - **Publishing has not reached the real Google Cloud yet.**
 - **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. The image was built and used on Linux x86-64, the same processor type, but not yet inside Docker Desktop on a Mac.
+- **`install.sh` on a real Mac.** Only the stand-ins above, and its syntax in the Mac's old Bash 3.2.
 - **macOS without Docker.** The code is there, including a `sandbox-exec` sandbox, but nobody has run it on a Mac.
 - OpenAI, Gemini, OpenRouter and Ollama have not been called for real.
 
