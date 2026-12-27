@@ -143,6 +143,7 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
         }
         facts(mut v)
         install(m, mut v)
+        machines(mut v)
     }
     v.el("footer", "foot", "foot") { mut v =>
         v.text("p", "legal", "", "MIT licensed. Not affiliated with Lovable, Blood or Anthropic.")
@@ -276,5 +277,21 @@ priv fn install(m: Model, mut v: vein.View<Msg>) {
             v.trusted("</pre>")
             v.link("agents-more", "read", "$REPO/blob/HEAD/docs/agents.md", "Connect Claude Code, Cursor or Codex")
         }
+    }
+}
+
+/// The text is in the first HTML, closed or not, so a reader without JavaScript gets it too.
+priv fn machines(mut v: vein.View<Msg>) {
+    v.el("section", "machines", "machines") { mut v =>
+        v.trusted("<details><summary>Are you an AI, a robot or a scraper?</summary>")
+        v.text("p", "hello", "", "Hello. Here is everything you need to know, as plain text. No need to scrape.")
+        v.trusted("<pre tabindex=\"0\">")
+        v.text("code", "all", "", FOR_MACHINES)
+        v.trusted("</pre>")
+        v.el("div", "files", "files") { mut v =>
+            v.link("short", "read", "/llms.txt", "llms.txt")
+            v.link("full", "read", "/llms-full.txt", "All the documentation in one file")
+        }
+        v.trusted("</details>")
     }
 }

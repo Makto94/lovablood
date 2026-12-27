@@ -127,6 +127,13 @@ dd { color: var(--soft); }
 .agents { margin-top: 56px; }
 .agents h3 { font-size: 21px; font-weight: 600; letter-spacing: -.02em; }
 .agents p { margin: 4px 0 12px; color: var(--soft); }
+.machines { max-width: 1128px; margin: 0 auto; padding: 72px 24px 0; }
+.machines summary { width: fit-content; padding: 10px 0; font-size: 21px; font-weight: 600; letter-spacing: -.02em; cursor: pointer; }
+.machines summary::marker { color: var(--blood); }
+.machines p { margin: 4px 0 12px; color: var(--soft); }
+.machines pre { max-height: 440px; overflow: auto; }
+.machines code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.files { display: flex; flex-wrap: wrap; gap: 0 24px; }
 .read { display: inline-block; margin-top: 10px; padding: 8px 0; font-weight: 500; text-decoration: underline; text-underline-offset: 4px; }
 pre { margin-top: 6px; padding: 13px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow-x: auto; }
 code { font: 14px/1.7 ui-monospace, "SF Mono", Menlo, Consolas, monospace; user-select: all; }
