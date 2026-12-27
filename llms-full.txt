@@ -62,6 +62,8 @@ Now ask your agent: *"Make me a tip splitter with Lovablood."*
 
 It checks types and ownership, runs the tests, presses every control on the first screen, and builds. If all of that passes, the change is a new version, and the answer has the preview link. If not, the answer has the errors. The app stays at its last working version, and the files that didn't pass are kept aside, so the next `change_app` sends only the fix.
 
+A site can have several pages with their own addresses, and descriptions for search engines and shared links. `blood_guide` shows how, under "Pages" and "Being found, and counting visits". The sitemap, `robots.txt` and the app's own `llms.txt` come by themselves.
+
 ## Tools
 
 | Tool | What it does |
@@ -77,7 +79,7 @@ It checks types and ownership, runs the tests, presses every control on the firs
 | `stop_work` | Stops it and returns to the latest version |
 | `restore_version` | Makes an old version the latest one |
 | `export_app` | A `tar.gz` that builds without Lovablood |
-| `app_data` | Tables, people and files of the preview or the published app, and names of secrets |
+| `app_data` | Tables, people and files of the preview or the published app, its daily visits, and names of secrets |
 | `publish_app` | Asks you to put the app online in your own Google Cloud |
 | `unpublish_app` | Asks you to take it offline |
 | `automations` | Requests that go to Lovablood's AI on a schedule |
@@ -233,7 +235,24 @@ Choose the narrowest rule that does the job, and declare only what the app uses.
 - `cmds.call("weather", "today?city=Oslo", "", .Answered)` asks a service: GET when the body is empty, else POST with JSON. `{NAME}` stands for a secret that the owner types into Lovablood's Secrets panel. Never ask for its value; say in your last message which secret to add there.
 - Always look at `cmds.reply.ok()`. When it is false, `cmds.reply.body` is a sentence you can show. Keep what the person typed so that they can try again.
 - Nothing arrives by itself: for a shared screen, list again every few seconds with `cmds.after`.
-- There is no email yet, so there is no "forgot password" link: the owner sets a new password in Lovablood. There are no scheduled jobs or payments either. Say so when they are asked for.
+- There are no scheduled jobs. Say so when they are asked for.
+
+# Email and payments
+
+Both are declared in `app.data()`, so a browser can change neither the words of an email nor a price. Add them only when asked.
+
+```blood
+        resets: true
+        emails: [vein.Email { name: "booked", table: "bookings", to: .Owner, subject: "{name} booked", text: "{name} is coming on {day}." }]
+        prices: [vein.Price { name: "class", label: "One class", cents: 1800 }, vein.Price { name: "member", label: "Membership", cents: 9000, every: .Month }]
+```
+
+- The server sends an email for each new row of `table`. `{field}` stands for the row's field. `to` is `.Owner`, the person who runs the app, or `.Member`, the signed-in person who added the row. It can't write to an address that a visitor typed.
+- With `resets: true`, offer "Forgot your password?" at sign-in: `cmds.forgot_password(email, .Sent)` emails a code of 8 digits, and `cmds.reset_password(email, code, new_password, .Signed)` signs in with it. The first answers the same for an address without an account, so say "If you have an account, a code is on its way."
+- `cmds.buy("class", quantity, note, "/thanks", .Buying)` opens Stripe's page. `note` is kept with the order, such as a booking's id. After paying, the browser comes back to that page of the app, which must be one of `cmds.pages`. `.Buying` with a status that isn't ok holds a sentence to show. A price with `every: .Month` or `.Year` needs someone signed in.
+- `cmds.orders(.Bought)` lists what the signed-in person bought, as `vein.Order` with `price`, `label`, `quantity`, `cents`, `note`, `at` and `state`: `paid`, `waiting` or `ended`. Trust this, not the page that someone came back to: anyone can open `/thanks`.
+- Paying doesn't protect data. The tables' rules alone do. Say so when someone wants to sell access to something secret.
+- In your last message, say to connect Resend under Emails or Stripe under Payments in Lovablood. The preview sends no email, and shows there what it would send.
 
 # Blood in one minute
 
@@ -321,6 +340,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Analytics: visits counted by the published app, without bots, cookies or addresses | `tests/data.mjs`, with a stand-in for the bucket |
 | SEO: descriptions, shared-link previews, `sitemap.xml`, `robots.txt`, `llms.txt`, and the screen that reads every page | `tests/routes.mjs`. No search engine has been asked |
 | Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
+| Emails, password codes, Stripe checkout for one payment or a subscription, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
 | Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
@@ -335,22 +355,27 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 
 - **No real model has built an app with it yet.** The loop is proven; how good the apps are is not.
 - **Publishing has not reached the real Google Cloud yet**, and neither have the bucket, the secrets and the service account that an app with data gets.
+- **Resend, Stripe and a real domain.** The requests follow their documentation, but none of the three has answered one yet.
 - **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. The image was built and used on Linux x86-64, the same processor type, but not yet inside Docker Desktop on a Mac.
-- **`install.sh` on a real Mac.** Only the stand-ins above, and its syntax in the Mac's old Bash 3.2.
+- **`install.sh` from start to end on a real Mac.** On an Intel Mac with Docker Desktop it built Lovablood, then failed to start it because an old container still had the name. That is fixed, and tested on Linux only.
 - **macOS without Docker.** The code is there, including a `sandbox-exec` sandbox, but nobody has run it on a Mac.
 - Cursor, Codex and Claude Desktop have not been connected yet. They use the same protocol as the clients above.
 - OpenAI, Gemini, OpenRouter and Ollama have not been called for real.
 
 ## Known limits
 
-- Web apps only. Apps have no server code of their own, scheduled jobs, email or payments yet.
+- Web apps only. Apps have no server code of their own and no scheduled jobs.
 - Only projects made with Lovablood can be opened from a file. Other code can't be imported yet.
 - Connectors take a token or nothing. Signing in to one through a browser isn't supported, and tools that need their input copied into headers are left out.
 - Outside agents reach Lovablood on the same computer only. They can't attach pictures, open a project file, or manage connectors, keys and secrets.
 - Automations run only while Lovablood is open. They count from when you made them, so there is no "every Monday at 9" yet.
 - An app's data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.
 - What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.
-- Without email there is no password reset by link. You set a new password for someone instead.
+- Emails go to you or to the signed-in person who caused them, and nobody has checked that a person's address is really theirs. The app sends at most 300 an hour, and 20 to one address.
+- Payments use Stripe's own page. There is no webhook: Lovablood asks Stripe when the buyer comes back, and when you or the buyer look at the orders. Refunds don't show in the app.
+- A paid subscription doesn't lock data. The rules of the tables decide who reads what.
+- Connecting a domain uses Cloud Run's domain mapping, which Google calls a preview, offers in ten regions, and doesn't advise for busy sites.
+- The Security screen runs fixed checks. It can't prove that an app is safe.
 - Whoever has the address of an uploaded file can open it. The address can't be guessed.
 - Passwords are hashed with Blood's own Argon2id, which nobody has audited. Don't use this for data whose loss or leak would do serious harm.
 - Analytics covers 30 days, in UTC. Visitors are an estimate within a few percent, and a server that stops can lose up to a minute of visits. Someone determined can send false visits.
@@ -421,6 +446,8 @@ An ordinary git repository. `app/` is the app, `vein/` its own copy of the view 
 ## An app's data
 
 `app.data()` declares tables with a rule each, accounts, uploads and outside services (`vein/data.blood`). `starter/heart` enforces it. The same code answers for the preview, for an exported app and for a published one; only the place underneath differs, behind the four functions of `Bucket`.
+
+Emails and prices are part of the same declaration, so a browser can choose neither an email's words nor a price. `mail.blood` sends through Resend and `pay.blood` opens Stripe's checkout, each with the owner's key from the app's secret. An order becomes paid only when Stripe's answer says so. `cli/security.blood` reads the declaration and the code for known mistakes, and `cli/setup.blood` keeps the two accounts and connects domains.
 
 Every change is one new numbered object, `log/00000000000000000042`, which can be created once and never replaced. A folder does that with a hard link, Google Cloud Storage with `ifGenerationMatch=0`. So two servers can't both write change 42: the loser reads what the winner wrote and decides again. The server holds all rows in memory and reads only what is new; a snapshot every 50 changes keeps the start quick.
 

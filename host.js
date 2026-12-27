@@ -143,6 +143,13 @@ async function run(c) {
       const r = await fetch(new URL(c.b, base), init)
       answer(r.status, await r.text())
     } catch { answer(0, '') }
+  } else if (c.op === 'buy') {
+    try {
+      const r = await server('_data/buy', { method: 'POST', body: c.a }), text = await r.text(), url = r.ok ? JSON.parse(text).url : ''
+      answer(r.status, r.ok ? '' : text)
+      // Stripe's page doesn't open inside a frame, so there the parent page offers it.
+      if (r.ok && url.startsWith('https://')) { if (parent === window) location.assign(url); else parent.postMessage(JSON.stringify({ vein: 'pay', text: url }), '*') }
+    } catch { answer(0, '') }
   } else if (c.op === 'data') {
     try {
       const r = await server('_data/' + c.a, { method: 'POST', body: c.b })
