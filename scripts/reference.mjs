@@ -6,7 +6,7 @@ const source = f => readFileSync(`${root}vein/${f}.blood`, 'utf8')
 
 // Used by the project around the app, never by the app.
 const INSIDE = ['View', 'View.new', 'View.asking', 'escape_into', 'Cmds', 'Cmds.new', 'Cmds.queue', 'Cmds.visit', 'Cmds.answer', 'Wire', 'Page', 'page_at', 'plain_path',
-  'Data.is_empty', 'Data.problem', 'plain_name', 'Service.secrets', 'Service.host', 'RowAsk', 'PersonAsk', 'CallAsk', 'BuyAsk', 'Session']
+  'Data.is_empty', 'Data.problem', 'Data.opens', 'plain_name', 'Service.secrets', 'Service.host', 'RowAsk', 'PersonAsk', 'CallAsk', 'BuyAsk', 'Session']
 
 function items(text) {
   const out = []

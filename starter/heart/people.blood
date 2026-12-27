@@ -170,7 +170,7 @@ pub fn with_password(r: Row, salt: str, hash: str) -> Change {
 pub fn with_person(r: Row, p: Person) -> Row { Row { id: r.id.clone(), owner: "", at: r.at, body: std.json.encode(p) } }
 
 /// The same person, whose address is now known to be theirs.
-priv fn confirmed(r: Row) -> Row {
+priv fn address_confirmed(r: Row) -> Row {
     let p = person_in(r)
     p.unconfirmed = false
     with_person(r, p)

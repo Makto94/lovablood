@@ -149,6 +149,7 @@ Scrolls the element drawn with `key` to its end.
 
 The rows of `table` that this person may read, newest first, 1000 at most, as a JSON list. Each
 row has its own fields and `id`, `owner` and `at`, which is when it was made, in milliseconds.
+The status is 401 for someone who has to sign in, and 402 for someone who has to pay first.
 
 `cmds.list_where(table: str, field: str, value: str, move then: Msg)`
 
@@ -198,6 +199,14 @@ Emails a code to someone who forgot their password. It answers 200 whether or no
 
 Sets a new password with the code from that email and signs in. The answer is a `vein.User`.
 
+`cmds.confirm_email(code: str, move then: Msg)`
+
+Confirms the signed-in person's address with the code they got by email. The answer is a `vein.User`.
+
+`cmds.new_code(move then: Msg)`
+
+Emails the signed-in person another code, which replaces the one before.
+
 `cmds.buy(price: str, quantity: u64, note: str, back: str, move then: Msg)`
 
 Opens Stripe's checkout for `quantity` of a price declared in `app.data()`. `note` is kept with the
@@ -236,8 +245,11 @@ enum vein.Who { Nobody, Members, Admins, Everyone }
 ```
 
 ```blood
-struct vein.Table { name: str, rule: Rule }
+struct vein.Table { name: str, rule: Rule, paid: Vec<str> = [] }
 ```
+
+`paid` names prices. Then only someone who paid for one of them, and still has it, may use the
+table, as far as `rule` lets them. Admins needn't pay.
 
 ```blood
 struct vein.Service { name: str, url: str, headers: Vec<str> = [], who: Who = .Members }
@@ -281,6 +293,9 @@ struct vein.Data {
     emails: Vec<Email> = []
     /// Whether people who forgot their password can get a code by email.
     resets: bool = false
+    /// Whether people who sign up show with a code by email that the address is theirs. Until then they
+    /// can look, but not add, change, upload, buy or use a service. Nobody who had an account before is asked.
+    confirms: bool = false
     prices: Vec<Price> = []
 }
 ```
@@ -303,10 +318,11 @@ struct vein.Speech { on: bool = false, text: str = "", problem: str = "" }
 Whether the microphone is on, and what was just said, if anything.
 
 ```blood
-struct vein.User { id: str = "", email: str = "", admin: bool = false }
+struct vein.User { id: str = "", email: str = "", admin: bool = false, unconfirmed: bool = false }
 ```
 
-Someone who signed in, as `cmds.me`, `cmds.sign_in` and `cmds.sign_up` answer.
+Someone who signed in, as `cmds.me`, `cmds.sign_in` and `cmds.sign_up` answer. `unconfirmed` means that
+the app has `confirms` and still waits for the code it emailed them.
 
 ```blood
 struct vein.File { id: str = "", name: str = "", kind: str = "", size: u64 = 0, url: str = "" }

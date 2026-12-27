@@ -371,7 +371,7 @@ priv fn schedule(x: std.json.Value, by: str) -> (str, bool) needs { std.sys.Fs, 
     if (period(every) is .None) || text.len() == 0 { return ("Give text, and every: hour, day or week.", false) }
     if mode != "build" && mode != "plan" && mode != "chat" { return ("mode is build, plan or chat.", false) }
     let s = chosen(at_str(x, "provider"), at_str(x, "model")) catch { ProviderError { message } => return (message, false) }
-    let new = studio.Automation { project: app.clone(), text: text.clone(), mode, every: every.clone(), at: at_str(x, "at"), day: at_str(x, "day"), zone: at_str(x, "zone"), provider: s.0, model: s.1 }
+    let new = studio.Automation { project: app.clone(), text: text.clone(), mode, every: every.clone(), at: at_str(x, "at"), day: at_str(x, "day"), zone: newer_zone(at_str(x, "zone")), provider: s.0, model: s.1 }
     let wrong = time_problem(new)
     if wrong.len() > 0 { return (wrong, false) }
     wait_for_person(dir_of(app), "$by wants to send this to your AI every ${studio.rhythm(new)}: \"${short(text, 400)}\". Allow it?", "It runs by itself while Lovablood is open, and uses your AI each time.", Step { kind: "schedule", body: "{\"op\":\"add\",\"new\":${std.json.encode(new)}}" })

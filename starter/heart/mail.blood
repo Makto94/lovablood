@@ -142,7 +142,7 @@ priv fn reset(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask, 
         let .Some(r) = code_row(s, "_resets", digest(email), code, now) else { return Plan { reply: no.clone() } }
         let .Some(found) = row_by_email(s, email) else { return Plan { reply: no.clone() } }
         // The code came by email, so it shows whose address this is too.
-        let user = confirmed(found)
+        let user = address_confirmed(found)
         let out = end_sessions(s, user.id, true, now)
         out.push(with_password(user, salt, hash))
         out.push(Change { table: "_resets", gone: true, row: r })
@@ -189,7 +189,7 @@ priv fn confirm(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who: v
     change(db, { s =>
         let .Some(r) = code_row(s, "_confirms", who.id, q.password, now) else { return Plan { reply: no.clone() } }
         let .Some(found) = s.row("_users", who.id) else { return Plan { reply: no.clone() } }
-        let user = confirmed(found)
+        let user = address_confirmed(found)
         Plan { changes: [Change { table: "_users", row: user.clone() }, Change { table: "_confirms", gone: true, row: r }], reply: answer_json(std.json.encode(user_in(rules, user))) }
     })?
 }

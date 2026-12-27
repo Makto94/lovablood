@@ -82,3 +82,15 @@ test "an automation from before there were times keeps counting from when it was
     assert old.at == "" && old.every == "week" && old.next == 5
     provide { std.sys.Host } { assert next_time(old, 100) is .None }
 }
+
+test "a zone's old name from a browser becomes the one that every system has" {
+    assert newer_zone("Asia/Calcutta") == "Asia/Kolkata"
+    assert newer_zone("America/Indianapolis") == "America/Indiana/Indianapolis"
+    assert newer_zone("America/New_York") == "America/New_York"
+    provide { std.sys.Host } {
+        for r in RENAMED {
+            assert valid_zone(r.1)
+            assert time_problem(studio.Automation { every: "day", at: "09:00", zone: r.1.clone() }) == ""
+        }
+    }
+}
