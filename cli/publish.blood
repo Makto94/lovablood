@@ -89,7 +89,7 @@ pub fn publish(dir: str, project: str, zone: str) needs { std.sys.Fs, std.sys.Pr
     for wait in [0i64, 3, 6, 12] {
         std.sys.Clock.sleep(std.time.seconds(wait))
         let page = run(["curl", "-sS", "--max-time", "30", url.clone()], "", 40)
-        if page.ok && (page.out.contains("content=\"lovablood\"") || page.out.contains("name=\"vein-store\"")) { log(dir, "live", url, true); return }
+        if page.ok && page.out.contains("content=\"lovablood\"") { log(dir, "live", url, true); return }
     }
     log(dir, "fail", "The app was uploaded, but $url doesn't show it. Your organization may not allow public services.", false)
 }
