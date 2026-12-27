@@ -2,11 +2,10 @@
 /// Checking, testing, building and versioning are ordinary code, so they can't be talked out of.
 namespace lovablood
 
-/// Rounds of tool use in one turn, and how often a failed proof goes back to the model.
-pub const MAX_STEPS: u64 = 60
+/// How often a failed proof goes back to the model.
 pub const MAX_REPAIRS: u64 = 6
 
-/// The tools are the same in every mode: providers refuse a conversation whose tools changed.
+/// The tools for an app. They are the same in every mode: providers refuse a conversation whose tools changed.
 /// `use_tool` is what refuses to write while planning.
 pub fn tools() -> Vec<Tool> {
     [
@@ -81,10 +80,12 @@ priv fn run_tool(dir: str, c: Call, writes: bool) -> (str, bool)
 {
     if c.name == "ask_person" { return ask_person(dir, c.input) }
     if c.name.contains("__") { if use_remote(dir, secrets_home(), c, writes) is .Some(r) { return r } }
+    let kind = kind_at(dir)
+    if kind == .Lab { if lab_tool(dir, c, writes) is .Some(r) { return r } }
     let path = at_str(c.input, "path")
     if c.name == "read_file" {
         let all = files(dir)
-        if path.len() == 0 { return ("${std.text.join(all, "\n")}\n\n${attached_pictures(dir)}", true) }
+        if path.len() == 0 { return (if kind == .App { "${std.text.join(all, "\n")}\n\n${attached_pictures(dir)}" } else { std.text.join(all, "\n") }, true) }
         if !all.contains(path) { return ("There is no file $path.", false) }
         if is_app_picture(path) { return ("$path is a picture, so it can't be read as text.", false) }
         log(dir, "step", "Read $path", true)
@@ -93,14 +94,14 @@ priv fn run_tool(dir: str, c: Call, writes: bool) -> (str, bool)
     if c.name == "blood_guide" {
         let topic = at_str(c.input, "topic")
         if own_page(topic) is .Some(page) { log(dir, "step", "Read Lovablood's guide on $topic", true); return (page, true) }
-        let r = blood_in(dir, false, ["guide", topic])
+        let r = kind.look(dir, ["guide", topic])
         if r.ok { log(dir, "step", "Read Blood's guide on ${short(at_str(c.input, "topic"), 40)}", true) }
         return (clip("${r.out}${r.err}", 30_000), r.ok)
     }
     if c.name == "blood_lookup" {
         let what = at_str(c.input, "query")
         if what.starts_with("-") || what.len() == 0 { return ("Give a name such as std.text.split.", false) }
-        let r = if what.contains("*") { blood_in(dir, false, ["map", "--sig", what.clone()]) } else { blood_in(dir, false, ["show", "--docs", what.clone()]) }
+        let r = if what.contains("*") { kind.look(dir, ["map", "--sig", what.clone()]) } else { kind.look(dir, ["show", "--docs", what.clone()]) }
         if r.ok { log(dir, "step", "Looked up ${short(what, 60)}", true) }
         return (clip("${r.out}${r.err}", 20_000), r.ok)
     }
@@ -109,9 +110,10 @@ priv fn run_tool(dir: str, c: Call, writes: bool) -> (str, bool)
         let r = prove(dir)
         return (r.report, r.ok)
     }
-    if c.name == "use_picture" { return use_picture(dir, at_str(c.input, "attachment"), at_str(c.input, "name")) }
+    if c.name == "use_picture" && kind == .App { return use_picture(dir, at_str(c.input, "attachment"), at_str(c.input, "name")) }
     if c.name != "write_file" && c.name != "edit_file" { return ("There is no tool ${c.name}.", false) }
-    if !writable(path) { return ("Only .blood, .css and .md files directly in app/ can be changed.", false) }
+    let why = kind.refuses(dir, path)
+    if why.len() > 0 { return (why, false) }
     let full = std.path.join(dir, path)
     let next = if c.name == "write_file" { at_str(c.input, "content") } else {
         let now = read_or(full, "")
@@ -121,6 +123,7 @@ priv fn run_tool(dir: str, c: Call, writes: bool) -> (str, bool)
         now.replace(old, at_str(c.input, "new"))
     }
     if next.len() == 0 { return ("The new content is empty.", false) }
+    std.sys.Fs.make_dir_all(std.path.parent(full) ?? dir) ?? ()
     std.sys.write_text(full, next) catch { _ => return ("Could not write $path.", false) }
     log(dir, "step", "Wrote $path", true)
     ("Wrote $path.", true)
@@ -128,27 +131,23 @@ priv fn run_tool(dir: str, c: Call, writes: bool) -> (str, bool)
 
 pub struct Proof { ok: bool, report: str }
 
-/// Checks, tests and builds the project, and leaves the new preview in `.lovablood/out`.
+/// Checks, tests and builds the project, and leaves the new preview in `.lovablood/out`, or
+/// Lovablood's own build in `.lovablood/work`.
 pub fn prove(dir: str) -> Proof needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
-    let stages: Vec<(str, Vec<str>)> = [
-        ("Types and ownership", ["check"])
-        ("Tests", ["test"])
-        ("Build", ["build", "web", "--cdylib", "--target", "wasm32-unknown-unknown", "-o", "/out/app.wasm"])
-    ]
-    for s in stages {
-        let r = blood_in(dir, s.0 == "Build", s.1)
+    let kind = kind_at(dir)
+    for s in kind.stages() {
+        let r = kind.run_stage(dir, s.1)
         log(dir, "check", "${s.0}: ${if r.ok { "passed" } else { "failed" }} in ${r.ms} ms", r.ok)
         if !r.ok { return Proof { ok: false, report: clip("${s.0} failed:\n${r.out}\n${r.err}", 12_000) } }
     }
-    if !save_plan(dir) { return Proof { ok: false, report: "app.data() could not be read." } }
-    let _ = run(["cp", std.path.join(dir, "app/style.css"), own(dir, "out/style.css")], "", 10)
-    // The preview reloads when this changes.
-    std.sys.write_text(own(dir, "out/stamp"), "${now_ms()}") ?? ()
+    let wrong = kind.finish(dir)
+    if wrong.len() > 0 { return Proof { ok: false, report: wrong } }
     Proof { ok: true, report: "Everything passed: types, tests and build." }
 }
 
 /// What stays the same for a whole conversation.
 pub fn system_prompt(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    if kind_at(dir) == .Lab { return lab_prompt(dir) }
     let guide = read_or(std.path.join(share_dir(), "guide.md"), "")
     let language = blood_in(dir, false, ["guide", "language"]).out
     // Every build began with these look-ups, one round trip each.
@@ -169,6 +168,7 @@ pub fn request_text(dir: str, t: studio.Ask) -> str needs { std.sys.Fs, std.sys.
     let news = new_answers(dir)
     if news.len() > 0 { s.push("\n\n$news") }
     if t.pick.len() > 0 { s.push("\n\nThis is about the element drawn with these keys, outermost first: ${t.pick}") }
+    if kind_at(dir) == .Lab { s.push(lab_state(dir)); return s }
     let shown = pictures(dir)
     if shown.len() > 0 { s.push("\n\nPictures in the app: ${std.text.join(shown, ", ")}") }
     s.push("\n\nThe files as they are now (they may have changed since your last message):")
@@ -185,11 +185,15 @@ pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.
     else if t.mode == "file" { edit_file(dir, t) }
     else if t.mode == "publish" { publish(dir, t.new, t.pick) }
     else if t.mode == "unpublish" { unpublish(dir) }
+    else if t.mode == "github" { send_to_github(dir, t.new, t.pick, t.old) }
     else if t.mode == "domain" { add_domain(dir, t.new) }
     else if t.mode == "undomain" { let _ = drop_domain(dir, t.new) }
     else if t.mode == "draft" { settle_draft(dir) }
     else if t.mode == "live" { change_live(dir, t.text) }
-    else if t.mode == "rebuild" { let _ = prove(dir) }
+    else if t.mode == "rebuild" {
+        let p = prove(dir)
+        if !p.ok && kind_at(dir) == .Lab { log(dir, "fail", "This copy doesn't pass here. ${p.report}", false) }
+    }
     else if t.provider == "demo" { demo(dir, t) }
     else if t.provider == CLAUDE_CODE { converse_claude(dir, t) }
     else { converse(dir, t) }
@@ -205,7 +209,7 @@ pub fn settle(dir: str, title: str, p: Proof, by: str) needs { std.sys.Fs, std.s
     }
     std.sys.write_text(own(dir, "last-failure.txt"), p.report) ?? ()
     let _ = git(dir, ["add", "-A"])
-    let _ = std.sys.write_text(own(dir, "last-attempt.patch"), git(dir, ["diff", "--cached"]).out) ?? ()
+    let _ = std.sys.write_text(own(dir, "last-attempt.patch"), git(dir, ["diff", "--no-ext-diff", "--cached"]).out) ?? ()
     reset(dir)
     log(dir, "fail", "This change never passed its checks, so I went back to the last working version. The attempt is saved in .lovablood/last-attempt.patch.", false)
     let _ = prove(dir)
@@ -220,7 +224,8 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
     let writes = t.mode == "build"
     let system = system_prompt(dir)
     // The transcript only ever grows, and each model reads its own: providers refuse edited histories.
-    let offered = tools()
+    let kind = kind_at(dir)
+    let offered = kind.tools()
     let remote = remote_tools(secrets_home())
     for x in remote { offered.push(x.clone()) }
     // A conversation keeps the tools it began with, so other connectors begin another one.
@@ -248,7 +253,7 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
     let spent_out: u64 = 0
     let last: Proof = Proof { ok: true, report: "" }
     let error = "This took more steps than one turn allows. Say \"continue\" to go on."
-    for _step in 0..MAX_STEPS {
+    for _step in 0..kind.steps() {
         let a = ask(p, key, request_body(p, model, system, offered, messages), own(dir, "request.json")) catch {
             ProviderError { message } => { error = message; break }
         }
@@ -327,7 +332,7 @@ priv fn edit_text(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, 
 
 /// Saves a file that someone edited in the code view.
 priv fn edit_file(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
-    if !writable(t.pick) { return }
+    if kind_at(dir).refuses(dir, t.pick).len() > 0 { return }
     std.sys.write_text(std.path.join(dir, t.pick), t.new) ?? ()
     let p = prove(dir)
     if !p.ok { log(dir, "say", p.report, false) }

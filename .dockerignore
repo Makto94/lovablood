@@ -1,9 +1,3 @@
 .git
 dist
 **/.db
-COMMIT
-install.sh
-/*.md
-docs/images
-landing
-tests

@@ -1,0 +1,153 @@
+/// Trying a change to Lovablood: the copy's own program runs beside this one, on another port.
+///
+/// It is code that a model wrote, so it runs in a sandbox without network, home folder, keys or
+/// sign-ins, with a projects folder of its own. One thing leads in: connections to its port.
+namespace lovablood
+
+@derive(std.Json)
+priv struct Trial { pid: u64, port: u64, sha: str, builds: bool }
+
+/// Carries connections, on both sides of the sandbox's wall. Outside (`out`) it listens on the port,
+/// starts the sandbox, and passes each connection to a socket in the project's private folder. Inside
+/// (`in`) it takes them from that socket, which it got as an open file, and passes them to the
+/// program. Neither side's code can use it to reach the other's network. Outside, it ends with
+/// Lovablood, and the sandbox ends with it.
+priv const BRIDGE: str = r#"use strict; use IO::Socket; use IO::Select; use POSIX ();
+my $mode = shift; my ($parent, $server, $listen, $dial);
+sub pump {
+  my ($a, $b) = @_; my %to = (fileno($a) => $b, fileno($b) => $a); my $s = IO::Select->new($a, $b);
+  while ($s->count) { for my $x ($s->can_read) {
+    my $n = sysread $x, my $got, 65536;
+    if ($n) { for (my $at = 0; $at < $n;) { my $w = syswrite $to{fileno $x}, $got, $n - $at, $at; exit unless defined $w; $at += $w } }
+    else { $s->remove($x); shutdown $to{fileno $x}, 1 }
+  } }
+  exit;
+}
+if ($mode eq "out") {
+  ($parent, my $addr, my $port, my $last) = splice @ARGV, 0, 4;
+  $port++ while $port <= $last && !($listen = IO::Socket::INET->new(LocalAddr => $addr, LocalPort => $port, Listen => 64, ReuseAddr => 1));
+  $listen or die "There is no free port for it.\n";
+  unlink "trial.sock"; $^F = 255;
+  my $door = IO::Socket::UNIX->new(Local => "trial.sock", Listen => 64) or die "No socket: $!\n";
+  $^F = 2; my $fd = fileno $door;
+  for (@ARGV) { $_ = $port if $_ eq "\@PORT"; $_ = $fd if $_ eq "\@FD" }
+  defined($server = fork) or die; if (!$server) { close $listen; exec @ARGV; POSIX::_exit(127) }
+  close $door;
+  open my $f, ">", "trial.port.new" or die; print $f $port; close $f; rename "trial.port.new", "trial.port";
+  $dial = sub { IO::Socket::UNIX->new(Peer => "trial.sock") };
+} else {
+  my ($port, $fd) = splice @ARGV, 0, 2;
+  defined($server = fork) or die; if (!$server) { POSIX::close($fd); exec @ARGV; POSIX::_exit(127) }
+  $listen = IO::Socket::UNIX->new_from_fd($fd, "r+") or die;
+  $dial = sub { my $s; for (1 .. 100) { $s = IO::Socket::INET->new(PeerAddr => "127.0.0.1", PeerPort => $port) and last; select undef, undef, undef, 0.1 } $s };
+}
+my $ready = IO::Select->new($listen); my %open;
+for (;;) {
+  while ((my $p = waitpid -1, POSIX::WNOHANG()) > 0) { exit if $p == $server; delete $open{$p} }
+  if ($parent && !kill 0, $parent) { unlink "trial.json"; kill 9, $server; exit }
+  $ready->can_read(1) or next;
+  my $c = $listen->accept or next;
+  if (keys %open > 100) { close $c; next }
+  my $p = fork;
+  if (defined $p && !$p) { close $listen; my $to = $dial->() or exit; pump($c, $to) }
+  $open{$p} = 1 if $p; close $c;
+}"#
+
+/// Runs inside, before the program: a copy of the build, so that a later build doesn't change what is
+/// being tried. The packages and the first cache are read-only.
+priv const TRIAL_START: str = r#"set -eu; umask 022; mkdir -p /trial/projects; cp -R /work/dist /tmp/dist
+rm -rf /tmp/dist/share/seed-db /tmp/dist/share/pkgs; ln -s /pkgs /tmp/dist/share/pkgs; [ ! -d /seed ] || ln -s /seed /tmp/dist/share/seed-db
+exec perl -e "$1" in "$2" "$3" /tmp/dist/lovablood "$2""#
+
+/// The sandbox of a trial. `share` holds the running Lovablood's first cache.
+pub fn trial_args(dir: str, toolchain: str, share: str, inside: Vec<str>) -> Vec<str> {
+    let a = box_args(toolchain)
+    for x in [
+        "--setenv", "HOME", "/trial", "--setenv", "XDG_CONFIG_HOME", "/trial/config", "--setenv", "LOVABLOOD_HOME", "/trial/projects", "--setenv", "LOVABLOOD_TOOLCHAIN", "/toolchain"
+        "--ro-bind", own(dir, "pkgs"), "/pkgs", "--ro-bind-try", std.path.join(share, "seed-db"), "/seed"
+        "--ro-bind", own(dir, "work"), "/work", "--bind", own(dir, "trial"), "/trial"
+        "--chdir", "/tmp", "prlimit", "--fsize=1073741824", "--data=8589934592", "--core=0"
+    ] { a.push(x.clone()) }
+    for x in inside { a.push(x.clone()) }
+    a
+}
+
+/// The address to listen on and the first and last port to try, or why nobody could reach a trial.
+priv fn ports(port: u64) -> (str, u64, u64) needs { std.sys.Env } {
+    if env_or("LOVABLOOD_CONTAINER", "") != "1" { return ("127.0.0.1", port + 1, port + 20) }
+    // Only the port that scripts/docker.sh opened leads into a container, and only from this computer.
+    let p = std.num.parse_u64(env_or("LOVABLOOD_TRIAL_PORT", "")) ?? 0
+    ("0.0.0.0", p, p)
+}
+
+priv fn no_trial() -> str needs { std.sys.Env } {
+    if ports(1).1 > 0 { "" } else { "Port 4601 was taken when Lovablood started in Docker, so a second copy can't be reached. Free it, then: lob stop, and lob" }
+}
+
+/// The trial that runs, if one does.
+priv fn trial_of(dir: str) -> Option<Trial> needs { std.sys.Fs, std.sys.Process } {
+    let t = std.json.decode<Trial>(read_or(own(dir, "trial.json"), "")) catch { _ => return .None }
+    // After a restart the number can belong to another program.
+    if run(["ps", "-ww", "-o", "args=", "-p", "${t.pid}"], "", 5).out.contains(own(dir, "trial")) { .Some(t) } else { .None }
+}
+
+/// Starts the latest version beside Lovablood on `port`. Returns why it didn't, or an empty text.
+pub fn start_trial(dir: str, port: u64) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if kind_at(dir) != .Lab { return "Only Lovablood itself can be tried this way." }
+    if sandbox() != .Bubblewrap { return "A second copy runs only in the Linux sandbox." }
+    let why = no_trial()
+    if why.len() > 0 { return why }
+    if running(dir) is .Some(_) { return "Wait for the current work to finish, or stop it." }
+    if !is_built(dir) { return "The latest version isn't built yet. Build it again first." }
+    stop_trial(dir)
+    let share = share_dir()
+    // Apps are built in a sandbox inside this one. Some systems don't allow that, for example to root.
+    let nested: Vec<str> = ["bwrap", "--unshare-all", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", "/proc", "true"]
+    let builds = run(clean(trial_args(dir, toolchain_dir(), share, nested)), "", 20).ok
+    let where_to = ports(port)
+    // `$PPID` is this server.
+    let script = "perl -e 'use POSIX; setsid(); exec @ARGV' env -i PATH=/usr/bin:/bin perl -e \"$$0\" out \"$$PPID\" \"$$@\" >trial.log 2>&1 </dev/null & echo $$!"
+    let argv: Vec<str> = ["sh", "-c", script, BRIDGE, where_to.0, "${where_to.1}", "${where_to.2}"]
+    for x in trial_args(dir, toolchain_dir(), share, ["sh", "-c", TRIAL_START, "sh", BRIDGE, "@PORT", "@FD"]) { argv.push(x.clone()) }
+    let pid = std.num.parse_u64(run(argv, own(dir, ""), 10).out.trim()) ?? return "The copy could not be started."
+    for _i in 0..150u64 {
+        let p = std.num.parse_u64(read_or(own(dir, "trial.port"), "")) ?? 0
+        if p > 0 {
+            let sha = git(dir, ["rev-parse", "HEAD"]).out.trim()
+            std.sys.write_text(own(dir, "trial.json"), std.json.encode(Trial { pid, port: p, sha, builds })) ?? ()
+            return ""
+        }
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    kill_all(pid)
+    "The copy could not be started. ${last_words(dir)}"
+}
+
+/// A command with an environment that holds nothing of the person's.
+priv fn clean(args: Vec<str>) -> Vec<str> {
+    let a: Vec<str> = ["env", "-i", "PATH=/usr/bin:/bin"]
+    for x in args { a.push(x.clone()) }
+    a
+}
+
+priv fn last_words(dir: str) -> str needs { std.sys.Fs } {
+    let lines = read_or(own(dir, "trial.log"), "").trim().lines()
+    if lines.len() == 0 { "" } else { short(lines[lines.len() - 1], 200) }
+}
+
+pub fn stop_trial(dir: str) needs { std.sys.Fs, std.sys.Process } {
+    if trial_of(dir) is .Some(t) { kill_all(t.pid) }
+    for f in ["trial.json", "trial.port", "trial.sock"] { std.sys.Fs.remove(own(dir, f)) ?? () }
+}
+
+pub fn show_trial(dir: str, mut l: studio.Lab) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    l.no_trial = no_trial()
+    let .Some(t) = trial_of(dir) else {
+        if std.sys.Fs.exists(own(dir, "trial.json")) ?? false { l.trial_note = "The second copy ended by itself. ${last_words(dir)}".trim() }
+        return
+    }
+    l.trial = "http://localhost:${t.port}"
+    l.trial_builds = t.builds
+    for v in versions(dir) { if v.sha == t.sha { l.trial_title = v.title.clone() } }
+    l.trial_old = git(dir, ["rev-parse", "HEAD"]).out.trim() != t.sha
+}

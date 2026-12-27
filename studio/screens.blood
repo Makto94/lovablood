@@ -23,6 +23,7 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
     if m.publish_open { publish(m, mut v) }
     if m.share_open { share(m, mut v) }
     if m.delete_open { confirm_delete(m, mut v) }
+    if m.github.open { github(m, mut v) }
 }
 
 priv fn side_item(key: str, sign: str, label: str, on_now: bool, move msg: Msg, mut v: vein.View<Msg>) {
@@ -147,6 +148,7 @@ priv fn home(m: Model, mut v: vein.View<Msg>) {
                         v.toggle("open-git", "chip i i-code", "Open a git address", m.git_open, .ShowGit(!m.git_open))
                     }
                     if m.git_open { git_form(m, mut v) }
+                    lab_door(m, mut v)
                 }
             }
             v.el("section", "panel", "panel") { mut v =>
@@ -233,8 +235,11 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
                     v.el("div", "project-menu", "menu") { mut v =>
                         v.button("menu-new", "menu-item i i-plus", "New project", .GoHome)
                         v.button("menu-rename", "menu-item i i-new", "Rename", .Rename(true))
-                        v.button("menu-export", "menu-item i i-down", "Download the code", .Export)
-                        v.button("menu-duplicate", "menu-item i i-copy", "Duplicate", .Duplicate)
+                        if !m.at.lab.on {
+                            v.button("menu-export", "menu-item i i-down", "Download the code", .Export)
+                            v.button("menu-duplicate", "menu-item i i-copy", "Duplicate", .Duplicate)
+                            v.button("menu-github", "menu-item i i-up", "Send to GitHub", .Github(.Show(true)))
+                        }
                         v.button("menu-model", "menu-item i i-spark", "Choose the model", .ShowModels(true))
                         v.button("menu-delete", "menu-item i i-trash", "Delete", .AskDelete(true))
                     }
@@ -250,7 +255,7 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
         if !alone {
             v.el("main", "stage", "stage") { mut v =>
                 // The app keeps running behind the other panes, so nobody loses their place in it.
-                v.el("div", "preview-pane", if m.pane == .Preview { "layer" } else { "layer gone" }) { mut v => preview(m, mut v) }
+                v.el("div", "preview-pane", if m.pane == .Preview { "layer" } else { "layer gone" }) { mut v => if m.at.lab.on { lab_pane(m, mut v) } else { preview(m, mut v) } }
                 match m.pane {
                     .Preview => ()
                     .Code => code(m, mut v)
@@ -265,7 +270,7 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
 priv fn stage_bar(m: Model, mut v: vein.View<Msg>) {
     v.el("header", "bar", "bar") { mut v =>
         if m.pane == .Details {
-            v.button("back", "pill i i-back", "Back to preview", .ShowPane(.Preview))
+            v.button("back", "pill i i-back", if m.at.lab.on { "Back to the change" } else { "Back to preview" }, .ShowPane(.Preview))
             let r = m.turn_range()
             if r.1 > r.0 { v.text("span", "took", "took", clock(m.at.events[r.1 - 1].at - std.num.min(m.at.events[r.0].at, m.at.events[r.1 - 1].at))) }
             v.text("strong", "bar-title", "bar-title", "Details")
@@ -276,18 +281,19 @@ priv fn stage_bar(m: Model, mut v: vein.View<Msg>) {
             return
         }
         v.el("nav", "panes", "tabs") { mut v =>
-            v.toggle("preview", "i i-globe", "Preview", m.pane == .Preview, .ShowPane(.Preview))
+            v.toggle("preview", if m.at.lab.on { "i i-file" } else { "i i-globe" }, if m.at.lab.on { "Change" } else { "Preview" }, m.pane == .Preview, .ShowPane(.Preview))
             v.toggle("code", "i i-code", "Code", m.pane == .Code, .ShowPane(.Code))
             v.toggle("more", "i i-layers", "More", m.pane == .More, .ShowPane(.More))
         }
         if m.pane != .Preview {
             v.text("strong", "bar-title", "bar-title", if m.pane == .Code { "Code" } else { "More" })
             v.el("span", "ship", "ship") { mut v =>
-                if m.pane == .Code { v.button("export", "quiet i i-down", "Download", .Export) }
-                v.press("close-pane", "round", "Back to the preview", .ShowPane(.Preview)) { mut v => icon("close", mut v) }
+                if m.pane == .Code && !m.at.lab.on { v.button("export", "quiet i i-down", "Download", .Export) }
+                v.press("close-pane", "round", if m.at.lab.on { "Back to the change" } else { "Back to the preview" }, .ShowPane(.Preview)) { mut v => icon("close", mut v) }
             }
             return
         }
+        if m.at.lab.on { lab_bar(m, mut v); return }
         v.el("span", "address", "address") { mut v =>
             if m.at.preview.len() > 0 {
                 v.press("turn", "bare", match m.width { .Desktop => "Desktop view, switch to tablet", .Tablet => "Tablet view, switch to phone", .Phone => "Phone view, switch to desktop" }, .Turn) { mut v => icon(match m.width { .Desktop => "desktop", .Tablet => "tablet", .Phone => "phone" }, mut v) }
@@ -327,17 +333,20 @@ priv fn summary(m: Model, from: u64, to: u64) -> str {
     let checked = false
     let passed = true
     let cloud = false
+    let hub = false
     for i in from..to {
         let e = m.at.events[i]
         if e.kind == "check" { checked = true; passed = e.ok }
         else if e.text.starts_with("Wrote") { wrote += 1 }
         else if e.text.starts_with("Turning on Cloud Run") || e.text.starts_with("Uploading and building") || e.text.starts_with("Checking that") { cloud = true }
+        else if e.text.starts_with("Making a private repository") || e.text.starts_with("Sending every version") { hub = true }
         else if e.kind == "step" { read += 1 }
     }
     let parts: Vec<str> = []
     if wrote > 0 { parts.push(if wrote == 1 { "Wrote 1 file" } else { "Wrote $wrote files" }) }
     if checked { parts.push(if passed { "every check passed" } else { "a check failed" }) }
     if parts.len() == 0 && cloud { return "Worked in your Google Cloud account" }
+    if parts.len() == 0 && hub { return "Worked with your GitHub account" }
     if parts.len() == 0 { return if read > 0 { "Looked through the project and Blood's docs" } else { "" } }
     let s = std.text.join(parts, ", ")
     "${s[0..1].upper()}${s[1..s.len()]}"
@@ -376,6 +385,11 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
                         v.text("span", "said", "", "Your app is live: ")
                         v.link("address", "", e.text, e.text)
                     }
+                } else if e.kind == "github" {
+                    v.el("p", "e$i", "event live") { mut v =>
+                        v.text("span", "said", "", "Sent to your private repository: ")
+                        v.link("address", "", e.text, e.text)
+                    }
                 } else if asks_signin(e) {
                     v.el("div", "e$i", "event fail bad signin") { mut v =>
                         v.text("p", "why", "", if m.signin.signed_in { "Claude Code wasn't signed in. It is now." } else { "Claude Code isn't signed in here yet." })
@@ -406,7 +420,7 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
         if !m.stopped_at_signin() { signin_note(m, mut v) }
         if m.open_question() is .Some(q) { question(m, q, mut v) }
         if m.pick.keys.len() > 0 { picked(m, mut v) }
-        composer(m, "composer", if m.at.running { "Send a follow-up when this is done" } else if m.mode == "chat" { "Ask about this app..." } else if m.mode == "plan" { "What should we plan?" } else { "Ask for a change..." }, mut v)
+        composer(m, "composer", if m.at.running { "Send a follow-up when this is done" } else if m.mode == "chat" { if m.at.lab.on { "Ask about Lovablood..." } else { "Ask about this app..." } } else if m.mode == "plan" { "What should we plan?" } else if m.at.lab.on { "What should be different in Lovablood?" } else { "Ask for a change..." }, mut v)
     }
 }
 
@@ -492,10 +506,12 @@ priv fn details(m: Model, mut v: vein.View<Msg>) {
     }
 }
 
-priv fn patch(m: Model, mut v: vein.View<Msg>) {
+priv fn patch(m: Model, mut v: vein.View<Msg>) { diff_lines(m.changes, mut v) }
+
+priv fn diff_lines(text: str, mut v: vein.View<Msg>) {
     v.el("pre", "diff", "diff") { mut v =>
         let n: u64 = 0
-        for line in m.changes.lines() {
+        for line in text.lines() {
             let class = if line.starts_with("+") { "add" } else if line.starts_with("-") { "del" } else if line.starts_with("@@") { "at" } else { "" }
             v.text("span", "d$n", class, "$line\n")
             n += 1
@@ -586,11 +602,11 @@ priv fn code(m: Model, mut v: vein.View<Msg>) {
             if want.len() == 0 { for f in m.at.files { if !f.contains("/") { file_row(m, f, f, "", mut v) } } }
         }
         v.el("div", "editor", "editor") { mut v =>
-            if m.path.len() == 0 { v.text("p", "choose", "empty", "Every file of your app is here. Choose one to read or change it."); return }
+            if m.path.len() == 0 { v.text("p", "choose", "empty", if m.at.lab.on { "Every file of Lovablood's source is here. Choose one to read or change it." } else { "Every file of your app is here. Choose one to read or change it." }); return }
             v.el("div", "open-file", "open-file") { mut v =>
                 v.text("strong", "path", "", m.path)
-                if m.path.starts_with("app/") {
-                    v.text("span", "save-hint", "hint", "Saving checks, tests and rebuilds the app")
+                if m.path.starts_with("app/") || m.at.lab.on {
+                    v.text("span", "save-hint", "hint", if m.at.lab.on { "Saving checks, tests and rebuilds the copy" } else { "Saving checks, tests and rebuilds the app" })
                     if m.file != m.file_saved && !m.at.running { v.button("save-file", "pill dark", "Save", .SaveFile) }
                 }
             }
@@ -612,18 +628,20 @@ priv fn more(m: Model, mut v: vein.View<Msg>) {
     v.el("div", "more-pane", "more") { mut v =>
         v.el("nav", "sections", "sections") { mut v =>
             side_item("s-versions", "history", "Versions", m.section == "versions", .Section("versions"), mut v)
-            side_item("s-database", "database", "Database", m.section == "database", .Section("database"), mut v)
-            side_item("s-users", "people", "Users", m.section == "users", .Section("users"), mut v)
-            side_item("s-storage", "layers", "Storage", m.section == "storage", .Section("storage"), mut v)
-            side_item("s-secrets", "key", "Secrets", m.section == "secrets", .Section("secrets"), mut v)
-            side_item("s-analytics", "chart", "Analytics", m.section == "analytics", .Section("analytics"), mut v)
-            side_item("s-seo", "search", "SEO", m.section == "seo", .Section("seo"), mut v)
-            side_item("s-emails", "mail", "Emails", m.section == "emails", .Section("emails"), mut v)
-            side_item("s-payments", "card", "Payments", m.section == "payments", .Section("payments"), mut v)
-            side_item("s-domains", "globe", "Domains", m.section == "domains", .Section("domains"), mut v)
-            side_item("s-security", "shield", "Security", m.section == "security", .Section("security"), mut v)
+            if !m.at.lab.on {
+                side_item("s-database", "database", "Database", m.section == "database", .Section("database"), mut v)
+                side_item("s-users", "people", "Users", m.section == "users", .Section("users"), mut v)
+                side_item("s-storage", "layers", "Storage", m.section == "storage", .Section("storage"), mut v)
+                side_item("s-secrets", "key", "Secrets", m.section == "secrets", .Section("secrets"), mut v)
+                side_item("s-analytics", "chart", "Analytics", m.section == "analytics", .Section("analytics"), mut v)
+                side_item("s-seo", "search", "SEO", m.section == "seo", .Section("seo"), mut v)
+                side_item("s-emails", "mail", "Emails", m.section == "emails", .Section("emails"), mut v)
+                side_item("s-payments", "card", "Payments", m.section == "payments", .Section("payments"), mut v)
+                side_item("s-domains", "globe", "Domains", m.section == "domains", .Section("domains"), mut v)
+                side_item("s-security", "shield", "Security", m.section == "security", .Section("security"), mut v)
+            }
             side_item("s-files", "file", "Files", m.section == "files", .Section("files"), mut v)
-            side_item("s-publishing", "up", "Publishing", m.section == "publishing", .Section("publishing"), mut v)
+            if !m.at.lab.on { side_item("s-publishing", "up", "Publishing", m.section == "publishing", .Section("publishing"), mut v) }
             side_item("s-ai", "spark", "AI", m.section == "ai", .Section("ai"), mut v)
             side_item("s-usage", "clock", "Usage", m.section == "usage", .Section("usage"), mut v)
         }

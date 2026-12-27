@@ -61,11 +61,10 @@ pub fn sandbox() -> Sandbox needs { std.sys.Process } {
     else { .Missing }
 }
 
-/// Arguments that isolate one `blood` command. The project is read-only, there is no network and no
-/// home directory, and only the compiler's cache and, for a build, `out` can be written.
-pub fn sandbox_args(project: str, toolchain: str, writes_out: bool, blood: Vec<str>) -> Vec<str> {
-    let priv_dir = std.path.join(project, ".lovablood")
-    let a: Vec<str> = [
+/// What every sandbox begins with: the system and the compiler read-only, no network, no home folder,
+/// and nothing of the environment.
+pub fn box_args(toolchain: str) -> Vec<str> {
+    [
         "bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv"
         "--setenv", "PATH", "/toolchain:/usr/bin:/bin"
         "--setenv", "HOME", "/tmp"
@@ -77,12 +76,21 @@ pub fn sandbox_args(project: str, toolchain: str, writes_out: bool, blood: Vec<s
         "--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache"
         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"
         "--ro-bind", toolchain.clone(), "/toolchain"
+    ]
+}
+
+/// Arguments that isolate one `blood` command. The project is read-only, there is no network and no
+/// home directory, and only the compiler's cache and, for a build, `out` can be written.
+pub fn sandbox_args(project: str, toolchain: str, writes_out: bool, blood: Vec<str>) -> Vec<str> {
+    let priv_dir = std.path.join(project, ".lovablood")
+    let a = box_args(toolchain)
+    for x in [
         "--ro-bind", std.path.join(project, "vein"), "/work/vein"
         "--ro-bind", std.path.join(project, "app"), "/work/app"
         "--ro-bind", std.path.join(project, "web"), "/work/web"
         "--ro-bind", std.path.join(priv_dir, "workspace.blood"), "/work/workspace.blood"
         "--bind", std.path.join(priv_dir, "db"), "/db"
-    ]
+    ] { a.push(x.clone()) }
     if writes_out {
         for x in ["--bind", std.path.join(priv_dir, "out"), "/out"] { a.push(x.clone()) }
     }

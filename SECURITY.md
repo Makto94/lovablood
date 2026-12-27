@@ -17,7 +17,7 @@ Anything that breaks what [How Lovablood works](docs/architecture.md#security) p
 - Another website that makes Lovablood on your computer do something.
 - A key, a secret or a connector's token that ends up in a prompt, a log, an export, a version, or at an address it wasn't meant for.
 - An app that sends someone rows its rules don't let them read, or that reaches its own `/_manage` or another app's data.
-- A model or an outside agent that publishes, or changes a published app's data, without a person's yes.
+- A model or an outside agent that publishes, sends a project to GitHub, or changes a published app's data, without a person's yes.
 
 ## What is known already
 

@@ -1,0 +1,46 @@
+namespace lovablood
+
+test "in the Lab the model writes source and nothing hidden, generated or outside" {
+    for bad in [
+        "", "/etc/passwd", "../x.blood", "cli/../../x", "cli//x", "./x", ".git/config", ".git/hooks/post-commit", ".github/workflows/x.yml", "cli/.git/x"
+        ".gitattributes", "docs/.gitignore", ".lovablood/lab.json", "-x", "cli/-rf", "dist", "dist/lovablood", "cli/a b", "cli/x\n", "cli/$$HOME", "C:\\x"
+    ] { assert !lab_path(bad) }
+    for good in ["cli/server.blood", "docs/plan.md", "Dockerfile", "scripts/build.sh", "tests/new_suite.mjs", "vein/host.js", "examples/new-one/app.blood"] { assert lab_path(good) }
+}
+
+test "Lovablood's own code runs without network, home folder, history or records" {
+    let a = lab_args("/home/me/Lovablood/lovablood", "/tools", ["blood", "check"])
+    assert a[1] == "--unshare-all" && a.contains("--clearenv")
+    let all = std.text.join(a, " ")
+    assert all.contains("--ro-bind /home/me/Lovablood/lovablood /src --tmpfs /src/.git --tmpfs /src/.lovablood ")
+    assert all.contains("--ro-bind /home/me/Lovablood/lovablood/.lovablood/pkgs /pkgs ") && all.ends_with(" sh blood check")
+    // These two folders are the copy's own, and git doesn't list them.
+    assert binds(a) == 2 && all.contains("--bind /home/me/Lovablood/lovablood/.lovablood/db /cache ") && all.contains("--bind /home/me/Lovablood/lovablood/.lovablood/work /work ")
+}
+
+test "a second copy gets one folder of its own to write to, and no way out" {
+    let a = trial_args("/home/me/Lovablood/lovablood", "/tools", "/share", ["true"])
+    assert a[1] == "--unshare-all" && a.contains("--clearenv") && a.contains("--die-with-parent")
+    let all = std.text.join(a, " ")
+    assert binds(a) == 1 && all.contains("--bind /home/me/Lovablood/lovablood/.lovablood/trial /trial ")
+    assert all.contains("--setenv LOVABLOOD_HOME /trial/projects ") && all.contains("--setenv HOME /trial ")
+}
+
+priv fn binds(a: Vec<str>) -> u64 {
+    let n: u64 = 0
+    for x in a { if x == "--bind" { n += 1 } }
+    n
+}
+
+test "what a project is decides about its tools and its checks" {
+    assert Kind.App.tools().any({ t => t.name == "use_picture" }) && !Kind.App.tools().any({ t => t.name == "remove_file" })
+    assert !Kind.Lab.tools().any({ t => t.name == "use_picture" }) && Kind.Lab.tools().any({ t => t.name == "remove_file" })
+    for m in ["publish", "unpublish", "domain", "text"] { assert !Kind.Lab.modes().contains(m) && Kind.App.modes().contains(m) }
+    assert Kind.Lab.stages().len() == 3 && Kind.App.stages().len() == 3
+}
+
+test "where the source came from is said as far as it is known" {
+    assert lab_origin("") == "a commit that isn't known"
+    assert lab_origin("abc-dirty") == "commit abc, with changes that were not committed"
+    assert lab_origin("abc") == "commit abc"
+}

@@ -1,0 +1,66 @@
+/// What the build loop has to know about a project. An app and Lovablood itself go through the same
+/// loop (`cli/agent.blood`), and everything that differs between them is decided here.
+namespace lovablood
+
+@derive(Copy, Eq, Show)
+pub enum Kind { App, Lab }
+
+pub fn kind_at(dir: str) -> Kind needs { std.sys.Fs } { if std.sys.Fs.exists(own(dir, "lab.json")) ?? false { .Lab } else { .App } }
+
+/// Rounds of tool use in one turn. Lovablood has more to read than an app.
+pub fn Kind.steps(k: Kind) -> u64 { match k { .App => 60, .Lab => 150 } }
+
+/// What a person may ask of it.
+pub fn Kind.modes(k: Kind) -> Vec<str> {
+    match k {
+        .App => ["build", "plan", "chat", "text", "file", "publish", "unpublish", "domain", "undomain"]
+        .Lab => ["build", "plan", "chat", "file"]
+    }
+}
+
+/// Why `path` can't be changed, or an empty text.
+pub fn Kind.refuses(k: Kind, dir: str, path: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    match k {
+        .App => if writable(path) { "" } else { "Only .blood, .css and .md files directly in app/ can be changed." }
+        .Lab => lab_refuses(dir, path)
+    }
+}
+
+pub fn Kind.tools(k: Kind) -> Vec<Tool> { match k { .App => tools(), .Lab => lab_tools() } }
+
+/// The checks that decide about a change, in order: a title, and what runs in the sandbox.
+pub fn Kind.stages(k: Kind) -> Vec<(str, Vec<str>)> {
+    match k {
+        .App => [
+            ("Types and ownership", ["check"])
+            ("Tests", ["test"])
+            ("Build", ["build", "web", "--cdylib", "--target", "wasm32-unknown-unknown", "-o", "/out/app.wasm"])
+        ]
+        .Lab => [("Types and ownership", ["blood", "check"]), ("Tests", ["blood", "test"]), ("Build", ["sh", "-c", LAB_BUILD])]
+    }
+}
+
+pub fn Kind.run_stage(k: Kind, dir: str, args: Vec<str>) -> Ran needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    match k { .App => blood_in(dir, args[0] == "build", args), .Lab => lab_run(dir, args) }
+}
+
+/// What a project that passed leaves behind for its preview or its trial. Returns what is wrong, or nothing.
+pub fn Kind.finish(k: Kind, dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if k == .Lab { return lab_built(dir) }
+    if !save_plan(dir) { return "app.data() could not be read." }
+    let _ = run(["cp", std.path.join(dir, "app/style.css"), own(dir, "out/style.css")], "", 10)
+    // The preview reloads when this changes.
+    std.sys.write_text(own(dir, "out/stamp"), "${now_ms()}") ?? ()
+    ""
+}
+
+/// Asks the project's compiler something. Nothing is built.
+pub fn Kind.look(k: Kind, dir: str, args: Vec<str>) -> Ran needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    if k == .App { return blood_in(dir, false, args) }
+    let a: Vec<str> = ["blood"]
+    for x in args { a.push(x.clone()) }
+    lab_run(dir, a)
+}
+
+/// The part of a project whose changes a version shows.
+pub fn Kind.scope(k: Kind) -> str { match k { .App => "app", .Lab => "." } }

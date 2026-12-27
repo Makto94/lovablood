@@ -1,0 +1,38 @@
+namespace lovablood
+
+test "a repository name can't become an option, a path or another address" {
+    for bad in ["", "-x", "--public", ".", "..", ".github", "a b", "a/b", "a$$b", "a.git", "a.GIT", "a:b", "é", "a\nb"] { assert !valid_repo_name(bad) }
+    for good in ["duel", "Tip-splitter_2", "a.b"] { assert valid_repo_name(good) }
+    for bad in ["duel", "a/b/c", "/b", "a/", "a/-b"] { assert !valid_repo(bad) }
+    assert valid_repo("someone/duel")
+}
+
+test "only what Lovablood makes counts as part of a project" {
+    for mine in ["app/app.blood", "app/package.blood", "app/style.css", "app/pictures/logo.png", "vein/host.js", "heart/mail.blood", "build.sh", ".gitignore"] { assert belongs(mine) }
+    for other in [".env", "notes.txt", "app/.env", "app/run.sh", "web/key.pem", "vein/more/a.blood", ".lovablood/events.jsonl", "app/pictures/x.svg"] { assert !belongs(other) }
+}
+
+test "a repository with anything but our main has commits of its own" {
+    let sha = "1234567890123456789012345678901234567890"
+    assert main_of("") is .None
+    assert main_of("$sha\tHEAD\n$sha\trefs/heads/main\n") == .Some(sha.clone())
+    assert main_of("$sha\tHEAD\n$sha\trefs/heads/master\n") == .Some("")
+    assert main_of("$sha\trefs/tags/v1\n") == .Some("")
+}
+
+test "git gets no helper but gh, and only one way to connect" {
+    let a = github_git("/tmp/x", "https://github.com")
+    let helpers: Vec<str> = []
+    for x in a { if x.starts_with("credential.") { helpers.push(x.clone()) } }
+    // The empty one comes first and forgets whatever was set before it.
+    assert helpers == ["credential.helper=", "credential.https://github.com.helper=!HOME=\"$$GH_HOME\" gh auth git-credential"]
+    for want in ["core.hooksPath=/dev/null", "protocol.allow=never", "protocol.https.allow=always", "http.followRedirects=false"] { assert a.contains(want) }
+}
+
+test "a refusal says that nothing there was changed" {
+    assert push_problem(" ! [rejected] main -> main (fetch first)", "a/b") == OWN_COMMITS
+    assert push_problem("remote: error: GH013: Repository rule violations found", "a/b").contains("rules")
+    assert create_problem("GraphQL: Name already exists on this account (createRepository)", "a/b").contains("already have a repository a/b")
+    assert left_on_github(Sent {}) == ""
+    assert left_on_github(Sent { repo: "a/b" }).contains("a/b on GitHub stays")
+}

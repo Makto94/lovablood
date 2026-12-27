@@ -113,6 +113,9 @@ priv fn listed_files(list: Vec<SourceFile>) -> str {
     out
 }
 
+/// It has other files, checks and results than an app, and the person reviews them in the studio.
+const NO_LAB: str = "That project is Lovablood's own source. Outside agents can't work on it yet: the person does that in the studio."
+
 const BUSY: str = "Lovablood is still working on this app. Call app_status to wait for it, or stop_work."
 
 /// Runs one tool for the agent called `by`. The text is for the agent; `false` marks a failure.
@@ -132,6 +135,7 @@ pub fn use_offer(name: str, x: std.json.Value, by: str) -> (str, bool)
     }
     let id = at_str(x, "app")
     let dir = dir_of(id)
+    if valid_id(id) && kind_at(dir) == .Lab { return (NO_LAB, false) }
     if !valid_id(id) || !(std.sys.Fs.exists(own(dir, "info.json")) ?? false) { return ("There is no app \"$id\". Call list_apps for the ids.", false) }
     match name {
         "blood_lookup" => run_tool(dir, Call { id: "", name: name.clone(), input: x.clone() }, false)
@@ -225,6 +229,7 @@ priv fn apps() -> (str, bool) needs { std.sys.Fs, std.sys.Process, std.sys.Env }
     let links = studio_home() ?? studio.Home {}
     let out = Apps { problem: h.problem.clone(), studio: studio_address(), apps: [], providers: [] }
     for p in h.projects {
+        if kind_at(dir_of(p.id)) == .Lab { continue }
         let preview = ""
         for q in links.projects { if q.id == p.id && q.preview.len() > 0 { preview = "${studio_address()}/app/${p.id}" } }
         out.apps.push(AppCard { app: p.id.clone(), name: p.name.clone(), preview })
@@ -364,6 +369,7 @@ priv fn schedule(x: std.json.Value, by: str) -> (str, bool) needs { std.sys.Fs, 
     if op != "add" { return ("op is list, add, pause or remove.", false) }
     let app = at_str(x, "app")
     if !valid_id(app) || !(std.sys.Fs.exists(own(dir_of(app), "info.json")) ?? false) { return ("There is no app \"$app\".", false) }
+    if kind_at(dir_of(app)) == .Lab { return (NO_LAB, false) }
     let every = at_str(x, "every")
     let text = at_str(x, "text").trim()
     let mode = at_str(x, "mode")

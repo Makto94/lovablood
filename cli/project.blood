@@ -230,6 +230,7 @@ pub fn create(name: str, auto: bool) -> str needs { std.sys.Fs, std.sys.Process,
 /// attachments are outside git, so the copy has none of them and can't replace the original online.
 pub fn duplicate(from: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, ProviderError } {
     let old = dir_of(from)
+    if kind_at(old) == .Lab { fail ProviderError { message: "There is one copy of Lovablood's own source. Its versions keep every state of it." } }
     let name = name_of(old, from)
     let id = claim_id(name)?
     let dir = dir_of(id)

@@ -57,7 +57,7 @@ priv fn preview_of(dir: str, id: str, token: str) -> str needs { std.sys.Fs } {
 }
 
 priv fn home(token: str) -> studio.Home needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    let h = studio.Home { problem: problem() }
+    let h = studio.Home { problem: problem(), lab: lab_problem() }
     // The most recently changed projects come first.
     for id in run(["ls", "-1t", projects_dir()], "", 10).out.lines() {
         if !valid_id(id) || !(std.sys.Fs.exists(own(dir_of(id), "info.json")) ?? false) { continue }
@@ -88,12 +88,13 @@ priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.s
     p.versions = versions(dir)
     let live = place_of(dir)
     p.live = live.url.clone()
-    p.stays = left_in_cloud(live)
+    p.stays = "${left_in_cloud(live)} ${left_on_github(sent_of(dir))}".trim()
     p.live_is_latest = p.versions.len() > 0 && p.versions[0].sha == live.sha
     for f in files(dir) { if f.starts_with("app/") { p.files.push(f.clone()) } }
     for f in files(dir) { if !f.starts_with("app/") { p.files.push(f.clone()) } }
     p.attached = attachments(dir)
     p.again = again(dir, studio.Ask {}) is .Some(_)
+    p.lab = lab_view(dir)
     p
 }
 
@@ -123,9 +124,9 @@ priv fn again(dir: str, a: studio.Ask) -> Option<studio.Ask> needs { std.sys.Fs 
 priv fn accept(dir: str, asked: studio.Ask) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
     let a = if asked.mode == "again" { again(dir, asked) ?? return refuse("There is no request to send again.") } else { asked.clone() }
     if running(dir) is .Some(_) { return refuse("Lovablood is still working on the last request.") }
-    let modes: Vec<str> = ["build", "plan", "chat", "text", "file", "publish", "unpublish", "domain", "undomain"]
-    if !modes.contains(a.mode) { return http.Response.text(400, "Unknown mode.") }
-    if a.mode == "file" && !writable(a.pick) { return refuse("Only .blood, .css and .md files in app/ can be changed here.") }
+    if !kind_at(dir).modes().contains(a.mode) || (a.provider == "demo" && kind_at(dir) == .Lab) { return http.Response.text(400, "Unknown mode.") }
+    let closed = if a.mode == "file" { kind_at(dir).refuses(dir, a.pick) } else { "" }
+    if closed.len() > 0 { return refuse(closed) }
     if a.mode == "publish" && !(valid_cloud_name(a.new) && valid_cloud_name(a.pick)) { return refuse("That Google Cloud project or region isn't valid.") }
     if (a.mode == "domain" || a.mode == "undomain") && !valid_domain(a.new) { return refuse("Write the domain alone, such as example.com or www.example.com.") }
     let wrong = files_problem(dir, a.files)
@@ -167,6 +168,13 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/claude", 23)?
         b.add(.Post, "/api/p/{id}/duplicate", 28)?
         b.add(.Post, "/api/p/{id}/delete", 27)?
+        b.add(.Post, "/api/p/{id}/github/send", 29)?
+        b.add(.Post, "/api/p/{id}/github/forget", 30)?
+        b.add(.Post, "/api/lab", 33)?
+        b.add(.Get, "/api/p/{id}/lab", 34)?
+        b.add(.Post, "/api/p/{id}/lab/try", 35)?
+        b.add(.Post, "/api/p/{id}/lab/stop", 36)?
+        b.add(.Post, "/api/p/{id}/lab/build", 37)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -213,6 +221,14 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         }
         if route == 15 { return upload(uploads(), req) }
         if route == 21 { return automation_panel(std.text.from_utf8_lossy(req.body_bytes())) }
+        if route == 33 {
+            let why = problem()
+            if why.len() > 0 { return refuse(why) }
+            return http.Response.text(200, open_lab() catch {
+                ProviderError { message } => return refuse(message)
+                std.sys.IoError { .. } => return refuse("Lovablood's source could not be opened.")
+            })
+        }
         if route == 20 {
             let why = problem()
             if why.len() > 0 { return refuse(why) }
@@ -243,10 +259,10 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             6 => {
                 let sha = req.param(1) ?? ""
                 if !is_sha(sha) { return http.Response.text(400, "Not a version.") }
-                let r = git(dir, ["show", "--format=", "--stat", "--patch", sha, "--", "app"])
+                let r = git(dir, ["show", "--no-ext-diff", "--format=", "--stat", "--patch", sha, "--", kind_at(dir).scope()])
                 http.Response.text(200, short_text(r.out, 200_000))
             }
-            7 => export(dir, id)
+            7 => if kind_at(dir) == .Lab { lab_patch(dir) } else { export(dir, id) }
             9 => {
                 let a = std.json.decode<studio.Ask>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
                 accept(dir, a)
@@ -289,8 +305,19 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                     std.sys.IoError { .. } => return refuse("The project could not be copied.")
                 })
             }
+            29 | 30 => {
+                let wrong = if route == 29 { github_send(dir, std.text.from_utf8_lossy(req.body_bytes())) } else { github_forget(dir) }
+                if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
+            }
             // The body is the name that the person confirmed.
             27 => http.Response.text(200, delete_project(id, std.text.from_utf8_lossy(req.body_bytes())) catch { ProviderError { message } => return refuse(message) })
+            34 => http.Response.text(200, lab_diff(dir))
+            35 => {
+                let why = start_trial(dir, gate.port)
+                if why.len() > 0 { refuse(why) } else { http.Response.text(200, "") }
+            }
+            36 => { stop_trial(dir); http.Response.text(200, "") }
+            37 => if kind_at(dir) == .Lab && start(dir, studio.Ask { mode: "rebuild" }) { http.Response.text(200, "") } else { refuse("Wait for the current work to finish, or stop it.") }
             10 => { stop(dir); http.Response.text(200, "") }
             11 => {
                 let sha = req.param(1) ?? ""

@@ -30,7 +30,7 @@ Each version is one commit that passed the type and ownership check, the tests a
 
 ## Lovablood's own folder
 
-`.lovablood/` is ignored by git and never exported. It holds the conversation (`events.jsonl`), the last build (`out/`), the preview's data (`data/`), attachments (`files/`), a change that doesn't pass yet (`draft.json`) and the compiler's cache (`db/`). These are not a stable format. Secrets are not in it: they are in `~/.config/lovablood/apps`.
+`.lovablood/` is ignored by git and never exported. It holds the conversation (`events.jsonl`), the last build (`out/`), the preview's data (`data/`), attachments (`files/`), which GitHub repository it was sent to (`github.json`), a change that doesn't pass yet (`draft.json`) and the compiler's cache (`db/`). These are not a stable format. Secrets are not in it: they are in `~/.config/lovablood/apps`.
 
 ## Build it without Lovablood
 

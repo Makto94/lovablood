@@ -1,0 +1,65 @@
+namespace studio
+
+priv fn in_lab(l: Lab) -> Model {
+    let m = ready()
+    m.loaded = true
+    m.at = Project { id: "lovablood", name: "Lovablood", versions: [Version { sha: "b", title: "Two" }, Version { sha: "a", title: "One" }], lab: l.clone() }
+    m
+}
+
+priv fn drawn(m: Model) -> str {
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    v.out
+}
+
+test "Lovablood's own source has a change to read, and nothing to publish, share or copy" {
+    let m = in_lab(Lab { on: true, ready: true, origin: "commit abc", changed: [Touched { path: "cli/<x>.blood", added: 3, gone: 1 }] })
+    m.bench.diff = "+<b>new"
+    m.menu = "project"
+    let page = drawn(m)
+    for x in ["Download the patch", "1 file changed", "cli/&lt;x&gt;.blood", "+&lt;b&gt;new", "Try it in a second copy", "commit abc"] { assert page.contains(x) }
+    for x in ["Publish", "data-key=\"share\"", "Duplicate", "Download the code"] { assert !page.contains(x) }
+    m.pane = .More
+    page = drawn(m)
+    assert page.contains("Versions") && !page.contains("s-database") && !page.contains("s-publishing")
+}
+
+test "without a change there is no patch, and without a build nothing to try" {
+    let page = drawn(in_lab(Lab { on: true }))
+    assert page.contains("Nothing has changed yet") && !page.contains("Download the patch")
+    assert page.contains("Build this version") && !page.contains("Try it in a second copy")
+    page = drawn(in_lab(Lab { on: true, ready: true, no_trial: "No port." }))
+    assert page.contains("No port.") && !page.contains("Try it in a second copy")
+}
+
+test "a second copy that runs can be opened and stopped, and says when it is an older version" {
+    let l = Lab { on: true, ready: true, trial: "http://localhost:4601", trial_title: "One" }
+    let page = drawn(in_lab(l))
+    assert page.contains("href=\"http://localhost:4601\"") && page.contains("Stop it") && page.contains("build apps here, because") && !page.contains("an earlier version")
+    l.trial_old = true
+    l.trial_builds = true
+    page = drawn(in_lab(l))
+    assert page.contains("an earlier version") && page.contains("the Duel example builds")
+}
+
+test "the difference is loaded once for a version, and an old answer is dropped" {
+    let m = in_lab(Lab { on: true, changed: [Touched { path: "a" }] })
+    let c = vein.Cmds.new<Msg>()
+    look_at_lab(mut m, mut c)
+    look_at_lab(mut m, mut c)
+    assert c.wire.len() == 1 && c.wire[0].b == "/api/p/lovablood/lab"
+    c.reply = vein.Reply { status: 200, body: "old" }
+    on(mut m, .Lab(.DiffLoaded("a")), mut c)
+    assert m.bench.diff == ""
+    on(mut m, .Lab(.DiffLoaded("b")), mut c)
+    assert m.bench.diff == "old"
+}
+
+test "the first screen offers the source, or says why it can't" {
+    let m = ready()
+    m.loaded = true
+    assert drawn(m).contains("Change Lovablood itself")
+    m.home.lab = "Without its source."
+    assert !drawn(m).contains("Change Lovablood itself") && drawn(m).contains("Without its source.")
+}

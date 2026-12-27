@@ -1,0 +1,136 @@
+/// The Lab's part of the interface: Lovablood's own source as a project, the change to it, the patch,
+/// and a second copy to try it.
+namespace studio
+
+@derive(std.Json)
+pub struct Touched { pub path: str, pub added: u64 = 0, pub gone: u64 = 0 }
+
+/// Where the copy of Lovablood's source stands.
+@derive(std.Json)
+pub struct Lab {
+    pub on: bool = false
+    /// Where the copied source came from, in words.
+    pub origin: str = ""
+    /// Lovablood was updated since the copy was made.
+    pub old: bool = false
+    /// The checks that can't run in the sandbox.
+    pub not_run: str = ""
+    pub changed: Vec<Touched> = []
+    /// Whether the latest version is built, so that it can be tried.
+    pub ready: bool = false
+    /// The address of the second copy while one runs, and the version it is.
+    pub trial: str = ""
+    pub trial_title: str = ""
+    pub trial_old: bool = false
+    /// Whether it can build apps too.
+    pub trial_builds: bool = false
+    pub trial_note: str = ""
+    /// Why a second copy can't run here, or nothing.
+    pub no_trial: str = ""
+}
+
+@derive(Eq)
+pub enum LabMsg { Open, DiffLoaded(str), Try, Stop, Build, Answered }
+
+/// What the Lab's screen has loaded: the difference, and the version it belongs to.
+pub struct Bench { pub diff: str = "", pub of: str = "", pub busy: bool = false }
+
+pub fn on_lab(mut m: Model, move what: LabMsg, mut cmds: vein.Cmds<Msg>) {
+    match what {
+        .Open => if !m.busy {
+            m.busy = true
+            m.note = ""
+            cmds.fetch("POST", "/api/lab", "", .Created)
+        }
+        .DiffLoaded(sha) => if sha == m.bench.of { m.bench.diff = if cmds.reply.ok() { cmds.reply.body.clone() } else { why(cmds.reply) } }
+        .Try => order(mut m, "try", mut cmds)
+        .Stop => order(mut m, "stop", mut cmds)
+        .Build => order(mut m, "build", mut cmds)
+        .Answered => {
+            m.bench.busy = false
+            if !cmds.reply.ok() { m.note = why(cmds.reply); return }
+            m.visit += 1
+            refresh(m, mut cmds)
+        }
+    }
+}
+
+priv fn order(mut m: Model, what: str, mut cmds: vein.Cmds<Msg>) {
+    if m.bench.busy { return }
+    m.bench.busy = true
+    m.note = ""
+    cmds.fetch("POST", "/api/p/${m.at.id}/lab/$what", "", .Lab(.Answered))
+}
+
+/// Loads the difference again when there is another version.
+pub fn look_at_lab(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    if !m.at.lab.on || m.at.versions.len() == 0 || m.bench.of == m.at.versions[0].sha { return }
+    m.bench.of = m.at.versions[0].sha.clone()
+    m.bench.diff = ""
+    if m.at.lab.changed.len() > 0 { cmds.fetch("GET", "/api/p/${m.at.id}/lab", "", .Lab(.DiffLoaded(m.bench.of.clone()))) }
+}
+
+/// On the first screen: the way in, or why there is none.
+priv fn lab_door(m: Model, mut v: vein.View<Msg>) {
+    if !m.loaded || m.home.problem.len() > 0 { return }
+    if m.home.lab.len() > 0 { v.text("p", "lab-why", "hint lab-door", m.home.lab); return }
+    v.el("div", "lab-door", "chips") { mut v => v.button("open-lab", "chip i i-code", "Change Lovablood itself", .Lab(.Open)) }
+}
+
+priv fn lab_bar(m: Model, mut v: vein.View<Msg>) {
+    v.text("strong", "bar-title", "bar-title", "A change to Lovablood")
+    v.el("span", "ship", "ship") { mut v =>
+        if m.at.lab.changed.len() > 0 { v.button("patch", "pill blood i i-down", "Download the patch", .Export) }
+    }
+}
+
+priv fn lab_pane(m: Model, mut v: vein.View<Msg>) {
+    let l = m.at.lab
+    v.el("div", "lab", "lab pad") { mut v =>
+        v.text("p", "lab-origin", "hint", "A copy of Lovablood's source, from ${l.origin}. The Lovablood you are using stays as it is.")
+        if l.old { v.text("p", "lab-old", "note", "Lovablood was updated since this copy was made. To work on the new source, download your patch, delete this project and open the source again.") }
+        trial(m, mut v)
+        if l.changed.len() == 0 {
+            v.text("h2", "h", "", "Nothing has changed yet")
+            v.text("p", "lab-how", "hint", "Say what should be different. A change counts when the types, the tests and the build pass. Then you can read it here, try it, and download it as a patch.")
+            return
+        }
+        v.text("h2", "h", "", if l.changed.len() == 1 { "1 file changed" } else { "${l.changed.len()} files changed" })
+        v.el("ul", "touched", "touched") { mut v =>
+            for t in l.changed {
+                v.el("li", t.path, "") { mut v =>
+                    v.text("code", "path", "", t.path)
+                    v.text("span", "added", "add", "+${t.added}")
+                    v.text("span", "gone", "del", "-${t.gone}")
+                }
+            }
+        }
+        v.text("p", "lab-not-run", "hint", "Passed: types, the Blood tests and the build. Not run: ${l.not_run}. Lovablood sends the patch nowhere and installs nothing: read it, then use it with git apply.")
+        diff_lines(m.bench.diff, mut v)
+    }
+}
+
+/// The second copy: how to start it, where it is, and how to stop it.
+priv fn trial(m: Model, mut v: vein.View<Msg>) {
+    let l = m.at.lab
+    v.el("section", "trial", "trial") { mut v =>
+        if l.trial.len() > 0 {
+            v.el("div", "trial-row", "row") { mut v =>
+                v.link("trial-link", "pill dark", l.trial, "Open the second copy")
+                v.button("trial-stop", "pill", "Stop it", .Lab(.Stop))
+                v.text("span", "trial-at", "hint", "${l.trial}, running \"${l.trial_title}\"")
+            }
+            if l.trial_old { v.text("p", "trial-old", "note", "That is an earlier version. Stop it and start it again to try the latest one.") }
+            v.text("p", "trial-about", "hint", if l.trial_builds { "It has its own projects folder, and no keys, sign-ins or internet. So no AI answers there, but the Duel example builds." } else { "It has its own projects folder, and no keys, sign-ins or internet. It can't build apps here, because this system allows no sandbox inside the one it runs in." })
+            return
+        }
+        if l.trial_note.len() > 0 { v.text("p", "trial-note", "note", l.trial_note) }
+        if l.no_trial.len() > 0 { v.text("p", "no-trial", "hint", l.no_trial); return }
+        if m.at.running { v.text("p", "trial-wait", "hint", "When the work is done, you can start this copy beside Lovablood and try it."); return }
+        v.el("div", "trial-row", "row") { mut v =>
+            if l.ready { v.button("trial-start", "pill", if m.bench.busy { "Starting..." } else { "Try it in a second copy" }, .Lab(.Try)) }
+            else { v.button("trial-build", "pill", "Build this version", .Lab(.Build)) }
+            v.text("span", "trial-hint", "hint", if l.ready { "Runs beside this one, with its own projects folder and none of your keys." } else { "The last build isn't of this version. Build it to try it." })
+        }
+    }
+}

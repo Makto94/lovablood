@@ -38,6 +38,7 @@ pub fn delete_project(id: str, seen: str) -> str needs { std.sys.Fs, std.sys.Pro
     if seen != name_of(dir, id) { fail ProviderError { message: "This project has another name now. Look at it again before you delete it." } }
     let why = keeps(dir)
     if why.len() > 0 { fail ProviderError { message: why } }
+    stop_trial(dir)
     // Out of the way first, so that nothing can start in it. Until its files go, it can come back.
     let gone = std.path.join(projects_dir(), ".deleted-$id-${now_ms()}")
     std.sys.Fs.rename(dir, gone) catch { _ => fail ProviderError { message: "The folder $dir could not be deleted." } }
