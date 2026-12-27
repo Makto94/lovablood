@@ -21,7 +21,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Analytics: visits counted by the published app, without bots, cookies or addresses | `tests/data.mjs`, with a stand-in for the bucket |
 | SEO: descriptions, shared-link previews, `sitemap.xml`, `robots.txt`, `llms.txt`, and the screen that reads every page | `tests/routes.mjs`. No search engine has been asked |
 | Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
-| Emails, password codes, Stripe checkout for one payment or a subscription, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
+| Emails, password codes, Stripe checkout for one payment or a subscription, refunds in full and in part, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
 | Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
@@ -54,7 +54,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - An app's data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.
 - What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.
 - Emails go to you or to the signed-in person who caused them, and nobody has checked that a person's address is really theirs. The app sends at most 300 an hour, and 20 to one address.
-- Payments use Stripe's own page. There is no webhook: Lovablood asks Stripe when the buyer comes back, and when you or the buyer look at the orders. Refunds don't show in the app.
+- Payments use Stripe's own page. There is no webhook: Lovablood asks Stripe when the buyer comes back, and when you or the buyer look at the orders. So a refund or a cancelled subscription shows late: an order is asked about at most once an hour, or once a day when a single payment is older than 30 days, and one look asks about five orders at most. A full refund makes a single payment `refunded`. A refund of a part shows only to you, and the purchase stays `paid`. Refunding a subscription's payment doesn't show: the order stays `paid` until the subscription ends. A restricted Stripe key needs to read PaymentIntents and Charges for this.
 - A paid subscription doesn't lock data. The rules of the tables decide who reads what.
 - Connecting a domain uses Cloud Run's domain mapping, which Google calls a preview, offers in ten regions, and doesn't advise for busy sites.
 - The Security screen runs fixed checks. It can't prove that an app is safe.

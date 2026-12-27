@@ -25,8 +25,8 @@ const port = await freePort(), live = await freePort()
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const bucket = await fakeBucket()
 
-const letters = [], sessions = new Map()
-let mailDown = false
+const letters = [], sessions = new Map(), looks = []
+let mailDown = false, noCharges = false
 const others = createServer(async (req, res) => {
   let raw = ''
   for await (const c of req) raw += c
@@ -48,7 +48,14 @@ const others = createServer(async (req, res) => {
   }
   const s = sessions.get(u.pathname.split('/').at(-1))
   if (!s || s.key !== key) return say(404, { error: { message: 'No such checkout session' } })
-  const { form, key: _, once, ...shown } = s
+  // Like Stripe, it gives only an id for what wasn't asked for, and refuses a key that may not read it.
+  const wants = u.searchParams.getAll('expand[]'), { form, key: _, once, charge, ...shown } = s
+  looks.push({ id: s.id, wants })
+  if (charge && wants.includes('payment_intent.latest_charge')) {
+    if (noCharges) return say(403, { error: { message: 'The provided key does not have the required permissions for this endpoint' } })
+    shown.payment_intent = { id: 'pi_1', latest_charge: { id: 'ch_1', ...charge } }
+  } else if (charge) shown.payment_intent = 'pi_1'
+  if (shown.subscription && !wants.includes('subscription')) shown.subscription = 'sub_1'
   say(200, shown)
 })
 await new Promise(r => others.listen(0, '127.0.0.1', r))
@@ -307,6 +314,59 @@ try {
     await page.locator('[data-key=where-live]').click()
     await page.getByText('$90.00 a month, kim@example.com').waitFor()
     if (shots) await page.screenshot({ path: join(shots, 'payments.png') })
+  })
+
+  await step('a refund shows to the buyer and the owner, and a part of one only to the owner', async () => {
+    await visitor.getByRole('button', { name: 'Buy a class' }).click()
+    await visitor.getByText('Pay here').waitFor()
+    const s = [...sessions.values()].at(-1), member = [...sessions.values()].find(x => x.subscription)
+    const back = x => visitor.goto(site + new URL(x.form.success_url).pathname)
+    const mine = async () => (await orders()).find(o => o.price === 'class' && o.email === 'kim@example.com' && o.at === newest)
+    Object.assign(s, { status: 'complete', payment_status: 'paid', customer_details: { email: 'kim@example.com' }, charge: { refunded: false, amount_refunded: 0 } })
+    await back(s)
+    await visitor.getByText('One class: paid').waitFor()
+    const newest = (await orders())[0].at
+
+    // Looking again makes no request: what Stripe said is recent.
+    const before = looks.length
+    await orders(); await orders()
+    await visitor.reload()
+    await visitor.getByText('One class: paid').waitFor()
+    assert.deepEqual(looks.slice(before).filter(l => l.id === s.id || l.id === member.id), [])
+
+    // A key that may not read charges loses nothing, and the owner hears of it.
+    noCharges = true
+    await back(s)
+    assert.deepEqual([(await mine()).state, (await mine()).blind], ['paid', true])
+    noCharges = false
+
+    s.charge = { refunded: false, amount_refunded: 900 }
+    await back(s)
+    assert.equal(new URL(visitor.url()).pathname, '/thanks')
+    await visitor.getByText('One class: paid').waitFor()
+    assert.deepEqual([(await mine()).state, (await mine()).refunded, (await mine()).blind], ['paid', 900, false])
+    const seen = await visitor.evaluate(async () => (await fetch('/_data/orders', { method: 'POST', headers: { 'x-lovablood': '1' } })).json())
+    assert.ok(seen.length === 2 && seen.every(o => !o.refunded && !o.email), JSON.stringify(seen))
+    await open('emails')
+    await open('payments')
+    await page.getByText('$36.00, kim@example.com, $9.00 refunded').waitFor()
+    if (shots) await page.screenshot({ path: join(shots, 'refunds.png') })
+
+    s.charge = { refunded: true, amount_refunded: 3600 }
+    await back(s)
+    assert.equal(new URL(visitor.url()).pathname, '/')
+    await visitor.getByText('One class: refunded').waitFor()
+    await open('emails')
+    await open('payments')
+    await page.getByText('Refunded', { exact: true }).waitFor()
+
+    // Refunding a month doesn't end a subscription. Cancelling it does.
+    await back(member)
+    await visitor.getByText('Membership: paid').waitFor()
+    member.subscription = { status: 'canceled' }
+    await back(member)
+    await visitor.getByText('Membership: ended').waitFor()
+    assert.deepEqual(looks.at(-1), { id: member.id, wants: ['subscription'] })
   })
 
   await step('a domain is connected once Google knows whose it is', async () => {

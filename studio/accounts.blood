@@ -116,7 +116,7 @@ pub fn payments(m: Model, mut v: vein.View<Msg>) {
     }
     if d.secret == "pay" {
         v.form("pay-form", "row-form", .Data(.SaveSetup)) { mut v =>
-            v.el("p", "where", "hint") { mut v => v.text("span", "t", "", "The keys are at "); v.link("keys", "", "https://dashboard.stripe.com/apikeys", "dashboard.stripe.com/apikeys"); v.text("span", "u", "", ". A restricted key that can write Checkout Sessions and read Subscriptions is the safest.") }
+            v.el("p", "where", "hint") { mut v => v.text("span", "t", "", "The keys are at "); v.link("keys", "", "https://dashboard.stripe.com/apikeys", "dashboard.stripe.com/apikeys"); v.text("span", "u", "", ". A restricted key that can write Checkout Sessions and read Subscriptions, PaymentIntents and Charges is the safest.") }
             v.text("span", "l-trial", "label", "Test key, for the preview")
             v.field("pay-trial", "", "password", "Starts with sk_test_ or rk_test_", d.secret_text, { move s => .Data(.SecretText(s)) })
             v.text("span", "l-live", "label", "Live key, for real money in the published app")
@@ -124,17 +124,18 @@ pub fn payments(m: Model, mut v: vein.View<Msg>) {
             v.el("div", "form-end", "row") { mut v => v.button("cancel", "quiet", "Cancel", .Data(.Close)); v.button("save-setup", "pill dark", "Save", .Data(.SaveSetup)) }
         }
     }
-    v.text("p", "how", "hint", "Card numbers go only to Stripe. Refunds and cancelled subscriptions are made in your Stripe dashboard.${again(m)}")
+    v.text("p", "how", "hint", "Card numbers go only to Stripe. Refund a payment or cancel a subscription in your Stripe dashboard. It shows here later, when Stripe is asked again.${again(m)}")
     v.text("h3", "log-title", "", "Orders")
     if d.orders.len() == 0 { v.text("p", "none", "hint", "Nobody has paid yet.") }
+    if d.orders.any({ o => o.blind }) { v.text("p", "blind", "hint", "Your Stripe key may not look for refunds, so a refunded order can still say Paid. Let the key read PaymentIntents and Charges.") }
     v.el("ul", "orders", "file-list") { mut v =>
         for o in d.orders {
             v.el("li", o.id, "") { mut v =>
                 v.el("span", "about", "open") { mut v =>
                     v.text("strong", "label", "", if o.quantity > 1 { "${o.quantity} × ${o.label}" } else { o.label.clone() })
-                    v.text("span", "who", "hint block", "${money(o.cents, o.currency)}${every_words(o.every)}${if o.email.len() > 0 { ", ${o.email}" } else { "" }}${if o.trial { ", test" } else { "" }}")
+                    v.text("span", "who", "hint block", "${money(o.cents, o.currency)}${every_words(o.every)}${if o.email.len() > 0 { ", ${o.email}" } else { "" }}${if o.refunded > 0 && o.state != "refunded" { ", ${money(o.refunded, o.currency)} refunded" } else { "" }}${if o.trial { ", test" } else { "" }}")
                 }
-                v.text("span", "state", if o.state == "paid" { "set" } else { "hint" }, match o.state { "paid" => "Paid", "waiting" => "Waiting for the bank", "open" => "Not finished", "expired" => "Given up", "ended" => "Ended", _ => o.state.clone() })
+                v.text("span", "state", if o.state == "paid" { "set" } else { "hint" }, match o.state { "paid" => "Paid", "waiting" => "Waiting for the bank", "open" => "Not finished", "expired" => "Given up", "ended" => "Ended", "refunded" => "Refunded", _ => o.state.clone() })
             }
         }
     }

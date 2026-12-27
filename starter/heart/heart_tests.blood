@@ -192,9 +192,45 @@ test "what Stripe says decides what an order is" {
         ("{\"status\":\"complete\",\"payment_status\":\"unpaid\"}", "waiting")
         ("{\"status\":\"expired\",\"payment_status\":\"unpaid\"}", "expired")
         ("{\"status\":\"complete\",\"payment_status\":\"paid\",\"subscription\":{\"status\":\"canceled\"}}", "ended")
+        ("{\"status\":\"complete\",\"payment_status\":\"paid\",\"payment_intent\":\"pi_1\"}", "paid")
+        ("{\"status\":\"complete\",\"payment_status\":\"paid\",\"payment_intent\":{\"latest_charge\":{\"refunded\":false,\"amount_refunded\":900}}}", "paid")
+        ("{\"status\":\"complete\",\"payment_status\":\"paid\",\"payment_intent\":{\"latest_charge\":{\"refunded\":true,\"amount_refunded\":3600}}}", "refunded")
         ("{}", "open")
     ]
     for c in cases { assert state_in(std.json.decode<std.json.Value>(c.0)?) == c.1 }
     for good in ["/", "/thanks", "/a/b"] { assert own_page(good) }
     for bad in ["", "thanks", "//evil.example", "/_paid/x", "/\\evil.example", "https://evil.example", "/a\r\nx: y"] { assert !own_page(bad) }
+}
+
+priv fn sold(id: str, state: str, every: str, at: u64, checked: u64) -> Row {
+    Row { id: id.clone(), owner: "", at, body: "{\"item\":\"class\",\"label\":\"One class\",\"quantity\":1,\"cents\":1800,\"currency\":\"usd\",\"every\":\"$every\",\"state\":\"$state\",\"trial\":true,\"session\":\"cs_1\",\"checked\":$checked}" }
+}
+
+priv fn asked(rows: Vec<Row>, now: u64) -> str {
+    let ids: Vec<str> = []
+    for r in due(rows, now) { ids.push(r.id.clone()) }
+    std.text.join(ids, " ")
+}
+
+test "Stripe is asked again at a pace that fits the order, and each order gets its turn" {
+    let now = 400 * DAY
+    // State, price, how old it is, how long ago it was asked about, and whether it is asked about now.
+    let cases: Vec<(str, str, u64, u64, bool)> = [
+        ("open", "once", HOUR, 6_000, true)
+        ("open", "once", HOUR, 4_000, false)
+        ("open", "once", 2 * DAY, 6_000, false)
+        ("paid", "once", 2 * DAY, HOUR / 2, false)
+        ("paid", "once", 2 * DAY, 2 * HOUR, true)
+        ("paid", "once", 90 * DAY, 2 * HOUR, false)
+        ("paid", "once", 90 * DAY, 25 * HOUR, true)
+        ("paid", "month", 90 * DAY, 2 * HOUR, true)
+        ("refunded", "once", 2 * DAY, 2 * HOUR, true)
+        ("ended", "month", 90 * DAY, 90 * DAY, false)
+        ("expired", "once", 90 * DAY, 90 * DAY, false)
+    ]
+    for c in cases { assert (asked([sold("a", c.0, c.1, now - c.2, now - c.3)], now) == "a") == c.4 }
+    let rows: Vec<Row> = []
+    for i in 0..8u64 { rows.push(sold("p$i", "paid", "once", now - 9 * DAY + i, now - (10 + i) * HOUR)) }
+    rows.push(sold("new", "open", "once", now - 60_000, now - 6_000))
+    assert asked(rows, now) == "new p7 p6 p5 p4"
 }
