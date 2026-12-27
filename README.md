@@ -144,7 +144,7 @@ Then ask: *"Make me a tip splitter with Lovablood."* The agent writes the app, L
 
 ## Early days
 
-Blood is pre-alpha, and so is Lovablood. It makes web apps, and there are rough edges. The one real app so far was built with Claude Code. The other models and agents above are connected by their documentation, and nobody has tried them for real yet. We keep [an honest list of what works, what was never tried, and what doesn't work yet](docs/support.md).
+Blood is pre-alpha, and so is Lovablood. It makes web apps, and there are rough edges. Only a couple of apps have been built with real models so far: one inside Lovablood with Claude Code, and one by an outside agent that set Lovablood up by itself. The other models and agents above are connected by their documentation, and nobody has tried them for real yet. We keep [an honest list of what works, what was never tried, and what doesn't work yet](docs/support.md).
 
 That also makes it a good time to join. Build something small and [tell us what broke](https://github.com/adirbenyossef/lovablood/issues/new/choose), bring an idea, or pick a place to start in [Contributing](CONTRIBUTING.md).
 
