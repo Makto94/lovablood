@@ -1,5 +1,6 @@
 // A picture, a PDF and a text file reach the model as themselves, in both wire formats, and through
-// a page that picks, pastes and drops them. The model is scripted.
+// a page that picks, pastes and drops them. A failed or stopped request is sent again with its files.
+// The model is scripted.
 //   node tests/files.mjs [FOLDER FOR SCREENSHOTS]
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -87,4 +88,68 @@ try {
   await finished(id)
   assert.match(model.seen.at(-1).body.messages.at(-1).content[0].image_url.url, /^data:image\/png;base64,/)
   console.log('ok  other providers get pictures, and a clear answer about PDFs')
+
+  // The same request once more, after everything that can go wrong with one.
+  const again = page.getByRole('button', { name: 'Send it again', exact: true })
+  const ends = async (ask, script = []) => {
+    model.script.splice(0, Infinity, ...script)
+    await post(`/api/p/${id}/ask`, { provider: 'openai', model: 'm', ...ask })
+    return finished(id)
+  }
+  const asked = p => p.events.filter(e => e.kind === 'user').at(-1)
+  const sees = async text => { await page.reload(); await page.getByText(text).last().waitFor() }
+  assert.match((await ends({ mode: 'chat', text: 'What is on this menu?', files: [pdf] })).events.at(-1).text, /PDFs work with/)
+  await sees(/PDFs work with/)
+  await again.waitFor()
+  await shot('again')
+  await page.locator('[data-key=draft]').fill('Something for later')
+  model.script.push({ text: 'Soup, mostly.' })
+  await again.click()
+  await page.getByText('Soup, mostly.').waitFor()
+  let p = await finished(id)
+  assert.equal(asked(p).text, 'What is on this menu?')
+  assert.deepEqual(asked(p).files, [pdf])
+  const sent = model.seen.at(-1)
+  assert.equal(sent.body.model, 'claude-opus-5-6', 'it went to the model of before, not the one chosen now')
+  assert.equal(sent.body.messages.at(-1).content[0].type, 'document')
+  assert.equal(await page.locator('[data-key=draft]').inputValue(), 'Something for later')
+  assert.equal(await again.count(), 0, 'an answered request was offered again')
+  console.log('ok  a failed request is sent again to the model chosen now, with its files')
+
+  const before = model.seen.length
+  model.script.push({ hang: true })
+  await post(`/api/p/${id}/ask`, { mode: 'plan', text: 'Plan a dessert page', provider: 'openai', model: 'm' })
+  await page.reload()
+  await page.locator('[data-key=working]').waitFor()
+  assert.equal(await again.count(), 0, 'it was offered while something was running')
+  // Stopped any earlier, the next request would be the one that hangs.
+  while (model.seen.length === before) await new Promise(r => setTimeout(r, 50))
+  await press('Stop')
+  await again.waitFor()
+  model.script.push({ text: 'Cake first.' })
+  await again.click()
+  await page.getByText('Cake first.').waitFor()
+  p = await finished(id)
+  assert.ok(p.events.some(e => e.kind === 'plan' && e.text === 'Cake first.'), 'a plan was sent again as something else')
+  console.log('ok  a stopped request is sent again')
+
+  p = await ends({ mode: 'build', text: 'Break it' }, [{ tool: 'write_file', input: { path: 'app/app.blood', content: 'namespace app\nlet' } }, ...Array(12).fill({ text: 'Done.' })])
+  assert.equal(p.events.at(-1).kind, 'usage')
+  await sees(/never passed its checks/)
+  await again.waitFor()
+  console.log('ok  so is a change that never passed its checks')
+
+  for (const [ask, why] of [
+    [{ mode: 'text', old: 'Not in the app', new: 'x' }, /put together by the app/],
+    [{ mode: 'file', pick: 'app/app.blood', new: 'namespace app\nlet' }, /never passed its checks/],
+    [{ mode: 'domain', new: 'example.com' }, /Publish the app before/],
+    [{ mode: 'chat', text: 'Duel', provider: 'demo' }, /has no AI behind it/],
+  ]) {
+    p = await ends(ask)
+    assert.ok(p.events.some(e => e.kind === 'fail' && why.test(e.text)), JSON.stringify(p.events.slice(-4)))
+    await sees(why)
+    assert.equal(await again.count(), 0, `${ask.mode} was offered again`)
+    assert.equal((await post(`/api/p/${id}/ask`, { mode: 'again', provider: 'openai', model: 'm' })).status, 409)
+  }
+  console.log('ok  what no model was asked is not offered again')
 } catch (error) { await page.screenshot({ path: '/tmp/files-failed.png' }).catch(() => {}); throw error } finally { await cleanUp(home, [server], browser, model) }
