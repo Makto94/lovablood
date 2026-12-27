@@ -60,9 +60,10 @@ try {
   assert.equal(listed.length, pages.length + 1)
   const fromText = (p) => [...read(p).matchAll(/\]\((https:\/\/lovablood\.dev[^)]*)\)/g)].map((m) => m[1])
   const catalog = JSON.parse(read('.well-known/ard.json'))
-  for (const url of [...listed, ...fromText('llms.txt'), ...fromText('docs/llms.txt'), ...fromText('index.md'), ...catalog.entries.map((e) => e.url), ...[...read('robots.txt').matchAll(/^\w+: (https.*)$/gm)].map((m) => m[1])]) {
+  for (const url of [...listed, ...fromText('llms.txt'), ...fromText('docs/llms.txt'), ...fromText('api/llms.txt'), ...fromText('index.md'), ...catalog.entries.map((e) => e.url), ...[...read('robots.txt').matchAll(/^\w+: (https.*)$/gm)].map((m) => m[1])]) {
     assert.ok(find(local(url).pathname), `${url} isn't there`)
   }
+  for (const e of catalog.entries) assert.equal(e.trustManifests[0].contributor, SITE)
   for (const e of catalog.entries) assert.match(e.identifier, /^urn:air:lovablood\.dev:[a-z-]+:[a-z]+$/)
   for (const s of JSON.parse(read('.well-known/agent-skills/index.json')).skills) {
     const text = read(s.url)
@@ -70,6 +71,22 @@ try {
     assert.ok(text.startsWith(`---\nname: ${s.name}\n`))
   }
   for (const l of read('facts.jsonl').trim().split('\n')) assert.ok(JSON.parse(l)['@type'])
+
+  // The docs API answers what its description says.
+  const api = JSON.parse(read('openapi.json'))
+  const { Page, PageText } = api.components.schemas
+  const has = (thing, schema) => { for (const k of schema.required) assert.equal(typeof thing[k], schema.properties[k].type, `the docs API: ${k}`) }
+  const all = JSON.parse(read('api/v1/pages.json')).pages
+  assert.equal(all.length, pages.length)
+  for (const p of all) {
+    has(p, Page)
+    const { markdown, ...rest } = JSON.parse(read(new URL(p.json).pathname))
+    assert.deepEqual(rest, p)
+    has({ markdown }, PageText.allOf[1])
+    assert.ok(find(new URL(p.url).pathname))
+  }
+  const set = JSON.parse(read('.well-known/api-catalog')).linkset[0]
+  for (const l of [...set.item, ...set['service-desc'], ...set['service-doc']]) assert.ok(find(new URL(l.href).pathname), l.href)
 
   // The tools for agents in the browser, with each of the three names the API has had.
   const wrong = []
@@ -83,7 +100,7 @@ try {
       Object.defineProperty(window[on], key, { value: { registerTool: async (t) => { window.tools[t.name] = t } }, configurable: true })
     }, name)
     await page.goto(`${base}/`)
-    await page.waitForFunction(() => Object.keys(window.tools).length === 3)
+    await page.waitForFunction(() => Object.keys(window.tools).length === 5)
     const call = (tool, input) => page.evaluate(([tool, input]) => window.tools[tool].execute(input).catch((e) => `ERROR ${e.message}`), [tool, input])
     assert.match(await call('get_setup_steps', {}), /install\.sh \| bash/)
     assert.match(await call('search_docs', { query: 'upload pictures' }), /^Page: /)
@@ -91,8 +108,11 @@ try {
     assert.match(await call('search_docs', {}), /^ERROR query is empty/)
     assert.match(await call('read_docs_page', { page: 'pricing' }), /^# Lovablood pricing/)
     assert.match(await call('read_docs_page', { page: '../install.sh' }), /^ERROR There is no page/)
+    assert.match(await call('list_docs_pages', {}), /^docs\/index: Lovablood documentation.*\/docs\/\n[\s\S]*\nauth: Signing in/)
     const known = await page.evaluate(() => { const t = window.tools.read_docs_page; return (t.inputSchema ?? t.naturalLanguageProperties.inputSchema).properties.page.enum })
     assert.deepEqual(known, pages, 'tools.js names the pages in landing/pages.txt')
+    assert.equal(await call('open_docs_page', { page: 'docs/index' }), `Opening ${SITE}/docs/`)
+    await page.waitForURL(`${base}/docs/`)
     await page.close()
   }
 

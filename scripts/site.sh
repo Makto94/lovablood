@@ -10,7 +10,7 @@ SITE=https://lovablood.dev
 CODE=https://github.com/adirbenyossef/lovablood/blob/main
 
 each() { grep -v '^#' "$LIST" | while IFS='|' read -r at from name title about; do "$1" "$at" "$from" "$name" "$title" "$about"; done; }
-address() { case $1 in docs/index) echo "$SITE/docs/" ;; *) echo "$SITE/$1" ;; esac; }
+address() { case $1 in */index) echo "$SITE/${1%index}" ;; *) echo "$SITE/$1" ;; esac; }
 changed() { d=$(git log -1 --format=%cs -- "$@" 2>/dev/null) || d=""; echo "${d:-$(date -u +%F)}"; }
 
 # Links between our files become links between pages. The rest of the repository is on GitHub.
@@ -38,9 +38,14 @@ page() {
     fi
   } | relink "$(dirname "$2")" > "$OUT/$1.md"
   "$PAGE" "$1" "$OUT/$1.md" "$LIST" > "$OUT/$1.html"
+  "$PAGE" json "$1" "$OUT/$1.md" "$LIST" > "$OUT/api/v1/pages/$(echo "${1%/index}" | tr / -).json"
 }
+mkdir -p "$OUT/api/v1/pages"
 each page
+"$PAGE" list "$LIST" > "$OUT/api/v1/pages.json"
+cp landing/openapi.json "$OUT/openapi.json"
 cp "$OUT/docs/index.md" "$OUT/docs.md"
+cp "$OUT/api/index.md" "$OUT/api.md"
 cp landing/pages/index.md "$OUT/index.md"
 "$PAGE" 404 landing/pages/404.md "$LIST" > "$OUT/404.html"
 
@@ -50,6 +55,12 @@ docs_line() { case $1 in docs/index) ;; docs/*) line "$@" ;; esac; }
   printf '# Lovablood documentation\n\n> How to use Lovablood, an open-source AI app builder that runs on your own computer, and how to write apps for it. Setting it up is in %s/llms.txt.\n\n## Pages\n\n' "$SITE"
   each docs_line
 } > "$OUT/docs/llms.txt"
+tool_line() { case $1 in api/index|mcp|cli|auth) line "$@" ;; esac; }
+{
+  printf '# Lovablood for programs\n\n> The ways a program or an agent can use Lovablood: tools on the person'"'"'s computer, and a public read-only API with this site'"'"'s pages. Everything else is in %s/llms.txt.\n\n## Pages\n\n' "$SITE"
+  each tool_line
+  printf -- '- [OpenAPI description](%s/openapi.json): the docs API, for machines\n' "$SITE"
+} > "$OUT/api/llms.txt"
 
 url() { printf '  <url><loc>%s</loc><lastmod>%s</lastmod></url>\n' "$(address "$1")" "$(changed "$2")"; }
 {
@@ -79,7 +90,12 @@ END
 
 KNOWN="$OUT/.well-known"
 mkdir -p "$KNOWN/agent-skills"
+cat > "$KNOWN/api-catalog" <<END
+{ "linkset": [{ "anchor": "$SITE/api/", "item": [{ "href": "$SITE/api/v1/pages.json", "type": "application/json", "title": "Lovablood docs API" }], "service-desc": [{ "href": "$SITE/openapi.json", "type": "application/vnd.oai.openapi+json;version=3.1" }], "service-doc": [{ "href": "$SITE/api/", "type": "text/html" }] }] }
+END
 skills="" entries=""
+# Where each entry comes from. It isn't signed: that would need a key that someone keeps safe.
+from='"trustManifests": [{ "contributor": "https://lovablood.dev", "provenance": [{ "relation": "publishedFrom", "sourceId": "https://github.com/adirbenyossef/lovablood" }] }]'
 for f in skills/*/SKILL.md; do
   name=$(basename "$(dirname "$f")")
   about=$(sed -n 's/^description: //p' "$f" | head -n 1)
@@ -96,7 +112,7 @@ for f in skills/*/SKILL.md; do
     *) echo "$f: add what people would ask for it to scripts/site.sh" >&2; exit 1 ;;
   esac
   entries="$entries
-    { \"identifier\": \"urn:air:lovablood.dev:$name:skill\", \"displayName\": \"$(sed -n 's/^# //p' "$f" | head -n 1)\", \"type\": \"application/agent-skills+md\", \"url\": \"$SITE$at\", \"description\": \"$about\", \"tags\": [\"app-builder\", \"skill\"], \"representativeQueries\": [$asks] },"
+    { \"identifier\": \"urn:air:lovablood.dev:$name:skill\", \"displayName\": \"$(sed -n 's/^# //p' "$f" | head -n 1)\", \"type\": \"application/agent-skills+md\", \"url\": \"$SITE$at\", \"description\": \"$about\", \"tags\": [\"app-builder\", \"skill\"], \"representativeQueries\": [$asks], $from },"
 done
 cat > "$KNOWN/agent-skills/index.json" <<END
 {
@@ -112,8 +128,9 @@ cat > "$KNOWN/ard.json" <<END
   "specVersion": "0.9",
   "host": { "displayName": "Lovablood", "documentationUrl": "$SITE/docs/" },
   "entries": [$entries
-    { "identifier": "urn:air:lovablood.dev:mcp:doc", "displayName": "Lovablood MCP server, run on your own computer", "type": "text/markdown", "url": "$SITE/mcp.md", "description": "How to connect an AI agent to Lovablood's local MCP server, over standard input and output.", "tags": ["mcp", "app-builder", "documentation"], "representativeQueries": ["connect Claude Code to Lovablood", "MCP server that builds web apps locally"] },
-    { "identifier": "urn:air:lovablood.dev:llms:doc", "displayName": "Lovablood for AI agents", "type": "text/markdown", "url": "$SITE/llms.txt", "description": "What Lovablood is, when to use it, how to install it, and where the documentation is.", "tags": ["documentation"], "representativeQueries": ["what is Lovablood", "open-source alternative to hosted AI app builders"] }
+    { "identifier": "urn:air:lovablood.dev:mcp:doc", "displayName": "Lovablood MCP server, run on your own computer", "type": "text/markdown", "url": "$SITE/mcp.md", "description": "How to connect an AI agent to Lovablood's local MCP server, over standard input and output.", "tags": ["mcp", "app-builder", "documentation"], "representativeQueries": ["connect Claude Code to Lovablood", "MCP server that builds web apps locally"], $from },
+    { "identifier": "urn:air:lovablood.dev:docs:api", "displayName": "Lovablood docs API", "type": "application/vnd.oai.openapi+json;version=3.1", "url": "$SITE/openapi.json", "description": "Lovablood's documentation as JSON: list the pages and read one. Read-only, without a key.", "tags": ["api", "documentation"], "representativeQueries": ["read the Lovablood documentation as JSON", "list the pages of lovablood.dev"], $from },
+    { "identifier": "urn:air:lovablood.dev:llms:doc", "displayName": "Lovablood for AI agents", "type": "text/markdown", "url": "$SITE/llms.txt", "description": "What Lovablood is, when to use it, how to install it, and where the documentation is.", "tags": ["documentation"], "representativeQueries": ["what is Lovablood", "open-source alternative to hosted AI app builders"], $from }
   ]
 }
 END

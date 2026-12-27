@@ -64,11 +64,14 @@ Apps are web apps only. Publishing goes to the person's own Google Cloud and sta
 - [What works and what doesn't](https://lovablood.dev/docs/support.md): what was tested, and the known limits
 - [CLI](https://lovablood.dev/cli.md): every `lob` command
 - [MCP server](https://lovablood.dev/mcp.md): connecting it, in short
+- [Docs API](https://lovablood.dev/api/index.md): these pages as JSON, read-only and without a key, described in [OpenAPI](https://lovablood.dev/openapi.json)
+- [Signing in](https://lovablood.dev/auth.md): agents need no account or key, and what only the person can give
 - [Pricing](https://lovablood.dev/pricing.md): free, and what others may charge
 
 ## Optional
 
 - [Only the documentation's pages, as a list](https://lovablood.dev/docs/llms.txt)
+- [Only what programs can call, as a list](https://lovablood.dev/api/llms.txt)
 - [All of these in one file](https://lovablood.dev/llms-full.txt)
 - [How Lovablood works](https://lovablood.dev/docs/architecture.md)
 - [README](https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/README.md)
