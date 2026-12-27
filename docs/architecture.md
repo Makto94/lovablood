@@ -29,7 +29,17 @@ Plan and Chat use the same conversation, and writing is refused by the tool, not
 
 ## A project
 
-An ordinary git repository. `app/` is the app, `vein/` its own copy of the view layer, `web/` the browser build, `server/` the standalone server. `.lovablood/` is ignored by git and holds `events.jsonl` (what the conversation shows), the transcripts, the compiler's cache and the last build.
+An ordinary git repository. `app/` is the app, `vein/` its own copy of the view layer, `web/` the browser build, `heart/` what the server keeps, `server/` the standalone server. `.lovablood/` is ignored by git and holds `events.jsonl` (what the conversation shows), the transcripts, the compiler's cache and the last build.
+
+## An app's data
+
+`app.data()` declares tables with a rule each, accounts, uploads and outside services (`vein/data.blood`). `starter/heart` enforces it. The same code answers for the preview, for an exported app and for a published one; only the place underneath differs, behind the four functions of `Bucket`.
+
+Every change is one new numbered object, `log/00000000000000000042`, which can be created once and never replaced. A folder does that with a hard link, Google Cloud Storage with `ifGenerationMatch=0`. So two servers can't both write change 42: the loser reads what the winner wrote and decides again. The server holds all rows in memory and reads only what is new; a snapshot every 50 changes keeps the start quick.
+
+- **Preview.** Its data is in `.lovablood/data`, which git ignores. Requests run on worker threads of the studio's server. The frame has no origin and so no cookies: the session travels in a header and stays in the frame's name.
+- **Published.** A private bucket, one secret in Secret Manager, and a service account that reaches those two and nothing else, all in your own project. The studio's panels reach the data through the app's `/_manage`, with a key that only your computer and the secret hold.
+- **Secrets.** They are in `~/.config/lovablood/apps`, outside the project, so they are in no export, prompt or version. Each belongs to one host, and the server fills it in only for requests to that host.
 
 ## Decisions
 
@@ -42,6 +52,10 @@ An ordinary git repository. `app/` is the app, `vein/` its own copy of the view 
 **Claude Code gets our tools only.** `claude -p` runs with its built-in tools, settings, memory and connectors off, in an empty folder, and with API keys removed from its environment so that your own plan is used.
 
 **Publishing uses your own `gcloud`.** Lovablood holds no cloud credentials. Nothing is sent before Publish is pressed, and no model has a tool that leads there. Each app gets a service name of its own, so it can't replace another service. The app counts as live only after it has answered at its address.
+
+**Objects instead of a database server.** A managed PostgreSQL costs money every month while nobody visits, and SQLite on Cloud Run loses its file with the container. An append-only log in a bucket costs next to nothing when idle, works the same in a folder, and needs only "create if absent", which other clouds offer too. The price is the size limit in [support.md](support.md#known-limits).
+
+**The app declares, the server enforces.** A model writes no access checks, because a forgotten check looks like working code. It chooses one of six rules by name.
 
 ## What isn't Blood
 
@@ -57,6 +71,7 @@ An ordinary git repository. `app/` is the app, `vein/` its own copy of the view 
 
 ## Security
 
+- An app's code can't reach its own `/_manage`, or the data of another app. Rows someone may not read are never sent.
 - The server listens on 127.0.0.1, checks the `Host` header, and requires a header on every write that other sites can't send.
 - App code is compiled and tested without network, home folder or keys, with a limit on time, and on Linux on memory and file size too.
 - The preview runs in a frame without an origin, so it can't read Lovablood's page or API. It can reach the internet, as any web page can.

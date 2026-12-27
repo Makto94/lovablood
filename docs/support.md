@@ -13,9 +13,10 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Questions that don't stop the work, and the timeline | `tests/question.mjs`, with a scripted model |
 | Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. An attached picture shows the model what you want; it can't be placed inside the app yet |
 | Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
-| An exported project builds and runs without Lovablood, and keeps data in SQLite | `tests/harness.mjs` |
+| An exported project builds and runs without Lovablood | `tests/harness.mjs` |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
-| The published container | Built from its `Dockerfile` and run by hand with a read-only disk and 256 MB of memory |
+| Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
+| Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
 | Lovablood builds on a clean Ubuntu 24.04 | By hand, in a container |
 
 The Duel example takes 6 to 8 seconds from the click to a running app. The program is 1.3 MB.
@@ -23,28 +24,33 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 ## Not verified
 
 - **No real model has built an app with it yet.** The loop is proven; how good the apps are is not.
-- **Publishing has not reached the real Google Cloud yet.**
+- **Publishing has not reached the real Google Cloud yet**, and neither have the bucket, the secrets and the service account that an app with data gets.
 - **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. The image was built and used on Linux x86-64, the same processor type, but not yet inside Docker Desktop on a Mac.
 - **macOS without Docker.** The code is there, including a `sandbox-exec` sandbox, but nobody has run it on a Mac.
 - OpenAI, Gemini, OpenRouter and Ollama have not been called for real.
 
 ## Known limits
 
-- Web apps only. No accounts, server-side functions or shared databases in generated apps yet.
-- Saved data in the preview lasts until a reload. An app you run yourself has one set of data and no sign-in. A published app keeps what a visitor saves in that visitor's browser.
-- No images, file uploads or import of existing projects yet.
+- Web apps only. Apps have no server code of their own, scheduled jobs, email or payments yet, and existing projects can't be imported.
+- An app's data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.
+- What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.
+- Without email there is no password reset by link. You set a new password for someone instead.
+- Whoever has the address of an uploaded file can open it. The address can't be guessed.
+- Passwords are hashed with Blood's own Argon2id, which nobody has audited. Don't use this for data whose loss or leak would do serious harm.
+- Taking an app offline leaves its bucket, secrets and service account in your Google Cloud, where storage costs a little.
 - Each project uses about 200 MB for the compiler's cache.
 
 ## What Blood gives us
 
 | Capability | State in Blood 0.0.25 | In Lovablood |
 |---|---|---|
-| WebAssembly, HTTP server, SQLite, JSON | Native | Used |
+| WebAssembly, HTTP server, JSON | Native | Used |
+| SQLite | Native | Not used: see [decisions](architecture.md#decisions) |
 | MCP | Native package | A small server of our own for now |
 | PostgreSQL, WebSockets, SSE, JWT | Native packages | Not used yet |
 | Native desktop UI | Native; Linux needs Vulkan and Clang 19 | Planned |
 | Browser UI on a canvas | Preview | Not used, see [decisions](architecture.md#decisions) |
 | iOS, Android | Cross-compiled libraries only | Not planned yet |
 | Windows | Experimental | Not supported |
-| TLS and cryptography | Unaudited | Left to curl |
+| TLS and cryptography | Unaudited | TLS is left to curl. Password hashes are Blood's |
 | Package registry | Missing; packages come from git tags | |
