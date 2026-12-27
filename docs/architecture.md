@@ -1,0 +1,94 @@
+# How Lovablood works
+
+```
+browser ── studio (Blood → WebAssembly)
+   │  JSON on 127.0.0.1                       ┌─ Claude Code (claude -p, tools over MCP)
+lovablood ── starts one worker per request ── ┤
+   │                                          └─ provider API (through curl)
+   └─ project folder                          worker ── sandbox: blood check → test → build
+        git history + .lovablood/
+```
+
+| Folder | What it is |
+|---|---|
+| `vein/` | The view layer: a model, `draw`, `on`, and real HTML. Used by every app and by Lovablood |
+| `studio/` | Lovablood's interface, a Vein app like any other. `wire.blood` holds the types it shares with the server |
+| `cli/` | The program: server, projects, sandbox, providers and the build loop |
+| `starter/` | What a new project contains |
+| `demo/` | The bundled Duel example |
+| `landing/` | The page at lovablood.dev: a Vein app like any other, built into static files by `scripts/landing.sh` |
+| `prompts/guide.md` | What a model is told about writing apps |
+
+## One request
+
+1. The server writes the request to `.lovablood/turn.json` and starts `lovablood turn DIR` as a separate process. A crash or a stop never takes the server down.
+2. The model reads and writes through eight tools. It can write only `.blood`, `.css` and `.md` files in `app/`. One tool copies a picture that was attached to the project into `app/pictures`; its first bytes decide what it is, and the model never handles them.
+3. When it says it is done, Lovablood decides whether it is: types and ownership, tests, build. Failures go back to the model, six times at most.
+4. A proven change becomes a git commit that names the model. Anything else is saved as a patch, and the project returns to its last version.
+
+Plan and Chat use the same conversation, and writing is refused by the tool, not by the prompt.
+
+## Agents from outside
+
+`lovablood mcp` serves the product to an MCP client on standard input and output (`cli/mcp.blood`). It works on the same project folders as the studio, with the same worker for each request.
+
+- **An agent's own code goes through the same proof.** `change_app` keeps the files in `.lovablood/draft.json`, and a worker puts them into the app, proves them, and commits or takes them out again. So the app is always at a working version, and a fix is only the fix.
+- **Only a person starts what can't be taken back.** `cli/approvals.blood` keeps the exact step on this computer and puts a question in the studio. The answer names the step, and never describes it. Publishing, the published app's data and schedules go this way.
+
+## A project
+
+An ordinary git repository. `app/` is the app, `vein/` its own copy of the view layer, `web/` the browser build, `heart/` what the server keeps, `server/` the standalone server. `.lovablood/` is ignored by git and holds `events.jsonl` (what the conversation shows), the transcripts, the compiler's cache and the last build.
+
+## An app's data
+
+`app.data()` declares tables with a rule each, accounts, uploads and outside services (`vein/data.blood`). `starter/heart` enforces it. The same code answers for the preview, for an exported app and for a published one; only the place underneath differs, behind the four functions of `Bucket`.
+
+Emails and prices are part of the same declaration, so a browser can choose neither an email's words nor a price. `mail.blood` sends through Resend and `pay.blood` opens Stripe's checkout, each with the owner's key from the app's secret. An order becomes paid only when Stripe's answer says so. `cli/security.blood` reads the declaration and the code for known mistakes, and `cli/setup.blood` keeps the two accounts and connects domains.
+
+Every change is one new numbered object, `log/00000000000000000042`, which can be created once and never replaced. A folder does that with a hard link, Google Cloud Storage with `ifGenerationMatch=0`. So two servers can't both write change 42: the loser reads what the winner wrote and decides again. The server holds all rows in memory and reads only what is new; a snapshot every 50 changes keeps the start quick.
+
+- **Preview.** Its data is in `.lovablood/data`, which git ignores. Requests run on worker threads of the studio's server. The frame has no origin and so no cookies: the session travels in a header and stays in the frame's name.
+- **Published.** A private bucket, one secret in Secret Manager, and a service account that reaches those two and nothing else, all in your own project. The studio's panels reach the data through the app's `/_manage`, with a key that only your computer and the secret hold.
+- **Secrets.** They are in `~/.config/lovablood/apps`, outside the project, so they are in no export, prompt or version. Each belongs to one host, and the server fills it in only for requests to that host.
+
+## Decisions
+
+**Our own view layer instead of Blood's `ui`.** Blood's official UI draws on a canvas in the browser. In our first experiment its demo was 307 KB of compressed WebAssembly against 14.5 KB for a small HTML app. Those were different apps, so read it as an order of magnitude. HTML also gives accessibility, search engines and real elements to point at. Blood's `ui` stays the plan for native apps.
+
+**An element's key is its address.** Each element has a `key`, and the keys from the outside in tell the model exactly what someone pointed at. Text can be edited without a model when its literal appears once in the code.
+
+**Pages are data too.** An app names its pages once in `start`, and gets a message when one opens. The server sends the same message before it draws, so every address arrives as a finished page, and Lovablood's page menu reads the same list. In a preview the frame has no address, so the page is only remembered there.
+
+**The app counts its own visits.** Another company's script would need cookies, consent and an account. A visitor leaves one mark in a HyperLogLog, a sketch of 1024 letters that can only be counted, and each day starts a new one with a different hash. No address, browser name or full referrer is kept. Counts are written at most once a minute, which keeps the number of objects in the bucket low.
+
+**A process per request.** A trap in a Blood HTTP handler ends the server, so risky work happens elsewhere.
+
+**Claude Code gets our tools only.** `claude -p` runs with its built-in tools, settings, memory and connectors off, in an empty folder, and with API keys removed from its environment so that your own plan is used.
+
+**Publishing uses your own `gcloud`.** Lovablood holds no cloud credentials. Nothing is sent before Publish is pressed, and no model has a tool that leads there: an outside agent can only ask, and the person answers in the studio. Each app gets a service name of its own, so it can't replace another service. The app counts as live only after it has answered at its address.
+
+**Objects instead of a database server.** A managed PostgreSQL costs money every month while nobody visits, and SQLite on Cloud Run loses its file with the container. An append-only log in a bucket costs next to nothing when idle, works the same in a folder, and needs only "create if absent", which other clouds offer too. The price is the size limit in [support.md](/docs/support#known-limits).
+
+**The app declares, the server enforces.** A model writes no access checks, because a forgotten check looks like working code. It chooses one of six rules by name.
+
+## What isn't Blood
+
+| What | Why |
+|---|---|
+| `vein/host.js` | WebAssembly can't touch the page by itself |
+| CSS | It is how HTML is styled |
+| `curl` | Blood's TLS is unaudited. The key reaches curl on standard input |
+| `gcloud` | Publishing, with the sign-in you already have |
+| `git` | History, diffs, restore and export |
+| `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
+| `tests/*.mjs` | Development only: driving a real browser |
+| `tests/suite.mjs` | What those suites share: the toolchain, free ports, and a cleanup that ends every process they started |
+
+## Security
+
+- An app's code can't reach its own `/_manage`, or the data of another app. Rows someone may not read are never sent.
+- The server listens on 127.0.0.1, checks the `Host` header, and requires a header on every write that other sites can't send.
+- App code is compiled and tested without network, home folder or keys, with a limit on time, and on Linux on memory and file size too.
+- The preview runs in a frame without an origin, so it can't read Lovablood's page or API. It can reach the internet, as any web page can.
+- Keys saved in the app are in `~/.config/lovablood/keys`, readable only by you. They are not encrypted. Use environment variables if you prefer.
+- A connector's token goes only to the address it was given for: redirects aren't followed, and the model never sees it. Results reach the model marked as data. Tools that don't say they only read stay off until you allow them, and then work in Build only. An outside text can still try to mislead a model, so allow only connectors you trust.

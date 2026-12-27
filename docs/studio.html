@@ -1,0 +1,58 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>The Lovablood studio · Lovablood</title><meta name="description" content="The studio&#39;s screens, the commands, and what to do when something is wrong."><link rel="canonical" href="https://lovablood.dev/docs/studio"><meta property="og:type" content="website"><meta property="og:url" content="https://lovablood.dev/docs/studio"><meta property="og:title" content="The Lovablood studio · Lovablood"><meta property="og:description" content="The studio&#39;s screens, the commands, and what to do when something is wrong."><meta property="og:image" content="https://lovablood.dev/card.png"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#f1f1f1"><link rel="alternate" type="text/markdown" title="This page as Markdown" href="https://lovablood.dev/docs/studio.md"><link rel="alternate" type="text/markdown" title="Lovablood for AI agents" href="https://lovablood.dev/llms.txt"><link rel="ai-catalog" type="application/json" href="/.well-known/ai-catalog.json"><link rel="ard" type="application/json" href="/.well-known/ard.json"><link rel="icon" href="/icon.svg"><link rel="preload" href="/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"The Lovablood studio","description":"The studio's screens, the commands, and what to do when something is wrong.","url":"https://lovablood.dev/docs/studio","inLanguage":"en","about":{"@id":"https://lovablood.dev/#app"}}</script></head><body><header data-key="top" class="top"><a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.200 4 4.600 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z"/></svg><span data-key="word">Lovablood</span></a><nav data-key="nav"><a data-key="docs" href="/docs/">Docs</a><a data-key="github" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">GitHub</a><a data-key="get" class="solid" href="/#install">Install</a></nav></header><div data-key="reading" class="reading with-list"><nav class="list" aria-label="Documentation"><a href="/docs/"><span data-key="name">Overview</span></a><a href="/docs/agents"><span data-key="name">For AI agents</span></a><a href="/docs/guide"><span data-key="name">Write an app</span></a><a href="/docs/reference"><span data-key="name">API reference</span></a><a href="/docs/examples"><span data-key="name">Example apps</span></a><a href="/docs/mistakes"><span data-key="name">Common mistakes</span></a><a aria-current="page" href="/docs/studio"><span data-key="name">The studio</span></a><a href="/docs/project"><span data-key="name">Inside a project</span></a><a href="/docs/support"><span data-key="name">What works</span></a><a href="/docs/architecture"><span data-key="name">How it works</span></a></nav><main data-key="text" class="prose"><h1 id="the-studio-for-an-agent-that-guides-a-person">The studio, for an agent that guides a person</h1>
+<p>The studio is what the person sees at <a href="http://localhost:4600">http://localhost:4600</a>. An agent can&#39;t press anything there. This page has the names on the screen, so that you can tell the person exactly where to go. Tell them one step at a time, and never ask them to paste a key or a password into your chat.</p>
+<h2 id="commands-in-a-terminal">Commands in a terminal</h2>
+<div class="table"><table>
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td><code>curl -fsSL https://lovablood.dev/install.sh | bash</code></td><td>Installs it. A Mac needs Docker Desktop, running, first</td></tr>
+<tr><td><code>lob</code></td><td>Starts it, or says that it runs already, and shows the address</td></tr>
+<tr><td><code>lob doctor</code></td><td>Says what is wrong and how to fix it. Start here when anything fails</td></tr>
+<tr><td><code>lob claude</code></td><td>Signs in to Claude Code, for building with the person&#39;s own Claude plan</td></tr>
+<tr><td><code>lob gcloud</code></td><td>Signs in to Google Cloud, for publishing</td></tr>
+<tr><td><code>lob stop</code>, <code>lob update</code>, <code>lob version</code>, <code>lob uninstall</code></td><td>What they say. Projects are kept, and so are the preview&#39;s data</td></tr>
+</table></div>
+<p><code>lovablood</code> does the same as <code>lob</code>, and is the only name when the computer already had another <code>lob</code>.</p>
+<h2 id="around-an-app">Around an app</h2>
+<p>The <strong>More</strong> button above the preview opens a list of screens:</p>
+<div class="table"><table>
+<tr><th>Screen</th><th>What the person does there</th></tr>
+<tr><td>Versions</td><td>Sees what changed, and goes back</td></tr>
+<tr><td>Database</td><td>Reads and changes rows, in the preview or in the published app</td></tr>
+<tr><td>Users</td><td>Adds people, makes someone an admin</td></tr>
+<tr><td>Storage</td><td>Sees and deletes uploaded files</td></tr>
+<tr><td>Secrets</td><td>Types the values of the secrets that the app declares</td></tr>
+<tr><td>Analytics</td><td>Reads the visits of the published app, if it counts them</td></tr>
+<tr><td>SEO</td><td>Sees what search engines and shared links will show</td></tr>
+<tr><td>Emails</td><td>Connects Resend, and reads what was or would be sent</td></tr>
+<tr><td>Payments</td><td>Connects Stripe, and sees the orders</td></tr>
+<tr><td>Domains</td><td>Connects a domain to the published app</td></tr>
+<tr><td>Security</td><td>Reads fixed checks of the app&#39;s rules and code</td></tr>
+<tr><td>Files</td><td>Keeps what was attached to requests</td></tr>
+<tr><td>Publishing</td><td>Puts the app online, or takes it offline</td></tr>
+<tr><td>AI, Usage</td><td>Chooses the model, and sees the tokens it used</td></tr>
+</table></div>
+<p>The start page has New, Projects, Connectors, Automations and Models.</p>
+<h2 id="what-only-the-person-can-do">What only the person can do</h2>
+<p><strong>Allow a step.</strong> <code>publish_app</code>, <code>unpublish_app</code>, <code>automations</code> and changes to published data show a question in that app. They pick &quot;Allow it once&quot;. Without an answer it expires after a day.</p>
+<p><strong>Add a secret.</strong> Open the app, More, Secrets. Each secret that <code>app.data()</code> names in <code>{BRACES}</code> has a line. The preview and the published app use it. For the published app, publish again after a change.</p>
+<p><strong>Send email.</strong> They make a key with sending access at <a href="https://resend.com/api-keys">https://resend.com/api-keys</a>, then open Emails and type the key, the sender and the address where they read mail. Until they have verified a domain at Resend, it only delivers to their own address. The preview never sends: the Emails screen shows what would go out.</p>
+<p><strong>Take payments.</strong> They copy keys from <a href="https://dashboard.stripe.com/apikeys">https://dashboard.stripe.com/apikeys</a> into Payments. The test key works in the preview, and the live key takes real money in the published app. Refunds are made at Stripe.</p>
+<p><strong>Publish.</strong> They need a Google Cloud project with billing, and <code>lob gcloud</code> once. Google may charge for building and traffic. The first time takes several minutes.</p>
+<p><strong>Connect a domain.</strong> The app has to be published first. They verify the domain once in Google Search Console with the same Google account, type it under Domains, and add the records it shows where they bought the domain. The certificate usually takes about 15 minutes, and up to a day. It works in these regions: asia-east1, asia-northeast1, asia-southeast1, europe-north1, europe-west1, europe-west4, us-central1, us-east1, us-east4 and us-west1.</p>
+<p><strong>Become an admin.</strong> Tables with <code>.Inbox</code> or <code>.Site</code> need one. They sign up in the app, then open Users and make themselves an admin. The preview and the published app have separate people and data.</p>
+<h2 id="when-something-is-wrong">When something is wrong</h2>
+<div class="table"><table>
+<tr><th>What they see</th><th>What helps</th></tr>
+<tr><td>The page or a preview link doesn&#39;t open</td><td>Lovablood isn&#39;t running: <code>lob</code>. If that fails, <code>lob doctor</code></td></tr>
+<tr><td>Port 4600 is taken</td><td>Close the other program, or set <code>LOVABLOOD_PORT</code> for an agent&#39;s server</td></tr>
+<tr><td>Docker isn&#39;t answering</td><td>Start Docker Desktop and wait until it is ready</td></tr>
+<tr><td>&quot;No model is connected yet.&quot;</td><td>Needed only for Lovablood&#39;s own AI. Press &quot;Connect a model&quot;. An agent that uses <code>change_app</code> needs none</td></tr>
+<tr><td>Claude Code works on the Mac, but not in Lovablood</td><td>In Docker it needs its own sign-in: <code>lob claude</code></td></tr>
+<tr><td>&quot;A secret for ... is missing.&quot;</td><td>Add it under Secrets</td></tr>
+<tr><td>&quot;Sign in first.&quot;, &quot;You can&#39;t change this.&quot;</td><td>The table&#39;s rule refused. Check the rule, and who is signed in</td></tr>
+<tr><td>&quot;Too many tries. Wait 15 minutes.&quot;</td><td>It is a limit on guessing passwords. Wait</td></tr>
+<tr><td>Data from the preview isn&#39;t in the published app</td><td>They are separate on purpose</td></tr>
+</table></div>
+<h2 id="where-things-are">Where things are</h2>
+<p>Projects are git repositories in <code>~/Lovablood</code>, and keys are in <code>~/.config/lovablood</code>. With Docker, both are in the Docker volume <code>lovablood</code> instead. <a href="/docs/project">What a project contains</a> has the rest.</p>
+<p>What was never tried with the real service is in <a href="/docs/support">What works</a>: so far that includes Google Cloud, Resend, Stripe and domains. Tell the person when you send them there.</p>
+</main></div><footer data-key="foot" class="foot"><p data-key="legal">An open-source AI app builder, MIT licensed. Not affiliated with Lovable, Blood or Anthropic.</p><nav data-key="links" class="links"><a data-key="developers" href="/developers">Developers</a><a data-key="mcp" href="/mcp">MCP server</a><a data-key="cli" href="/cli">CLI</a><a data-key="pricing" href="/pricing">Pricing</a><a data-key="about" href="/about">About</a><a data-key="privacy" href="/privacy">Privacy</a><a data-key="source" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">Read the source</a><a data-key="maker" href="https://abagraph.com/contact" target="_blank" rel="noopener noreferrer">Made by Ash</a></nav></footer><script type="module" src="/tools.js"></script></body></html>

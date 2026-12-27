@@ -1,0 +1,75 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>How Lovablood works · Lovablood</title><meta name="description" content="The parts of Lovablood, the decisions behind them, and the security model."><link rel="canonical" href="https://lovablood.dev/docs/architecture"><meta property="og:type" content="website"><meta property="og:url" content="https://lovablood.dev/docs/architecture"><meta property="og:title" content="How Lovablood works · Lovablood"><meta property="og:description" content="The parts of Lovablood, the decisions behind them, and the security model."><meta property="og:image" content="https://lovablood.dev/card.png"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#f1f1f1"><link rel="alternate" type="text/markdown" title="This page as Markdown" href="https://lovablood.dev/docs/architecture.md"><link rel="alternate" type="text/markdown" title="Lovablood for AI agents" href="https://lovablood.dev/llms.txt"><link rel="ai-catalog" type="application/json" href="/.well-known/ai-catalog.json"><link rel="ard" type="application/json" href="/.well-known/ard.json"><link rel="icon" href="/icon.svg"><link rel="preload" href="/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How Lovablood works","description":"The parts of Lovablood, the decisions behind them, and the security model.","url":"https://lovablood.dev/docs/architecture","inLanguage":"en","about":{"@id":"https://lovablood.dev/#app"}}</script></head><body><header data-key="top" class="top"><a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.200 4 4.600 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z"/></svg><span data-key="word">Lovablood</span></a><nav data-key="nav"><a data-key="docs" href="/docs/">Docs</a><a data-key="github" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">GitHub</a><a data-key="get" class="solid" href="/#install">Install</a></nav></header><div data-key="reading" class="reading with-list"><nav class="list" aria-label="Documentation"><a href="/docs/"><span data-key="name">Overview</span></a><a href="/docs/agents"><span data-key="name">For AI agents</span></a><a href="/docs/guide"><span data-key="name">Write an app</span></a><a href="/docs/reference"><span data-key="name">API reference</span></a><a href="/docs/examples"><span data-key="name">Example apps</span></a><a href="/docs/mistakes"><span data-key="name">Common mistakes</span></a><a href="/docs/studio"><span data-key="name">The studio</span></a><a href="/docs/project"><span data-key="name">Inside a project</span></a><a href="/docs/support"><span data-key="name">What works</span></a><a aria-current="page" href="/docs/architecture"><span data-key="name">How it works</span></a></nav><main data-key="text" class="prose"><h1 id="how-lovablood-works">How Lovablood works</h1>
+<pre tabindex="0"><code>browser ── studio (Blood → WebAssembly)
+   │  JSON on 127.0.0.1                       ┌─ Claude Code (claude -p, tools over MCP)
+lovablood ── starts one worker per request ── ┤
+   │                                          └─ provider API (through curl)
+   └─ project folder                          worker ── sandbox: blood check → test → build
+        git history + .lovablood/
+</code></pre>
+<div class="table"><table>
+<tr><th>Folder</th><th>What it is</th></tr>
+<tr><td><code>vein/</code></td><td>The view layer: a model, <code>draw</code>, <code>on</code>, and real HTML. Used by every app and by Lovablood</td></tr>
+<tr><td><code>studio/</code></td><td>Lovablood&#39;s interface, a Vein app like any other. <code>wire.blood</code> holds the types it shares with the server</td></tr>
+<tr><td><code>cli/</code></td><td>The program: server, projects, sandbox, providers and the build loop</td></tr>
+<tr><td><code>starter/</code></td><td>What a new project contains</td></tr>
+<tr><td><code>demo/</code></td><td>The bundled Duel example</td></tr>
+<tr><td><code>landing/</code></td><td>The page at lovablood.dev: a Vein app like any other, built into static files by <code>scripts/landing.sh</code></td></tr>
+<tr><td><code>prompts/guide.md</code></td><td>What a model is told about writing apps</td></tr>
+</table></div>
+<h2 id="one-request">One request</h2>
+<ol>
+<li>The server writes the request to <code>.lovablood/turn.json</code> and starts <code>lovablood turn DIR</code> as a separate process. A crash or a stop never takes the server down.</li>
+<li>The model reads and writes through eight tools. It can write only <code>.blood</code>, <code>.css</code> and <code>.md</code> files in <code>app/</code>. One tool copies a picture that was attached to the project into <code>app/pictures</code>; its first bytes decide what it is, and the model never handles them.</li>
+<li>When it says it is done, Lovablood decides whether it is: types and ownership, tests, build. Failures go back to the model, six times at most.</li>
+<li>A proven change becomes a git commit that names the model. Anything else is saved as a patch, and the project returns to its last version.</li>
+</ol>
+<p>Plan and Chat use the same conversation, and writing is refused by the tool, not by the prompt.</p>
+<h2 id="agents-from-outside">Agents from outside</h2>
+<p><code>lovablood mcp</code> serves the product to an MCP client on standard input and output (<code>cli/mcp.blood</code>). It works on the same project folders as the studio, with the same worker for each request.</p>
+<ul>
+<li><strong>An agent&#39;s own code goes through the same proof.</strong> <code>change_app</code> keeps the files in <code>.lovablood/draft.json</code>, and a worker puts them into the app, proves them, and commits or takes them out again. So the app is always at a working version, and a fix is only the fix.</li>
+<li><strong>Only a person starts what can&#39;t be taken back.</strong> <code>cli/approvals.blood</code> keeps the exact step on this computer and puts a question in the studio. The answer names the step, and never describes it. Publishing, the published app&#39;s data and schedules go this way.</li>
+</ul>
+<h2 id="a-project">A project</h2>
+<p>An ordinary git repository. <code>app/</code> is the app, <code>vein/</code> its own copy of the view layer, <code>web/</code> the browser build, <code>heart/</code> what the server keeps, <code>server/</code> the standalone server. <code>.lovablood/</code> is ignored by git and holds <code>events.jsonl</code> (what the conversation shows), the transcripts, the compiler&#39;s cache and the last build.</p>
+<h2 id="an-apps-data">An app&#39;s data</h2>
+<p><code>app.data()</code> declares tables with a rule each, accounts, uploads and outside services (<code>vein/data.blood</code>). <code>starter/heart</code> enforces it. The same code answers for the preview, for an exported app and for a published one; only the place underneath differs, behind the four functions of <code>Bucket</code>.</p>
+<p>Emails and prices are part of the same declaration, so a browser can choose neither an email&#39;s words nor a price. <code>mail.blood</code> sends through Resend and <code>pay.blood</code> opens Stripe&#39;s checkout, each with the owner&#39;s key from the app&#39;s secret. An order becomes paid only when Stripe&#39;s answer says so. <code>cli/security.blood</code> reads the declaration and the code for known mistakes, and <code>cli/setup.blood</code> keeps the two accounts and connects domains.</p>
+<p>Every change is one new numbered object, <code>log/00000000000000000042</code>, which can be created once and never replaced. A folder does that with a hard link, Google Cloud Storage with <code>ifGenerationMatch=0</code>. So two servers can&#39;t both write change 42: the loser reads what the winner wrote and decides again. The server holds all rows in memory and reads only what is new; a snapshot every 50 changes keeps the start quick.</p>
+<ul>
+<li><strong>Preview.</strong> Its data is in <code>.lovablood/data</code>, which git ignores. Requests run on worker threads of the studio&#39;s server. The frame has no origin and so no cookies: the session travels in a header and stays in the frame&#39;s name.</li>
+<li><strong>Published.</strong> A private bucket, one secret in Secret Manager, and a service account that reaches those two and nothing else, all in your own project. The studio&#39;s panels reach the data through the app&#39;s <code>/_manage</code>, with a key that only your computer and the secret hold.</li>
+<li><strong>Secrets.</strong> They are in <code>~/.config/lovablood/apps</code>, outside the project, so they are in no export, prompt or version. Each belongs to one host, and the server fills it in only for requests to that host.</li>
+</ul>
+<h2 id="decisions">Decisions</h2>
+<p><strong>Our own view layer instead of Blood&#39;s <code>ui</code>.</strong> Blood&#39;s official UI draws on a canvas in the browser. In our first experiment its demo was 307 KB of compressed WebAssembly against 14.5 KB for a small HTML app. Those were different apps, so read it as an order of magnitude. HTML also gives accessibility, search engines and real elements to point at. Blood&#39;s <code>ui</code> stays the plan for native apps.</p>
+<p><strong>An element&#39;s key is its address.</strong> Each element has a <code>key</code>, and the keys from the outside in tell the model exactly what someone pointed at. Text can be edited without a model when its literal appears once in the code.</p>
+<p><strong>Pages are data too.</strong> An app names its pages once in <code>start</code>, and gets a message when one opens. The server sends the same message before it draws, so every address arrives as a finished page, and Lovablood&#39;s page menu reads the same list. In a preview the frame has no address, so the page is only remembered there.</p>
+<p><strong>The app counts its own visits.</strong> Another company&#39;s script would need cookies, consent and an account. A visitor leaves one mark in a HyperLogLog, a sketch of 1024 letters that can only be counted, and each day starts a new one with a different hash. No address, browser name or full referrer is kept. Counts are written at most once a minute, which keeps the number of objects in the bucket low.</p>
+<p><strong>A process per request.</strong> A trap in a Blood HTTP handler ends the server, so risky work happens elsewhere.</p>
+<p><strong>Claude Code gets our tools only.</strong> <code>claude -p</code> runs with its built-in tools, settings, memory and connectors off, in an empty folder, and with API keys removed from its environment so that your own plan is used.</p>
+<p><strong>Publishing uses your own <code>gcloud</code>.</strong> Lovablood holds no cloud credentials. Nothing is sent before Publish is pressed, and no model has a tool that leads there: an outside agent can only ask, and the person answers in the studio. Each app gets a service name of its own, so it can&#39;t replace another service. The app counts as live only after it has answered at its address.</p>
+<p><strong>Objects instead of a database server.</strong> A managed PostgreSQL costs money every month while nobody visits, and SQLite on Cloud Run loses its file with the container. An append-only log in a bucket costs next to nothing when idle, works the same in a folder, and needs only &quot;create if absent&quot;, which other clouds offer too. The price is the size limit in <a href="/docs/support#known-limits">support.md</a>.</p>
+<p><strong>The app declares, the server enforces.</strong> A model writes no access checks, because a forgotten check looks like working code. It chooses one of six rules by name.</p>
+<h2 id="what-isnt-blood">What isn&#39;t Blood</h2>
+<div class="table"><table>
+<tr><th>What</th><th>Why</th></tr>
+<tr><td><code>vein/host.js</code></td><td>WebAssembly can&#39;t touch the page by itself</td></tr>
+<tr><td>CSS</td><td>It is how HTML is styled</td></tr>
+<tr><td><code>curl</code></td><td>Blood&#39;s TLS is unaudited. The key reaches curl on standard input</td></tr>
+<tr><td><code>gcloud</code></td><td>Publishing, with the sign-in you already have</td></tr>
+<tr><td><code>git</code></td><td>History, diffs, restore and export</td></tr>
+<tr><td><code>bwrap</code>, <code>sandbox-exec</code></td><td>A mature boundary for untrusted code</td></tr>
+<tr><td><code>tests/*.mjs</code></td><td>Development only: driving a real browser</td></tr>
+<tr><td><code>tests/suite.mjs</code></td><td>What those suites share: the toolchain, free ports, and a cleanup that ends every process they started</td></tr>
+</table></div>
+<h2 id="security">Security</h2>
+<ul>
+<li>An app&#39;s code can&#39;t reach its own <code>/_manage</code>, or the data of another app. Rows someone may not read are never sent.</li>
+<li>The server listens on 127.0.0.1, checks the <code>Host</code> header, and requires a header on every write that other sites can&#39;t send.</li>
+<li>App code is compiled and tested without network, home folder or keys, with a limit on time, and on Linux on memory and file size too.</li>
+<li>The preview runs in a frame without an origin, so it can&#39;t read Lovablood&#39;s page or API. It can reach the internet, as any web page can.</li>
+<li>Keys saved in the app are in <code>~/.config/lovablood/keys</code>, readable only by you. They are not encrypted. Use environment variables if you prefer.</li>
+<li>A connector&#39;s token goes only to the address it was given for: redirects aren&#39;t followed, and the model never sees it. Results reach the model marked as data. Tools that don&#39;t say they only read stay off until you allow them, and then work in Build only. An outside text can still try to mislead a model, so allow only connectors you trust.</li>
+</ul>
+</main></div><footer data-key="foot" class="foot"><p data-key="legal">An open-source AI app builder, MIT licensed. Not affiliated with Lovable, Blood or Anthropic.</p><nav data-key="links" class="links"><a data-key="developers" href="/developers">Developers</a><a data-key="mcp" href="/mcp">MCP server</a><a data-key="cli" href="/cli">CLI</a><a data-key="pricing" href="/pricing">Pricing</a><a data-key="about" href="/about">About</a><a data-key="privacy" href="/privacy">Privacy</a><a data-key="source" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">Read the source</a><a data-key="maker" href="https://abagraph.com/contact" target="_blank" rel="noopener noreferrer">Made by Ash</a></nav></footer><script type="module" src="/tools.js"></script></body></html>

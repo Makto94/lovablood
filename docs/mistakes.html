@@ -1,0 +1,69 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Mistakes that AI models make in Blood · Lovablood</title><meta name="description" content="What the Blood compiler refuses, what goes wrong silently, and what a Lovablood app can&#39;t do."><link rel="canonical" href="https://lovablood.dev/docs/mistakes"><meta property="og:type" content="website"><meta property="og:url" content="https://lovablood.dev/docs/mistakes"><meta property="og:title" content="Mistakes that AI models make in Blood · Lovablood"><meta property="og:description" content="What the Blood compiler refuses, what goes wrong silently, and what a Lovablood app can&#39;t do."><meta property="og:image" content="https://lovablood.dev/card.png"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#f1f1f1"><link rel="alternate" type="text/markdown" title="This page as Markdown" href="https://lovablood.dev/docs/mistakes.md"><link rel="alternate" type="text/markdown" title="Lovablood for AI agents" href="https://lovablood.dev/llms.txt"><link rel="ai-catalog" type="application/json" href="/.well-known/ai-catalog.json"><link rel="ard" type="application/json" href="/.well-known/ard.json"><link rel="icon" href="/icon.svg"><link rel="preload" href="/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Mistakes that AI models make in Blood","description":"What the Blood compiler refuses, what goes wrong silently, and what a Lovablood app can't do.","url":"https://lovablood.dev/docs/mistakes","inLanguage":"en","about":{"@id":"https://lovablood.dev/#app"}}</script></head><body><header data-key="top" class="top"><a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.200 4 4.600 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z"/></svg><span data-key="word">Lovablood</span></a><nav data-key="nav"><a data-key="docs" href="/docs/">Docs</a><a data-key="github" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">GitHub</a><a data-key="get" class="solid" href="/#install">Install</a></nav></header><div data-key="reading" class="reading with-list"><nav class="list" aria-label="Documentation"><a href="/docs/"><span data-key="name">Overview</span></a><a href="/docs/agents"><span data-key="name">For AI agents</span></a><a href="/docs/guide"><span data-key="name">Write an app</span></a><a href="/docs/reference"><span data-key="name">API reference</span></a><a href="/docs/examples"><span data-key="name">Example apps</span></a><a aria-current="page" href="/docs/mistakes"><span data-key="name">Common mistakes</span></a><a href="/docs/studio"><span data-key="name">The studio</span></a><a href="/docs/project"><span data-key="name">Inside a project</span></a><a href="/docs/support"><span data-key="name">What works</span></a><a href="/docs/architecture"><span data-key="name">How it works</span></a></nav><main data-key="text" class="prose"><h1 id="mistakes-that-ai-models-make-in-blood">Mistakes that AI models make in Blood</h1>
+<p>Blood looks like Rust, Swift and TypeScript, and is none of them. Each line here was tried with the Blood 0.0.25 compiler. Working code for most of it is in <a href="https://github.com/adirbenyossef/lovablood/blob/main/examples/by_example_tests.blood">by-example</a>.</p>
+<h2 id="the-compiler-refuses-it">The compiler refuses it</h2>
+<div class="table"><table>
+<tr><th>Instead of</th><th>Write</th></tr>
+<tr><td><code>a + &quot;x&quot;</code> with text</td><td><code>&quot;${a}x&quot;</code>, or <code>out.push(&quot;x&quot;)</code></td></tr>
+<tr><td><code>return n</code> where text is wanted</td><td><code>&quot;$n&quot;</code></td></tr>
+<tr><td><code>&#39;hi&#39;</code></td><td><code>&quot;hi&quot;</code></td></tr>
+<tr><td><code>s[0]</code> on text</td><td><code>s[0..1]</code> for a piece, <code>s.byte(0)</code> for a byte, <code>for c in s.chars()</code> for letters</td></tr>
+<tr><td><code>s.length</code>, <code>s.toLowerCase()</code></td><td><code>s.len()</code>, <code>s.lower()</code></td></tr>
+<tr><td><code>n as f64</code>, or mixing <code>u64</code> and <code>f64</code></td><td><code>n.to_f64()</code>, <code>.to_u64()</code>, <code>.to_i64()</code></td></tr>
+<tr><td><code>-n</code> on a <code>u64</code></td><td><code>0 - n.to_i64()</code></td></tr>
+<tr><td><code>xs[i]</code> with an <code>i64</code></td><td>an index is a <code>u64</code></td></tr>
+<tr><td><code>c ? a : b</code></td><td><code>if c { a } else { b }</code></td></tr>
+<tr><td><code>let x = if c { 1 }</code></td><td>give it an <code>else</code></td></tr>
+<tr><td><code>null</code>, <code>nil</code>, <code>None</code></td><td><code>.None</code></td></tr>
+<tr><td><code>o + 1</code> on an <code>Option</code></td><td><code>(o ?? 0) + 1</code></td></tr>
+<tr><td><code>std.num.parse_u64(s)</code> alone</td><td><code>std.num.parse_u64(s) ?? 0</code>, or <code>catch { _ =&gt; ... }</code></td></tr>
+<tr><td><code>let xs = []</code></td><td><code>let xs: Vec&lt;str&gt; = []</code></td></tr>
+<tr><td><code>for (i, x) in xs</code></td><td><code>for i in 0..xs.len()</code> and <code>xs[i]</code></td></tr>
+<tr><td><code>for i in (0..n).rev()</code></td><td><code>let i = n</code>, then <code>while i &gt; 0 { i -= 1; ... }</code></td></tr>
+<tr><td><code>for x in xs { x.n += 1 }</code></td><td><code>for i in 0..xs.len() { xs[i].n += 1 }</code></td></tr>
+<tr><td><code>xs.remove(0)</code></td><td><code>xs.retain({ x =&gt; x.id != id })</code></td></tr>
+<tr><td><code>kept.push(x)</code> or <code>return r.name</code> when <code>x</code> or <code>r</code> was only lent to you</td><td>add <code>.clone()</code></td></tr>
+<tr><td><code>.A(s) =&gt; s</code> from a borrowed enum</td><td><code>.A(s) =&gt; s.clone()</code></td></tr>
+<tr><td>changing a plain parameter</td><td>make it <code>mut</code>, or copy it first</td></tr>
+<tr><td><code>add(list)</code> for a function that takes <code>mut list</code></td><td><code>add(mut list)</code></td></tr>
+<tr><td><code>a == b</code> on your own struct or enum</td><td>put <code>@derive(Eq)</code> above it</td></tr>
+<tr><td><code>std.json.encode(row)</code></td><td>put <code>@derive(std.Json)</code> above the struct</td></tr>
+<tr><td>a <code>match</code> without every case</td><td>add the case, or <code>_ =&gt; ...</code></td></tr>
+<tr><td>keeping a closure in a variable when it uses other variables</td><td>write a <code>priv fn</code></td></tr>
+<tr><td><code>v.el(&quot;p&quot;, &quot;k&quot;, &quot;&quot;) { ... }</code></td><td><code>v.el(&quot;p&quot;, &quot;k&quot;, &quot;&quot;) { mut v =&gt; ... }</code></td></tr>
+<tr><td>a helper called as <code>row(m, v)</code></td><td><code>row(m, mut v)</code></td></tr>
+<tr><td><code>std.num.cmp(a, b)</code></td><td><code>a.cmp(b)</code> for numbers, <code>std.text.cmp(a, b)</code> for text</td></tr>
+<tr><td><code>std.num.round(x)</code>, <code>std.fmt.fixed(x, 2)</code></td><td><code>std.f64.round(x)</code>, <code>std.text.fmt_f64_fixed(x, 2)</code></td></tr>
+</table></div>
+<p>If a name isn&#39;t on these pages, look it up before you use it: <code>blood_lookup</code> with <code>std.text.*</code> lists real names.</p>
+<h2 id="it-compiles-and-is-still-wrong">It compiles and is still wrong</h2>
+<ul>
+<li><code>&quot;Hello {name}&quot;</code> prints the braces. Values go in with a dollar sign: <code>&quot;Hello $name&quot;</code> or <code>&quot;Hello ${p.name}&quot;</code>.</li>
+<li><code>&quot;$price&quot;</code> puts in the variable <code>price</code>. A dollar sign that people should see is <code>$$</code>: <code>&quot;$$${cents / 100}&quot;</code>.</li>
+<li><code>a - b</code> on <code>u64</code> stops the app when <code>b</code> is larger. So does an index out of range, and dividing by zero. Compare first.</li>
+<li>Cutting text in the middle of a letter such as <code>é</code> stops the app. Cut at <code>s.floor_char_boundary(n)</code>.</li>
+<li><code>cents / 100</code> drops the rest. For text, pad it: 5 cents is <code>05</code>.</li>
+<li>A map has no order. Sort <code>m.keys()</code> before drawing.</li>
+<li>Rows keep the fields that they were saved with. A field that you add later needs a default, and so does every field of a row.</li>
+</ul>
+<h2 id="mistakes-in-how-the-app-works">Mistakes in how the app works</h2>
+<ul>
+<li><strong>Reading the answer too early.</strong> <code>cmds.list(...)</code> returns at once and <code>cmds.reply</code> is still the old one. Use the reply only in the message that you gave the command.</li>
+<li><strong>Not looking at <code>cmds.reply.ok()</code>.</strong> When it is false, <code>cmds.reply.body</code> is a sentence for the person, not JSON.</li>
+<li><strong>Hiding a button instead of choosing a rule.</strong> Anyone can ask the server directly. The table&#39;s rule in <code>app.data()</code> is what protects a row.</li>
+<li><strong><code>.Team</code> with <code>.Open</code> accounts.</strong> Anyone who signs up then reads and changes everything. A team needs <code>.Closed</code>.</li>
+<li><strong>Using <code>cmds.save</code> for real data.</strong> It stays in one browser. Rows belong in a table.</li>
+<li><strong>One key for all items.</strong> Build it from the item, <code>&quot;note-${n.id}&quot;</code>, or fields lose what was typed when the list changes.</li>
+<li><strong>Changing half a row.</strong> <code>cmds.update</code> replaces all of it, so send every field.</li>
+<li><strong>Starting a second clock.</strong> Each <code>cmds.after</code> in <code>.Tick</code> asks for the next tick. Give ticks a number, <code>.Tick(m.run)</code>, and ignore old ones.</li>
+</ul>
+<h2 id="what-an-app-cant-do">What an app can&#39;t do</h2>
+<p>Say so when someone asks for it, and don&#39;t imitate it.</p>
+<ul>
+<li><strong>Read the date or the clock.</strong> A row&#39;s <code>at</code> says when it was saved, in milliseconds since 1970, and a field of kind <code>date</code> gives what the person picked, such as <code>2026-12-27</code>. To measure time, count ticks of <code>cmds.after</code>. A list that starts over each day needs a button that starts it over.</li>
+<li><strong>Make random numbers by itself.</strong> <code>std.rand.seeded(seed)</code> always gives the same numbers for the same seed. For a game, count quick ticks and use the count at the moment someone presses. Never use that for a prize, a password or anything someone could profit from guessing.</li>
+<li><strong>Run JavaScript or load a library.</strong> That rules out maps, charts and editors made by others. A chart can be bars whose class says the size, such as <code>w-40</code>, or SVG that your own function makes from numbers only, given to <code>v.trusted</code>. The Security screen points at the second kind so that a person looks at it. Never put text into it.</li>
+<li><strong>Do something while nobody has it open,</strong> except the emails in <code>app.data()</code>.</li>
+<li><strong>Write email to an address that a visitor typed,</strong> take payments without Stripe, or sign people in with Google.</li>
+<li><strong>Be a phone or desktop app.</strong> It is a web page.</li>
+</ul>
+</main></div><footer data-key="foot" class="foot"><p data-key="legal">An open-source AI app builder, MIT licensed. Not affiliated with Lovable, Blood or Anthropic.</p><nav data-key="links" class="links"><a data-key="developers" href="/developers">Developers</a><a data-key="mcp" href="/mcp">MCP server</a><a data-key="cli" href="/cli">CLI</a><a data-key="pricing" href="/pricing">Pricing</a><a data-key="about" href="/about">About</a><a data-key="privacy" href="/privacy">Privacy</a><a data-key="source" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">Read the source</a><a data-key="maker" href="https://abagraph.com/contact" target="_blank" rel="noopener noreferrer">Made by Ash</a></nav></footer><script type="module" src="/tools.js"></script></body></html>

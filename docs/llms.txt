@@ -1,0 +1,15 @@
+# Lovablood documentation
+
+> How to use Lovablood, an open-source AI app builder that runs on your own computer, and how to write apps for it. Setting it up is in https://lovablood.dev/llms.txt.
+
+## Pages
+
+- [For AI agents](https://lovablood.dev/docs/agents.md): Connect Claude Code, Cursor or Codex to Lovablood, all its MCP tools, and what waits for the person.
+- [Write an app](https://lovablood.dev/docs/guide.md): The structure of an app, its view and data functions, access rules, and Blood in one minute.
+- [API reference](https://lovablood.dev/docs/reference.md): Signatures of every view and data function that a Lovablood app can call, and what comes back.
+- [Example apps](https://lovablood.dev/docs/examples.md): Complete small apps: accounts, a contact form, uploads, an AI chat, payments, and Blood by example.
+- [Common mistakes](https://lovablood.dev/docs/mistakes.md): What the Blood compiler refuses, what goes wrong silently, and what a Lovablood app can't do.
+- [The studio](https://lovablood.dev/docs/studio.md): The studio's screens, the commands, and what to do when something is wrong.
+- [Inside a project](https://lovablood.dev/docs/project.md): Folders and versions of a project, and how to build it without Lovablood.
+- [What works](https://lovablood.dev/docs/support.md): What was tested and how, what nobody has tried yet, and the known limits.
+- [How it works](https://lovablood.dev/docs/architecture.md): The parts of Lovablood, the decisions behind them, and the security model.

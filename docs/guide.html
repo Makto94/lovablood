@@ -1,0 +1,141 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>How to write a Lovablood app · Lovablood</title><meta name="description" content="The structure of an app, its view and data functions, access rules, and Blood in one minute."><link rel="canonical" href="https://lovablood.dev/docs/guide"><meta property="og:type" content="website"><meta property="og:url" content="https://lovablood.dev/docs/guide"><meta property="og:title" content="How to write a Lovablood app · Lovablood"><meta property="og:description" content="The structure of an app, its view and data functions, access rules, and Blood in one minute."><meta property="og:image" content="https://lovablood.dev/card.png"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#f1f1f1"><link rel="alternate" type="text/markdown" title="This page as Markdown" href="https://lovablood.dev/docs/guide.md"><link rel="alternate" type="text/markdown" title="Lovablood for AI agents" href="https://lovablood.dev/llms.txt"><link rel="ai-catalog" type="application/json" href="/.well-known/ai-catalog.json"><link rel="ard" type="application/json" href="/.well-known/ard.json"><link rel="icon" href="/icon.svg"><link rel="preload" href="/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"How to write a Lovablood app","description":"The structure of an app, its view and data functions, access rules, and Blood in one minute.","url":"https://lovablood.dev/docs/guide","inLanguage":"en","about":{"@id":"https://lovablood.dev/#app"}}</script></head><body><header data-key="top" class="top"><a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.200 4 4.600 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z"/></svg><span data-key="word">Lovablood</span></a><nav data-key="nav"><a data-key="docs" href="/docs/">Docs</a><a data-key="github" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">GitHub</a><a data-key="get" class="solid" href="/#install">Install</a></nav></header><div data-key="reading" class="reading with-list"><nav class="list" aria-label="Documentation"><a href="/docs/"><span data-key="name">Overview</span></a><a href="/docs/agents"><span data-key="name">For AI agents</span></a><a aria-current="page" href="/docs/guide"><span data-key="name">Write an app</span></a><a href="/docs/reference"><span data-key="name">API reference</span></a><a href="/docs/examples"><span data-key="name">Example apps</span></a><a href="/docs/mistakes"><span data-key="name">Common mistakes</span></a><a href="/docs/studio"><span data-key="name">The studio</span></a><a href="/docs/project"><span data-key="name">Inside a project</span></a><a href="/docs/support"><span data-key="name">What works</span></a><a href="/docs/architecture"><span data-key="name">How it works</span></a></nav><main data-key="text" class="prose"><h1 id="how-to-write-a-lovablood-app">How to write a Lovablood app</h1>
+<p>You build apps inside Lovablood. The person describes what they want; you write it in Blood, a small ownership-checked language you have probably never seen. The compiler on this machine is the truth about the language: read its errors, and use <code>blood_lookup</code> and <code>blood_guide</code> rather than guessing names. <code>blood_guide</code> with the topic <code>mistakes</code> lists what models get wrong, and <code>examples</code> has complete small apps to copy from.</p>
+<h2 id="what-an-app-is">What an app is</h2>
+<p>An app is the package <code>app/</code>. It has no access to files, the network or anything else on the machine, and it can&#39;t have other dependencies. The same code draws the first page on a server and runs in the browser as WebAssembly. You may write <code>.blood</code>, <code>.css</code> and <code>.md</code> files directly in <code>app/</code>. Everything outside <code>app/</code> is fixed.</p>
+<p><code>app/app.blood</code> must keep these six names, because the rest of the project calls them:</p>
+<pre tabindex="0"><code>namespace app
+
+pub const TITLE: str = &quot;Tip splitter&quot;      // the browser tab
+
+pub fn data() -&gt; vein.Data { vein.Data {} }   // what the app keeps on its server: nothing here
+
+@derive(Eq)
+pub enum Msg { Typed(str), Add, Loaded }   // everything that can happen
+
+pub struct Model { pub draft: str = &quot;&quot;, pub items: Vec&lt;str&gt; = [] }   // every field has a default
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds&lt;Msg&gt;) { cmds.load(&quot;items&quot;, .Loaded) }
+
+pub fn draw(m: Model, mut v: vein.View&lt;Msg&gt;) {
+    v.el(&quot;main&quot;, &quot;page&quot;, &quot;page&quot;) { mut v =&gt;
+        v.text(&quot;h1&quot;, &quot;title&quot;, &quot;&quot;, &quot;Groceries&quot;)
+        v.form(&quot;add&quot;, &quot;row&quot;, .Add) { mut v =&gt;
+            v.field(&quot;item&quot;, &quot;&quot;, &quot;text&quot;, &quot;Add an item&quot;, m.draft, { move s =&gt; .Typed(s) })
+            v.button(&quot;add-button&quot;, &quot;primary&quot;, &quot;Add&quot;, .Add)
+        }
+        v.el(&quot;ul&quot;, &quot;items&quot;, &quot;&quot;) { mut v =&gt;
+            for i in 0..m.items.len() { v.text(&quot;li&quot;, &quot;item-$i&quot;, &quot;&quot;, m.items[i]) }
+        }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds&lt;Msg&gt;) {
+    match msg {
+        .Typed(text) =&gt; m.draft = text
+        .Add =&gt; if m.draft.trim().len() &gt; 0 {
+            m.items.push(m.draft.trim())
+            m.draft = &quot;&quot;
+            cmds.save(&quot;items&quot;, std.json.encode(m.items))
+        }
+        .Loaded =&gt; m.items = std.json.decode&lt;Vec&lt;str&gt;&gt;(cmds.reply.body) catch { _ =&gt; return }
+    }
+}
+</code></pre>
+<h2 id="drawing-veinview">Drawing: <code>vein.View</code></h2>
+<p>Every element takes a <code>key</code> that is unique among its siblings, then a CSS class (or <code>&quot;&quot;</code>). Use plain, meaningful keys: people click an element in the preview and you get its keys. In a list, build the key from the item: <code>&quot;item-$i&quot;</code>.</p>
+<ul>
+<li><code>v.el(tag, key, class) { mut v =&gt; ... }</code> holds other elements. <code>v.text(tag, key, class, text)</code> holds only text.</li>
+<li><code>v.button(key, class, label, msg)</code>, <code>v.toggle(key, class, label, is_on, msg)</code>, <code>v.press(key, class, spoken_label, msg) { mut v =&gt; ... }</code> for a button with other content.</li>
+<li><code>v.field(key, class, kind, label, value, { move s =&gt; .Typed(s) })</code>, where <code>kind</code> is an HTML input type. <code>v.area(key, class, label, value, send)</code>. <code>v.select(key, class, label, value, [(&quot;a&quot;, &quot;A&quot;)], send)</code>.</li>
+<li><code>v.form(key, class, msg) { mut v =&gt; ... }</code>: Enter sends <code>msg</code>.</li>
+<li><code>v.link(key, class, url, label)</code>, <code>v.image(key, class, url, alt)</code>, and <code>v.trusted(svg)</code> for constant markup only.</li>
+</ul>
+<p>A picture that the person attached can be part of the app. <code>use_picture</code> copies it in, for example as <code>logo.png</code>. Its address is then <code>&quot;pictures/logo.png&quot;</code> on every page: <code>v.image(&quot;logo&quot;, &quot;&quot;, &quot;pictures/logo.png&quot;, &quot;Corner bakery&quot;)</code>, <code>v.share_picture(&quot;pictures/logo.png&quot;)</code>, or <code>url(&quot;pictures/logo.png&quot;)</code> in <code>style.css</code>. Always write the address without a slash in front, or the preview won&#39;t find it. PNG, JPEG, GIF and WebP work, up to 30 pictures of 8 MB together. Use the picture itself when it is a logo, a product or a photo; a sketch or a screenshot only shows what to build. Never invent an address: a picture that nobody attached isn&#39;t there, so draw simple shapes as inline SVG or CSS.</p>
+<p>There is no JavaScript and there are no event handlers. State lives in <code>Model</code>; <code>draw</code> only reads it.</p>
+<h2 id="doing-things-veincmds">Doing things: <code>vein.Cmds</code></h2>
+<ul>
+<li><code>cmds.after(ms, .Tick)</code> sends a message later. A clock asks again from <code>.Tick</code>. Give repeated ticks a number, such as <code>.Tick(m.run)</code>, so that an old one can be ignored after a pause.</li>
+<li><code>cmds.save(name, text)</code> and <code>cmds.load(name, .Loaded)</code> keep something small in this one browser, such as a theme or a draft. In the preview it lasts until a reload. The answer is in <code>cmds.reply.body</code>, empty when nothing was saved. Anything that must last, or that other people or devices should see, belongs on the server: see the next part.</li>
+<li><code>cmds.fetch(method, url, body, .Answered)</code> calls a public HTTP API that allows cross-origin requests. Look at <code>cmds.reply.status</code>; it is 0 when there was no answer. Never put a secret in an app; use a service, below.</li>
+</ul>
+<h2 id="pages">Pages</h2>
+<p>An app that is one tool stays one page. A site or a larger app has pages with addresses:</p>
+<pre tabindex="0"><code>pub fn start(mut _m: Model, mut cmds: vein.Cmds&lt;Msg&gt;) {
+    cmds.pages([(&quot;/&quot;, &quot;Home&quot;), (&quot;/recipes&quot;, &quot;Recipes&quot;), (&quot;/recipes/*&quot;, &quot;Recipe&quot;)], .Moved)
+}
+// in `on`:  .Moved =&gt; { m.page = cmds.reply.body.clone(); m.lost = cmds.reply.status == 404 }
+// in `draw`: choose the screen by `m.page`, and show a way home when `m.lost`
+</code></pre>
+<ul>
+<li><code>.Moved</code> arrives at once and each time the page changes. <code>v.link(key, class, &quot;/recipes&quot;, &quot;Recipes&quot;)</code> and <code>cmds.go(&quot;/recipes&quot;)</code> open a page. The Back button, bookmarks and the title in the tab work by themselves.</li>
+<li><code>/recipes/*</code> has every address below it: take the id from <code>m.page[&quot;/recipes/&quot;.len()..m.page.len()]</code> after checking <code>starts_with</code>.</li>
+<li>The server draws the asked page too, so search engines see it. Draw something useful before any data has arrived. Give each page one <code>h1</code>, and mark the open page in the navigation with a class.</li>
+</ul>
+<h2 id="being-found-and-counting-visits">Being found, and counting visits</h2>
+<ul>
+<li>For a site that people should find, call <code>v.describe(&quot;What this page is, in under 160 letters&quot;)</code> in <code>draw</code>, different for each page, and <code>v.share_picture(url)</code> when there is a fitting picture. The sitemap, <code>robots.txt</code>, <code>llms.txt</code> and titles come by themselves.</li>
+<li><code>vein.Data { visits: true }</code> makes the published app count its own visits, without cookies, for Lovablood&#39;s Analytics screen. Turn it on when asked. <code>hidden: true</code> asks search engines to leave the app out; it is not a lock.</li>
+</ul>
+<h2 id="data-accounts-and-files-appdata">Data, accounts and files: <code>app.data()</code></h2>
+<p>The app declares what its server keeps and who may see it. The server enforces that, locally and when published, so nobody can go around it from a browser. There is no SQL and no server code to write.</p>
+<pre tabindex="0"><code>pub fn data() -&gt; vein.Data {
+    vein.Data {
+        accounts: .Open      // .Off: nobody signs in. .Open: anyone can sign up. .Closed: the owner adds people in Lovablood
+        tables: [vein.Table { name: &quot;recipes&quot;, rule: .Posts }, vein.Table { name: &quot;shopping&quot;, rule: .Private }]
+        uploads: .Members    // .Nobody, .Members, .Admins or .Everyone
+        services: [vein.Service { name: &quot;weather&quot;, url: &quot;https://api.example.com/v1/&quot;, headers: [&quot;authorization: Bearer {WEATHER_KEY}&quot;], who: .Members }]
+    }
+}
+</code></pre>
+<div class="table"><table>
+<tr><th>Rule</th><th>Read</th><th>Insert</th><th>Update and delete</th></tr>
+<tr><td><code>.Private</code></td><td>your own rows</td><td>signed in</td><td>your own rows</td></tr>
+<tr><td><code>.Team</code></td><td>signed in</td><td>signed in</td><td>signed in</td></tr>
+<tr><td><code>.Posts</code></td><td>everyone</td><td>signed in</td><td>your own rows, and admins</td></tr>
+<tr><td><code>.Wall</code></td><td>everyone</td><td>everyone</td><td>admins</td></tr>
+<tr><td><code>.Inbox</code></td><td>admins</td><td>everyone</td><td>admins</td></tr>
+<tr><td><code>.Site</code></td><td>everyone</td><td>admins</td><td>admins</td></tr>
+</table></div>
+<p>Choose the narrowest rule that does the job, and declare only what the app uses. <code>.Team</code> with <code>.Open</code> accounts lets anyone who signs up read everything: use <code>.Closed</code> for a team. The owner makes someone an admin in Lovablood.</p>
+<ul>
+<li>A row is a struct with <code>@derive(std.Json)</code>. Give every field a default and add <code>id: str = &quot;&quot;</code> (and <code>owner: str = &quot;&quot;</code>, <code>at: u64 = 0</code> if you show them): the server fills those three in. A row holds 64 KB at most.</li>
+<li><code>cmds.list(&quot;recipes&quot;, .Listed)</code> answers with a JSON list, newest first, 1000 at most: <code>std.json.decode&lt;Vec&lt;Recipe&gt;&gt;(cmds.reply.body)</code>. <code>cmds.list_where(table, field, value, .Listed)</code> filters on a text field.</li>
+<li><code>cmds.insert(table, std.json.encode(row), .Saved)</code>, <code>cmds.update(table, id, std.json.encode(row), .Saved)</code>, which replaces the whole row, and <code>cmds.delete(table, id, .Gone)</code>.</li>
+<li><code>cmds.me(.Signed)</code> in <code>start</code> says who is signed in, as a <code>vein.User { id, email, admin }</code>; status 401 means nobody. <code>cmds.sign_up(email, password, .Signed)</code>, <code>cmds.sign_in(...)</code>, <code>cmds.sign_out(.SignedOut)</code>, <code>cmds.change_password(now, next, .Changed)</code>. Passwords have 8 characters or more. Draw the password with a field of kind <code>password</code>, and clear it from the model after use.</li>
+<li><code>v.files(key, class, label, &quot;_files&quot;, &quot;image/*&quot;, { move s =&gt; .Photo(s) })</code> uploads files of 10 MB at most. The text is a <code>vein.Upload { id, name, status, body, done }</code>. When <code>done</code> and <code>status == 200</code>, <code>body</code> is a <code>vein.File { id, name, kind, size, url }</code>; keep its <code>url</code> in a row and draw it with <code>v.image</code> or <code>v.link</code>. The element is a label around a file input: hide the input in CSS, style the label as a button, and show <code>:focus-within</code>. Anyone who has a file&#39;s address can open it, so say so where that matters.</li>
+<li><code>cmds.call(&quot;weather&quot;, &quot;today?city=Oslo&quot;, &quot;&quot;, .Answered)</code> asks a service: GET when the body is empty, else POST with JSON. <code>{NAME}</code> stands for a secret that the owner types into Lovablood&#39;s Secrets panel. Never ask for its value; say in your last message which secret to add there.</li>
+<li>Always look at <code>cmds.reply.ok()</code>. When it is false, <code>cmds.reply.body</code> is a sentence you can show. Keep what the person typed so that they can try again.</li>
+<li>Nothing arrives by itself: for a shared screen, list again every few seconds with <code>cmds.after</code>.</li>
+<li>There are no scheduled jobs, and an app can&#39;t read the clock or make real random numbers. Say so when that is asked for. A row&#39;s <code>at</code> says when it was saved.</li>
+</ul>
+<h2 id="email-and-payments">Email and payments</h2>
+<p>Both are declared in <code>app.data()</code>, so a browser can change neither the words of an email nor a price. Add them only when asked.</p>
+<pre tabindex="0"><code>        resets: true
+        emails: [vein.Email { name: &quot;booked&quot;, table: &quot;bookings&quot;, to: .Owner, subject: &quot;{name} booked&quot;, text: &quot;{name} is coming on {day}.&quot; }]
+        prices: [vein.Price { name: &quot;class&quot;, label: &quot;One class&quot;, cents: 1800 }, vein.Price { name: &quot;member&quot;, label: &quot;Membership&quot;, cents: 9000, every: .Month }]
+</code></pre>
+<ul>
+<li>The server sends an email for each new row of <code>table</code>. <code>{field}</code> stands for the row&#39;s field. <code>to</code> is <code>.Owner</code>, the person who runs the app, or <code>.Member</code>, the signed-in person who added the row. It can&#39;t write to an address that a visitor typed.</li>
+<li>With <code>resets: true</code>, offer &quot;Forgot your password?&quot; at sign-in: <code>cmds.forgot_password(email, .Sent)</code> emails a code of 8 digits, and <code>cmds.reset_password(email, code, new_password, .Signed)</code> signs in with it. The first answers the same for an address without an account, so say &quot;If you have an account, a code is on its way.&quot;</li>
+<li><code>cmds.buy(&quot;class&quot;, quantity, note, &quot;/thanks&quot;, .Buying)</code> opens Stripe&#39;s page. <code>note</code> is kept with the order, such as a booking&#39;s id. After paying, the browser comes back to that page of the app, which must be one of <code>cmds.pages</code>. <code>.Buying</code> with a status that isn&#39;t ok holds a sentence to show. A price with <code>every: .Month</code> or <code>.Year</code> needs someone signed in.</li>
+<li><code>cmds.orders(.Bought)</code> lists what the signed-in person bought, as <code>vein.Order</code> with <code>price</code>, <code>label</code>, <code>quantity</code>, <code>cents</code>, <code>note</code>, <code>at</code> and <code>state</code>: <code>paid</code>, <code>waiting</code>, <code>refunded</code> when all the money went back, or <code>ended</code> for a subscription that is over. Only <code>paid</code> still counts as bought. A refund can take a while to show. Trust this, not the page that someone came back to: anyone can open <code>/thanks</code>.</li>
+<li>Paying doesn&#39;t protect data. The tables&#39; rules alone do. Say so when someone wants to sell access to something secret.</li>
+<li>In your last message, say to connect Resend under Emails or Stripe under Payments in Lovablood. The preview sends no email, and shows there what it would send.</li>
+</ul>
+<h2 id="blood-in-one-minute">Blood in one minute</h2>
+<ul>
+<li>No <code>;</code>, no <code>as</code>, no <code>+</code> on text: write <code>&quot;${a}, $b&quot;</code>. A dollar sign in text is <code>$$</code>. Numbers convert with <code>.to_u64()</code>, <code>.to_f64()</code> and so on.</li>
+<li><code>let</code> variables can change. A plain parameter is read-only and borrowed: <code>.clone()</code> what you keep. <code>mut</code> parameters can change; <code>move</code> parameters are owned.</li>
+<li>Vectors are <code>let xs: Vec&lt;str&gt; = []</code>, <code>xs.push(x)</code>, <code>xs.len()</code>, <code>xs[i]</code>. Loops: <code>for x in xs</code>, <code>for i in 0..n</code>. Indexes are <code>u64</code>; going out of range or below zero stops the app, so check first.</li>
+<li><code>Option</code> is <code>.Some(x)</code> or <code>.None</code>: <code>if o is .Some(x) { ... }</code>, <code>o ?? other</code>. Calls that can fail need <code>?? other</code>, <code>catch { _ =&gt; other }</code> or <code>?</code>.</li>
+<li>Money is whole cents in a <code>u64</code>, never a float.</li>
+</ul>
+<h2 id="what-good-looks-like">What good looks like</h2>
+<ul>
+<li>The app does the whole job that was asked for, with real behavior behind every control. If something can&#39;t work here, say so in your last message; never fake it.</li>
+<li>The first screen is useful at once, with a helpful empty state. No marketing copy around a tool.</li>
+<li>Design it for this subject. Choose a palette, a type style and a layout that fit, in <code>app/style.css</code>. Avoid the look that every generated app has: cream paper with a serif headline and a rust or red accent, purple gradients, glass, a grid of identical cards, a small label above every heading, emoji as icons. Never borrow Lovablood&#39;s own look. Think of the best product in this field and match its restraint. Body text is 16px or more. It works at 360px wide, with a keyboard, and with contrast of at least 4.5 to 1.</li>
+<li>Put rules and arithmetic in functions, and test them in <code>app/app_tests.blood</code> with <code>test &quot;what must be true&quot; { assert ... }</code>. Turn each thing the person asked for into a test when a test can prove it. Never weaken a test to make it pass.</li>
+<li>Read the files you were given, change what the request needs, and leave the rest alone.</li>
+</ul>
+</main></div><footer data-key="foot" class="foot"><p data-key="legal">An open-source AI app builder, MIT licensed. Not affiliated with Lovable, Blood or Anthropic.</p><nav data-key="links" class="links"><a data-key="developers" href="/developers">Developers</a><a data-key="mcp" href="/mcp">MCP server</a><a data-key="cli" href="/cli">CLI</a><a data-key="pricing" href="/pricing">Pricing</a><a data-key="about" href="/about">About</a><a data-key="privacy" href="/privacy">Privacy</a><a data-key="source" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">Read the source</a><a data-key="maker" href="https://abagraph.com/contact" target="_blank" rel="noopener noreferrer">Made by Ash</a></nav></footer><script type="module" src="/tools.js"></script></body></html>

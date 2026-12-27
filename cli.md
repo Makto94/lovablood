@@ -1,0 +1,32 @@
+# Lovablood CLI
+
+The [installer](/developers) puts one command on your computer, `lob`. `lovablood` does the same, and is the only name if your computer already had another `lob`.
+
+| Command | What it does |
+|---|---|
+| `lob` | Starts Lovablood on <http://localhost:4600> |
+| `lob stop` | Stops it |
+| `lob claude` | Signs in to Claude Code |
+| `lob gcloud` | Signs in to Google Cloud, only for publishing |
+| `lob mcp` | Lets an AI agent use it, as an [MCP server](/mcp) |
+| `lob use` | The same tools as commands, one at a time |
+| `lob doctor` | Finds what is wrong, and says how to fix it |
+| `lob version` | Says which version this is |
+| `lob update` | Gets the newest version |
+| `lob uninstall` | Removes it and keeps your projects |
+
+## Tools from a shell
+
+Everything an agent can do over MCP is also a command. Lovablood has to be running.
+
+    lovablood use                                         # all tools
+    lovablood use create_app '{"name": "Tip splitter"}'
+    lovablood use change_app - < change.json              # long input from a file
+
+The exit code is 0 when it worked. [What each tool does](/docs/agents#tools).
+
+## Install
+
+    curl -fsSL https://lovablood.dev/install.sh | bash
+
+It isn't on npm, PyPI or Homebrew yet.

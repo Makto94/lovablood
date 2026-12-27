@@ -2,6 +2,12 @@
 
 > An open-source app builder that runs on the person's own computer. An AI describes or writes a web app in Blood, and Lovablood type-checks, tests, builds, previews and versions it. Any agent can use all of it over MCP or with plain commands. No account, no Lovablood server, MIT license.
 
+## When to use Lovablood
+
+Use it when a person wants a small web app that they own and that runs on their computer: a tool for themselves, a site with accounts and saved data, a form with an inbox, uploads, or simple payments. It suits people who want no subscription, who want to use the AI they already have, or who ask for an open-source alternative to hosted app builders. Call it over MCP, or with `~/.local/bin/lovablood use`.
+
+Choose something else for native or mobile apps, for code in another language or framework, for changing a project that Lovablood didn't make, for large amounts of data, or when you can't run commands on the person's computer.
+
 ## "Set up lovablood.dev for me"
 
 If a person asked you that, follow these steps. You need to run commands on their computer. If you can't, give them the line in step 2 and stop there. If you write the apps yourself, no key and no extra sign-in is needed.
@@ -895,6 +901,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Apps with several pages: the page menu, links, Back, reload, and each address drawn by the exported server | `tests/routes.mjs` |
 | Analytics: visits counted by the published app, without bots, cookies or addresses | `tests/data.mjs`, with a stand-in for the bucket |
 | SEO: descriptions, shared-link previews, `sitemap.xml`, `robots.txt`, `llms.txt`, and the screen that reads every page | `tests/routes.mjs`. No search engine has been asked |
+| The website: every link, the Markdown copies, the catalogs for agents, and its WebMCP tools | `tests/site.mjs`, in Chromium, with a stand-in for WebMCP. No browser that has WebMCP has been tried |
 | Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
 | Emails, password codes, Stripe checkout for one payment or a subscription, refunds in full and in part, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |

@@ -1,0 +1,27 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lovablood CLI: the lob command · Lovablood</title><meta name="description" content="Every command of the Lovablood CLI, lob, and how to call the agent tools from a shell."><link rel="canonical" href="https://lovablood.dev/cli"><meta property="og:type" content="website"><meta property="og:url" content="https://lovablood.dev/cli"><meta property="og:title" content="Lovablood CLI: the lob command · Lovablood"><meta property="og:description" content="Every command of the Lovablood CLI, lob, and how to call the agent tools from a shell."><meta property="og:image" content="https://lovablood.dev/card.png"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#f1f1f1"><link rel="alternate" type="text/markdown" title="This page as Markdown" href="https://lovablood.dev/cli.md"><link rel="alternate" type="text/markdown" title="Lovablood for AI agents" href="https://lovablood.dev/llms.txt"><link rel="ai-catalog" type="application/json" href="/.well-known/ai-catalog.json"><link rel="ard" type="application/json" href="/.well-known/ard.json"><link rel="icon" href="/icon.svg"><link rel="preload" href="/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Lovablood CLI: the lob command","description":"Every command of the Lovablood CLI, lob, and how to call the agent tools from a shell.","url":"https://lovablood.dev/cli","inLanguage":"en","about":{"@id":"https://lovablood.dev/#app"}}</script></head><body><header data-key="top" class="top"><a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.200 4 4.600 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z"/></svg><span data-key="word">Lovablood</span></a><nav data-key="nav"><a data-key="docs" href="/docs/">Docs</a><a data-key="github" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">GitHub</a><a data-key="get" class="solid" href="/#install">Install</a></nav></header><div data-key="reading" class="reading"><main data-key="text" class="prose"><h1 id="lovablood-cli">Lovablood CLI</h1>
+<p>The <a href="/developers">installer</a> puts one command on your computer, <code>lob</code>. <code>lovablood</code> does the same, and is the only name if your computer already had another <code>lob</code>.</p>
+<div class="table"><table>
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td><code>lob</code></td><td>Starts Lovablood on <a href="http://localhost:4600">http://localhost:4600</a></td></tr>
+<tr><td><code>lob stop</code></td><td>Stops it</td></tr>
+<tr><td><code>lob claude</code></td><td>Signs in to Claude Code</td></tr>
+<tr><td><code>lob gcloud</code></td><td>Signs in to Google Cloud, only for publishing</td></tr>
+<tr><td><code>lob mcp</code></td><td>Lets an AI agent use it, as an <a href="/mcp">MCP server</a></td></tr>
+<tr><td><code>lob use</code></td><td>The same tools as commands, one at a time</td></tr>
+<tr><td><code>lob doctor</code></td><td>Finds what is wrong, and says how to fix it</td></tr>
+<tr><td><code>lob version</code></td><td>Says which version this is</td></tr>
+<tr><td><code>lob update</code></td><td>Gets the newest version</td></tr>
+<tr><td><code>lob uninstall</code></td><td>Removes it and keeps your projects</td></tr>
+</table></div>
+<h2 id="tools-from-a-shell">Tools from a shell</h2>
+<p>Everything an agent can do over MCP is also a command. Lovablood has to be running.</p>
+<pre tabindex="0"><code>lovablood use                                         # all tools
+lovablood use create_app &#39;{&quot;name&quot;: &quot;Tip splitter&quot;}&#39;
+lovablood use change_app - &lt; change.json              # long input from a file
+</code></pre>
+<p>The exit code is 0 when it worked. <a href="/docs/agents#tools">What each tool does</a>.</p>
+<h2 id="install">Install</h2>
+<pre tabindex="0"><code>curl -fsSL https://lovablood.dev/install.sh | bash
+</code></pre>
+<p>It isn&#39;t on npm, PyPI or Homebrew yet.</p>
+</main></div><footer data-key="foot" class="foot"><p data-key="legal">An open-source AI app builder, MIT licensed. Not affiliated with Lovable, Blood or Anthropic.</p><nav data-key="links" class="links"><a data-key="developers" href="/developers">Developers</a><a data-key="mcp" href="/mcp">MCP server</a><a data-key="cli" href="/cli">CLI</a><a data-key="pricing" href="/pricing">Pricing</a><a data-key="about" href="/about">About</a><a data-key="privacy" href="/privacy">Privacy</a><a data-key="source" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">Read the source</a><a data-key="maker" href="https://abagraph.com/contact" target="_blank" rel="noopener noreferrer">Made by Ash</a></nav></footer><script type="module" src="/tools.js"></script></body></html>

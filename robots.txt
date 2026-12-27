@@ -1,0 +1,7 @@
+# Everyone is welcome, AI agents too. Start with https://lovablood.dev/llms.txt
+User-agent: *
+Allow: /
+
+Sitemap: https://lovablood.dev/sitemap.xml
+Schemamap: https://lovablood.dev/schemamap.xml
+Agentmap: https://lovablood.dev/.well-known/ard.json

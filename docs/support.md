@@ -1,0 +1,89 @@
+# What works
+
+Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
+
+## Verified by running it
+
+| | How |
+|---|---|
+| Build, repair, plan, stop, restore, edit a file, edit a text | `tests/harness.mjs`, with a scripted model |
+| Anthropic and OpenAI-compatible request formats | The same, against a stand-in server |
+| Claude Code through `claude -p` | `tests/claude_code.mjs`: the real program 2.1.358, against a stand-in API |
+| Signing in to Claude Code from the window, and sending the request again | `tests/signin.mjs`, with a stand-in for `claude`. The real program, in the container, gave its link and refused a wrong code. Whether someone has finished a real sign-in this way isn't recorded |
+| The interface, the preview, selecting, phone width | `tests/browser.mjs`, in Chromium |
+| Questions that don't stop the work, and the timeline | `tests/question.mjs`, with a scripted model |
+| Sending a failed or stopped request again, with its files and the model chosen now | `tests/files.mjs`, with a scripted model |
+| Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. |
+| An attached picture inside the app: in the preview, its versions, the exported server at every address, and a shared project | `tests/pictures.mjs`, in Chromium with a scripted model, and through the real Claude Code in `tests/claude_code.mjs`. The published server is the same program, run here with `--public`; its container has not been built with a picture yet |
+| The Files screen, speech, Share, and opening someone's project file | `tests/share.mjs`. Speech uses the browser's own recognition, played by a stand-in there; Firefox has none, so the button is hidden |
+| Database, Users, Storage and Secrets screens | `tests/panels.mjs` on a preview; the server behind them in `tests/data.mjs`, with stand-ins for `gcloud` and the bucket |
+| Connectors and Automations, also at a chosen weekday and time | `tests/pages.mjs`, with stand-ins for the model and for MCP servers in both forms of the protocol. `cli/automations_tests.blood` covers the end of a week and both daylight saving changes, on Linux. The list of tools was also read from three real servers: DeepWiki, Microsoft Learn and Cloudflare docs |
+| Agents over MCP: building, a failed change and its fix, data, and steps that wait for the person | `tests/mcp.mjs`, with stand-ins for `gcloud` and the published app. By hand, with the official MCP SDK 1.32.3, also through `scripts/docker.sh mcp` on Linux, and with Claude Code against a scripted model |
+| `lob` and `lob stop` where Lovablood runs without Docker | By hand on Linux |
+| "Set up lovablood.dev for me" | By hand on Linux, once: an agent that knew nothing about Lovablood got only that sentence and a copy of the site. It installed Lovablood and built a working app with accounts, in 5 minutes. Not tried on a Mac |
+| The example apps, in the browser, and the pages that `blood_guide` serves | `tests/examples.mjs` and `tests/mcp.mjs`. Resend, Stripe and the AI service are not called |
+| Apps with several pages: the page menu, links, Back, reload, and each address drawn by the exported server | `tests/routes.mjs` |
+| Analytics: visits counted by the published app, without bots, cookies or addresses | `tests/data.mjs`, with a stand-in for the bucket |
+| SEO: descriptions, shared-link previews, `sitemap.xml`, `robots.txt`, `llms.txt`, and the screen that reads every page | `tests/routes.mjs`. No search engine has been asked |
+| The website: every link, the Markdown copies, the catalogs for agents, and its WebMCP tools | `tests/site.mjs`, in Chromium, with a stand-in for WebMCP. No browser that has WebMCP has been tried |
+| Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
+| Emails, password codes, Stripe checkout for one payment or a subscription, refunds in full and in part, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
+| An exported project builds and runs without Lovablood | `tests/harness.mjs` |
+| Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
+| Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
+| The published container | Built from its `Dockerfile` and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once |
+| Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
+| Lovablood builds on a clean Ubuntu 24.04 | By hand, in a container |
+| `lob` and `lob doctor` | `tests/lob.sh`, with stand-ins for Docker and the network, and by hand on Linux |
+| `install.sh`: install, update, uninstall, and what it says when something is missing | By hand: on a clean Ubuntu 24.04 container, and through Docker on Linux with stand-ins for a Mac's `uname` and `open` |
+
+The Duel example takes 6 to 8 seconds from the click to a running app. The program is 2.2 MB.
+
+## Not verified
+
+- **One real build so far.** On 2026-12-27 Claude Code (opus) built a working app, a wheel that picks who buys coffee, from one request on an Intel Mac through Docker. It used 411,035 tokens in and 34,602 out. How good apps are in general is not known yet.
+- **Publishing has not reached the real Google Cloud yet**, and neither have the bucket, the secrets and the service account that an app with data gets.
+- **Resend, Stripe and a real domain.** The requests follow their documentation, but none of the three has answered one yet.
+- **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. The image was built and used on Linux x86-64, the same processor type, but not yet inside Docker Desktop on a Mac.
+- **`install.sh` from start to end on a real Mac.** On an Intel Mac with Docker Desktop it built Lovablood, then failed to start it because an old container still had the name. That is fixed, and tested on Linux only.
+- **macOS without Docker.** The code is there, including a `sandbox-exec` sandbox, but nobody has run it on a Mac.
+- Cursor, Codex and Claude Desktop have not been connected yet. They use the same protocol as the clients above.
+- OpenAI, Gemini, OpenRouter and Ollama have not been called for real.
+
+## Known limits
+
+- Web apps only. Apps have no server code of their own and no scheduled jobs. They can't read the clock or make random numbers of their own.
+- Only projects made with Lovablood can be opened from a file. Other code can't be imported yet.
+- An app holds up to 30 pictures, 8 MB together: PNG, JPEG, GIF or WebP. SVG files stay out, because they can hold scripts.
+- Only projects begun with this version or later can hold pictures, because a project keeps the server it began with. To move an older one, download it with Share and open that file.
+- Connectors take a token or nothing. Signing in to one through a browser isn't supported, and tools that need their input copied into headers are left out.
+- Outside agents reach Lovablood on the same computer only. They can't attach pictures, open a project file, or manage connectors, keys and secrets.
+- Automations run only while Lovablood is open. A time belongs to the time zone of the browser that chose it, and stays there when you travel. A time that the clock skips when daylight saving starts, such as 2:30, runs an hour later that day. One that comes twice when it ends runs the first time. Automations from before there were times keep counting from when you made them.
+- An app's data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.
+- What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.
+- Emails go to you or to the signed-in person who caused them, and nobody has checked that a person's address is really theirs. The app sends at most 300 an hour, and 20 to one address.
+- Payments use Stripe's own page. There is no webhook: Lovablood asks Stripe when the buyer comes back, and when you or the buyer look at the orders. So a refund or a cancelled subscription shows late: an order is asked about at most once an hour, or once a day when a single payment is older than 30 days, and one look asks about five orders at most. A full refund makes a single payment `refunded`. A refund of a part shows only to you, and the purchase stays `paid`. Refunding a subscription's payment doesn't show: the order stays `paid` until the subscription ends. A restricted Stripe key needs to read PaymentIntents and Charges for this.
+- A paid subscription doesn't lock data. The rules of the tables decide who reads what.
+- Connecting a domain uses Cloud Run's domain mapping, which Google calls a preview, offers in ten regions, and doesn't advise for busy sites.
+- The Security screen runs fixed checks. It can't prove that an app is safe.
+- Whoever has the address of an uploaded file can open it. The address can't be guessed.
+- Passwords are hashed with Blood's own Argon2id, which nobody has audited. Don't use this for data whose loss or leak would do serious harm.
+- Analytics covers 30 days, in UTC. Visitors are an estimate within a few percent, and a server that stops can lose up to a minute of visits. Someone determined can send false visits.
+- Pages below an address such as `/recipes/*` are not in the sitemap. Search engines find them through links.
+- Taking an app offline leaves its bucket, secrets and service account in your Google Cloud, where storage costs a little.
+- Each project uses about 200 MB for the compiler's cache.
+
+## What Blood gives us
+
+| Capability | State in Blood 0.0.25 | In Lovablood |
+|---|---|---|
+| WebAssembly, HTTP server, JSON | Native | Used |
+| SQLite | Native | Not used: see [decisions](/docs/architecture#decisions) |
+| MCP | Native package | A small server and client of our own for now |
+| PostgreSQL, WebSockets, SSE, JWT | Native packages | Not used yet |
+| Native desktop UI | Native; Linux needs Vulkan and Clang 19 | Planned |
+| Browser UI on a canvas | Preview | Not used, see [decisions](/docs/architecture#decisions) |
+| iOS, Android | Cross-compiled libraries only | Not planned yet |
+| Windows | Experimental | Not supported |
+| TLS and cryptography | Unaudited | TLS is left to curl. Password hashes are Blood's |
+| Package registry | Missing; packages come from git tags | |

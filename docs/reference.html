@@ -1,0 +1,166 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lovablood API reference: every function an app can call · Lovablood</title><meta name="description" content="Signatures of every view and data function that a Lovablood app can call, and what comes back."><link rel="canonical" href="https://lovablood.dev/docs/reference"><meta property="og:type" content="website"><meta property="og:url" content="https://lovablood.dev/docs/reference"><meta property="og:title" content="Lovablood API reference: every function an app can call · Lovablood"><meta property="og:description" content="Signatures of every view and data function that a Lovablood app can call, and what comes back."><meta property="og:image" content="https://lovablood.dev/card.png"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#f1f1f1"><link rel="alternate" type="text/markdown" title="This page as Markdown" href="https://lovablood.dev/docs/reference.md"><link rel="alternate" type="text/markdown" title="Lovablood for AI agents" href="https://lovablood.dev/llms.txt"><link rel="ai-catalog" type="application/json" href="/.well-known/ai-catalog.json"><link rel="ard" type="application/json" href="/.well-known/ard.json"><link rel="icon" href="/icon.svg"><link rel="preload" href="/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Lovablood API reference: every function an app can call","description":"Signatures of every view and data function that a Lovablood app can call, and what comes back.","url":"https://lovablood.dev/docs/reference","inLanguage":"en","about":{"@id":"https://lovablood.dev/#app"}}</script></head><body><header data-key="top" class="top"><a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.200 4 4.600 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z"/></svg><span data-key="word">Lovablood</span></a><nav data-key="nav"><a data-key="docs" href="/docs/">Docs</a><a data-key="github" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">GitHub</a><a data-key="get" class="solid" href="/#install">Install</a></nav></header><div data-key="reading" class="reading with-list"><nav class="list" aria-label="Documentation"><a href="/docs/"><span data-key="name">Overview</span></a><a href="/docs/agents"><span data-key="name">For AI agents</span></a><a href="/docs/guide"><span data-key="name">Write an app</span></a><a aria-current="page" href="/docs/reference"><span data-key="name">API reference</span></a><a href="/docs/examples"><span data-key="name">Example apps</span></a><a href="/docs/mistakes"><span data-key="name">Common mistakes</span></a><a href="/docs/studio"><span data-key="name">The studio</span></a><a href="/docs/project"><span data-key="name">Inside a project</span></a><a href="/docs/support"><span data-key="name">What works</span></a><a href="/docs/architecture"><span data-key="name">How it works</span></a></nav><main data-key="text" class="prose"><h1 id="every-function-an-app-can-call">Every function an app can call</h1>
+<p>This page is written by <code>scripts/reference.mjs</code> from the source in <code>vein/</code>, for Blood 0.0.25. <a href="https://github.com/adirbenyossef/lovablood/blob/main/prompts/guide.md">How to write an app</a> explains how the parts fit together.</p>
+<p>In the signatures, <code>Msg</code> is the app&#39;s own enum, and <code>move msg: Msg</code> means that you pass a message such as <code>.Add</code>. <code>send</code> is a small function that makes a message from text: <code>{ move s =&gt; .Typed(s) }</code>. <code>body</code> is what goes inside an element: <code>{ mut v =&gt; ... }</code>.</p>
+<h2 id="drawing-v-in-draw">Drawing: <code>v</code> in <code>draw</code></h2>
+<p><code>v.describe(about: str)</code></p>
+<p>Says in one or two sentences what this page is, for search results and shared links.</p>
+<p><code>v.share_picture(url: str)</code></p>
+<p>The picture that a shared link to this page shows.</p>
+<p><code>v.el(tag: str, key: str, class: str, body: (mut View&lt;Msg&gt;) -&gt; ())</code></p>
+<p>A container: <code>v.el(&quot;section&quot;, &quot;hero&quot;, &quot;hero wide&quot;) { mut v =&gt; ... }</code>.</p>
+<p><code>v.press(key: str, class: str, label: str, move msg: Msg, body: (mut View&lt;Msg&gt;) -&gt; ())</code></p>
+<p>A container that sends <code>msg</code> when clicked, reachable by keyboard.</p>
+<p><code>v.text(tag: str, key: str, class: str, s: str)</code></p>
+<p>An element holding only text: <code>v.text(&quot;h1&quot;, &quot;title&quot;, &quot;big&quot;, &quot;Hello&quot;)</code>.</p>
+<p><code>v.button(key: str, class: str, label: str, move msg: Msg)</code></p>
+<p>A button that sends <code>msg</code>.</p>
+<p><code>v.toggle(key: str, class: str, label: str, on: bool, move msg: Msg)</code></p>
+<p>A button that shows an on or off state to assistive technology too.</p>
+<p><code>v.link(key: str, class: str, href: str, label: str)</code></p>
+<p>A link. An address such as <code>/recipes</code> opens a page of the app; another site opens in a new tab.</p>
+<p><code>v.image(key: str, class: str, src: str, alt: str)</code></p>
+<p>A picture. <code>alt</code> says what it shows, for people who can&#39;t see it; <code>&quot;&quot;</code> when it only decorates.</p>
+<p><code>v.field(key: str, class: str, kind: str, label: str, value: str, send: (move str) -&gt; Msg)</code></p>
+<p>A one-line field. <code>send</code> makes a message from the new text. <code>kind</code> is an HTML input type such as <code>text</code>, <code>number</code>, <code>email</code>, <code>date</code> or <code>password</code>.</p>
+<p><code>v.area(key: str, class: str, label: str, value: str, send: (move str) -&gt; Msg)</code></p>
+<p>A field for several lines of text.</p>
+<p><code>v.select(key: str, class: str, label: str, value: str, options: Vec&lt;(str, str)&gt;, send: (move str) -&gt; Msg)</code></p>
+<p>A menu of <code>(value, label)</code> pairs.</p>
+<p><code>v.files(key: str, class: str, label: str, url: str, accept: str, send: (move str) -&gt; Msg)</code></p>
+<p>Lets people choose files, or paste or drop them into the form around it. The host sends each file to <code>url</code> as a POST with <code>?name=</code>, and <code>send</code> gets an <code>Upload</code> as JSON when it starts and when it ends. <code>accept</code> is an HTML list of kinds such as <code>image/*</code>; empty means any file. <code>label</code> is shown; a class can hide its <code>span</code>.</p>
+<p><code>v.voice(key: str, class: str, label: str, send: (move str) -&gt; Msg)</code></p>
+<p>A button that turns speech into text with the browser&#39;s own recognition, which may use an online service. <code>send</code> gets a <code>Speech</code> as JSON. Browsers that can&#39;t do it get <code>no-voice</code> on the page&#39;s root.</p>
+<p><code>v.form(key: str, class: str, move msg: Msg, body: (mut View&lt;Msg&gt;) -&gt; ())</code></p>
+<p>Groups fields so that Enter sends <code>msg</code>. In a text area, Enter sends and Shift+Enter adds a line.</p>
+<p><code>v.frame(key: str, class: str, src: str, title: str, send: (move str) -&gt; Msg)</code></p>
+<p>A sandboxed frame without access to this page. Text it posts arrives through <code>send</code>.</p>
+<p><code>v.trusted(markup: str)</code></p>
+<p>Writes <code>markup</code> as it is. Only for constants in your own code, such as an inline SVG.</p>
+<h2 id="doing-things-cmds-in-start-and-on">Doing things: <code>cmds</code> in <code>start</code> and <code>on</code></h2>
+<p>A command returns at once. Its answer comes later, with the message you gave as <code>then</code>. When that message arrives, <code>cmds.reply</code> holds the answer.</p>
+<pre tabindex="0"><code>struct vein.Reply { status: u64 = 0, body: str = &quot;&quot; }
+</code></pre>
+<p>What came back for a command. <code>status</code> is an HTTP status, or 0 when there was no answer.</p>
+<p><code>cmds.reply.ok() -&gt; bool</code></p>
+<p>Whether it worked: a status from 200 to 299.</p>
+<p><code>cmds.fetch(method: str, url: str, body: str, move then: Msg)</code></p>
+<p>Sends an HTTP request to a public API that allows requests from other sites, or to the app&#39;s own server. <code>then</code> arrives with the answer in <code>cmds.reply</code>.</p>
+<p><code>cmds.after(ms: u64, move msg: Msg)</code></p>
+<p>Sends <code>msg</code> after <code>ms</code> milliseconds.</p>
+<p><code>cmds.save(name: str, value: str)</code></p>
+<p>Saves <code>value</code> under <code>name</code> in this browser only. A preview keeps it until a reload. What more than one browser needs belongs in a table: see <code>insert</code>.</p>
+<p><code>cmds.load(name: str, move then: Msg)</code></p>
+<p>Reads what <code>save</code> stored under <code>name</code>. <code>then</code> arrives with it in <code>cmds.reply.body</code>, which is empty when nothing was saved yet.</p>
+<p><code>cmds.zone(move then: Msg)</code></p>
+<p>Asks in which time zone this browser is. <code>then</code> arrives with a name such as <code>America/New_York</code> in <code>cmds.reply.body</code>.</p>
+<p><code>cmds.post(key: str, text: str)</code></p>
+<p>Posts <code>text</code> to the frame drawn with <code>key</code>.</p>
+<p><code>cmds.open(url: str)</code></p>
+<p>Opens <code>url</code>: a download, or another page.</p>
+<p><code>cmds.pages(list: Vec&lt;(str, str)&gt;, move moved: Msg)</code></p>
+<p>Gives the app several pages, each with an address: <code>[(&quot;/&quot;, &quot;Home&quot;), (&quot;/recipes/*&quot;, &quot;Recipe&quot;)]</code>. Call it once, in <code>start</code>. <code>moved</code> arrives at once and whenever the page changes, with the address in <code>cmds.reply.body</code>. The status is 404 when no page has that address.</p>
+<p><code>cmds.go(path: str)</code></p>
+<p>Opens another of the app&#39;s pages. A <code>v.link</code> to its address does the same.</p>
+<p><code>cmds.to_clipboard(text: str)</code></p>
+<p>Puts <code>text</code> on the clipboard.</p>
+<p><code>cmds.to_clipboard_then(text: str, move then: Msg)</code></p>
+<p>Puts <code>text</code> on the clipboard and says how it went: <code>then</code> arrives with status 200, or 0 when the browser refused.</p>
+<p><code>cmds.scroll_end(key: str)</code></p>
+<p>Scrolls the element drawn with <code>key</code> to its end.</p>
+<p><code>cmds.list(table: str, move then: Msg)</code></p>
+<p>The rows of <code>table</code> that this person may read, newest first, 1000 at most, as a JSON list. Each row has its own fields and <code>id</code>, <code>owner</code> and <code>at</code>, which is when it was made, in milliseconds.</p>
+<p><code>cmds.list_where(table: str, field: str, value: str, move then: Msg)</code></p>
+<p>Like <code>list</code>, for the rows whose <code>field</code> is <code>value</code>.</p>
+<p><code>cmds.insert(table: str, row: str, move then: Msg)</code></p>
+<p>Adds a row from a JSON object. The answer is the row with its <code>id</code>.</p>
+<p><code>cmds.update(table: str, id: str, row: str, move then: Msg)</code></p>
+<p>Replaces all fields of row <code>id</code>. The answer is the new row.</p>
+<p><code>cmds.delete(table: str, id: str, move then: Msg)</code></p>
+<p>Deletes row <code>id</code>.</p>
+<p><code>cmds.me(move then: Msg)</code></p>
+<p>Who is signed in, as a <code>vein.User</code>. The status is 401 when nobody is.</p>
+<p><code>cmds.sign_up(email: str, password: str, move then: Msg)</code></p>
+<p>Makes an account and signs in. The answer is a <code>vein.User</code>, or a sentence that says what is wrong.</p>
+<p><code>cmds.sign_in(email: str, password: str, move then: Msg)</code></p>
+<p>Signs in. It answers as <code>sign_up</code> does.</p>
+<p><code>cmds.sign_out(move then: Msg)</code></p>
+<p>Signs out in this browser.</p>
+<p><code>cmds.change_password(now: str, next: str, move then: Msg)</code></p>
+<p>Changes the password of the signed-in person from <code>now</code> to <code>next</code>, 8 characters or more.</p>
+<p><code>cmds.call(service: str, path: str, body: str, move then: Msg)</code></p>
+<p>Asks a service declared in <code>app.data()</code>: a GET of <code>path</code> when <code>body</code> is empty, else a POST.</p>
+<p><code>cmds.forgot_password(email: str, move then: Msg)</code></p>
+<p>Emails a code to someone who forgot their password. It answers 200 whether or not there is such an account.</p>
+<p><code>cmds.reset_password(email: str, code: str, next: str, move then: Msg)</code></p>
+<p>Sets a new password with the code from that email and signs in. The answer is a <code>vein.User</code>.</p>
+<p><code>cmds.buy(price: str, quantity: u64, note: str, back: str, move then: Msg)</code></p>
+<p>Opens Stripe&#39;s checkout for <code>quantity</code> of a price declared in <code>app.data()</code>. <code>note</code> is kept with the order, such as the id of a booking. After paying, the browser comes back to the page <code>back</code>. <code>then</code> arrives only to say why it did not open, or just before the browser leaves.</p>
+<p><code>cmds.orders(move then: Msg)</code></p>
+<p>What the signed-in person bought, newest first, as a JSON list of <code>vein.Order</code>.</p>
+<h2 id="what-the-app-declares-appdata">What the app declares: <code>app.data()</code></h2>
+<pre tabindex="0"><code>enum vein.Rule { Private, Team, Posts, Wall, Inbox, Site }
+</code></pre>
+<p>Who may use a table. An admin is a person marked as one in Lovablood&#39;s Users panel.</p>
+<div class="table"><table>
+<tr><th>Rule</th><th>Read</th><th>Insert</th><th>Update and delete</th></tr>
+<tr><td><code>Private</code></td><td>your own rows</td><td>signed in</td><td>your own rows</td></tr>
+<tr><td><code>Team</code></td><td>signed in</td><td>signed in</td><td>signed in</td></tr>
+<tr><td><code>Posts</code></td><td>everyone</td><td>signed in</td><td>your own rows, and admins</td></tr>
+<tr><td><code>Wall</code></td><td>everyone</td><td>everyone</td><td>admins</td></tr>
+<tr><td><code>Inbox</code></td><td>admins</td><td>everyone</td><td>admins</td></tr>
+<tr><td><code>Site</code></td><td>everyone</td><td>admins</td><td>admins</td></tr>
+</table></div>
+<pre tabindex="0"><code>enum vein.Accounts { Off, Open, Closed }
+</code></pre>
+<p><code>Open</code>: anyone can sign up. <code>Closed</code>: people are added in Lovablood. <code>Off</code>: nobody signs in.</p>
+<pre tabindex="0"><code>enum vein.Who { Nobody, Members, Admins, Everyone }
+</code></pre>
+<pre tabindex="0"><code>struct vein.Table { name: str, rule: Rule }
+</code></pre>
+<pre tabindex="0"><code>struct vein.Service { name: str, url: str, headers: Vec&lt;str&gt; = [], who: Who = .Members }
+</code></pre>
+<p>Another company&#39;s HTTP API that the server calls for the app, with secrets the browser never sees. <code>url</code> ends with <code>/</code>. <code>{NAME}</code> in <code>url</code> or a header stands for the secret of that name.</p>
+<pre tabindex="0"><code>enum vein.To { Owner, Member }
+</code></pre>
+<p>Who gets an email: the person who runs the app, or the signed-in person who added the row.</p>
+<pre tabindex="0"><code>struct vein.Email { name: str, table: str, to: To = .Owner, subject: str, text: str }
+</code></pre>
+<p>An email that the server sends for each new row of <code>table</code>. <code>{field}</code> stands for the row&#39;s field.</p>
+<pre tabindex="0"><code>enum vein.Every { Once, Month, Year }
+</code></pre>
+<pre tabindex="0"><code>struct vein.Price { name: str, label: str, cents: u64, every: Every = .Once, currency: str = &quot;usd&quot; }
+</code></pre>
+<p>Something to pay for. <code>cents</code> is in the smallest unit of <code>currency</code>, for one of it.</p>
+<pre tabindex="0"><code>struct vein.Data {
+    accounts: Accounts = .Off
+    tables: Vec&lt;Table&gt; = []
+    uploads: Who = .Nobody
+    services: Vec&lt;Service&gt; = []
+    /// Whether the published app counts its visits, for Lovablood&#39;s Analytics screen.
+    visits: bool = false
+    /// Asks search engines to leave the app out. It is not a lock: anyone with the address gets in.
+    hidden: bool = false
+    emails: Vec&lt;Email&gt; = []
+    /// Whether people who forgot their password can get a code by email.
+    resets: bool = false
+    prices: Vec&lt;Price&gt; = []
+}
+</code></pre>
+<h2 id="what-comes-back-as-json">What comes back as JSON</h2>
+<p>Decode these from <code>cmds.reply.body</code>, or from the text that <code>send</code> got: <code>std.json.decode&lt;vein.User&gt;(cmds.reply.body)</code>.</p>
+<pre tabindex="0"><code>struct vein.Upload { id: u64, name: str, status: u64 = 0, body: str = &quot;&quot;, done: bool = false }
+</code></pre>
+<p>One file on its way to the server. It arrives once with status 0 and no body when it starts, and once more with the server&#39;s answer.</p>
+<pre tabindex="0"><code>struct vein.Speech { on: bool = false, text: str = &quot;&quot;, problem: str = &quot;&quot; }
+</code></pre>
+<p>Whether the microphone is on, and what was just said, if anything.</p>
+<pre tabindex="0"><code>struct vein.User { id: str = &quot;&quot;, email: str = &quot;&quot;, admin: bool = false }
+</code></pre>
+<p>Someone who signed in, as <code>cmds.me</code>, <code>cmds.sign_in</code> and <code>cmds.sign_up</code> answer.</p>
+<pre tabindex="0"><code>struct vein.File { id: str = &quot;&quot;, name: str = &quot;&quot;, kind: str = &quot;&quot;, size: u64 = 0, url: str = &quot;&quot; }
+</code></pre>
+<p>An uploaded file, as the server answers <code>v.files</code> with the url <code>_files</code>. <code>url</code> works in <code>v.image</code> and <code>v.link</code>.</p>
+<pre tabindex="0"><code>struct vein.Order { id: str = &quot;&quot;, price: str = &quot;&quot;, label: str = &quot;&quot;, quantity: u64 = 1, cents: u64 = 0, currency: str = &quot;&quot;, every: str = &quot;&quot;, note: str = &quot;&quot;, state: str = &quot;&quot;, at: u64 = 0, email: str = &quot;&quot;, trial: bool = false, refunded: u64 = 0, blind: bool = false }
+</code></pre>
+<p>What someone bought. <code>state</code> is <code>paid</code>, <code>waiting</code> while a bank is slow, <code>refunded</code> when all the money went back, or <code>ended</code> for a subscription that is over. <code>cents</code> is the total. <code>trial</code> marks a test payment, with no real money. Only the owner&#39;s own screen gets <code>email</code>, <code>refunded</code>, which is how much went back, and <code>blind</code>, when the Stripe key may not look for refunds.</p>
+</main></div><footer data-key="foot" class="foot"><p data-key="legal">An open-source AI app builder, MIT licensed. Not affiliated with Lovable, Blood or Anthropic.</p><nav data-key="links" class="links"><a data-key="developers" href="/developers">Developers</a><a data-key="mcp" href="/mcp">MCP server</a><a data-key="cli" href="/cli">CLI</a><a data-key="pricing" href="/pricing">Pricing</a><a data-key="about" href="/about">About</a><a data-key="privacy" href="/privacy">Privacy</a><a data-key="source" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">Read the source</a><a data-key="maker" href="https://abagraph.com/contact" target="_blank" rel="noopener noreferrer">Made by Ash</a></nav></footer><script type="module" src="/tools.js"></script></body></html>

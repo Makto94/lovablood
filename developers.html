@@ -1,0 +1,36 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lovablood for developers: from nothing to a running app · Lovablood</title><meta name="description" content="Install Lovablood, build a first app from the terminal, and try it in a local preview. No account and no key."><link rel="canonical" href="https://lovablood.dev/developers"><meta property="og:type" content="website"><meta property="og:url" content="https://lovablood.dev/developers"><meta property="og:title" content="Lovablood for developers: from nothing to a running app · Lovablood"><meta property="og:description" content="Install Lovablood, build a first app from the terminal, and try it in a local preview. No account and no key."><meta property="og:image" content="https://lovablood.dev/card.png"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#f1f1f1"><link rel="alternate" type="text/markdown" title="This page as Markdown" href="https://lovablood.dev/developers.md"><link rel="alternate" type="text/markdown" title="Lovablood for AI agents" href="https://lovablood.dev/llms.txt"><link rel="ai-catalog" type="application/json" href="/.well-known/ai-catalog.json"><link rel="ard" type="application/json" href="/.well-known/ard.json"><link rel="icon" href="/icon.svg"><link rel="preload" href="/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Lovablood for developers: from nothing to a running app","description":"Install Lovablood, build a first app from the terminal, and try it in a local preview. No account and no key.","url":"https://lovablood.dev/developers","inLanguage":"en","about":{"@id":"https://lovablood.dev/#app"}}</script></head><body><header data-key="top" class="top"><a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.200 4 4.600 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z"/></svg><span data-key="word">Lovablood</span></a><nav data-key="nav"><a data-key="docs" href="/docs/">Docs</a><a data-key="github" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">GitHub</a><a data-key="get" class="solid" href="/#install">Install</a></nav></header><div data-key="reading" class="reading"><main data-key="text" class="prose"><h1 id="lovablood-for-developers">Lovablood for developers</h1>
+<p>From nothing to a running app in the terminal. There is no account to open and no key to ask for: Lovablood runs on your computer, and so do its tools.</p>
+<h2 id="1-install">1. Install</h2>
+<pre tabindex="0"><code>curl -fsSL https://lovablood.dev/install.sh | bash
+</code></pre>
+<p>On a Mac, install <a href="https://www.docker.com/products/docker-desktop/">Docker Desktop</a> first. On Ubuntu and Debian it builds on your computer. The first time takes several minutes. <a href="https://github.com/adirbenyossef/lovablood/blob/main/install.sh">Read the script</a> before you run it.</p>
+<p>Then start it, if it isn&#39;t running yet, and leave it running:</p>
+<pre tabindex="0"><code>lob
+</code></pre>
+<p>The studio is at <a href="http://localhost:4600">http://localhost:4600</a>.</p>
+<h2 id="2-make-an-app">2. Make an app</h2>
+<pre tabindex="0"><code>lovablood use create_app &#39;{&quot;name&quot;: &quot;Tip splitter&quot;}&#39;
+</code></pre>
+<p>The answer has the app&#39;s id, <code>tip-splitter</code>, and its files. It already builds. To change it, put the new files in <code>change.json</code>:</p>
+<pre tabindex="0"><code>{
+  &quot;app&quot;: &quot;tip-splitter&quot;,
+  &quot;summary&quot;: &quot;Split a bill with a tip&quot;,
+  &quot;files&quot;: [{ &quot;path&quot;: &quot;app/app.blood&quot;, &quot;content&quot;: &quot;namespace app\n...&quot; }]
+}
+</code></pre>
+<pre tabindex="0"><code>lovablood use change_app - &lt; change.json
+</code></pre>
+<p>One call checks types and ownership, runs the tests, presses every control on the first screen and builds. You get a preview link, or the errors. A change that doesn&#39;t pass never replaces the version that works.</p>
+<p>You don&#39;t have to write Blood yourself. Type what you want in the studio, or <a href="/mcp">connect your own agent</a>.</p>
+<h2 id="3-try-it-safely">3. Try it safely</h2>
+<p>The preview is your sandbox. It runs only on your computer, with its own data and its own accounts, apart from a published app. Emails are not sent from it, and it uses Stripe&#39;s test key. Go back to any earlier version whenever you like.</p>
+<h2 id="where-things-are">Where things are</h2>
+<ul>
+<li><a href="/docs/reference">API reference</a>: every function an app can call</li>
+<li><a href="/docs/guide">Write an app</a> and <a href="/docs/examples">example apps</a></li>
+<li><a href="/mcp">MCP server</a> and <a href="/cli">CLI</a></li>
+<li><a href="/docs/project">What a project contains</a>: every app is a git repository that builds without Lovablood</li>
+</ul>
+<h2 id="work-on-lovablood-itself">Work on Lovablood itself</h2>
+<p>The code is <a href="https://github.com/adirbenyossef/lovablood">on GitHub</a>, under the MIT license. <a href="https://github.com/adirbenyossef/lovablood/blob/main/CONTRIBUTING.md">Contributing</a> says how to build and test it. Found a bug? <a href="https://github.com/adirbenyossef/lovablood/issues">Open an issue</a>.</p>
+</main></div><footer data-key="foot" class="foot"><p data-key="legal">An open-source AI app builder, MIT licensed. Not affiliated with Lovable, Blood or Anthropic.</p><nav data-key="links" class="links"><a data-key="developers" href="/developers">Developers</a><a data-key="mcp" href="/mcp">MCP server</a><a data-key="cli" href="/cli">CLI</a><a data-key="pricing" href="/pricing">Pricing</a><a data-key="about" href="/about">About</a><a data-key="privacy" href="/privacy">Privacy</a><a data-key="source" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">Read the source</a><a data-key="maker" href="https://abagraph.com/contact" target="_blank" rel="noopener noreferrer">Made by Ash</a></nav></footer><script type="module" src="/tools.js"></script></body></html>

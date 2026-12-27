@@ -1,0 +1,90 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lovablood for AI agents · Lovablood</title><meta name="description" content="Connect Claude Code, Cursor or Codex to Lovablood, all its MCP tools, and what waits for the person."><link rel="canonical" href="https://lovablood.dev/docs/agents"><meta property="og:type" content="website"><meta property="og:url" content="https://lovablood.dev/docs/agents"><meta property="og:title" content="Lovablood for AI agents · Lovablood"><meta property="og:description" content="Connect Claude Code, Cursor or Codex to Lovablood, all its MCP tools, and what waits for the person."><meta property="og:image" content="https://lovablood.dev/card.png"><meta name="twitter:card" content="summary_large_image"><meta name="theme-color" content="#f1f1f1"><link rel="alternate" type="text/markdown" title="This page as Markdown" href="https://lovablood.dev/docs/agents.md"><link rel="alternate" type="text/markdown" title="Lovablood for AI agents" href="https://lovablood.dev/llms.txt"><link rel="ai-catalog" type="application/json" href="/.well-known/ai-catalog.json"><link rel="ard" type="application/json" href="/.well-known/ard.json"><link rel="icon" href="/icon.svg"><link rel="preload" href="/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin><link rel="stylesheet" href="/style.css"><script type="application/ld+json">{"@context":"https://schema.org","@type":"TechArticle","headline":"Lovablood for AI agents","description":"Connect Claude Code, Cursor or Codex to Lovablood, all its MCP tools, and what waits for the person.","url":"https://lovablood.dev/docs/agents","inLanguage":"en","about":{"@id":"https://lovablood.dev/#app"}}</script></head><body><header data-key="top" class="top"><a class="brand" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.200 4 4.600 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z"/></svg><span data-key="word">Lovablood</span></a><nav data-key="nav"><a data-key="docs" href="/docs/">Docs</a><a data-key="github" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">GitHub</a><a data-key="get" class="solid" href="/#install">Install</a></nav></header><div data-key="reading" class="reading with-list"><nav class="list" aria-label="Documentation"><a href="/docs/"><span data-key="name">Overview</span></a><a aria-current="page" href="/docs/agents"><span data-key="name">For AI agents</span></a><a href="/docs/guide"><span data-key="name">Write an app</span></a><a href="/docs/reference"><span data-key="name">API reference</span></a><a href="/docs/examples"><span data-key="name">Example apps</span></a><a href="/docs/mistakes"><span data-key="name">Common mistakes</span></a><a href="/docs/studio"><span data-key="name">The studio</span></a><a href="/docs/project"><span data-key="name">Inside a project</span></a><a href="/docs/support"><span data-key="name">What works</span></a><a href="/docs/architecture"><span data-key="name">How it works</span></a></nav><main data-key="text" class="prose"><h1 id="lovablood-for-ai-agents">Lovablood for AI agents</h1>
+<p>Your agent can do almost everything a person does in Lovablood: make an app, change it, see it proven, work with its data, export it and ask to publish it. It talks to Lovablood over <a href="https://modelcontextprotocol.io">MCP</a>, on your computer. No account, no key.</p>
+<h2 id="connect">Connect</h2>
+<p>The short way: tell an agent that can run commands on your computer <em>&quot;Set up lovablood.dev for me&quot;</em>. It reads <a href="/llms.txt">llms.txt</a>, which has the steps.</p>
+<p>By hand: <a href="/developers">install Lovablood</a>. Then, for Claude Code:</p>
+<pre tabindex="0"><code>claude mcp add --scope user lovablood -- ~/.local/bin/lovablood mcp
+</code></pre>
+<p>For Cursor, Claude Desktop, and other clients that take JSON, use the full path, because these apps often don&#39;t know your shell&#39;s <code>PATH</code>:</p>
+<pre tabindex="0"><code>{ &quot;mcpServers&quot;: { &quot;lovablood&quot;: { &quot;command&quot;: &quot;/Users/you/.local/bin/lovablood&quot;, &quot;args&quot;: [&quot;mcp&quot;] } } }
+</code></pre>
+<p>For Codex, in <code>~/.codex/config.toml</code>:</p>
+<pre tabindex="0"><code>[mcp_servers.lovablood]
+command = &quot;/Users/you/.local/bin/lovablood&quot;
+args = [&quot;mcp&quot;]
+</code></pre>
+<p>Built from source instead? The command is <code>dist/lovablood mcp</code>, or <code>scripts/docker.sh mcp</code> for Docker.</p>
+<p>Restart the client if the tools don&#39;t show up. Then ask your agent: <em>&quot;Make me a tip splitter with Lovablood.&quot;</em></p>
+<h2 id="an-app-in-three-calls">An app in three calls</h2>
+<ol>
+<li><code>blood_guide</code> teaches the agent how an app is written. Blood is a new language, so it should not guess.</li>
+<li><code>create_app</code> with <code>{&quot;name&quot;: &quot;Tip splitter&quot;}</code> answers with the app&#39;s id and its files.</li>
+<li><code>change_app</code> writes files and proves them in one go:</li>
+</ol>
+<pre tabindex="0"><code>{
+  &quot;app&quot;: &quot;tip-splitter&quot;,
+  &quot;summary&quot;: &quot;Split a bill with a tip&quot;,
+  &quot;files&quot;: [
+    { &quot;path&quot;: &quot;app/app.blood&quot;, &quot;content&quot;: &quot;namespace app\n...&quot; },
+    { &quot;path&quot;: &quot;app/style.css&quot;, &quot;old&quot;: &quot;color: gray&quot;, &quot;new&quot;: &quot;color: #222&quot; }
+  ]
+}
+</code></pre>
+<p>It checks types and ownership, runs the tests, presses every control on the first screen, and builds. If all of that passes, the change is a new version, and the answer has the preview link, such as <code>http://localhost:4600/app/tip-splitter</code>. It stays the same, and works while Lovablood runs. If not, the answer has the errors. The app stays at its last working version, and the files that didn&#39;t pass are kept aside, so the next <code>change_app</code> sends only the fix.</p>
+<p>A site can have several pages with their own addresses, and descriptions for search engines and shared links. <code>blood_guide</code> shows how, under &quot;Pages&quot; and &quot;Being found, and counting visits&quot;. The sitemap, <code>robots.txt</code> and the app&#39;s own <code>llms.txt</code> come by themselves.</p>
+<h2 id="what-an-agent-can-read">What an agent can read</h2>
+<p><code>blood_guide</code> has more than the guide, by topic:</p>
+<ul>
+<li><code>mistakes</code>: <a href="/docs/mistakes">what AI models get wrong in Blood</a>, and what an app can&#39;t do</li>
+<li><code>functions</code>: <a href="/docs/reference">every view and data function</a></li>
+<li><code>examples</code>: <a href="/docs/examples">complete small apps</a>. Each has a topic of its own name, such as <code>notes</code>, <code>photos</code> or <code>by-example</code></li>
+<li><code>studio</code>: <a href="/docs/studio">the screens, commands and fixes</a>, to guide a person</li>
+<li><code>language</code>, <code>ownership</code>, <code>effects</code>, <code>traps</code>, <code>testing</code>, <code>std</code> and <code>style</code>: from the compiler</li>
+</ul>
+<h2 id="without-mcp">Without MCP</h2>
+<p>An agent that can run commands, but isn&#39;t connected yet, has the same tools as commands. Lovablood has to be running.</p>
+<pre tabindex="0"><code>lovablood use                                         # all tools
+lovablood use create_app &#39;{&quot;name&quot;: &quot;Tip splitter&quot;}&#39;
+lovablood use change_app - &lt; change.json              # long input from a file
+</code></pre>
+<p>The same steps wait for you. The exit code is 0 when it worked.</p>
+<h2 id="tools">Tools</h2>
+<div class="table"><table>
+<tr><th>Tool</th><th>What it does</th></tr>
+<tr><td><code>blood_guide</code></td><td>How to write an app. With a topic: one of the pages above</td></tr>
+<tr><td><code>blood_lookup</code></td><td>Real signatures and docs from the installed compiler</td></tr>
+<tr><td><code>list_apps</code></td><td>All apps, the AI providers that are ready, and what this computer still needs</td></tr>
+<tr><td><code>create_app</code></td><td>A new blank app that already builds</td></tr>
+<tr><td><code>read_app</code></td><td>All files in <code>app/</code>, one file, or what a version changed</td></tr>
+<tr><td><code>change_app</code></td><td>Write, check, test, build and record, in one call</td></tr>
+<tr><td><code>app_status</code></td><td>Waits for work to end, then: preview link, versions, latest events, what waits for you</td></tr>
+<tr><td><code>ask_lovablood</code></td><td>Hands the work to Lovablood&#39;s own AI, on your provider and at your cost</td></tr>
+<tr><td><code>stop_work</code></td><td>Stops it and returns to the latest version</td></tr>
+<tr><td><code>restore_version</code></td><td>Makes an old version the latest one</td></tr>
+<tr><td><code>export_app</code></td><td>A <code>tar.gz</code> that builds without Lovablood</td></tr>
+<tr><td><code>app_data</code></td><td>Tables, people and files of the preview or the published app, its daily visits, and names of secrets</td></tr>
+<tr><td><code>publish_app</code></td><td>Asks you to put the app online in your own Google Cloud</td></tr>
+<tr><td><code>unpublish_app</code></td><td>Asks you to take it offline</td></tr>
+<tr><td><code>automations</code></td><td>Requests that go to Lovablood&#39;s AI on a schedule: every hour, day or week, and also at a time such as every Monday at 9:00 in your time zone</td></tr>
+</table></div>
+<p>A call answers within about 45 seconds. When work takes longer, it says so, and <code>app_status</code> waits for the rest.</p>
+<h2 id="what-waits-for-you">What waits for you</h2>
+<p>These steps cost money, reach other people or can&#39;t be undone, so an agent can only ask for them:</p>
+<ul>
+<li>publishing, and taking an app offline</li>
+<li>changing a published app&#39;s data</li>
+<li>adding an automation</li>
+</ul>
+<p>The request appears as a question in that app in the studio, at <a href="http://localhost:4600">http://localhost:4600</a>. &quot;Don&#39;t allow it&quot; is already picked. One yes starts that one step once, exactly as it was asked, and an unanswered request expires after a day.</p>
+<p>An agent never sees or sets the value of a secret or a provider&#39;s key. You type those in the studio, where you also add connectors, connect Resend for emails, Stripe for payments and a domain, and see the Security checks. An app&#39;s emails and prices are part of its code, so an agent can write them.</p>
+<p>This holds for an agent that has only these tools. An agent that can also run commands on your computer can do whatever you can, with or without Lovablood.</p>
+<p>Reading a published app&#39;s data doesn&#39;t wait for you, and what is read goes to your agent&#39;s AI provider. Keep that in mind when the data is about other people.</p>
+<h2 id="good-to-know">Good to know</h2>
+<ul>
+<li>The studio opens with the agent if it isn&#39;t running, and closes with it. Set <code>LOVABLOOD_PORT</code> if port 4600 is taken.</li>
+<li>The agent&#39;s work shows up in the studio like any other request, with its name.</li>
+<li>Only one piece of work runs on an app at a time.</li>
+<li>Agents that work on an exported app without Lovablood find what they need in its <code>AGENTS.md</code>.</li>
+<li>The server speaks MCP <code>2026-07-28</code> and the older handshake from <code>2025-11-25</code> back to <code>2024-11-05</code>, on standard input and output only. Web clients that need a public address can&#39;t reach it.</li>
+</ul>
+</main></div><footer data-key="foot" class="foot"><p data-key="legal">An open-source AI app builder, MIT licensed. Not affiliated with Lovable, Blood or Anthropic.</p><nav data-key="links" class="links"><a data-key="developers" href="/developers">Developers</a><a data-key="mcp" href="/mcp">MCP server</a><a data-key="cli" href="/cli">CLI</a><a data-key="pricing" href="/pricing">Pricing</a><a data-key="about" href="/about">About</a><a data-key="privacy" href="/privacy">Privacy</a><a data-key="source" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">Read the source</a><a data-key="maker" href="https://abagraph.com/contact" target="_blank" rel="noopener noreferrer">Made by Ash</a></nav></footer><script type="module" src="/tools.js"></script></body></html>
