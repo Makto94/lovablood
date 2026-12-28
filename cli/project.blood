@@ -258,14 +258,12 @@ pub fn duplicate(from: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.
 /// Makes a new project's private folders, with a warmed compiler cache in them.
 priv fn prepare_new(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { std.sys.IoError } {
     prepare(dir)?
-    // With it the first build takes about a second. It is only a cache.
-    let seed = std.path.join(share_dir(), "seed-db")
-    if std.sys.Fs.exists(seed)? { let _ = run(["cp", "-R", "$seed/.", own(dir, "db")], "", 120) }
+    ready_cache(dir)?
 }
 
-/// Makes the private folders that a build writes to.
+/// Makes the private folders that a build writes to. Its cache comes with the build: see ready_cache.
 pub fn prepare(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
-    for d in ["db", "out"] { std.sys.Fs.make_dir_all(own(dir, d))? }
+    std.sys.Fs.make_dir_all(own(dir, "out"))?
     std.sys.write_text(own(dir, "workspace.blood"), PREVIEW_WORKSPACE)?
 }
 

@@ -16,7 +16,7 @@ test "short cuts between characters" {
 }
 
 test "the sandbox gets no network, home or writable source" {
-    let a = sandbox_args("/p", "/t", false, ["test"])
+    let a = sandbox_args("/p", "/t", "/s", false, ["test"])
     let line = std.text.join(a, " ")
     assert line.contains("--unshare-all")
     assert line.contains("--clearenv")
@@ -24,6 +24,11 @@ test "the sandbox gets no network, home or writable source" {
     assert !line.contains("/out")
     assert !line.contains("--share-net")
     assert line.ends_with("blood --db /db test")
+    // Only this project's own cache can be written, and what all caches share can't.
+    assert line.contains("--bind /p/.lovablood/db /db --ro-bind-try /s /seed")
+    let writable: u64 = 0
+    for x in a { if x == "--bind" { writable += 1 } }
+    assert writable == 1
 }
 
 test "macOS rules quote paths and open only this project's folders" {

@@ -32,6 +32,7 @@ Until this is released, the installer and `lob update` take the newest code.
 - Export a project, share it as a file, open one from a git address, or send it to a private GitHub repository. It builds without Lovablood.
 - Publish to your own Google Cloud, connect a domain, take the app offline, and delete what publishing left. This has not been tried on the real Google Cloud yet.
 - Duplicate or delete a project, and bring an older one up to date.
+- Ten projects take about a third of the disk they took before, and one that rests for a month frees most of its own.
 
 **Around it**
 

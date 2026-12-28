@@ -171,7 +171,7 @@ for f in web smoke_tests; do sed 's/app\./studio./g' "starter/web/$f.blood" > "s
 exec "$@""#
 
 /// Its own build, without the network: the packages are there, and the first blank app isn't compiled.
-pub const LAB_BUILD: str = r#"set -eu; rm -rf dist; mkdir -p dist/share/seed-db; ln -s /pkgs dist/share/pkgs
+pub const LAB_BUILD: str = r#"set -eu; rm -rf dist; mkdir -p dist/share/seed-db/db; ln -s /pkgs dist/share/pkgs
 sh scripts/build.sh
 [ -x dist/lovablood ] && [ -s dist/share/studio/app.wasm ] || { echo "scripts/build.sh ended without dist/lovablood and dist/share/studio/app.wasm" >&2; exit 1; }"#
 

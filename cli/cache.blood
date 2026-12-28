@@ -1,0 +1,96 @@
+/// The compiler's cache of each project. Its code writes there, inside the sandbox, so no other project may read it.
+/// What all have in common is in `share/seed-db/files`, which every sandbox sees read-only as `/seed`, and a cache
+/// only has links to it. `scripts/seed.sh` makes both.
+namespace lovablood
+
+/// An app that nobody worked on for this long gives its cache back.
+const UNUSED_MS: u64 = 30 * 24 * 3600 * 1000
+
+pub fn shared_files() -> str needs { std.sys.Env, std.sys.Process } { std.path.join(share_dir(), "seed-db/files") }
+
+/// What the links of a new cache need, by name. The names are hashes of what is in the files, so an update that
+/// brings the same files keeps every cache.
+priv fn wanted() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let out = "shared"
+    for f in std.sys.Fs.list(shared_files()) catch { _ => return out } { out.push("\n${f.name}") }
+    out
+}
+
+/// Whether the project has a cache whose links lead somewhere. A project from before there were links has no
+/// `cache` file, and gets a new, smaller cache.
+priv fn is_ready(dir: str, want: str) -> bool needs { std.sys.Fs } {
+    read_or(own(dir, "cache"), "") == want && (std.sys.Fs.exists(own(dir, "db")) ?? false)
+}
+
+/// Makes the project's cache if there is none that fits. Without it the first build would take longer, and nothing else.
+pub fn ready_cache(dir: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    let want = wanted()
+    if is_ready(dir, want) { return }
+    std.sys.Fs.with_lock(own(dir, "cache.lock"), .Exclusive, { => make_cache(dir, want)? })?
+}
+
+priv fn make_cache(dir: str, want: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+    // Another process may have made it meanwhile.
+    if is_ready(dir, want) { return }
+    drop_cache(dir)?
+    let db = own(dir, "db")
+    // Blood refuses a cache that others can write to.
+    std.sys.Fs.create_dir_mode(db, 0o755)?
+    let seed = std.path.join(share_dir(), "seed-db/db")
+    if std.sys.Fs.exists(seed)? && !copy_seed(seed, db) {
+        // Half a cache could be a broken one. An empty one only takes longer.
+        empty_out(db)?
+        std.sys.Fs.create_dir_mode(db, 0o755)?
+    }
+    // Last, so that a cache that was only begun doesn't count.
+    std.sys.write_text(own(dir, "cache"), want)?
+}
+
+/// Copies the first cache. Where the disk can share unchanged blocks between two files, it does.
+priv fn copy_seed(seed: str, db: str) -> bool needs { std.sys.Process } {
+    // `-c` is for APFS on macOS. On Linux `cp` doesn't know it, and shares blocks by itself where it can.
+    let ways: Vec<Vec<str>> = [["cp", "-cR"], ["cp", "-R"]]
+    for a in mut ways {
+        a.push("$seed/.")
+        a.push(db.clone())
+        if run(a.clone(), "", 120).ok { return true }
+    }
+    false
+}
+
+priv fn empty_out(db: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if !std.sys.Fs.exists(db)? { return }
+    // The project's code may have closed a folder to everyone. Neither step follows a link.
+    let _ = run(["chmod", "-R", "u+rwX", db.clone()], "", 60)
+    std.sys.Fs.remove_tree(db)?
+}
+
+priv fn drop_cache(dir: str) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    if std.sys.Fs.exists(own(dir, "cache"))? { std.sys.Fs.remove(own(dir, "cache"))? }
+    empty_out(own(dir, "db"))?
+}
+
+/// When someone last worked on the project, if that is known: every check of an app adds a line to its conversation.
+priv fn last_used(dir: str) -> Option<u64> needs { std.sys.Fs } {
+    for name in ["events.jsonl", "info.json"] {
+        let s = std.sys.Fs.lstat(own(dir, name)) catch { _ => continue }
+        return .Some(std.num.max(s.modified.ns / 1_000_000, 0).to_u64())
+    }
+    .None
+}
+
+/// Frees the caches of apps that nobody worked on for a while. The next build makes a new one.
+pub fn free_unused() needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let now = now_ms()
+    for p in std.sys.Fs.list(projects_dir()) catch { _ => return } {
+        let dir = dir_of(p.name)
+        if !valid_id(p.name) || kind_at(dir) != .App || !(std.sys.Fs.exists(own(dir, "db")) ?? false) { continue }
+        // A build holds this lock, and then it isn't free.
+        try { std.sys.Fs.with_lock(own(dir, "cache.lock"), .ExclusiveNonBlocking, { => free_one(dir, now)? })? } catch { std.sys.IoError { .. } => () }
+    }
+}
+
+priv fn free_one(dir: str, now: u64) needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError } {
+    let used = last_used(dir) ?? return
+    if used < now && now - used > UNUSED_MS && running(dir) is .None { drop_cache(dir)? }
+}

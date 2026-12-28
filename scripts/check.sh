@@ -30,6 +30,7 @@ node tests/oauth.mjs
 node tests/routes.mjs
 node tests/phone.mjs
 node tests/publish.mjs
+node tests/disk.mjs
 node tests/remove.mjs
 node tests/renew.mjs
 node tests/lab.mjs
