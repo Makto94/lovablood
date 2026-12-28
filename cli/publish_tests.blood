@@ -14,3 +14,8 @@ test "what stays in the cloud is named, also when publishing never finished" {
     assert left_in_cloud(Place { service: "app-x", project: "shop-1" }).contains("shop-1")
     assert left_in_cloud(Place { service: "app-x", project: "shop-1", bucket: "app-x-data" }).contains("the bucket app-x-data")
 }
+
+test "a record from before there were timers still reads, and names none" {
+    let p = std.json.decode<Place>("{\"service\":\"app-x\",\"project\":\"shop-1\",\"zone\":\"us-central1\",\"url\":\"https://x.example\",\"sha\":\"\",\"bucket\":\"\",\"secret_sha\":\"\",\"domains\":[]}") ?? Place {}
+    assert p.service == "app-x" && p.timer == "" && !p.timer_on
+}

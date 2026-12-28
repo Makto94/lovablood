@@ -1,0 +1,128 @@
+/// What wakes a published app for its jobs. Cloud Run stops an app that nobody uses, so one Google Cloud
+/// Scheduler timer in the person's own project sends `POST /_jobs` once an hour. That address is public and
+/// only does what is due, so the timer holds no secret and needs no permission.
+///
+/// A timer costs money until it is deleted. So its name is in `publish.json` before Google hears of it, and
+/// stays there until Google says that it is gone. Lovablood touches no timer but the one with that name.
+namespace lovablood
+
+/// Where Google offers Cloud Scheduler. Cloud Run has more regions than these.
+/// https://docs.cloud.google.com/scheduler/docs/locations, read on 2026-12-28
+const TIMER_ZONES: Vec<str> = [
+    "asia-east1", "asia-east2", "asia-northeast1", "asia-northeast2", "asia-northeast3", "asia-south1", "asia-south2"
+    "asia-southeast1", "asia-southeast2", "asia-southeast3", "australia-southeast1", "europe-central2", "europe-west1"
+    "europe-west12", "europe-west2", "europe-west3", "europe-west4", "europe-west6", "europe-west8", "europe-west9"
+    "me-central1", "me-central2", "me-west1", "northamerica-northeast1", "northamerica-northeast2", "southamerica-east1"
+    "us-central1", "us-east1", "us-east4", "us-south1", "us-west1", "us-west2", "us-west3", "us-west4"
+]
+
+/// The timer's own region: the app's, or one on the same side of the world. It only calls a public address.
+pub fn timer_zone(zone: str) -> str {
+    if TIMER_ZONES.contains(zone) { return zone.clone() }
+    if zone.starts_with("europe-") || zone.starts_with("africa-") || zone.starts_with("me-") { "europe-west1" }
+    else if zone.starts_with("australia-") { "australia-southeast1" }
+    else if zone.starts_with("asia-") { "asia-southeast1" }
+    else { "us-central1" }
+}
+
+/// How long after a job's time the timer comes. An app that is asked too early does nothing for an hour.
+const AFTER: i64 = 2
+
+/// The minute of every hour at which the timer comes: shortly after the jobs' own, when they share one, and
+/// otherwise shortly after the full hour. The minute is in UTC, where clocks don't change. Where they do, it is by
+/// a whole hour, in all but one place on earth.
+pub fn timer_minute(jobs: Vec<vein.Job>, now: u64) -> i64 needs { std.sys.Fs, std.sys.Process } {
+    let shared: Option<i64> = .None
+    for j in jobs {
+        let zone = if heart.knows_zone(j.zone) { j.zone.clone() } else { heart.newer_zone(j.zone) }
+        let ahead = if j.every == .Hour { 0 } else { heart.offset(zone, (now / 1000).to_i64()) ?? 0 }
+        let at = if j.every == .Hour { 0 } else { (vein.minutes_of(j.at) ?? 0).to_i64() }
+        // A day more keeps it above zero.
+        let minute = (at + 1440 - ahead / 60) % 60
+        if shared is .Some(m) { if m != minute { return AFTER } }
+        shared = .Some(minute)
+    }
+    ((shared ?? 0) + AFTER) % 60
+}
+
+/// Whether Google said that there is no such timer.
+pub fn is_gone(err: str) -> bool { let e = err.lower(); e.contains("not_found") || e.contains("not found") }
+
+/// Whether Google said no. Anything else, such as no answer in time, leaves open whether the timer was made.
+pub fn is_refusal(err: str) -> bool {
+    for x in ["PERMISSION_DENIED", "INVALID_ARGUMENT", "ALREADY_EXISTS", "FAILED_PRECONDITION", "RESOURCE_EXHAUSTED", "UNAUTHENTICATED"] { if err.contains(x) { return true } }
+    is_gone(err)
+}
+
+priv fn timer_call(verb: Vec<str>, p: Place, more: Vec<str>) -> Ran needs { std.sys.Process } {
+    let a: Vec<str> = ["scheduler", "jobs"]
+    for x in verb { a.push(x.clone()) }
+    a.push(p.timer.clone())
+    a.push("--location=${p.timer_zone}")
+    for x in more { a.push(x.clone()) }
+    gcloud(a, p.project)
+}
+
+/// Gives the version that was just published its timer, or takes the timer away when it has no jobs. The app is
+/// online either way, so what goes wrong here is said, and is no failure of publishing.
+pub fn set_timer(dir: str, mut place: Place) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let jobs = plan_of(dir).jobs
+    if jobs.len() == 0 {
+        if place.timer.len() == 0 { return }
+        log(dir, "step", "Deleting the timer, because this version has no jobs", true)
+        let why = drop_timer(dir, mut place)
+        if why.len() > 0 { log(dir, "say", "The app is online, but the timer of its earlier version, ${place.timer}, is still in ${place.project} and may cost money. Publish again to try once more. $why", false) }
+        return
+    }
+    log(dir, "step", "Setting up the timer that wakes the app for its jobs", true)
+    let had = place.timer_on
+    let why = make_timer(dir, mut place, timer_minute(jobs, now_ms()))
+    if why.len() > 0 { log(dir, "say", "The app is online and works, but the timer that wakes it could not be set up. Until that works, its jobs ${if had { "may run" } else { "run" }} only when someone opens the app. Publish again to try once more. $why", false) }
+}
+
+/// Makes the timer, or brings it up to date. The answer is empty, or why that failed.
+priv fn make_timer(dir: str, mut place: Place, minute: i64) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let on = run(["gcloud", "services", "enable", "cloudscheduler.googleapis.com", "--project=${place.project}", "--quiet"], "", 300)
+    if !on.ok { place.timer_on = false; keep(dir, place); return "Google Cloud refused: ${reason(on.err)}" }
+    let uri = "${place.url}/_jobs"
+    // An app takes up to four minutes for its jobs, and all tries together end within the hour.
+    let what: Vec<str> = [
+        "--schedule=$minute * * * *", "--time-zone=Etc/UTC", "--uri=$uri", "--http-method=post"
+        "--attempt-deadline=300s", "--max-retry-attempts=3", "--min-backoff=30s", "--max-backoff=300s"
+        "--description=Wakes ${place.service} for its jobs. Made with Lovablood."
+    ]
+    let known = place.timer.len() > 0
+    if !known {
+        place.timer = place.service.clone()
+        place.timer_zone = timer_zone(place.zone)
+    }
+    place.timer_on = false
+    keep(dir, place)
+    if place_of(dir).timer != place.timer { return "The timer could not be written down on this computer, so it was not made." }
+    let r = if known { timer_call(["update", "http"], place, what) } else { Ran { ok: false, out: "", err: "NOT_FOUND", ms: 0 } }
+    if !r.ok && is_gone(r.err) {
+        r = timer_call(["create", "http"], place, what)
+        // Google can take a while to notice that the service is on.
+        for wait in [5i64, 10, 20] { if !r.ok && r.err.contains("has not been used in project") { std.sys.Clock.sleep(std.time.seconds(wait)); r = timer_call(["create", "http"], place, what) } }
+        // A first answer that got lost can make gcloud ask twice. Then the timer that is there calls this app.
+        if r.err.contains("ALREADY_EXISTS") && timer_call(["describe"], place, ["--format=value(httpTarget.uri)"]).out.trim() == uri { r = timer_call(["update", "http"], place, what) }
+        // It was never made, or it is someone else's.
+        if !r.ok && is_refusal(r.err) { place.timer = ""; place.timer_zone = "" }
+    }
+    place.timer_on = r.ok
+    keep(dir, place)
+    if r.ok { "" } else { "Google Cloud refused: ${reason(r.err)}" }
+}
+
+/// Deletes the app's timer. The answer is empty when it is gone, and otherwise why it isn't.
+pub fn drop_timer(dir: str, mut place: Place) -> str needs { std.sys.Fs, std.sys.Process } {
+    if place.timer.len() == 0 { return "" }
+    let r = timer_call(["delete"], place, [])
+    // Someone may have deleted it in Google's console.
+    if !r.ok && !is_gone(r.err) { return "Google Cloud refused: ${reason(r.err)}" }
+    place.timer = ""
+    place.timer_zone = ""
+    place.timer_on = false
+    keep(dir, place)
+    ""
+}

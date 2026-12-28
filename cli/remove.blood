@@ -6,7 +6,7 @@ namespace lovablood
 pub fn left_in_cloud(p: Place) -> str {
     if p.service.len() == 0 { return "" }
     let data = if p.bucket.len() > 0 { ", with the app's data in the bucket ${p.bucket}" } else { "" }
-    "What publishing made in your Google Cloud project ${p.project} stays there$data. Lovablood can't reach it any more once the project is deleted."
+    "Taking an app offline deletes the app there and its timer. What else publishing made in your Google Cloud project ${p.project} stays$data. Lovablood can't reach it any more once the project is deleted."
 }
 
 /// Why the project at `dir` can't be deleted now, or an empty text.
@@ -16,7 +16,9 @@ priv fn keeps(dir: str) -> str needs { std.sys.Fs, std.sys.Process } {
     if !(std.sys.Fs.exists(path) ?? true) { return "" }
     // Without a readable record nobody knows whether the app is online, so it counts as if it were.
     let place = std.json.decode<Place>(read_or(path, "")) catch { _ => return "Lovablood can't read whether this app is live. The record is $path." }
-    if place.url.len() > 0 { "This app is live at ${place.url}. Take it offline first, then delete it." } else { "" }
+    if place.url.len() > 0 { "This app is live at ${place.url}. Take it offline first, then delete it." }
+    else if place.timer.len() > 0 { "The timer of this app, ${place.timer}, is still in your Google Cloud project ${place.project} and may cost money. Press Publish, then Delete the timer. After that you can delete the project." }
+    else { "" }
 }
 
 /// Whether `path` is a folder itself and not a link to one.

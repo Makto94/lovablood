@@ -183,7 +183,7 @@ try {
     await page.getByText('See you soon, Ann').waitFor()
   })
 
-  await step('the publish window says what will be deleted, and that a sleeping app is late', async () => {
+  await step('the publish window says what will be deleted, and what the timer adds', async () => {
     const button = page.getByRole('button', { name: 'Connect' })
     await button.click()
     await page.getByLabel('Resend key').fill(MAIL)
@@ -194,12 +194,16 @@ try {
     await page.getByRole('button', { name: 'Back to the preview' }).click()
     await page.getByRole('button', { name: 'Publish', exact: true }).click()
     await page.getByText(/^This version deletes data by itself. Delete rows of questions added more than 30 days ago\./).waitFor()
-    await page.getByText(/a job whose time passed runs when someone next opens the app/).waitFor()
+    await page.getByText(/sets up one Cloud Scheduler timer/).waitFor()
     if (shots) await page.screenshot({ path: join(shots, 'jobs-publish.png') })
     await page.locator('[data-key=publish-now]').click()
     await page.getByText('Open live app').waitFor({ timeout: 180000 })
-    // Whether a timer is made in the person's cloud isn't decided, so none is.
-    assert.ok(!/scheduler/i.test(readFileSync(calls, 'utf8')))
+    // The jobs are at 08:00, at 03:00 and at every full hour.
+    await until(() => /scheduler jobs create/.test(readFileSync(calls, 'utf8')), 'the timer is made')
+    const [timer, ...more] = readFileSync(calls, 'utf8').split('\n').filter(c => /^scheduler/.test(c))
+    assert.match(timer, /^scheduler jobs create http app-\S+ .*--schedule=2 \* \* \* \* .*--uri=https:\/\/steps\.example\.run\.app\/_jobs --http-method=post /)
+    assert.deepEqual(more, [])
+    await until(async () => (await project(id)).timer, 'the timer is on record')
   })
 
   const visitor = await (await browser.newContext()).newPage()
@@ -266,7 +270,8 @@ try {
     await go('jobs')
     await page.locator('[data-key=where-live]').click()
     await page.getByText(/: An email with 1 new row\./).waitFor()
-    await page.getByText(/, next in /).first().waitFor()
+    await page.getByText(/, next due in /).first().waitFor()
+    await page.getByText(/a timer in your Google Cloud wakes it once an hour/).waitFor()
     if (shots) await page.screenshot({ path: join(shots, 'jobs-live.png') })
   })
 

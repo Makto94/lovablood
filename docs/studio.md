@@ -47,11 +47,11 @@ The start page has New, Projects, Connectors, Automations and Models. **Change L
 
 **Send email.** They make a key with sending access at <https://resend.com/api-keys>, then open Emails and type the key, the sender and the address where they read mail. Until they have verified a domain at Resend, it only delivers to their own address. The preview never sends: the Emails screen shows what would go out.
 
-**Try a job.** Summaries, reminders and cleanups that the app declares are under Jobs. In the preview nothing runs by itself: they press "Try it", and read the email under Emails. That is something else than Automations on the start page, which sends requests to Lovablood's AI. A published app sleeps when nobody uses it, so a job that was due runs when someone next opens the app.
+**Try a job.** Summaries, reminders and cleanups that the app declares are under Jobs. In the preview nothing runs by itself: they press "Try it", and read the email under Emails. That is something else than Automations on the start page, which sends requests to Lovablood's AI. A published app sleeps when nobody uses it, so publishing sets up a timer in their Google Cloud that wakes it once an hour. A job then runs within the hour after its time. The Jobs screen says whether the timer is there; without it, a job runs when someone next opens the app.
 
 **Take payments.** They copy keys from <https://dashboard.stripe.com/apikeys> into Payments. The test key works in the preview, and the live key takes real money in the published app. Refunds are made at Stripe.
 
-**Publish.** They need a Google Cloud project with billing, and `lob gcloud` once. Google may charge for building and traffic. The first time takes several minutes.
+**Publish.** They need a Google Cloud project with billing, and `lob gcloud` once. Google may charge for building and traffic. The first time takes several minutes. An app with jobs also gets one Cloud Scheduler timer. [Three are free for each billing account, and each further one costs $0.10 a month](https://cloud.google.com/scheduler/pricing). Each time it wakes the app is a request to Cloud Run as well. If the timer can't be set up, the app is online all the same, and publishing again tries once more. A version without jobs, or taking the app offline, deletes the timer. If Google refuses that, the publish window offers "Delete the timer".
 
 **Send it to GitHub.** They press the app's name at the top, then "Send to GitHub". It needs GitHub's program `gh`, signed in with `gh auth login`, and doesn't work in Docker yet. It makes a private repository and sends every version. The same place sends newer versions later. You have no tool for this.
 

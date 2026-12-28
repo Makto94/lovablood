@@ -27,7 +27,11 @@ test "the Jobs screen tries a job in the preview only, and says when it runs in 
     m.vault.jobs[0].wait = 10_800_000
     let live = vein.View.new<Msg>()
     draw(m, mut live)
-    assert !live.out.contains(">Try it<") && live.out.contains(", next in 3 hours") && live.out.contains("runs once, when someone next opens the app")
+    assert !live.out.contains(">Try it<") && live.out.contains(", next due in 3 hours") && live.out.contains("no working timer") && live.out.contains("when someone next opens the app")
+    m.at.timer = true
+    let timed = vein.View.new<Msg>()
+    draw(m, mut timed)
+    assert timed.out.contains("a timer in your Google Cloud wakes it once an hour, so a job runs within the hour") && !timed.out.contains("opens the app")
 }
 
 test "the publish window says that a version deletes data" {
@@ -37,8 +41,19 @@ test "the publish window says that a version deletes data" {
     let v = vein.View.new<Msg>()
     draw(m, mut v)
     assert v.out.contains("Delete rows of visits added more than a day ago.") && v.out.contains("begins a day after")
+    assert v.out.contains("one Cloud Scheduler timer") && v.out.contains("$$0.10 a month") && v.out.contains("a request to Cloud Run")
     m.vault.setup.jobs = []
     let plain = vein.View.new<Msg>()
     draw(m, mut plain)
-    assert !plain.out.contains("deletes data")
+    assert !plain.out.contains("deletes data") && !plain.out.contains("Scheduler")
+}
+
+test "a timer that is left behind can be deleted, and comes before the project" {
+    let m = Model { publish_open: true, cloud_loaded: true }
+    m.at.id = "x"
+    assert m.can_delete()
+    m.at.timer_left = true
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains(">Delete the timer<") && !m.can_delete()
 }
