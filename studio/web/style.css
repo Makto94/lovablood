@@ -240,6 +240,10 @@ button.option:hover { background: var(--chrome); }
 .picked .row + .row { margin-top: 8px; }
 .picked input, .models input, .models select { flex: 1; min-width: 0; width: 100%; min-height: 38px; padding: 0 13px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
 .picked p { color: var(--soft); }
+.picked { overflow: auto; min-height: 120px; } .picked p { margin-top: 8px; font-size: 14px; } .picked [data-key=wrong] { color: var(--red); }
+.restyle { margin-top: 10px; } .restyle-values { display: grid; align-items: end; grid-template-columns: 1fr 1fr; gap: 8px 10px; } .look-value { min-width: 0; } .look-value .label { display: block; font-size: 14px; color: var(--soft); }
+.look-color { display: flex; gap: 6px; } .picked .look-color [type=color] { flex: none; width: 42px; padding: 4px; cursor: pointer; } .picked .look-color .unknown { opacity: .45; }
+.restyle .row { margin-top: 10px; justify-content: flex-start; }
 
 .stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 0 8px 8px 0; border: 1px solid var(--line); border-radius: 16px; background: var(--stage); overflow: hidden; }
 .layer { flex: 1; min-height: 0; display: flex; flex-direction: column; } .layer.gone { display: none; }
@@ -354,7 +358,7 @@ button.option:hover { background: var(--chrome); }
   .tabs .on, .tabs .on:hover { font-size: 0; padding: 0 11px; }
   .bar .ship [data-key=export], .bar-title, .open-file .hint { display: none; }
   .stage { margin: 0 8px; } .no-talk .stage { margin-bottom: 8px; }
-  .side { padding: 6px 8px 8px; }
+  .side { padding: 6px 8px 8px; } .side:has(.picked) .talk { display: none; }
   .code { grid-template: 130px minmax(0, 1fr) / 1fr; } .code:has(.finding) { grid-template-rows: 45% minmax(0, 1fr); } #found-line { scroll-margin-top: 44px; } .files { border-right: 0; border-bottom: 1px solid var(--line); }
   .more { grid-template-columns: 1fr; align-content: start; gap: 14px; } .sections { display: flex; overflow-x: auto; } .sections .side-item { width: auto; } .section { padding: 0 6px; }
 }

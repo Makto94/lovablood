@@ -90,7 +90,7 @@ Every change goes through the compiler, the app's own tests, a test that presses
 
 ## What you can do with it
 
-- **Point at it.** Select anything in the preview and say what should change. Fix a typo without using a model at all.
+- **Point at it.** Select anything in the preview and say what should change. Fix a typo, or change a color, a size or the spacing, without using a model at all.
 - **Show it what you mean.** Drop in screenshots, sketches, PDFs or text files.
 - **Answer when you like.** If a choice would change the app, you get a question with options. It keeps working on its best guess until you pick.
 - **Build apps that remember.** Accounts, private and shared data, file uploads, and your secrets for other services. All of it is there in the preview.

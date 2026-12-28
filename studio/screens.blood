@@ -530,7 +530,9 @@ priv fn picked(m: Model, mut v: vein.View<Msg>) {
                 v.field("new-text", "", "text", "New text", m.new_text, { move s => .NewText(s) })
                 v.button("save-text", "pill", "Change text", .SaveText)
             }
-        } else { v.text("p", "hint", "", "Describe what should change about it.") }
+        }
+        look_fields(m, mut v)
+        v.text("p", "hint", "", "Sizes are in pixels. For anything else, describe it below.")
     }
 }
 
@@ -563,7 +565,7 @@ priv fn preview(m: Model, mut v: vein.View<Msg>) {
     v.el("div", "screen", match m.width { .Desktop => "screen", .Tablet => "screen tablet", .Phone => "screen phone" }) { mut v =>
         v.frame("preview", "", if m.reloads > 0 { "${m.at.preview}&r=${m.reloads}" } else { m.at.preview.clone() }, "Your app", { move s => .FromPreview(s) })
     }
-    v.toggle("pick", "float i i-pick", if m.picking { "Click something in the app" } else { "Select" }, m.picking, .Picking(!m.picking))
+    v.toggle("pick", "float i i-pick", if m.picking { "Click, or use the arrow keys" } else { "Select" }, m.picking, .Picking(!m.picking))
 }
 
 priv fn file_row(m: Model, f: str, name: str, class: str, mut v: vein.View<Msg>) {

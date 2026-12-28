@@ -12,6 +12,7 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | Signing in to Claude Code from the window, and sending the request again | `tests/signin.mjs`, with a stand-in for `claude`. The real program, in the container, gave its link and refused a wrong code. Whether someone has finished a real sign-in this way isn't recorded |
 | Measuring how often a request ends in a working app: the table, repairs, tokens, the question before it starts, and stopping | `tests/measure.mjs`, with a scripted model, and through the real Claude Code against a stand-in API. No real model has been [measured](measure.md) yet |
 | The interface, the preview, selecting, phone width | `tests/browser.mjs`, in Chromium |
+| Changing the color, size, spacing and corners of an element, or of every one with its class: tried in the preview, dropped, saved as a version, also with the keyboard alone, and still there after a scripted model changed the app. Values and properties that aren't allowed | `tests/look.mjs`, in Chromium |
 | Questions that don't stop the work, and the timeline | `tests/question.mjs`, with a scripted model |
 | Sending a failed or stopped request again, with its files and the model chosen now | `tests/files.mjs`, with a scripted model |
 | Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. |
@@ -85,6 +86,8 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - The checks of an update are those of every change: they build the app, not its server or its container. Files that you changed by hand and keep may not fit beside new ones, and the window says so. When git no longer has a project's first version, Lovablood can't tell which files you changed, and asks about each.
 - A published app stays on its old server until you publish it again. Going back to an older version and publishing that has not been tried with data that a newer server wrote.
 - Stopping a request in the moment that a connector's token is renewed can end its sign-in. The Connectors screen then offers to sign in again.
+- A look that you choose for one element belongs to its place on the page, by its keys. In a list whose keys are numbers it stays at that position when the order changes. If a model moves or renames the element and forgets the rule, the look is gone from the page and the rule stays in `app/style.css` without effect.
+- A look counts more than the app's own rules. So a chosen color or size is the same in light and dark, at every width, and while the pointer is over the element. The fields show solid colors and pixels: where an element has neither, a field is empty.
 - Connector tools that need their input copied into headers are left out.
 - Outside agents reach Lovablood on the same computer only. They can send pictures for an app, but no PDFs or text files to read, and they can't open a project file or a git address, copy or delete an app, send one to GitHub, or manage connectors, keys and secrets.
 - Changing Lovablood itself needs Linux or Docker. On a Mac without Docker it isn't offered, because `sandbox-exec` can't give a second copy a network of its own.

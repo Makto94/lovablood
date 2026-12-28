@@ -1,0 +1,18 @@
+namespace lovablood
+
+priv fn look(only: bool, move set: Vec<studio.Setting>) -> studio.Look { studio.Look { keys: ["page", "go"], class: "primary", only, set } }
+
+test "a look becomes one ordinary rule at the end of the style" {
+    let one = with_look(".primary { color: red; }", look(false, move [studio.Setting { what: "color", to: "#C8102E" }, studio.Setting { what: "font-size", to: "20" }]))
+    assert one == ".primary { color: red; }\n\n$LOOK_NOTE\n#app .primary { color: #c8102e; font-size: 20px; }\n"
+    // The same elements again: one rule, where the latest choice counts.
+    let two = with_look(one, look(false, move [studio.Setting { what: "font-size", to: "30" }]))
+    assert two == ".primary { color: red; }\n\n$LOOK_NOTE\n#app .primary { color: #c8102e; font-size: 30px; }\n"
+    let three = with_look(two, look(true, move [studio.Setting { what: "border-radius", to: "0" }]))
+    assert three == "$two#app > [data-key=\"page\"] > [data-key=\"go\"] { border-radius: 0px; }\n"
+}
+
+test "a rule that someone made less simple stays, and the new one comes after it" {
+    let css = "$LOOK_NOTE\n#app .primary { background: url(\"a;b\"); }\n@media print { .x { color: red; } }\n"
+    assert with_look(css, look(false, move [studio.Setting { what: "color", to: "#000000" }])) == "$css#app .primary { color: #000000; }\n"
+}

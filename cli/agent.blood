@@ -182,6 +182,7 @@ pub fn request_text(dir: str, t: studio.Ask) -> str needs { std.sys.Fs, std.sys.
 pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
     let t = std.json.decode<studio.Ask>(read_or(own(dir, "turn.json"), "")) catch { _ => return }
     if t.mode == "text" { edit_text(dir, t) }
+    else if t.mode == "look" { edit_look(dir, t.look) }
     else if t.mode == "file" { edit_file(dir, t) }
     else if t.mode == "publish" { publish(dir, t.new, t.pick) }
     else if t.mode == "unpublish" { unpublish(dir) }
