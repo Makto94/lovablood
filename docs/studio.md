@@ -55,7 +55,7 @@ The start page has New, Projects, Connectors, Automations and Models. **Change L
 
 **Delete what publishing left.** After the app is offline, they press Publish again. Under "Left in your Google Cloud" the window lists what is still there by name. "Delete these" takes the secret and the service account. The data is separate: they type the app's name, and "Delete the data for good" appears. It can't be undone. The window before a project is deleted offers the same. An app that an earlier Lovablood published only gets the names, to delete in Google's console. You have no tool for this.
 
-**Send it to GitHub.** They press the app's name at the top, then "Send to GitHub". It needs GitHub's program `gh`, signed in with `gh auth login`, and doesn't work in Docker yet. It makes a private repository and sends every version. The same place sends newer versions later. You have no tool for this.
+**Send it to GitHub.** They press the app's name at the top, then "Send to GitHub". It uses GitHub's program `gh`, which Docker's image has. Without a sign-in the window offers one: they copy a code and enter it on GitHub's page. It makes a private repository and sends every version. The same place sends newer versions later. You have no tool for this.
 
 **Connect a domain.** The app has to be published first. They verify the domain once in Google Search Console with the same Google account, type it under Domains, and add the records it shows where they bought the domain. The certificate usually takes about 15 minutes, and up to a day. It works in these regions: asia-east1, asia-northeast1, asia-southeast1, europe-north1, europe-west1, europe-west4, us-central1, us-east1, us-east4 and us-west1.
 

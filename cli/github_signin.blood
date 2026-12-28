@@ -1,0 +1,69 @@
+/// Signing in to GitHub from Lovablood's own window. `gh` does the sign-in itself: without a terminal
+/// it prints a one-time code and the address of GitHub's page, waits until someone enters the code
+/// there, and keeps the result where it always does. Lovablood never sees the token.
+namespace lovablood
+
+const GITHUB_PAGE: str = "https://github.com/login/device"
+
+priv fn github_signin_dir() -> str needs { std.sys.Env } { std.path.join(std.path.parent(secrets_home()) ?? ".", "github-signin") }
+
+pub fn has_gh() -> bool needs { std.sys.Process } { run(["which", "gh"], "", 5).ok }
+
+/// What `gh auth login` has printed so far, while it runs and after its end.
+pub fn read_github_signin(out: str, working: bool) -> studio.GithubSignIn {
+    let s = studio.GithubSignIn { working }
+    if working {
+        for line in out.lines() {
+            let p = line.splitn("one-time code: ", 2)
+            if p.len() == 2 { s.code = p[1].trim() }
+            if line.trim().ends_with(" $GITHUB_PAGE") { s.link = GITHUB_PAGE }
+        }
+        for b in std.bytes.of_str(s.code) { if !(std.text.is_ascii_alnum(b) || b == '-') { s.code = ""; break } }
+        if s.code.len() == 0 || s.link.len() == 0 { s.code = ""; s.link = "" }
+        return s
+    }
+    s.note = if out.contains("Logged in as ") { "" }
+        else if out.contains("access_denied") { "The sign-in was refused on GitHub's page." }
+        else if out.contains("expired") || out.contains("deadline exceeded") || out.contains("out of time") { "That took too long, and the code has ended." }
+        else if out.contains("dial tcp") || out.contains("connecting to") { "GitHub didn't answer. Check your connection and try again." }
+        else { "The sign-in ended without a result. Try again." }
+    s
+}
+
+/// The sign-in that is under way. After a restart its number can belong to another program, so the
+/// program has to name our folder.
+priv fn github_signin_pid(dir: str) -> Option<u64> needs { std.sys.Fs, std.sys.Process } {
+    let pid = std.num.parse_u64(read_or(std.path.join(dir, "run"), "").trim()) ?? return .None
+    if run(["ps", "-ww", "-o", "args=", "-p", "$pid"], "", 5).out.contains(dir) { .Some(pid) } else { .None }
+}
+
+pub fn github_signin() -> studio.GithubSignIn needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let dir = github_signin_dir()
+    // First whether it runs: what it printed is complete once it has ended.
+    let working = github_signin_pid(dir) is .Some(_)
+    read_github_signin(read_or(std.path.join(dir, "out"), ""), working)
+}
+
+/// `start` begins a sign-in, and `stop` gives up.
+pub fn github_signin_step(op: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if op != "start" && op != "stop" { return "That request isn't valid." }
+    let dir = github_signin_dir()
+    if github_signin_pid(dir) is .Some(pid) { kill_all(pid) }
+    for f in ["run", "out"] { std.sys.Fs.remove(std.path.join(dir, f)) ?? () }
+    if op == "stop" { return "" }
+    let set = github_token_name()
+    if set.len() > 0 { return "gh uses the sign-in in $set, so it can't make another one. Take $set away and start Lovablood again." }
+    if !has_gh() { return "GitHub's program gh isn't installed here." }
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(dir) ?? ".")?
+        if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 0o700)? }
+        write_private(std.path.join(dir, "out"), "")?
+        // The code lasts 15 minutes. `gh` says so itself, a little before the guard ends it.
+        let script = "cd \"$$0\" || exit 1; perl -e 'use POSIX; setsid(); exec @ARGV' perl -e \"$$1\" 960 \"$$0\" sh -c 'HOME=$$GH_HOME exec gh auth login --hostname github.com --web --skip-ssh-key' >out 2>&1 </dev/null & echo $$!"
+        let cmd = std.sys.argv_command(["sh", "-c", script, dir.clone(), GUARD])
+        cmd.env = .Some(github_env(dir))
+        let r = finish(move cmd, 10)
+        std.sys.write_text(std.path.join(dir, "run"), r.out.trim())?
+        if r.ok { "" } else { "The sign-in could not start." }
+    } catch { std.sys.IoError { .. } => "The sign-in could not start." }
+}

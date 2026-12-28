@@ -1,4 +1,5 @@
 /// Sending a project to the person's own GitHub, through the `gh` on this computer and its sign-in.
+/// `cli/github_signin.blood` makes that sign-in from the window.
 /// Only a press in the studio starts it: models have no tool that leads here, and neither do
 /// outside agents.
 ///
@@ -13,6 +14,8 @@ namespace lovablood
 pub struct Sent { repo: str = "", sha: str = "" }
 
 pub const OWN_COMMITS: str = "The repository on GitHub has commits of its own, so nothing was sent and nothing there was changed. Lovablood never overwrites them. Send the project to a new repository instead, or bring the two together with git."
+/// What the record says when there is no sign-in. The window offers one instead of these words.
+const GITHUB_SIGNED_OUT: str = "gh isn't signed in to GitHub, or its sign-in has ended. Open Send to GitHub and sign in there."
 const UNREADABLE: str = "The project's versions could not be read, so nothing was sent."
 const HOLDS_PRIVATE: str = "A version of this project holds its private folder .lovablood, with the conversation and attached files. So the project can't be sent."
 
@@ -66,24 +69,43 @@ priv fn desk() -> Option<Desk> needs { std.sys.Process, std.sys.Env } {
     let made = run(["mktemp", "-d"], "", 10)
     let folder = made.out.trim()
     if !made.ok || folder.len() == 0 { return .None }
-    let env: Vec<str> = [
-        "PATH=${env_or("PATH", "/usr/bin:/bin")}", "HOME=$folder", "GH_HOME=${env_or("HOME", "/")}", "LC_ALL=C"
-        "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0"
-        "GH_HOST=github.com", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "NO_COLOR=1"
-    ]
-    for name in ["USER", "LOGNAME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "GH_CONFIG_DIR", "GH_TOKEN", "GITHUB_TOKEN", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "GIT_SSL_CAINFO"] {
+    let env = github_env(folder)
+    for name in GITHUB_TOKENS {
         let v = env_or(name, "")
         if v.len() > 0 { env.push("$name=$v") }
     }
     .Some(Desk { repo: std.path.join(folder, "repo"), folder, env })
 }
 
+/// A sign-in that `gh` takes from the environment, before its own.
+const GITHUB_TOKENS: Vec<str> = ["GH_TOKEN", "GITHUB_TOKEN"]
+
+/// The name of such a sign-in, or nothing.
+priv fn github_token_name() -> str needs { std.sys.Env } {
+    for name in GITHUB_TOKENS { if env_or(name, "").len() > 0 { return name.clone() } }
+    ""
+}
+
+priv fn github_env(folder: str) -> Vec<str> needs { std.sys.Env } {
+    let env: Vec<str> = [
+        "PATH=${env_or("PATH", "/usr/bin:/bin")}", "HOME=$folder", "GH_HOME=${env_or("HOME", "/")}", "LC_ALL=C"
+        "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_TERMINAL_PROMPT=0"
+        "GH_HOST=github.com", "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1", "GH_TELEMETRY=false", "NO_COLOR=1"
+    ]
+    for name in ["USER", "LOGNAME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS", "GH_CONFIG_DIR", "HTTPS_PROXY", "https_proxy", "NO_PROXY", "no_proxy", "SSL_CERT_FILE", "SSL_CERT_DIR", "GIT_SSL_CAINFO"] {
+        let v = env_or(name, "")
+        if v.len() > 0 { env.push("$name=$v") }
+    }
+    env
+}
+
 priv fn clear(d: Desk) needs { std.sys.Process } { let _ = run(["rm", "-rf", "--", d.folder.clone()], "", 30) }
 
 /// `gh` runs in the empty folder, so it finds no repository around it. Its exit code 4 always means
-/// that it has no sign-in.
+/// that it has no sign-in. With GH_HOST it asks GitHub without one instead, so `api`, which names the
+/// host itself, goes without.
 priv fn gh(d: Desk, args: Vec<str>) -> Ran needs { std.sys.Process } {
-    let a: Vec<str> = ["sh", "-c", "cd \"$$0\" && HOME=$$GH_HOME gh \"$$@\"; c=$$?; [ $$c != 4 ] || echo 'gh auth login' >&2; exit $$c", d.folder.clone()]
+    let a: Vec<str> = ["sh", "-c", "[ \"$$1\" != api ] || unset GH_HOST; cd \"$$0\" && HOME=$$GH_HOME gh \"$$@\"; c=$$?; [ $$c != 4 ] || echo 'gh auth login' >&2; exit $$c", d.folder.clone()]
     for x in args { a.push(x.clone()) }
     guarded(a, d.env, d.folder, 60)
 }
@@ -135,15 +157,15 @@ priv fn holds(d: Desk, sha: str) -> Option<Holds> needs { std.sys.Process, std.s
 
 /// Who is signed in, or why nobody can be asked.
 priv fn github_account(d: Desk) -> str needs { std.sys.Process, std.sys.Env } fails { ProviderError } {
-    let container = env_or("LOVABLOOD_CONTAINER", "").len() > 0
-    if !run(["which", "gh"], "", 5).ok {
-        fail ProviderError { message: if container { "Lovablood runs in Docker here. GitHub's program gh isn't installed in there, and Lovablood can't use the one on your computer. So sending to GitHub doesn't work in Docker yet. You can press Share, download the project, and put that on GitHub yourself." } else { "GitHub's program gh isn't installed on this computer. Install it from cli.github.com, run gh auth login in a terminal, and open this again." } }
+    if !has_gh() {
+        fail ProviderError { message: if in_container() { "GitHub's program gh is missing in Lovablood's container. Run lob update in a terminal to get it, and open this again." } else { "GitHub's program gh isn't installed on this computer. Install it from cli.github.com and open this again." } }
     }
     let r = gh(d, ["api", "--hostname", "github.com", "user", "--jq", ".login"])
     let name = r.out.trim()
     if r.ok && valid_repo_name(name) { return name }
     if r.err.contains("gh auth login") || r.err.contains("HTTP 401") {
-        fail ProviderError { message: "gh isn't signed in to GitHub, or its sign-in has ended. Run ${if container { "docker exec -it lovablood gh auth login" } else { "gh auth login" }} in a terminal and open this again." }
+        let set = github_token_name()
+        fail ProviderError { message: if set.len() > 0 { "GitHub doesn't accept the sign-in in $set, which was set when Lovablood started. Correct it or take it away, and start Lovablood again." } else { GITHUB_SIGNED_OUT } }
     }
     fail ProviderError { message: "GitHub didn't answer. Check your connection and open this again." }
 }
@@ -151,10 +173,10 @@ priv fn github_account(d: Desk) -> str needs { std.sys.Process, std.sys.Env } fa
 /// What the panel shows before anything is sent.
 pub fn github_look(dir: str) -> studio.GithubLook needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let before = sent_of(dir)
-    let out = studio.GithubLook { repo: before.repo.clone(), name: slug(info_of(dir).name) }
+    let out = studio.GithubLook { repo: before.repo.clone(), name: slug(info_of(dir).name), container: in_container() }
     let .Some(d) = desk() else { out.problem = "There is no room for a temporary folder."; return out }
     defer clear(d)
-    out.account = github_account(d) catch { ProviderError { message } => { out.problem = message.clone(); return out } }
+    out.account = github_account(d) catch { ProviderError { message } => { out.problem = message.clone(); out.signed_out = message == GITHUB_SIGNED_OUT; return out } }
     out.sha = git(dir, ["rev-parse", "HEAD"]).out.trim()
     if !is_sha(out.sha) || !borrow(d, dir) { out.problem = UNREADABLE; return out }
     let .Some(h) = holds(d, out.sha) else { out.problem = UNREADABLE; return out }
@@ -206,7 +228,7 @@ priv fn push_project(dir: str, name: str, account: str, sha: str) -> str needs {
         if !valid_repo_name(name) { fail ProviderError { message: "That repository name isn't valid." } }
         log(dir, "step", "Making a private repository on GitHub", true)
         let made = gh(d, ["repo", "create", "$account/$name", "--private"])
-        if !made.ok { fail ProviderError { message: create_problem(made.err, "$account/$name") } }
+        if !made.ok { fail ProviderError { message: create_problem(made.err, "$account/$name", gh_login()) } }
         place.repo = "$account/$name"
         // At once, so that a push that fails is tried again in the same repository.
         keep_sent(dir, place)
@@ -223,7 +245,7 @@ priv fn push_project(dir: str, name: str, account: str, sha: str) -> str needs {
     log(dir, "step", "Sending every version to GitHub", true)
     let url = "${github_home()}/$repo.git"
     let there = desk_git(d, ["ls-remote", "--", url.clone()], 60)
-    if !there.ok { fail ProviderError { message: push_problem(there.err, repo) } }
+    if !there.ok { fail ProviderError { message: push_problem(there.err, repo, gh_login()) } }
     let main = main_of(there.out)
     if main is .Some(at) {
         // A version that isn't among ours is somebody else's work.
@@ -231,7 +253,7 @@ priv fn push_project(dir: str, name: str, account: str, sha: str) -> str needs {
     }
     // Without a plus sign or a force option, so GitHub refuses it when anything new came meanwhile.
     let r = desk_git(d, ["push", "--quiet", "--no-verify", "--no-follow-tags", "--recurse-submodules=no", "--", url, "$sha:refs/heads/main"], 600)
-    if !r.ok { fail ProviderError { message: push_problem(r.err, repo) } }
+    if !r.ok { fail ProviderError { message: push_problem(r.err, repo, gh_login()) } }
     keep_sent(dir, Sent { repo: repo.clone(), sha: sha.clone() })
     "https://github.com/$repo"
 }
@@ -251,18 +273,21 @@ pub fn main_of(refs: str) -> Option<str> {
 
 priv fn gone(repo: str) -> str { "There is no repository $repo on GitHub that this account can see. It may have been deleted. You can send the project to a new one." }
 
-pub fn create_problem(err: str, repo: str) -> str {
+pub fn create_problem(err: str, repo: str, login: str) -> str {
     if err.contains("already exists") { "You already have a repository $repo. Nothing was sent. Choose another name." }
-    else if err.contains("HTTP 403") || err.contains("not accessible") || err.contains("scope") { "gh's sign-in may not make repositories. Run gh auth login in a terminal, allow it there, and try again." }
+    else if err.contains("HTTP 403") || err.contains("not accessible") || err.contains("scope") { "gh's sign-in may not make repositories. Run $login in a terminal, allow it there, and try again." }
     else { "GitHub made no repository, so nothing was sent. Check your connection and try again." }
 }
 
+/// The same sign-in in a terminal, where someone can choose what it may do.
+priv fn gh_login() -> str needs { std.sys.Env } { if in_container() { "docker exec -it lovablood gh auth login" } else { "gh auth login" } }
+
 /// Why nothing was sent, in words for the person.
-pub fn push_problem(err: str, repo: str) -> str {
+pub fn push_problem(err: str, repo: str, login: str) -> str {
     if err.contains("[rejected]") || err.contains("non-fast-forward") || err.contains("fetch first") { OWN_COMMITS }
     else if err.contains("GH013") || err.contains("GH009") || err.contains("push protection") || err.contains("rule violations") { "GitHub refused the project. One of its rules forbids it, or it found a key in one of the versions. Nothing was sent." }
     else if err.contains("out of time") { "Sending took too long and was stopped. Try again." }
-    else if err.contains("Authentication failed") || err.contains("could not read Username") || err.contains("error: 401") || err.contains("error: 403") { "GitHub didn't let gh's sign-in write to $repo. Run gh auth login in a terminal and try again." }
+    else if err.contains("Authentication failed") || err.contains("could not read Username") || err.contains("error: 401") || err.contains("error: 403") { "GitHub didn't let gh's sign-in write to $repo. Run $login in a terminal and try again." }
     else if err.contains("not found") { gone(repo) }
     else { "The project could not be sent to $repo. Check your connection and try again." }
 }

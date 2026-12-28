@@ -94,7 +94,7 @@ A CSV that is brought in is one such change with many rows (`bring_in` in `manag
 
 **Publishing uses your own `gcloud`.** Lovablood holds no cloud credentials. Nothing is sent before Publish is pressed, and no model has a tool that leads there: an outside agent can only ask, and the person answers in the studio. Each app gets a service name of its own, so it can't replace another service. The app counts as live only after it has answered at its address.
 
-**GitHub gets the project's own history, through your own `gh`.** Lovablood keeps no token, and no model or outside agent has a tool that leads there. The window says what the versions hold before the press, and exactly the version it showed goes. The repository's visibility is asked before every push. A push is never forced.
+**GitHub gets the project's own history, through your own `gh`.** Lovablood keeps no token. Signing in from the window runs `gh auth login`, which gives a code for GitHub's page and keeps the token itself: in Docker in the volume `lovablood` (`cli/github_signin.blood`). No model or outside agent has a tool that leads there. The window says what the versions hold before the press, and exactly the version it showed goes. The repository's visibility is asked before every push. A push is never forced.
 
 **Objects instead of a database server.** A managed PostgreSQL costs money every month while nobody visits, and SQLite on Cloud Run loses its file with the container. An append-only log in a bucket costs next to nothing when idle, works the same in a folder, and needs only "create if absent", which other clouds offer too. The price is the size limit in [support.md](support.md#known-limits).
 
@@ -108,7 +108,7 @@ A CSV that is brought in is one such change with many rows (`bring_in` in `manag
 | CSS | It is how HTML is styled |
 | `curl` | Blood's TLS is unaudited. The key reaches curl on standard input |
 | `gcloud` | Publishing, with the sign-in you already have |
-| `gh` | Sending a project to GitHub, with the sign-in you already have |
+| `gh` | Sending a project to GitHub, with the sign-in you already have or one made from the window |
 | `git` | History, diffs, restore, export, and opening a project from its address |
 | `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
 | Perl, a few lines | What Blood can't do yet: a session of its own, a time limit for a whole group of processes, and carrying connections into a sandbox |

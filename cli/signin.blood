@@ -40,7 +40,7 @@ priv fn signin_pid() -> Option<u64> needs { std.sys.Env, std.sys.Fs, std.sys.Pro
 
 /// Where the sign-in stands.
 pub fn signin() -> studio.SignIn needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let s = studio.SignIn { known: true, installed: has_claude_code(), container: env_or("LOVABLOOD_CONTAINER", "").len() > 0 }
+    let s = studio.SignIn { known: true, installed: has_claude_code(), container: in_container() }
     if !s.installed { return s }
     let said = read_signin(read_or(std.path.join(signin_dir(), "out"), ""))
     if signin_pid() is .Some(_) {

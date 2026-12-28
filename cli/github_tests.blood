@@ -29,10 +29,27 @@ test "git gets no helper but gh, and only one way to connect" {
     for want in ["core.hooksPath=/dev/null", "protocol.allow=never", "protocol.https.allow=always", "http.followRedirects=false"] { assert a.contains(want) }
 }
 
+test "gh's words about a sign-in are understood" {
+    let first = "\n! First copy your one-time code: AB12-CD34\nOpen this URL to continue in your web browser: https://github.com/login/device\n"
+    let s = read_github_signin(first, true)
+    assert s.working && s.code == "AB12-CD34" && s.link == "https://github.com/login/device" && s.note == ""
+    // Only GitHub's own page and a code that looks like one. Without both there is nothing to do yet.
+    for bad in ["", "Open this URL to continue in your web browser: https://github.com/login/device\n", first.replace("github.com", "github.com.example.com"), first.replace("AB12-CD34", "AB12 CD34"), first.replace("login/device", "login/oauth/authorize?a=1")] {
+        let r = read_github_signin(bad, true)
+        assert r.working && r.code == "" && r.link == ""
+    }
+    let done = read_github_signin("$first✓ Authentication complete.\n✓ Logged in as someone\n", false)
+    assert !done.working && done.code == "" && done.note == ""
+    assert read_github_signin("${first}failed to authenticate via web browser: The authorization request was denied. (access_denied)", false).note.contains("refused")
+    assert read_github_signin("${first}failed to authenticate via web browser: context deadline exceeded", false).note.contains("too long")
+    assert read_github_signin("failed to authenticate via web browser: Post \"https://github.com/login/device/code\": dial tcp: no such host", false).note.contains("connection")
+    assert read_github_signin(first, false).note.len() > 0
+}
+
 test "a refusal says that nothing there was changed" {
-    assert push_problem(" ! [rejected] main -> main (fetch first)", "a/b") == OWN_COMMITS
-    assert push_problem("remote: error: GH013: Repository rule violations found", "a/b").contains("rules")
-    assert create_problem("GraphQL: Name already exists on this account (createRepository)", "a/b").contains("already have a repository a/b")
+    assert push_problem(" ! [rejected] main -> main (fetch first)", "a/b", "gh auth login") == OWN_COMMITS
+    assert push_problem("remote: error: GH013: Repository rule violations found", "a/b", "gh auth login").contains("rules")
+    assert create_problem("GraphQL: Name already exists on this account (createRepository)", "a/b", "gh auth login").contains("already have a repository a/b")
     assert left_on_github(Sent {}) == ""
     assert left_on_github(Sent { repo: "a/b" }).contains("a/b on GitHub stays")
 }
