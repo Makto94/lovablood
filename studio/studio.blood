@@ -251,7 +251,7 @@ pub fn Model.can_repeat(m: Model) -> bool {
 }
 
 /// Whether the open project can be deleted now. The server decides again.
-pub fn Model.can_delete(m: Model) -> bool { m.at.id.len() > 0 && !m.at.running && m.at.live.len() == 0 }
+pub fn Model.can_delete(m: Model) -> bool { m.at.id.len() > 0 && !m.at.running && m.at.live.len() == 0 && !m.at.timer_left }
 
 /// The oldest question that nobody has answered or skipped.
 pub fn Model.open_question(m: Model) -> Option<Question> {

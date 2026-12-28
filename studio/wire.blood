@@ -41,6 +41,10 @@ pub struct Project {
     pub live: str = ""
     /// Whether the published version is the latest one.
     pub live_is_latest: bool = false
+    /// Whether a timer wakes the published app for its jobs.
+    pub timer: bool = false
+    /// Whether the app is offline and its timer is still in the person's cloud.
+    pub timer_left: bool = false
     /// What would stay in the person's cloud and on GitHub if the project were deleted, in a sentence.
     pub stays: str = ""
     /// Whether the last thing asked for was a request to a model, which `again` can repeat.

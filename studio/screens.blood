@@ -340,7 +340,7 @@ priv fn summary(m: Model, from: u64, to: u64) -> str {
         let e = m.at.events[i]
         if e.kind == "check" { checked = true; passed = e.ok }
         else if e.text.starts_with("Wrote") { wrote += 1 }
-        else if e.text.starts_with("Turning on Cloud Run") || e.text.starts_with("Uploading and building") || e.text.starts_with("Checking that") { cloud = true }
+        else if e.text.starts_with("Turning on Cloud Run") || e.text.starts_with("Uploading and building") || e.text.starts_with("Checking that") || e.text.starts_with("Setting up the timer") || e.text.starts_with("Deleting the timer") { cloud = true }
         else if e.text.starts_with("Making a private repository") || e.text.starts_with("Sending every version") { hub = true }
         else if e.kind == "step" { read += 1 }
     }
@@ -753,6 +753,7 @@ priv fn confirm_delete(m: Model, mut v: vein.View<Msg>) {
             v.trusted("<h2 id=\"delete-title\">Delete $name?</h2>")
             if m.at.running { v.text("p", "busy", "note", "Lovablood is working on this project. Stop the work or wait until it ends, then delete it.") }
             else if m.at.live.len() > 0 { v.text("p", "online", "note", "This app is live at ${m.at.live}. Take it offline first: press Publish, then Take it offline.") }
+            else if m.at.timer_left { v.text("p", "timer", "note", "The timer of this app is still in your Google Cloud and may cost money. Press Publish, then Delete the timer. After that you can delete the project.") }
             else {
                 v.text("p", "goes", "", "This deletes the app with all its versions, the conversation, attached files and preview data. Its automations and the keys saved for it on this computer go too. It can't be undone.")
                 v.text("p", "stays", "hint", if m.at.stays.len() > 0 { m.at.stays.clone() } else { "Copies you made or downloaded stay." })
@@ -917,13 +918,15 @@ priv fn publish(m: Model, mut v: vein.View<Msg>) {
                 let wipes: Vec<str> = []
                 for j in m.vault.setup.jobs { if j.does == .Cleanup { wipes.push("${job_title(j)}.") } }
                 if wipes.len() > 0 { v.text("p", "cleanups", "note", "This version deletes data by itself. ${std.text.join(wipes, " ")} In the published app that begins a day after it first has this cleanup. People may still count on those rows, so check the days.") }
-                if m.vault.setup.jobs.len() > 0 { v.text("p", "jobs-hint", "hint", "This app has jobs. A published app sleeps when nobody uses it, so a job whose time passed runs when someone next opens the app.") }
+                if m.vault.setup.jobs.len() > 0 { v.text("p", "jobs-hint", "hint", TIMER_WORDS) }
                 v.text("p", "cloud-hint", "hint", "Anyone with the link will be able to open the app. It runs in your account on Cloud Run and stops when nobody uses it. Google may charge you for building and traffic. The first time takes several minutes.")
             }
+            if m.at.timer_left { v.text("p", "timer-left", "note", "The app is offline, but its timer is still in your Google Cloud and may cost money.") }
             v.el("div", "publish-row", "row") { mut v =>
                 v.button("publish-cancel", "quiet", "Cancel", .ShowPublish(false))
                 if m.at.running { v.text("span", "wait", "hint", "Waiting for the current work to finish") }
                 if m.at.live.len() > 0 && !m.at.running { v.button("unpublish", "quiet", "Take it offline", .Unpublish) }
+                if m.at.timer_left && !m.at.running { v.button("drop-timer", "quiet", "Delete the timer", .Unpublish) }
                 if m.cloud_loaded && m.cloud.problem.len() == 0 && !m.at.running {
                     v.button("publish-now", "pill blood", if m.at.live.len() == 0 { "Publish" } else if m.at.live_is_latest { "Publish again" } else { "Publish latest version" }, .Publish)
                 }

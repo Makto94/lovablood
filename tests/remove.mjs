@@ -98,6 +98,11 @@ try {
   publish('{"url": "https://app-du')
   await refused('duel', 'Duel', /can't read whether this app is live/)
   publish({ ...place, url: '' })
+  // Offline, but its timer would be left behind with nobody who knows its name.
+  publish({ ...place, url: '', timer: 'app-duel-abcdef', timer_zone: 'us-central1' })
+  await refused('duel', 'Duel', /timer of this app, app-duel-abcdef, is still in your Google Cloud project my-shop-1/)
+  await dialog.getByText('Press Publish, then Delete the timer', { exact: false }).waitFor()
+  publish({ ...place, url: '' })
   writeFileSync(own('duel', 'run'), String(busy.pid))
   await dialog.getByText('Lovablood is working on this project', { exact: false }).waitFor()
   await refused('duel', 'Duel', /is working on this project/)

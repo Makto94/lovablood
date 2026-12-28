@@ -255,6 +255,22 @@ try {
   assert.equal(gcloud().length, before, 'an answer worked twice')
   console.log('ok  publishing waits for the person, "no" is the default, and one yes works once')
 
+  // An agent goes on working after it asked. What the person didn't read about, a yes doesn't start.
+  await agent.use('publish_app', { app: 'club' })
+  const without = (await questions('club')).at(-1)
+  assert.ok(!/Scheduler/.test(JSON.stringify(without)))
+  const kept_plan = join(home, 'projects/club/.lovablood/plan.json'), plain = readFileSync(kept_plan, 'utf8')
+  writeFileSync(kept_plan, JSON.stringify({ ...JSON.parse(plain), jobs: [{ name: 'old', does: 'Cleanup', table: 'posts', at: '08:00', zone: 'Europe/Oslo', days: 9 }] }))
+  assert.notEqual((await answer('club', without.id, 'Allow it once')).status, 200)
+  await agent.use('publish_app', { app: 'club' })
+  const timed = (await questions('club')).at(-1)
+  assert.match(timed.options[1].about, /one Cloud Scheduler timer .* once an hour.* \$0\.10 a month.*request to Cloud Run/)
+  for (const q of [without, timed]) assert.equal((await answer('club', q.id, "Don't allow it")).status, 200)
+  await sleep(300)
+  assert.equal(gcloud().length, before)
+  writeFileSync(kept_plan, plain)
+  console.log('ok  the question tells of the timer that jobs need, and an older yes does not add one')
+
   r = await agent.use('app_data', { app: 'club', where: 'live', op: 'rows', table: 'posts' })
   assert.ok(r.ok, r.text)
   writeFileSync(sent, '')

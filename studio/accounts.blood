@@ -127,6 +127,9 @@ pub fn ago_words(ms: u64) -> str {
     else if minutes < 120 { "1 hour ago" } else if minutes < 2880 { "${minutes / 60} hours ago" } else { "${minutes / 1440} days ago" }
 }
 
+/// What a timer adds, before anything is sent. Google's prices: https://cloud.google.com/scheduler/pricing
+pub const TIMER_WORDS: str = "This app has jobs. Publishing sets up one Cloud Scheduler timer for them in your Google Cloud project. It wakes the app once an hour, and a job runs within the hour after its time. Google gives each billing account three timers free, and each further one costs $$0.10 a month. Each time it wakes the app is a request to Cloud Run, which Google may charge for."
+
 /// What the app does by itself, with its next and last runs.
 pub fn jobs(m: Model, mut v: vein.View<Msg>) {
     head(m, "Jobs", mut v)
@@ -136,13 +139,13 @@ pub fn jobs(m: Model, mut v: vein.View<Msg>) {
         if d.note.len() == 0 { suggest(if d.live { "The published version has no jobs." } else { "This app does nothing by itself yet. It can email you what was added, remind people when a time comes, or delete old rows." }, "Email me every morning at 8:00 what was added the day before.", mut v) }
         return
     }
-    v.text("p", "about", "hint", if d.live { "The app does these by itself, without AI. It sleeps when nobody uses it, so a job whose time passed runs once, when someone next opens the app." } else { "The app does these by itself, without AI, once it is published or runs on a server of your own. In the preview nothing runs by itself and no email is sent. Try a job to see what it does with the preview's data. A reminder then acts as if the time had come." })
+    v.text("p", "about", "hint", if d.live { "The app does these by itself, without AI. ${if m.at.timer { "While nobody uses it, a timer in your Google Cloud wakes it once an hour, so a job runs within the hour after its time." } else { "It has no working timer, so while nobody uses it no job runs: one whose time passed runs once, when someone next opens the app. Publish again to set the timer up." }}" } else { "The app does these by itself, without AI, once it is published or runs on a server of your own. In the preview nothing runs by itself and no email is sent. Try a job to see what it does with the preview's data. A reminder then acts as if the time had come." })
     v.el("ul", "jobs", "file-list") { mut v =>
         for x in d.jobs {
             v.el("li", "job-${x.job.name}", "") { mut v =>
                 v.el("span", "about", "open") { mut v =>
                     v.text("strong", "title", "", job_title(x.job))
-                    v.text("span", "when", "hint block", "${if x.job.does == .Reminder { "Looks every" } else { "Every" }} ${job_rhythm(x.job)}${if x.next == 0 { "" } else if x.wait == 0 { ", due now" } else { ", next ${wait_words(x.wait)}" }}")
+                    v.text("span", "when", "hint block", "${if x.job.does == .Reminder { "Looks every" } else { "Every" }} ${job_rhythm(x.job)}${if x.next == 0 { "" } else if x.wait == 0 { ", due now" } else { ", next due ${wait_words(x.wait)}" }}")
                     if x.no_zone { v.text("span", "zone", "unset block", "The app's server doesn't know this time zone, so it uses UTC. It needs the package tzdata.") }
                     for i in 0..std.num.min(std.num.min(x.runs.len(), x.ago.len()), 3) {
                         v.text("span", "run-$i", if x.runs[i].state == "failed" { "unset block" } else { "hint block" }, "${ago_words(x.ago[i])}: ${if x.runs[i].state == "running" { "Running" } else { x.runs[i].note.clone() }}")

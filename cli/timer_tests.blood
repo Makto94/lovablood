@@ -1,0 +1,32 @@
+namespace lovablood
+
+test "a timer is in the app's region, or in a near one that has Cloud Scheduler" {
+    assert timer_zone("us-west1") == "us-west1"
+    let near = [("europe-north1", "europe-west1"), ("africa-south1", "europe-west1"), ("us-east5", "us-central1"), ("southamerica-west1", "us-central1"), ("northamerica-south1", "us-central1"), ("australia-southeast2", "australia-southeast1"), ("asia-new9", "asia-southeast1")]
+    for x in near { assert timer_zone(x.0) == x.1 }
+}
+
+priv fn daily(at: str, zone: str) -> vein.Job { vein.Job { name: "a", does: .Summary, table: "t", at: at.clone(), zone: zone.clone() } }
+
+test "the timer comes shortly after the jobs' own minute, or after the full hour when they differ" {
+    provide { std.sys.Host } {
+        let now: u64 = 1_798_000_000_000
+        let hourly = vein.Job { name: "h", does: .Reminder, table: "t", every: .Hour, zone: "Asia/Kolkata", field: "day" }
+        assert timer_minute([hourly.clone()], now) == 2
+        assert timer_minute([daily("08:30", "Europe/Oslo")], now) == 32
+        assert timer_minute([daily("08:59", "America/New_York")], now) == 1
+        assert timer_minute([daily("08:30", "Europe/Oslo"), daily("17:30", "America/New_York")], now) == 32
+        assert timer_minute([daily("08:30", "Europe/Oslo"), daily("09:15", "Europe/Oslo")], now) == 2
+        assert timer_minute([daily("08:30", "Europe/Oslo"), hourly.clone()], now) == 2
+        // India is five and a half hours ahead, so its full hour is half past in UTC.
+        assert timer_minute([daily("08:00", "Asia/Kolkata")], now) == 32
+    }
+}
+
+test "Google's no is told from an answer that never came" {
+    assert is_gone("ERROR: (gcloud.scheduler.jobs.delete) NOT_FOUND: Job not found.") && !is_gone("stopped after 120 seconds")
+    assert is_refusal("ERROR: (gcloud.scheduler.jobs.create.http) PERMISSION_DENIED: no") && !is_refusal("stopped after 120 seconds") && !is_refusal("ERROR: UNAVAILABLE")
+    // A gcloud that can't start says "not found" too. The timer may still be there.
+    let broken = "gcloud: 212: exec: /no/python3: not found"
+    assert !is_gone(broken) && !is_refusal(broken)
+}

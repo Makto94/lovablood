@@ -168,10 +168,13 @@ pub fn use_offer(name: str, x: std.json.Value, by: str) -> (str, bool)
             if to.len() == 0 { to = c.project.clone() }
             if zone.len() == 0 { zone = c.zone.clone() }
             if !valid_cloud_name(to) || !valid_cloud_name(zone) { return ("Give a Google Cloud project and a region.", false) }
-            wait_for_person(dir, "$by wants to publish this app to your Google Cloud project $to ($zone). Allow it?", "The latest version goes online, where anyone with the address can open it. Google may charge your account.", Step { kind: "publish", to, zone })
+            let timer = plan_of(dir).jobs.len() > 0
+            wait_for_person(dir, "$by wants to publish this app to your Google Cloud project $to ($zone). Allow it?", "The latest version goes online, where anyone with the address can open it. Google may charge your account.${if timer { " ${studio.TIMER_WORDS}" } else { "" }}", Step { kind: "publish", to, zone, timer })
         }
         "unpublish_app" => {
-            if place_of(dir).url.len() == 0 { return ("The app isn't online.", false) }
+            let place = place_of(dir)
+            if place.url.len() == 0 && place.timer.len() == 0 { return ("The app isn't online.", false) }
+            if place.url.len() == 0 { return wait_for_person(dir, "$by wants to delete the timer that this app left in your Google Cloud. Allow it?", "The app is offline already. The timer may cost money while it is there.", Step { kind: "unpublish" }) }
             wait_for_person(dir, "$by wants to take this app offline. Allow it?", "Its address stops working for everyone. Its data stays in your bucket.", Step { kind: "unpublish" })
         }
         _ => ("There is no tool $name.", false)

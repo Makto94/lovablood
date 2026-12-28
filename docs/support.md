@@ -1,6 +1,6 @@
 # What works
 
-Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
+Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 
 ## Verified by running it
 
@@ -37,6 +37,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |
 | Sending a project to a private GitHub repository, newer versions later, and refusing when the repository has commits of its own, isn't private any more or belongs to another account | `tests/github.mjs`, in Chromium, with a stand-in for `gh` and a git server on this computer that asks for a sign-in |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
+| The timer that wakes a published app for its jobs: made once, updated, deleted with the jobs or the app, refused by Google, and left behind | `tests/publish.mjs`, with a stand-in for `gcloud`. By hand, the real `gcloud` sent the right requests to a stand-in for Google's server on the same computer, and its errors read as expected. No timer has been made in the real Google Cloud yet |
 | Duplicating a project, and deleting one: what a copy has, what goes, what stays, and when it is refused | `tests/remove.mjs`, in Chromium. The published app is only its record there |
 | Bringing an older project up to date: what the window says, the checks, the version, restoring it away and back, files changed by hand, an app that doesn't fit, and a model that adapts it | `tests/renew.mjs`, in Chromium, with a scripted model and an earlier starter that the test makes from the present one. The published app is only its record there. By hand on Linux, the Duel example made with real starters from this repository's history: with four, the first of them the first that kept data, it went through, and one of those exports then built with its server. With the very first starter it stopped at an app without `data()`, and nothing changed |
 | Changing Lovablood itself: a change that passes, its patch applied to a clean checkout with new and deleted files, a change that fails, paths that may not be written, and a second copy without keys or network that ends with Lovablood | `tests/lab.mjs`, in Chromium, with a scripted model. No real model has changed Lovablood this way yet |
@@ -53,7 +54,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 ## Not verified
 
 - **One real build inside the studio so far.** On 2026-12-27 Claude Code (opus) built a working app, a wheel that picks who buys coffee, from one request on an Intel Mac through Docker. It used 411,035 tokens in and 34,602 out. How good apps are in general is not known yet.
-- **Publishing has not reached the real Google Cloud yet**, and neither have the bucket, the secrets and the service account that an app with data gets.
+- **Publishing has not reached the real Google Cloud yet**, and neither have the bucket, the secrets and the service account that an app with data gets, or the Cloud Scheduler timer that an app with jobs gets.
 - **Sending to the real GitHub.** The commands follow `gh`'s own help, but no project has been sent there yet.
 - **Resend, Stripe and a real domain.** The requests follow their documentation, but none of the three has answered one yet.
 - **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. On 2026-12-27 it started and built one app inside Docker Desktop on an Intel Mac; the other tests of the image ran on Linux x86-64. Apple silicon hasn't been tried.
@@ -84,12 +85,14 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - A second copy has no internet, so no AI answers in it, only the Duel example and what needs no network. If Lovablood runs as root, the second copy can't build apps, and says so. In Docker it needs port 4601.
 - Outside agents can't work on Lovablood's own source.
 - Automations run only while Lovablood is open. A time belongs to the time zone of the browser that chose it, and stays there when you travel. A time that the clock skips when daylight saving starts, such as 2:30, runs an hour later that day. One that comes twice when it ends runs the first time. Automations from before there were times keep counting from when you made them.
-- **A published app sleeps when nobody uses it, so for now its jobs run when someone next opens it.** A time that passed meanwhile brings one run, however often it was missed. An app that is awake looks at the clock every 20 seconds, but Cloud Run may pause it between requests. Nothing in Google Cloud wakes it yet. An exported app on a server that stays on keeps its times. None of this has run on the real Cloud Run.
+- **A published app's jobs run within the hour after their time, not to the minute.** The app sleeps when nobody uses it, and a timer in your Google Cloud wakes it once an hour: two minutes after the jobs' own minute when they all share one, and otherwise two minutes after the full hour. A job at 08:30 then runs at about 08:32, or, beside one at 09:15, at about 09:02. When nothing answers, the timer tries three times more. A time that was missed often still brings one run. Google may call twice, which does no harm. An app that is awake looks at the clock every 20 seconds, but Cloud Run may pause it between requests. An exported app on a server that stays on keeps its times. None of this has run on the real Google Cloud.
+- [Three timers are free for each billing account, and each further one costs $0.10 a month](https://cloud.google.com/scheduler/pricing). Every wake is also a request to Cloud Run. An app that was published before there were timers gets one when you publish it again. Without one, its jobs run when someone opens the app.
+- A timer that Google doesn't delete stays on record, and the publish window offers to delete it again. Until then the project can't be deleted or published elsewhere.
 - A job's time belongs to the time zone in the app's code. When daylight saving starts, a time that the clock skips, such as 2:30, runs an hour later that day. One that comes twice when it ends runs the first time. Without the package `tzdata`, a server of your own uses UTC, and the Jobs screen says so.
 - A summary lists the rows added up to a minute before it, 100 at most, and says how many more there are. The rest of that minute is in the next one. If one can't be sent after five tries, the next has its rows too.
 - A reminder goes once to the signed-in person who added the row. It reads a time only as `2026-12-27` or `2026-12-27T14:30`, and ignores one that had passed when the row was added or when the app first had the job. A time that changes before the email moves it. After the email, no change brings a second one. When the app asks people to confirm their address, a reminder waits for that. One that would come more than a week late isn't sent, and the Jobs screen says so.
 - Jobs send at most 200 of the 300 emails that an app may send in an hour. Reminders over that limit go out later. A server that starts again begins to count anew.
-- When a server stops in the middle of a run, another try follows ten minutes later, or when someone next opens the app. Resend remembers an email for 24 hours. If the server stopped just as an email went out and slept for longer than that, the person can get it twice.
+- When a server stops in the middle of a run, another try follows ten minutes later, or when the timer or a visitor next wakes the app. Resend remembers an email for 24 hours. If the server stopped just as an email went out and slept for longer than that, the person can get it twice.
 - A cleanup counts from when a row was added, also when it was edited since, and leaves uploaded files alone. In a published app it begins a day after the app first has it, or after its table or days change. In the preview "Try it" really deletes the preview's old rows.
 - An app's data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.
 - What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.
@@ -102,7 +105,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - Passwords are hashed with Blood's own Argon2id, which nobody has audited. Don't use this for data whose loss or leak would do serious harm.
 - Analytics covers 30 days, in UTC. Visitors are an estimate within a few percent, and a server that stops can lose up to a minute of visits. Someone determined can send false visits.
 - Pages below an address such as `/recipes/*` are not in the sitemap. Search engines find them through links.
-- Taking an app offline leaves its bucket, secrets and service account in your Google Cloud, where storage costs a little.
+- Taking an app offline deletes its timer, and leaves its bucket, secrets and service account in your Google Cloud, where storage costs a little.
 - Each project uses about 200 MB for the compiler's cache, a copy too. Deleting the project frees it.
 - Sending to GitHub needs its program `gh`, signed in to github.com, and makes the repository in your own account. In Docker it doesn't work yet: `gh` isn't in the image, and the window says so. All versions go, with what you removed later. The window names files that were added by hand, and finds keys of the companies that the Security checks know, not every key. Nothing comes back from GitHub: when the repository has commits of its own, Lovablood stops, and you bring the two together with git.
 - Deleting a project can't be undone, and leaves in your Google Cloud what publishing made there, and on GitHub what you sent. Lovablood keeps no record of it afterwards.

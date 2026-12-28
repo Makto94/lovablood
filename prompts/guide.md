@@ -162,7 +162,7 @@ The server can do three things by itself, also declared in `app.data()`. Add one
 - `every` is `.Hour`, `.Day` (the default) or `.Week`. A day needs `at`, a week also `day`, an hour neither. `zone` is the person's time zone by its full name. Ask for it if you don't know it.
 - A reminder's `field` must hold exactly what `v.field` of kind `date` or `datetime-local` gives: `2026-12-27` or `2026-12-27T14:30`. Anything else is ignored. A date alone means the start of that day, so `every: .Day, at: "08:00"` writes that morning. It can't write before the time: for "a day before", let the person also pick when to be reminded. Each row is reminded of once, and changing the time after that brings no second email: add a new row for a new date.
 - A browser can't start or change a job, and a job runs no code and calls no service. If something else should happen on time, say that it can't.
-- In the preview nothing runs by itself: the person presses "Try it" under Jobs. A published app sleeps when nobody uses it, so a job that was due runs when someone next opens the app. Say so in your last message when a time matters, and that emails need Resend.
+- In the preview nothing runs by itself: the person presses "Try it" under Jobs. A published app sleeps when nobody uses it, and publishing sets up a timer that wakes it once an hour. So a job runs within the hour after its time, not to the minute. Say so in your last message when a time matters, and that emails need Resend.
 
 # Blood in one minute
 

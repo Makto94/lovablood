@@ -113,6 +113,8 @@ priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.s
     p.versions = versions(dir)
     let live = place_of(dir)
     p.live = live.url.clone()
+    p.timer = p.live.len() > 0 && live.timer_on
+    p.timer_left = p.live.len() == 0 && live.timer.len() > 0
     p.stays = "${left_in_cloud(live)} ${left_on_github(sent_of(dir))}".trim()
     p.live_is_latest = p.versions.len() > 0 && p.versions[0].sha == live.sha
     for f in files(dir) { if f.starts_with("app/") { p.files.push(f.clone()) } }
@@ -157,7 +159,7 @@ priv fn accept(dir: str, asked: studio.Ask) -> http.Response needs { std.sys.Fs,
     let wrong = files_problem(dir, a.files)
     if wrong.len() > 0 { return refuse(wrong) }
     if !take(dir, a.files) { return refuse("The attached files could not be kept.") }
-    let said = if a.mode == "publish" { "Publish to ${a.new} (${a.pick})" } else if a.mode == "unpublish" { "Take the app offline" } else if a.mode == "domain" { "Connect ${a.new}" } else if a.mode == "undomain" { "Disconnect ${a.new}" } else if a.mode == "text" { "Change \"${short(a.old, 60)}\" to \"${short(a.new, 60)}\"" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
+    let said = if a.mode == "publish" { "Publish to ${a.new} (${a.pick})" } else if a.mode == "unpublish" { if place_of(dir).url.len() > 0 { "Take the app offline" } else { "Delete the timer" } } else if a.mode == "domain" { "Connect ${a.new}" } else if a.mode == "undomain" { "Disconnect ${a.new}" } else if a.mode == "text" { "Change \"${short(a.old, 60)}\" to \"${short(a.new, 60)}\"" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
     if a.provider != "demo" { log_with(dir, "user", said, true, a.files) }
     if start(dir, a) { http.Response.text(200, "") } else { refuse("The worker could not start.") }
 }

@@ -9,10 +9,10 @@ pub const YES: str = "Allow it once"
 pub const NO: str = "Don't allow it"
 priv const LASTS: u64 = 86_400_000
 
-/// `kind`: `publish` (to the cloud project `to` and region `zone`), `unpublish`, `live` (a request to
+/// `kind`: `publish` (to the cloud project `to` and region `zone`, where `timer` is whether the question told of one), `unpublish`, `live` (a request to
 /// the published app's data in `body`) or `schedule` (an automation in `body`).
 @derive(std.Json)
-pub struct Step { pub kind: str, pub to: str = "", pub zone: str = "", pub body: str = "" }
+pub struct Step { pub kind: str, pub to: str = "", pub zone: str = "", pub body: str = "", pub timer: bool = false }
 
 @derive(std.Json)
 pub struct Approval { pub id: str, pub at: u64, pub question: str, pub step: Step }
@@ -53,6 +53,8 @@ pub fn decide(dir: str, a: studio.Answer) -> str needs { std.sys.Fs, std.sys.Env
     for x in list { if x.id == a.id { found = .Some(x.clone()) } }
     let yes = a.text == YES
     if yes && (found is .Some(_)) && (running(dir) is .Some(_)) { return "Lovablood is still working on this app. Allow it again when that is done." }
+    // The agent goes on working after it asked, and a timer can cost money.
+    if yes && (found is .Some(x)) && x.step.kind == "publish" && !x.step.timer && plan_of(dir).jobs.len() > 0 { return "This app got jobs after the question was asked, and publishing would now add a timer for them. Answer with \"$NO\" and press Publish instead: it says what that adds." }
     list.retain({ x => x.id != a.id })
     // Without this, a step could run twice.
     if !save_approvals(dir, list) { return "The answer could not be saved, so nothing was started." }
