@@ -77,6 +77,13 @@ test "painted code keeps every character and can't become markup" {
     assert paint("a.blood", "\"open").contains("open")
 }
 
+/// What goes to the server, without what only moves the focus.
+pub fn sent(c: vein.Cmds<Msg>) -> Vec<vein.Wire> {
+    let out: Vec<vein.Wire> = []
+    for w in c.wire { if w.op != "focus" { out.push(w.clone()) } }
+    out
+}
+
 priv fn asked() -> Model {
     let m = ready()
     let q = Question { id: "7", question: "Who?", options: [Choice { label: "Me" }, Choice { label: "Us" }], pick: "Me" }
@@ -89,14 +96,14 @@ test "a question is answered once, with the pick unless another option is chosen
     let c = vein.Cmds.new<Msg>()
     assert m.open_question() is .Some(_)
     on(mut m, .Answer(true), mut c)
-    assert m.open_question() is .None && c.wire[0].c.contains("\"text\":\"Me\"")
+    assert m.open_question() is .None && sent(c)[0].c.contains("\"text\":\"Me\"")
     let m2 = asked()
     on(mut m2, .Pick("Us"), mut c)
     on(mut m2, .Answer(true), mut c)
-    assert c.wire[1].c.contains("\"text\":\"Us\"")
+    assert sent(c)[1].c.contains("\"text\":\"Us\"")
     let m3 = asked()
     on(mut m3, .Answer(false), mut c)
-    assert c.wire[2].c.contains("\"text\":\"\"")
+    assert sent(c)[2].c.contains("\"text\":\"\"")
 }
 
 test "a turn finds the version it made" {
@@ -222,4 +229,63 @@ test "a new version looks at an open picture again, and leaves text alone" {
         for w in c.wire { if w.b.contains("/file?path=app/pictures/logo.png") { asked = true } }
         assert asked == t.1
     }
+}
+
+/// What is said once the server answers with `p`.
+priv fn looks(mut m: Model, p: Project) -> str {
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status: 200, body: std.json.encode(p) }
+    let visit = m.visit
+    on(mut m, .ProjectLoaded(visit), mut c)
+    m.aloud.said.clone()
+}
+
+test "the start and the end of the work are said once, and no step in between" {
+    let one = Version { sha: "1", title: "First" }
+    let user = Event { kind: "user", text: "x", at: 1 }
+    let step = Event { kind: "step", text: "Wrote app/app.blood", at: 2 }
+    let ends: Vec<(Event, Vec<Version>, str)> = [
+        (Event { kind: "version", text: "New", at: 3 }, [Version { sha: "2", title: "New" }, one.clone()], "Finished. The app has a new version.")
+        (Event { kind: "fail", text: "No.", ok: false, at: 3 }, [one.clone()], "That didn't work. The reason is at the end of the conversation.")
+        (Event { kind: "stop", text: "Stopped", at: 3 }, [one.clone()], "The work was stopped.")
+        (Event { kind: "say", text: "Blue.", at: 3 }, [one.clone()], "Finished. The answer is at the end of the conversation.")
+    ]
+    for x in ends {
+        let m = ready()
+        m.at = Project { id: "a", name: "A", versions: [one.clone()], events: [user.clone()] }
+        let p = m.at.clone()
+        assert looks(mut m, p) == ""
+        p.running = true
+        assert looks(mut m, p) == "Lovablood is working on it."
+        p.events.push(step.clone())
+        assert looks(mut m, p) == "Lovablood is working on it."
+        p.events.push(x.0.clone())
+        p.versions = x.1.clone()
+        p.running = false
+        assert looks(mut m, p) == x.2
+        assert looks(mut m, p) == x.2
+    }
+}
+
+test "a question is said once, and gone with its project" {
+    let c = vein.Cmds.new<Msg>()
+    let m = asked()
+    let p = m.at.clone()
+    assert looks(mut m, p).starts_with("Lovablood has a question for you")
+    m.aloud.said = ""
+    assert looks(mut m, p) == ""
+    m.aloud.said = "x"
+    on(mut m, .GoHome, mut c)
+    assert m.aloud.said == ""
+}
+
+test "what GitHub's sign-in says and what the window says have places of their own" {
+    let m = ready()
+    m.at = Project { id: "a", name: "A" }
+    m.github = Github { open: true, loaded: true }
+    m.github.look.signed_out = true
+    m.github.signin.note = "Refused."
+    let v = vein.View.new<Msg>()
+    github(m, mut v)
+    assert v.out.contains("Refused.") && v.out.count("data-key=\"note\"") == 1
 }

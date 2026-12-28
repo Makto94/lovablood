@@ -137,6 +137,8 @@ priv fn tell(m: Model, place: str, a: DataAsk, move then: DataMsg, mut cmds: vei
 priv fn change(mut m: Model, a: DataAsk, mut cmds: vein.Cmds<Msg>) {
     m.vault.note = ""
     m.vault.sure = ""
+    // The button that said yes to deleting something is gone at once.
+    cmds.focus_if_lost("h")
     let secret = m.section == "secrets"
     let own = m.section == "emails" || m.section == "payments"
     tell(m, if own { "setup" } else if secret { "secrets" } else if m.vault.live { "live" } else { "preview" }, a, .Changed(a.op == "add-user" || a.op == "new-password", m.asking()), mut cmds)
@@ -224,6 +226,8 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
         .Live(live) => if m.vault.backup is .None || m.vault.backup_busy.len() == 0 { drop_csv(mut m, mut cmds); on_backup(mut m, .Drop, mut cmds); m.vault = Vault { live, table: m.vault.table.clone() }; look(mut m, mut cmds) }
         .Loaded(what, visit) => {
             if visit != m.asking() { return }
+            // Some of what was pressed goes away only with the new list.
+            cmds.focus_if_lost("h")
             if what == "published" {
                 m.vault.published_asked = true
                 m.vault.published = if cmds.reply.ok() { (try std.json.decode<Overview>(cmds.reply.body)).ok() } else { .None }
@@ -280,6 +284,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             if id.len() == 0 && m.vault.rows.len() > 0 {
                 for c in m.vault.rows[0].cells { r.cells.push(Cell { key: c.key.clone(), text: "", words: c.words }) }
             }
+            cmds.focus_if_lost(if r.cells.len() > 0 { "f-${r.cells[0].key}" } else { "save-row" })
             m.vault.form = .Some(r)
         }
         .Cell(i, text) => {
@@ -287,12 +292,12 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             if i < r.cells.len() { r.cells[i].text = text }
             m.vault.form = .Some(r)
         }
-        .Close => { m.vault.form = .None; m.vault.secret = ""; m.vault.secret_text = ""; m.vault.second = ""; m.vault.password = ""; m.vault.sure = "" }
+        .Close => { m.vault.form = .None; m.vault.secret = ""; m.vault.secret_text = ""; m.vault.second = ""; m.vault.password = ""; m.vault.sure = ""; cmds.focus_if_lost("h") }
         .SaveRow => {
             let .Some(r) = m.vault.form.clone() else { return }
             change(mut m, DataAsk { op: if r.id.len() == 0 { "insert" } else { "update" }, table: m.vault.table.clone(), id: r.id.clone(), row: row_json(r) }, mut cmds)
         }
-        .Sure(what) => m.vault.sure = what
+        .Sure(what) => { m.vault.sure = what; cmds.focus_if_lost("delete-now") }
         .DeleteRow(id) => change(mut m, DataAsk { op: "delete", table: m.vault.table.clone(), id }, mut cmds)
         .Email(text) => m.vault.email = text
         .AddUser => if m.vault.email.trim().len() > 0 {
@@ -305,6 +310,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
         .DeleteFile(id) => change(mut m, DataAsk { op: "delete-file", id }, mut cmds)
         .Secret(name) => {
             if name == "mail" { m.vault.second = m.vault.setup.from.clone(); m.vault.email = m.vault.setup.owner.clone() }
+            cmds.focus_if_lost(if name == "mail" { "mail-key" } else if name == "pay" { "pay-trial" } else { "secret-text" })
             m.vault.secret = name
             m.vault.secret_text = ""
         }
@@ -341,6 +347,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             m.vault.form = .None
             m.vault.secret = ""
             m.vault.second = ""
+            cmds.focus_if_lost("h")
             look(mut m, mut cmds)
         }
     }

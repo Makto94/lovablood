@@ -35,7 +35,7 @@ const page = await browser.newPage({ viewport: { width: 1360, height: 850 }, dev
 page.setDefaultTimeout(30000)
 const shot = async name => shots && page.screenshot({ path: join(shots, name + '.png') })
 const press = name => page.getByRole('button', { name, exact: true }).click()
-const menu = async name => { await page.locator('[data-key=name-spot] > [data-key=name]').click(); await press(name) }
+const menu = async name => { await page.locator('[data-key=name-spot] [data-key=name]').click(); await press(name) }
 const dialog = page.getByRole('dialog')
 try {
   await until('the server', () => fetch(at).then(() => true, () => false))
@@ -56,7 +56,7 @@ try {
   publish(place)
 
   await menu('Duplicate')
-  await page.locator('[data-key=name-spot] > [data-key=name]', { hasText: 'Duel 2' }).waitFor()
+  await page.locator('[data-key=name-spot] [data-key=name]', { hasText: 'Duel 2' }).waitFor()
   await page.getByText('This is a copy of Duel', { exact: false }).waitFor()
   await until('the copy', async () => { const p = await project('duel-2'); return !p.running && p.preview })
   await page.frameLocator('iframe[data-key=preview]').getByText("Can't decide?").waitFor()

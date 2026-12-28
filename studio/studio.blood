@@ -207,6 +207,7 @@ pub struct Model {
     pub github: Github = Github {}
     pub bench: Bench = Bench {}
     pub renew: Renew = Renew {}
+    pub aloud: Aloud = Aloud {}
     pub reloads: u64 = 0
     /// The option chosen for the open question; empty means the model's own pick.
     pub choice: str = ""
@@ -231,7 +232,7 @@ pub fn Model.can_build(m: Model) -> bool {
 }
 
 /// The latest version, or nothing before there is one.
-priv fn Model.latest(m: Model) -> str { if m.at.versions.len() > 0 { m.at.versions[0].sha.clone() } else { "" } }
+pub fn Model.latest(m: Model) -> str { if m.at.versions.len() > 0 { m.at.versions[0].sha.clone() } else { "" } }
 
 /// Claude Code is chosen and installed, but known to have no sign-in.
 pub fn Model.needs_signin(m: Model) -> bool { m.source == "claude-code" && m.signin.known && m.signin.installed && !m.signin.signed_in }
@@ -314,6 +315,7 @@ priv fn refresh(m: Model, mut cmds: vein.Cmds<Msg>) {
 priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.visit += 1
     m.at = Project { id: id.clone() }
+    m.aloud = Aloud {}
     m.pages = Pages {}
     m.bench = Bench {}
     m.renaming = false
@@ -349,6 +351,7 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.note = ""
     m.busy = false
     cmds.save("place", id)
+    cmds.focus_if_lost("name")
     refresh(m, mut cmds)
 }
 
@@ -433,6 +436,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .GoHome => {
             m.visit += 1
             m.at = Project {}
+            m.aloud = Aloud {}
             m.draft = ""
             m.files.clear()
             m.note = ""
@@ -448,6 +452,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.github = Github {}
             m.renew = Renew {}
             cmds.save("place", "")
+            cmds.focus_if_lost("headline")
             cmds.fetch("GET", "/api/home", "", .HomeLoaded)
         }
         .OpenProject(id) => open_project(mut m, id, mut cmds)
@@ -461,6 +466,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 let worked = m.at.running
                 let version = m.latest()
                 m.at = std.json.decode<Project>(cmds.reply.body) ?? return
+                tell_aloud(mut m, worked)
+                cmds.focus_if_lost(if m.pane == .More { "h" } else { "draft" })
                 // What these two show may have changed with the work that just ended.
                 if worked && !m.at.running && m.pane == .More && (m.section == "domains" || m.section == "security") { on_data(mut m, .Look, mut cmds) }
                 if worked && m.stopped_at_signin() { cmds.fetch("GET", "/api/claude", "", .SignInLoaded) }
@@ -479,7 +486,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Created => {
             m.busy = false
             m.opening = ""
-            if cmds.reply.ok() { let id = cmds.reply.body.clone(); open_project(mut m, id, mut cmds); cmds.fetch("GET", "/api/home", "", .HomeLoaded) } else { m.note = why(cmds.reply) }
+            if cmds.reply.ok() { let id = cmds.reply.body.clone(); cmds.focus_if_lost("draft"); open_project(mut m, id, mut cmds); cmds.fetch("GET", "/api/home", "", .HomeLoaded) } else { m.note = why(cmds.reply) }
         }
         .Asked => {
             m.busy = false
@@ -491,6 +498,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 m.look = Looking {}
                 m.pick = Note {}
                 m.at.running = true
+                work_begins(mut m)
+                cmds.focus_if_lost("draft")
                 // Start a new visit, so that only one refresh loop runs.
                 m.visit += 1
                 refresh(m, mut cmds)
@@ -515,6 +524,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             let left: Vec<vein.Upload> = []
             for f in m.files { if f.id != id { left.push(f.clone()) } }
             m.files = left
+            cmds.focus_if_lost("draft")
         }
         .Heard(line) => {
             let s = std.json.decode<vein.Speech>(line) catch { _ => return }
@@ -632,13 +642,14 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.busy = true
             cmds.fetch("POST", "/api/p/${m.at.id}/ask", std.json.encode(a), .AgainAsked)
         }
-        .Rename(open) => { m.renaming = open; m.new_name = m.at.name.clone(); m.menu = "" }
+        .Rename(open) => { m.renaming = open; m.new_name = m.at.name.clone(); m.menu = ""; cmds.focus_if_lost(if open { "new-name" } else { "name" }) }
         .NewName(name) => m.new_name = name
         .SaveName => if m.new_name.trim().len() > 0 {
             cmds.fetch("POST", "/api/p/${m.at.id}/name", m.new_name.trim(), .NameSaved)
         }
         .NameSaved => if cmds.reply.ok() {
             m.renaming = false
+            cmds.focus_if_lost("name")
             m.visit += 1
             refresh(m, mut cmds)
             cmds.fetch("GET", "/api/home", "", .HomeLoaded)
@@ -670,11 +681,12 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .AgainAsked => {
             m.busy = false
-            if cmds.reply.ok() { m.at.running = true; m.visit += 1; refresh(m, mut cmds) } else { m.note = why(cmds.reply) }
+            if cmds.reply.ok() { m.at.running = true; work_begins(mut m); cmds.focus_if_lost("draft"); m.visit += 1; refresh(m, mut cmds) } else { m.note = why(cmds.reply) }
         }
         .ShowPane(pane) => {
             if m.picking { stop_picking(mut m, mut cmds) }
             m.pane = pane
+            cmds.focus_if_lost("preview")
         }
         .ShowWidth(width) => m.width = width
         .Picking(on_now) => {
@@ -699,14 +711,18 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if note.vein == "ready" && m.pane == .More && m.section == "seo" { cmds.post("seo", "audit") }
             if note.vein == "ready" && m.new_look().set.len() > 0 { try_look(m, mut cmds) }
             if note.vein == "audit" { m.audit = note.audit.clone() }
+            if note.vein == "mark" && m.picking { mark_aloud(mut m, note) }
+            if note.vein == "unpick" && m.picking { stop_picking(mut m, mut cmds); m.aloud.said = ""; cmds.focus("pick") }
             if note.vein == "pick" && m.picking {
                 m.new_text = note.text.clone()
                 m.pick = move note
                 begin_look(mut m)
                 stop_picking(mut m, mut cmds)
+                m.aloud.said = ""
+                cmds.focus("picked")
             }
         }
-        .ClearPick => { drop_look(mut m, mut cmds); m.look = Looking {}; m.pick = Note {} }
+        .ClearPick => { drop_look(mut m, mut cmds); m.look = Looking {}; m.pick = Note {}; cmds.focus_if_lost("draft") }
         .Look(what) => on_look(mut m, move what, mut cmds)
         .NewText(text) => m.new_text = text
         .SaveText => if m.new_text != m.pick.text && m.new_text.trim().len() > 0 {
@@ -737,6 +753,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .SaveFile => {
             let a = Ask { mode: "file", pick: m.path.clone(), new: m.file.clone() }
             m.file_saved = m.file.clone()
+            cmds.focus_if_lost("source")
             ask(mut m, move a, mut cmds)
         }
         .ShowChanges(sha) => {
@@ -830,10 +847,11 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.at.events.push(Event { kind: "answer", text: std.json.encode(a) })
             m.choice = ""
             m.own_answer = ""
+            cmds.focus_if_lost("draft")
             cmds.fetch("POST", "/api/p/${m.at.id}/answer", std.json.encode(a), .Answered)
         }
         .Answered => if cmds.reply.ok() { m.visit += 1; refresh(m, mut cmds) } else { m.note = why(cmds.reply) }
-        .CloseCheckout => m.checkout = ""
+        .CloseCheckout => { m.checkout = ""; cmds.focus_if_lost("preview") }
         .FixCrash => {
             m.mode = "build"
             m.draft = "The app crashed in the preview: ${m.crash}. Find out why, add a test that catches it, and fix it."

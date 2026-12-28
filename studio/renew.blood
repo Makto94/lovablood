@@ -77,7 +77,7 @@ pub fn on_renew(mut m: Model, move msg: RenewMsg, mut cmds: vein.Cmds<Msg>) {
             // Someone may have changed a file since.
             if open { look_again(m, mut cmds) }
         }
-        .NotNow => m.renew.hidden = true
+        .NotNow => { m.renew.hidden = true; cmds.focus_if_lost("draft") }
         .Loaded(id) => if id == m.at.id {
             m.renew.loaded = true
             if cmds.reply.ok() { m.renew.look = std.json.decode<RenewLook>(cmds.reply.body) ?? RenewLook {} }
@@ -171,9 +171,8 @@ pub fn renew(m: Model, mut v: vein.View<Msg>) {
     let ready = m.renew.loaded && l.problem.len() == 0 && l.offered
     let failed = m.renew_failed()
     v.el("div", "renew-back", "back") { mut v =>
-        v.el("section", "renew-box", "models") { mut v =>
-            v.trusted("<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"renew-title\">")
-            v.trusted("<h2 id=\"renew-title\">Bring it up to date</h2>")
+        v.dialog("renew-box", "models", "Bring it up to date", .Renew(.Show(false))) { mut v =>
+            v.text("h2", "renew-title", "", "Bring it up to date")
             if !m.renew.loaded { v.text("p", "looking", "hint", "Comparing this project with a new one...") }
             else if l.problem.len() > 0 { v.text("p", "renew-problem", "note", l.problem) }
             else if !l.offered { v.text("p", "renew-done", "hint", "This project is up to date.") }
@@ -200,7 +199,6 @@ pub fn renew(m: Model, mut v: vein.View<Msg>) {
                     if failed { v.button("renew-adapt", "pill blood", if m.can_build() { "Update and adapt the app" } else { "Connect a model" }, .Renew(.Go(true))) }
                 }
             }
-            v.trusted("</div>")
         }
     }
 }

@@ -122,7 +122,7 @@ const page = await browser.newPage({ viewport: { width: 1360, height: 850 }, dev
 page.setDefaultTimeout(30000)
 const shot = async name => shots && page.screenshot({ path: join(shots, name + '.png') })
 const press = name => page.getByRole('button', { name, exact: true }).click()
-const menu = async name => { await page.locator('[data-key=name-spot] > [data-key=name]').click(); await press(name) }
+const menu = async name => { await page.locator('[data-key=name-spot] [data-key=name]').click(); await press(name) }
 const dialog = page.getByRole('dialog')
 try {
   await until('the servers', () => Promise.all([fetch(at), fetch(`http://localhost:${dockerPort}`), fetch(`http://localhost:${barePort}`)]).then(() => true, () => false))
@@ -203,7 +203,7 @@ try {
   await menu('Send to GitHub')
   await dialog.getByText('Signed in as someone').waitFor()
   await dialog.getByText('This sends 2 versions', { exact: false }).waitFor()
-  assert.equal(await dialog.getByLabel("The repository's name").inputValue(), 'duel')
+  assert.equal(await dialog.getByLabel('Name of the new private repository').inputValue(), 'duel')
   assert.equal(await dialog.getByText('added by hand').count(), 0, "Lovablood's own files count as somebody else's")
   assert.equal(await dialog.getByText('is written in one of the versions').count(), 0)
   await shot('github')
@@ -276,7 +276,7 @@ try {
   await until('the end', async () => !(await project('duel')).running)
   await menu('Send to GitHub')
   await press('Use a new repository')
-  const field = dialog.getByLabel("The repository's name")
+  const field = dialog.getByLabel('Name of the new private repository')
   await dialog.getByRole('button', { name: 'Create it and send' }).click()
   await page.getByText('You already have a repository someone/duel', { exact: false }).waitFor()
   assert.equal(refs('duel'), kept)

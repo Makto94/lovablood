@@ -14,6 +14,12 @@ Says in one or two sentences what this page is, for search results and shared li
 
 The picture that a shared link to this page shows.
 
+`v.aria(name: str, value: str)`
+
+Tells assistive technology more about the next element, in an attribute whose name begins with `aria-`:
+`v.aria("expanded", "true")` before the button that opened something, `v.aria("label", "Main")` before
+a `nav`. Use it where the words on the screen don't say it.
+
 `v.el(tag: str, key: str, class: str, body: (mut View<Msg>) -> ())`
 
 A container: `v.el("section", "hero", "hero wide") { mut v => ... }`.
@@ -69,6 +75,22 @@ service. `send` gets a `Speech` as JSON. Browsers that can't do it get `no-voice
 `v.form(key: str, class: str, move msg: Msg, body: (mut View<Msg>) -> ())`
 
 Groups fields so that Enter sends `msg`. In a text area, Enter sends and Shift+Enter adds a line.
+
+`v.dialog(key: str, class: str, title: str, move close: Msg, body: (mut View<Msg>) -> ())`
+
+A window over the page, such as a question before something is deleted. Draw it while it is open. It
+takes the keyboard's focus and keeps it, Escape sends `close`, and the focus goes back afterwards.
+`title` is its spoken name: show it too. Style `class`, and a container around it that covers the page.
+
+`v.popup(key: str, class: str, label: str, move close: Msg, body: (mut View<Msg>) -> ())`
+
+A small menu beside the button that opened it, with the same keys as `dialog`. Put
+`v.aria("expanded", "true")` or `"false"` before that button.
+
+`v.status(key: str, class: str, s: str)`
+
+Words that screen readers say when they change, such as "Saved". Draw it always, also with an empty
+text, because what appears together with its words often stays unsaid.
 
 `v.frame(key: str, class: str, src: str, title: str, send: (move str) -> Msg)`
 
@@ -154,6 +176,16 @@ Puts `text` on the clipboard and says how it went: `then` arrives with status 20
 `cmds.scroll_end(key: str)`
 
 Scrolls the element drawn with `key` to its end.
+
+`cmds.focus(key: str)`
+
+Moves the keyboard's focus to the element drawn with `key`: a field that needs an answer, or the heading
+of what just opened. Only do this after the person did something.
+
+`cmds.focus_if_lost(key: str)`
+
+The same, but only when the element that had the focus went away with this message, such as the button
+that was pressed. Elsewhere the person is left alone.
 
 `cmds.list(table: str, move then: Msg)`
 

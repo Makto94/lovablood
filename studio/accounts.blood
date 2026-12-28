@@ -88,6 +88,7 @@ pub fn emails(m: Model, mut v: vein.View<Msg>) {
             v.text("span", "l-from", "label", "Sender")
             v.field("mail-from", "", "text", "Sender, such as Bakery <hello@your-domain.com>", d.second, { move s => .Data(.Second(s)) })
             v.text("span", "l-owner", "label", "Where you read mail")
+            v.aria("label", "Where you read mail: your own address")
             v.field("mail-owner", "", "email", "Your own address", d.email, { move s => .Data(.Email(s)) })
             v.el("div", "form-end", "row") { mut v => v.button("cancel", "quiet", "Cancel", .Data(.Close)); v.button("save-setup", "pill dark", "Save", .Data(.SaveSetup)) }
         }
@@ -218,8 +219,10 @@ pub fn payments(m: Model, mut v: vein.View<Msg>) {
         v.form("pay-form", "row-form", .Data(.SaveSetup)) { mut v =>
             v.el("p", "where", "hint") { mut v => v.text("span", "t", "", "The keys are at "); v.link("keys", "", "https://dashboard.stripe.com/apikeys", "dashboard.stripe.com/apikeys"); v.text("span", "u", "", ". A restricted key that can write Checkout Sessions and read Subscriptions, PaymentIntents and Charges is the safest.") }
             v.text("span", "l-trial", "label", "Test key, for the preview")
+            v.aria("label", "Test key, for the preview: starts with sk_test_ or rk_test_")
             v.field("pay-trial", "", "password", "Starts with sk_test_ or rk_test_", d.secret_text, { move s => .Data(.SecretText(s)) })
             v.text("span", "l-live", "label", "Live key, for real money in the published app")
+            v.aria("label", "Live key, for real money in the published app: starts with sk_live_ or rk_live_")
             v.field("pay-live", "", "password", "Starts with sk_live_ or rk_live_", d.second, { move s => .Data(.Second(s)) })
             v.el("div", "form-end", "row") { mut v => v.button("cancel", "quiet", "Cancel", .Data(.Close)); v.button("save-setup", "pill dark", "Save", .Data(.SaveSetup)) }
         }

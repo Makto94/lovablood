@@ -103,7 +103,7 @@ try {
 
   await page.goto(at)
   await press('Automations')
-  await page.getByLabel('Look for anything confusing', { exact: false }).fill('Check that the page still makes sense')
+  await page.getByLabel('What should it do?').fill('Check that the page still makes sense')
   await page.getByLabel('How often').selectOption('hour')
   await page.getByLabel('What it may do').selectOption('chat')
   await press('Schedule')
@@ -113,7 +113,7 @@ try {
   await post('/api/automations', { op: 'remove', id: shown.id })
   // The same one again, with the stand-in instead of the AI this computer has.
   const [a] = await (await post('/api/automations', { op: 'add', new: { ...shown, provider: 'local', model: 'scripted' } })).json()
-  await page.getByLabel('Look for anything confusing', { exact: false }).fill('Look at the colors')
+  await page.getByLabel('What should it do?').fill('Look at the colors')
   await page.getByLabel('How often').selectOption('week')
   await page.getByLabel('Weekday').selectOption('friday')
   await page.getByLabel('Time', { exact: true }).fill('')

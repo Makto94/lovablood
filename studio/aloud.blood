@@ -1,0 +1,39 @@
+/// What a screen reader says by itself about the work: once when it starts, once when it ends, and when
+/// a question comes up. The steps in between are only on the screen.
+namespace studio
+
+pub struct Aloud {
+    pub said: str = ""
+    /// The latest version when the work began.
+    pub version: str = ""
+    /// The question that was announced.
+    pub asked: str = ""
+}
+
+/// Call this when a request was taken, or when work shows up that was already going on.
+pub fn work_begins(mut m: Model) { m.aloud.version = m.latest(); m.aloud.said = "Lovablood is working on it." }
+
+/// Compares the project with what it was at the last look. `worked` is whether something ran then.
+pub fn tell_aloud(mut m: Model, worked: bool) {
+    if m.at.running && !worked { work_begins(mut m) }
+    else if worked && !m.at.running { m.aloud.said = how_it_went(m) }
+    else if m.open_question() is .Some(q) {
+        if q.id != m.aloud.asked { m.aloud.asked = q.id.clone(); m.aloud.said = "Lovablood has a question for you, above the box for requests." }
+    }
+}
+
+priv fn how_it_went(m: Model) -> str {
+    let kind = if m.outcome() is .Some(e) { e.kind.clone() } else { "" }
+    if kind == "fail" { "That didn't work. The reason is at the end of the conversation." }
+    else if kind == "stop" { "The work was stopped." }
+    else if m.latest() != m.aloud.version { "Finished. The app has a new version." }
+    else if kind == "plan" { "Finished. There is a plan at the end of the conversation." }
+    else { "Finished. The answer is at the end of the conversation." }
+}
+
+/// Where the arrow keys are while someone selects an element in the app.
+pub fn mark_aloud(mut m: Model, n: Note) {
+    if n.keys.len() == 0 { return }
+    let last = n.keys[n.keys.len() - 1]
+    m.aloud.said = if n.text.len() > 0 { "$last: ${n.text}" } else { last.clone() }
+}
