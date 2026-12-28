@@ -127,6 +127,24 @@ priv fn some_of(names: Vec<str>) -> str {
     if names.len() > shown.len() { "$text and ${names.len() - shown.len()} more" } else { text }
 }
 
+/// What sending takes along. The window shows these three, and so does the question when an outside
+/// agent asks for it.
+pub fn github_goes(g: GithubLook) -> str {
+    if g.versions == 1 { "This sends the project's one version: its code and pictures, and its title." } else { "This sends ${g.versions} versions: the code and pictures of each, also what you removed later, and its title, which often begins like your request." }
+}
+
+/// The files that somebody added by hand, or nothing.
+pub fn github_by_hand(g: GithubLook) -> str {
+    if g.others.len() == 0 { "" } else { "These files were added by hand, now or in an earlier version, and go too: ${some_of(g.others)}" }
+}
+
+/// The key that is written in a version, or nothing.
+pub fn github_key(g: GithubLook) -> str {
+    if g.key.len() == 0 { "" }
+    else if g.key == "private" { "A private key is written in one of the versions and goes too. Replace it with a new one where you use it." }
+    else { "A key for ${g.key} is written in one of the versions and goes too. Make a new one there and end this one." }
+}
+
 /// Signing in to `gh`: a code that GitHub's own page asks for.
 priv fn github_signin(m: Model, mut v: vein.View<Msg>) {
     let s = m.github.signin
@@ -167,10 +185,10 @@ pub fn github(m: Model, mut v: vein.View<Msg>) {
                     v.text("p", "state", "hint", if g.latest { "You already sent the latest version there." } else { "Lovablood has a version that you haven't sent there." })
                 }
                 if !g.latest {
-                    v.text("p", "goes", "", if g.versions == 1 { "This sends the project's one version: its code and pictures, and its title." } else { "This sends ${g.versions} versions: the code and pictures of each, also what you removed later, and its title, which often begins like your request." })
+                    v.text("p", "goes", "", github_goes(g))
                     v.text("p", "stays", "hint", "The conversation, attached files, saved data and saved keys stay on this computer. On GitHub only you and people you invite can see the repository.")
-                    if g.others.len() > 0 { v.text("p", "others", "note", "These files were added by hand, now or in an earlier version, and go too: ${some_of(g.others)}") }
-                    if g.key.len() > 0 { v.text("p", "key", "note", if g.key == "private" { "A private key is written in one of the versions and goes too. Replace it with a new one where you use it." } else { "A key for ${g.key} is written in one of the versions and goes too. Make a new one there and end this one." }) }
+                    if g.others.len() > 0 { v.text("p", "others", "note", github_by_hand(g)) }
+                    if g.key.len() > 0 { v.text("p", "key", "note", github_key(g)) }
                 }
                 if g.repo.len() == 0 {
                     v.text("label", "repo-label", "", "Name of the new private repository")

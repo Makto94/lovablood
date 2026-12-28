@@ -1,8 +1,10 @@
 // An agent outside Lovablood uses all of it over MCP: it builds an app, fails and repairs, and asks
-// for steps that only the person can start. gcloud and the published app are stand-ins.
+// for steps that only the person can start. gcloud, gh and the published app are stand-ins, and one
+// git server on this computer plays the open internet and GitHub.
 //   node tests/mcp.mjs [FOLDER FOR SCREENSHOTS]
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
+import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -40,9 +42,44 @@ cat "$(printf '%s\n' "$config" | sed -n 's/^data-binary = "@\\(.*\\)"$/\\1/p')" 
 while [ $# -gt 0 ]; do [ "$1" = -o ] && echo '[]' > "$2"; shift; done
 printf '200 application/json'
 `)
-const model = await fakeModel([{ text: 'It is a club page.' }])
+// `gh` as in tests/github.mjs, which covers more of it.
+const hub = join(home, 'hub'), gh_calls = join(home, 'gh-calls'), login = join(home, 'login')
+mkdirSync(hub); writeFileSync(gh_calls, ''); writeFileSync(login, '')
+put('gh', `#!/bin/sh
+echo "$*" >> ${gh_calls}
+[ -s ${login} ] || exit 4
+case "$1 $2" in
+  "api --hostname") cat ${login} ;;
+  "repo create") mkdir -p ${hub}/$3.git && git init -q --bare ${hub}/$3.git && git -C ${hub}/$3.git config http.receivepack true ;;
+  "repo view") echo "{\\"nameWithOwner\\":\\"$3\\",\\"visibility\\":\\"PRIVATE\\"}" ;;
+  *) exit 1 ;;
+esac
+`)
+const git_in = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@example.com', ...a], { cwd, encoding: 'utf8' }).trim()
+const asked_git = []
+const gitServer = createServer((q, s) => {
+  const u = new URL(q.url, 'http://x')
+  asked_git.push(q.method + ' ' + u.pathname)
+  if (u.pathname.startsWith('/private/')) { s.writeHead(401, { 'www-authenticate': 'Basic realm="x"' }); return s.end() }
+  if (u.pathname.startsWith('/moved/')) { s.writeHead(301, { location: q.url.replace('/moved', '') }); return s.end() }
+  const c = spawn('git', ['http-backend'], { stdio: ['pipe', 'pipe', 'ignore'], env: { PATH: process.env.PATH, HOME: home, GIT_PROJECT_ROOT: hub, GIT_HTTP_EXPORT_ALL: '1', REMOTE_USER: 'someone', PATH_INFO: u.pathname, QUERY_STRING: u.search.slice(1), REQUEST_METHOD: q.method, CONTENT_TYPE: q.headers['content-type'] || '', HTTP_CONTENT_ENCODING: q.headers['content-encoding'] || '', GIT_PROTOCOL: q.headers['git-protocol'] || '' } })
+  c.stdin.on('error', () => {})
+  q.pipe(c.stdin)
+  const parts = []
+  c.stdout.on('data', d => parts.push(d))
+  c.stdout.on('end', () => {
+    const all = Buffer.concat(parts), end = all.indexOf('\r\n\r\n')
+    const lines = all.subarray(0, end).toString().split('\r\n').map(l => l.split(': '))
+    for (const [k, v] of lines) if (k !== 'Status') s.setHeader(k, v)
+    s.writeHead(parseInt(lines.find(l => l[0] === 'Status')?.[1] ?? '200'))
+    s.end(all.subarray(end + 4))
+  })
+})
+const git_port = await freePort(), git_at = `http://127.0.0.1:${git_port}`
+gitServer.listen(git_port, '127.0.0.1')
+const model = await fakeModel([{ text: 'It is a club page.' }, { text: 'You open at seven.' }])
 const port = await freePort(), at = `http://localhost:${port}`
-const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOVABLOOD_PORT: String(port), LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_LOCAL_URL: model.url }
+const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOVABLOOD_PORT: String(port), LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_LOCAL_URL: model.url, ANTHROPIC_API_KEY: 'made-up', LOVABLOOD_ANTHROPIC_URL: model.url, LOVABLOOD_TEST_GIT: git_at, LOVABLOOD_TEST_GITHUB: git_at, GH_TOKEN: '', GITHUB_TOKEN: '' }
 /// A square picture. With noise it can't be packed, so its size is about three bytes a dot.
 function png(size, noise) {
   const chunk = (type, data) => {
@@ -98,6 +135,8 @@ try {
   const tools = (await agent.ask('tools/list')).result.tools
   const listed = [...readFileSync(join(root, 'docs/agents.md'), 'utf8').matchAll(/^\| `(\w+)` \|/gm)].map(m => m[1])
   assert.deepEqual(listed, tools.map(t => t.name), 'docs/agents.md lists other tools')
+  assert.deepEqual(tools.filter(t => t.annotations.openWorldHint).map(t => t.name), ['open_git'])
+  for (const never of [/delete_app|remove_app/, /connector/, /key/, /set.?secret/]) assert.ok(!tools.some(t => never.test(t.name)), 'a step of the person has a tool')
   console.log('ok  both forms of the protocol, and the documented tools')
 
   assert.match((await agent.use('blood_guide')).text, /What an app is[\s\S]*Blood language reference/)
@@ -214,6 +253,36 @@ try {
 
   r = await agent.use('ask_lovablood', { app: 'club', text: 'What is it?', mode: 'chat', provider: 'local', model: 'scripted' })
   assert.ok(JSON.parse(r.text).last.some(e => e.text === 'It is a club page.'), r.text)
+
+  // Files to read, with the rules of an upload in the studio.
+  const pdf = '%PDF-1.4 rules', attached = () => readdirSync(join(dir, '.lovablood/files')).sort()
+  const look_at = files => agent.use('ask_lovablood', { app: 'club', text: 'When do we open?', mode: 'chat', provider: 'anthropic', files })
+  const had = attached(), seen = model.seen.length
+  for (const [files, want] of [
+    [[{ name: 'a.zip', base64: b64('PK\x03\x04\0\0') }], /a\.zip: Lovablood can read pictures .* PDFs and text files/],
+    [[{ name: 'a.txt', text: 'x'.repeat(3_700_001) }], /limit is 3\.7 MB/],
+    [Array.from({ length: 6 }, (_, i) => ({ name: i + '.txt', text: 'x' })), /up to 5 files/],
+    [[{ name: 'rules.pdf', base64: join(home, 'config/x.pdf') }], /isn't valid base64/],
+    [[{ name: 'logo.png', base64: wrong }], /damaged/],
+    [[{ name: 'both.txt', text: 'x', base64: b64('x') }], /its text, or its bytes/],
+    [[{ name: 'none.txt' }], /its text, or its bytes/],
+    [[{ text: 'x' }], /a name/],
+    [[{ name: 'a b.txt', text: 'x' }, { name: 'a-b.txt', text: 'y' }], /name of its own/],
+    ['/etc/hostname', /files is a list/],
+  ]) {
+    // The good one beside it must not stay either.
+    r = await look_at(Array.isArray(files) && files.length < 5 ? [{ name: 'good.txt', text: 'good' }, ...files] : files)
+    assert.ok(!r.ok && want.test(r.text), `${JSON.stringify(files).slice(0, 80)}: ${r.text}`)
+  }
+  assert.deepEqual([attached(), model.seen.length], [had, seen], 'a refused file was kept or sent')
+  r = await look_at([{ name: '../hours.txt', text: 'Open from seven' }, { name: 'rules', base64: b64(pdf) }])
+  assert.ok(JSON.parse(r.text).last.some(e => e.text === 'You open at seven.'), r.text)
+  const parts = model.seen.at(-1).body.messages.at(-1).content
+  assert.equal(Buffer.from(parts.find(p => p.type === 'document').source.data, 'base64').toString(), pdf)
+  assert.match(parts.at(-1).text, /<attachment name="\d+-hours\.txt">\nOpen from seven\n<\/attachment>/)
+  assert.deepEqual(attached().filter(n => !had.includes(n)).map(n => n.replace(/^\d+-/, '')).sort(), ['hours.txt', 'rules.pdf'])
+  console.log("ok  a PDF and a text file reach Lovablood's own AI, and what the window refuses is refused")
+
   assert.ok((await agent.use('app_data', { app: 'club', op: 'insert', table: 'posts', row: { text: 'Hello' } })).ok)
   assert.equal(JSON.parse((await agent.use('app_data', { app: 'club', op: 'rows', table: 'posts' })).text)[0].text, 'Hello')
   r = await agent.use('app_data', { app: 'club', where: 'secrets' })
@@ -301,9 +370,112 @@ try {
   assert.equal((await agent.use('automations', { op: 'remove', id: weekly.id })).text, '[]')
   console.log("ok  a published app's data and schedules wait for the person too")
 
+  // Somebody else's project, and a copy.
+  const folders = () => readdirSync(join(home, 'projects')).filter(n => !n.startsWith('.')).sort()
+  const made = join(home, 'made'), trap = join(home, 'ran')
+  mkdirSync(join(made, 'app'), { recursive: true })
+  git_in(made, 'init', '-q')
+  writeFileSync(join(made, 'README.md'), 'no app'); git_in(made, 'add', '-A'); git_in(made, 'commit', '-qm', 'x')
+  git_in(home, 'clone', '-q', '--bare', made, join(hub, 'other.git'))
+  writeFileSync(join(made, 'app/app.blood'), club); writeFileSync(join(made, 'build.sh'), `touch ${trap}`)
+  git_in(made, 'add', '-A'); git_in(made, 'commit', '-qm', 'x')
+  git_in(home, 'clone', '-q', '--bare', made, join(hub, 'their-club.git'))
+  for (const [address, want] of [
+    ['', /starts with https:/], ['git@github.com:someone/app.git', /starts with https:/], ['file:///etc', /starts with https:/], [`http://localhost:${port}/x`, /starts with https:/],
+    ['https://me:secret@example.com/app', /Leave the name, password or key out/], ['https://127.0.0.1/app', /isn't a git address/],
+    [git_at + '/none.git', /no project at that address/], [git_at + '/private/app.git', /asks for a sign-in/], [git_at + '/moved/their-club.git', /leads to another one/], [git_at + '/other.git', /isn't a Lovablood project/],
+  ]) {
+    r = await agent.use('open_git', { address })
+    assert.ok(!r.ok && want.test(r.text), `${address}: ${r.text}`)
+  }
+  assert.deepEqual(folders(), ['club'], 'a refused address left an app')
+  r = await agent.use('open_git', { address: git_at + '/their-club.git' })
+  assert.ok(r.ok && /"their-club"/.test(r.text), r.text)
+  s = await status('their-club')
+  assert.deepEqual([s.working, s.versions[0].title], [false, 'Opened from 127.0.0.1'])
+  assert.match(await (await fetch(s.preview)).text(), /host\.js/)
+  assert.ok(!readFileSync(join(home, 'projects/their-club/build.sh'), 'utf8').includes(trap) && !existsSync(trap), 'its build script came along')
+
+  assert.match((await agent.use('copy_app', { app: 'none' })).text, /There is no app/)
+  // Lovablood's own source as a project.
+  mkdirSync(join(home, 'projects/lab/.lovablood'), { recursive: true })
+  for (const f of ['info', 'lab']) writeFileSync(join(home, `projects/lab/.lovablood/${f}.json`), '{"name":"Lab"}')
+  for (const tool of ['copy_app', 'send_to_github']) { r = await agent.use(tool, { app: 'lab' }); assert.ok(!r.ok && /own source/.test(r.text), r.text) }
+  rmSync(join(home, 'projects/lab'), { recursive: true })
+  r = await agent.use('copy_app', { app: 'club' })
+  assert.ok(r.ok && /"club-2"/.test(r.text), r.text)
+  const original = await status('club')
+  s = await status('club-2')
+  assert.deepEqual([s.versions, s.live, s.working], [original.versions, '', false])
+  assert.ok(original.live)
+  for (const f of ['files', 'data', 'publish.json']) assert.ok(!existsSync(join(home, 'projects/club-2/.lovablood', f)), f + ' was copied')
+  assert.ok((await agent.use('app_data', { app: 'club-2', op: 'insert', table: 'posts', row: { text: 'Copy' } })).ok)
+  assert.equal(JSON.parse((await agent.use('app_data', { app: 'club', op: 'rows', table: 'posts' })).text).length, 1, 'the copy shares its data')
+  console.log('ok  a git address and a copy become apps of their own, with the refusals of the window')
+
+  // Sending to GitHub: the person decides, about exactly what the question told.
+  const edit = (file, text) => { writeFileSync(join(dir, file), text); git_in(dir, 'add', '-A'); git_in(dir, 'commit', '-qm', 'By hand') }
+  const to_hub = args => agent.use('send_to_github', { app: 'club', ...args })
+  const touched = () => readFileSync(gh_calls, 'utf8').split('\n').filter(c => c.startsWith('repo '))
+  const allow = async () => { const q = (await questions('club')).at(-1); assert.equal((await answer('club', q.id, 'Allow it once')).status, 200); return status('club') }
+  const count = async () => (await questions('club')).length
+  asked_git.length = 0
+  const asked_before = await count()
+  r = await to_hub()
+  assert.ok(!r.ok && /isn't signed in to GitHub/.test(r.text), r.text)
+  writeFileSync(login, 'someone\n')
+  for (const name of ['--public', 'a/b', 'x.git']) { r = await to_hub({ name }); assert.ok(!r.ok && /Name the repository/.test(r.text), r.text) }
+  assert.equal(await count(), asked_before, 'a refused request became a question')
+  edit('app/extra.css', '/* sk_live_' + 'a'.repeat(24) + ' */')
+  edit('notes.txt', 'mine')
+  assert.match((await to_hub({ name: 'our-club' })).text, /waits for the person/)
+  await to_hub({ name: 'our-club' })
+  assert.equal(await count(), asked_before + 1, 'the same step was asked for twice')
+  const q = (await questions('club')).at(-1), n = git_in(dir, 'rev-list', '--count', 'HEAD')
+  assert.match(q.question, /^Claude Code wants to send this app with all its versions to a new private repository someone\/our-club on GitHub\. Allow it\?$/)
+  assert.equal(q.pick, "Don't allow it")
+  for (const want of [`sends ${n} versions`, 'what you removed later', 'A key for Stripe is written in one of the versions', 'added by hand, now or in an earlier version, and go too: notes.txt']) assert.ok(q.options[1].about.includes(want), q.options[1].about)
+  if (shots) { await page.getByRole('heading', { name: /send this app with all its versions/ }).waitFor(); await page.screenshot({ path: join(shots, 'approval-github.png') }) }
+  // The agent goes on after it asked. The yes was not for that.
+  edit('notes.txt', 'more')
+  s = await allow()
+  assert.ok(s.last.some(e => !e.ok && /Nothing was sent to GitHub\. There is a newer version/.test(e.text)), JSON.stringify(s.last.slice(-3)))
+  assert.deepEqual([touched(), asked_git], [[], []], 'a version that the question did not tell of went out')
+  await to_hub({ name: 'our-club' })
+  await answer('club', (await questions('club')).at(-1).id, "Don't allow it")
+  await status('club')
+  assert.deepEqual([touched(), asked_git], [[], []], 'something was sent without a yes')
+  await to_hub({ name: 'our-club' })
+  // Somebody else signed in to gh meanwhile.
+  writeFileSync(login, 'another\n')
+  s = await allow()
+  assert.match(s.last.at(-1).text, /signed in as another now, not as someone\. Nothing was sent/)
+  writeFileSync(login, 'someone\n')
+  assert.deepEqual([touched(), asked_git], [[], []])
+  await to_hub({ name: 'our-club' })
+  s = await allow()
+  assert.equal(s.last.at(-1).text, 'https://github.com/someone/our-club', JSON.stringify(s.last.slice(-3)))
+  const there = () => git_in(join(hub, 'someone/our-club.git'), 'for-each-ref', '--format=%(refname) %(objectname)')
+  const first = 'refs/heads/main ' + git_in(dir, 'rev-parse', 'HEAD')
+  assert.equal(there(), first)
+  assert.equal(touched()[0], 'repo create someone/our-club --private')
+  r = await to_hub()
+  assert.ok(!r.ok && /already in someone\/our-club/.test(r.text), r.text)
+  edit('notes.txt', 'again')
+  r = await to_hub({ name: 'elsewhere' })
+  assert.ok(!r.ok && /Only the person can choose a new one/.test(r.text), r.text)
+  await to_hub()
+  assert.match((await questions('club')).at(-1).question, /to your repository someone\/our-club on GitHub/)
+  // The person chose to use another repository before answering.
+  assert.equal((await fetch(`${at}/api/p/club/github/forget`, { method: 'POST', headers: { 'x-lovablood': '1' } })).status, 200)
+  s = await allow()
+  assert.match(s.last.at(-1).text, /Nothing was sent to GitHub\. This project belongs to another repository now/)
+  assert.equal(there(), first)
+  console.log('ok  sending to GitHub waits for a yes that names the repository and warns, and never covers what changed since')
+
   agent.p.stdin.end()
   let gone = false
   for (let i = 0; i < 40 && !gone; i++) { await sleep(200); gone = await fetch(at).then(() => false, () => true) }
   assert.ok(gone, 'the studio that the agent opened outlived it')
   console.log('ok  the studio closes with the agent that opened it')
-} finally { await cleanUp(home, [agent.p], browser, model) }
+} finally { await cleanUp(home, [agent.p], browser, model, gitServer) }

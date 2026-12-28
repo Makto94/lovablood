@@ -41,7 +41,7 @@ The start page has New, Projects, Connectors, Automations and Models. **Change L
 
 ## What only the person can do
 
-**Allow a step.** `publish_app`, `unpublish_app`, `automations` and changes to published data show a question in that app. They pick "Allow it once". Without an answer it expires after a day.
+**Allow a step.** `publish_app`, `unpublish_app`, `send_to_github`, `automations` and changes to published data show a question in that app. They pick "Allow it once". Without an answer it expires after a day.
 
 **Add a secret.** Open the app, More, Secrets. Each secret that `app.data()` names in `{BRACES}` has a line. The preview and the published app use it. For the published app, publish again after a change.
 
@@ -55,7 +55,7 @@ The start page has New, Projects, Connectors, Automations and Models. **Change L
 
 **Delete what publishing left.** After the app is offline, they press Publish again. Under "Left in your Google Cloud" the window lists what is still there by name. "Delete these" takes the secret and the service account. The data is separate: they type the app's name, and "Delete the data for good" appears. It can't be undone. The window before a project is deleted offers the same. An app that an earlier Lovablood published only gets the names, to delete in Google's console. You have no tool for this.
 
-**Send it to GitHub.** They press the app's name at the top, then "Send to GitHub". It uses GitHub's program `gh`, which Docker's image has. Without a sign-in the window offers one: they copy a code and enter it on GitHub's page. It makes a private repository and sends every version. The same place sends newer versions later. You have no tool for this.
+**Send it to GitHub.** They press the app's name at the top, then "Send to GitHub". It uses GitHub's program `gh`, which Docker's image has. Without a sign-in the window offers one: they copy a code and enter it on GitHub's page. It makes a private repository and sends every version. The same place sends newer versions later. With `send_to_github` you can ask for both, and they answer in the studio. The sign-in and the choice of another repository stay with them.
 
 **Connect a domain.** The app has to be published first. They verify the domain once in Google Search Console with the same Google account, type it under Domains, and add the records it shows where they bought the domain. The certificate usually takes about 15 minutes, and up to a day. It works in these regions: asia-east1, asia-northeast1, asia-southeast1, europe-north1, europe-west1, europe-west4, us-central1, us-east1, us-east4 and us-west1.
 
