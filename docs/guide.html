@@ -106,7 +106,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds&lt;Msg&gt;) {
 <li><code>cmds.call(&quot;weather&quot;, &quot;today?city=Oslo&quot;, &quot;&quot;, .Answered)</code> asks a service: GET when the body is empty, else POST with JSON. <code>{NAME}</code> stands for a secret that the owner types into Lovablood&#39;s Secrets panel. Never ask for its value; say in your last message which secret to add there.</li>
 <li>Always look at <code>cmds.reply.ok()</code>. When it is false, <code>cmds.reply.body</code> is a sentence you can show. Keep what the person typed so that they can try again.</li>
 <li>Nothing arrives by itself: for a shared screen, list again every few seconds with <code>cmds.after</code>.</li>
-<li>There are no scheduled jobs, and an app can&#39;t read the clock or make real random numbers. Say so when that is asked for. A row&#39;s <code>at</code> says when it was saved.</li>
+<li>An app can&#39;t read the clock or make real random numbers. Say so when that is asked for. A row&#39;s <code>at</code> says when it was saved. For things that should happen on time, see Jobs below.</li>
 </ul>
 <h2 id="email-and-payments">Email and payments</h2>
 <p>Both are declared in <code>app.data()</code>, so a browser can change neither the words of an email nor a price. Add them only when asked.</p>
@@ -127,6 +127,21 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds&lt;Msg&gt;) {
 <li>An uploaded file isn&#39;t locked by a paid table: whoever has its address can open it, also after their access ended. Say so when files are what is sold.</li>
 <li>In the preview a test payment opens the table. In the published app only real money does.</li>
 <li>In your last message, say to connect Resend under Emails or Stripe under Payments in Lovablood. The preview sends no email, and shows there what it would send.</li>
+</ul>
+<h2 id="jobs-what-the-app-does-on-time">Jobs: what the app does on time</h2>
+<p>The server can do three things by itself, also declared in <code>app.data()</code>. Add one only when asked.</p>
+<pre tabindex="0"><code>        jobs: [
+            vein.Job { name: &quot;morning&quot;, does: .Summary, table: &quot;bookings&quot;, at: &quot;08:00&quot;, zone: &quot;Europe/Oslo&quot;, subject: &quot;New bookings: {count}&quot;, text: &quot;{name}, {day}&quot; }
+            vein.Job { name: &quot;soon&quot;, does: .Reminder, table: &quot;bookings&quot;, every: .Hour, zone: &quot;Europe/Oslo&quot;, field: &quot;day&quot;, subject: &quot;Your class today&quot;, text: &quot;See you, {name}: {day}.&quot; }
+            vein.Job { name: &quot;tidy&quot;, does: .Cleanup, table: &quot;visits&quot;, every: .Week, day: &quot;sunday&quot;, at: &quot;03:00&quot;, zone: &quot;Europe/Oslo&quot;, days: 90 }
+        ]
+</code></pre>
+<ul>
+<li><code>.Summary</code> emails the owner the rows added to <code>table</code> since the last one, with <code>text</code> once for each row, and nothing when there are none. <code>.Reminder</code> emails the signed-in person who added the row when the time in the row&#39;s <code>field</code> has come. <code>.Cleanup</code> deletes rows added more than <code>days</code> days ago, for good, also ones edited since. Say plainly in your last message what a cleanup deletes and after how long.</li>
+<li><code>every</code> is <code>.Hour</code>, <code>.Day</code> (the default) or <code>.Week</code>. A day needs <code>at</code>, a week also <code>day</code>, an hour neither. <code>zone</code> is the person&#39;s time zone by its full name. Ask for it if you don&#39;t know it.</li>
+<li>A reminder&#39;s <code>field</code> must hold exactly what <code>v.field</code> of kind <code>date</code> or <code>datetime-local</code> gives: <code>2026-12-27</code> or <code>2026-12-27T14:30</code>. Anything else is ignored. A date alone means the start of that day, so <code>every: .Day, at: &quot;08:00&quot;</code> writes that morning. It can&#39;t write before the time: for &quot;a day before&quot;, let the person also pick when to be reminded. Each row is reminded of once, and changing the time after that brings no second email: add a new row for a new date.</li>
+<li>A browser can&#39;t start or change a job, and a job runs no code and calls no service. If something else should happen on time, say that it can&#39;t.</li>
+<li>In the preview nothing runs by itself: the person presses &quot;Try it&quot; under Jobs. A published app sleeps when nobody uses it, so a job that was due runs when someone next opens the app. Say so in your last message when a time matters, and that emails need Resend.</li>
 </ul>
 <h2 id="blood-in-one-minute">Blood in one minute</h2>
 <ul>

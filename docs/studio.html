@@ -23,6 +23,7 @@
 <tr><td>Analytics</td><td>Reads the visits of the published app, if it counts them</td></tr>
 <tr><td>SEO</td><td>Sees what search engines and shared links will show</td></tr>
 <tr><td>Emails</td><td>Connects Resend, and reads what was or would be sent</td></tr>
+<tr><td>Jobs</td><td>Sees what the app does by itself, with its last and next runs, and tries a job in the preview</td></tr>
 <tr><td>Payments</td><td>Connects Stripe, and sees the orders</td></tr>
 <tr><td>Domains</td><td>Connects a domain to the published app</td></tr>
 <tr><td>Security</td><td>Reads fixed checks of the app&#39;s rules and code</td></tr>
@@ -35,6 +36,7 @@
 <p><strong>Allow a step.</strong> <code>publish_app</code>, <code>unpublish_app</code>, <code>automations</code> and changes to published data show a question in that app. They pick &quot;Allow it once&quot;. Without an answer it expires after a day.</p>
 <p><strong>Add a secret.</strong> Open the app, More, Secrets. Each secret that <code>app.data()</code> names in <code>{BRACES}</code> has a line. The preview and the published app use it. For the published app, publish again after a change.</p>
 <p><strong>Send email.</strong> They make a key with sending access at <a href="https://resend.com/api-keys">https://resend.com/api-keys</a>, then open Emails and type the key, the sender and the address where they read mail. Until they have verified a domain at Resend, it only delivers to their own address. The preview never sends: the Emails screen shows what would go out.</p>
+<p><strong>Try a job.</strong> Summaries, reminders and cleanups that the app declares are under Jobs. In the preview nothing runs by itself: they press &quot;Try it&quot;, and read the email under Emails. That is something else than Automations on the start page, which sends requests to Lovablood&#39;s AI. A published app sleeps when nobody uses it, so a job that was due runs when someone next opens the app.</p>
 <p><strong>Take payments.</strong> They copy keys from <a href="https://dashboard.stripe.com/apikeys">https://dashboard.stripe.com/apikeys</a> into Payments. The test key works in the preview, and the live key takes real money in the published app. Refunds are made at Stripe.</p>
 <p><strong>Publish.</strong> They need a Google Cloud project with billing, and <code>lob gcloud</code> once. Google may charge for building and traffic. The first time takes several minutes.</p>
 <p><strong>Send it to GitHub.</strong> They press the app&#39;s name at the top, then &quot;Send to GitHub&quot;. It needs GitHub&#39;s program <code>gh</code>, signed in with <code>gh auth login</code>, and doesn&#39;t work in Docker yet. It makes a private repository and sends every version. The same place sends newer versions later. You have no tool for this.</p>

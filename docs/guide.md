@@ -123,7 +123,7 @@ Choose the narrowest rule that does the job, and declare only what the app uses.
 - `cmds.call("weather", "today?city=Oslo", "", .Answered)` asks a service: GET when the body is empty, else POST with JSON. `{NAME}` stands for a secret that the owner types into Lovablood's Secrets panel. Never ask for its value; say in your last message which secret to add there.
 - Always look at `cmds.reply.ok()`. When it is false, `cmds.reply.body` is a sentence you can show. Keep what the person typed so that they can try again.
 - Nothing arrives by itself: for a shared screen, list again every few seconds with `cmds.after`.
-- There are no scheduled jobs, and an app can't read the clock or make real random numbers. Say so when that is asked for. A row's `at` says when it was saved.
+- An app can't read the clock or make real random numbers. Say so when that is asked for. A row's `at` says when it was saved. For things that should happen on time, see Jobs below.
 
 ## Email and payments
 
@@ -147,6 +147,24 @@ Both are declared in `app.data()`, so a browser can change neither the words of 
 - An uploaded file isn't locked by a paid table: whoever has its address can open it, also after their access ended. Say so when files are what is sold.
 - In the preview a test payment opens the table. In the published app only real money does.
 - In your last message, say to connect Resend under Emails or Stripe under Payments in Lovablood. The preview sends no email, and shows there what it would send.
+
+## Jobs: what the app does on time
+
+The server can do three things by itself, also declared in `app.data()`. Add one only when asked.
+
+```blood
+        jobs: [
+            vein.Job { name: "morning", does: .Summary, table: "bookings", at: "08:00", zone: "Europe/Oslo", subject: "New bookings: {count}", text: "{name}, {day}" }
+            vein.Job { name: "soon", does: .Reminder, table: "bookings", every: .Hour, zone: "Europe/Oslo", field: "day", subject: "Your class today", text: "See you, {name}: {day}." }
+            vein.Job { name: "tidy", does: .Cleanup, table: "visits", every: .Week, day: "sunday", at: "03:00", zone: "Europe/Oslo", days: 90 }
+        ]
+```
+
+- `.Summary` emails the owner the rows added to `table` since the last one, with `text` once for each row, and nothing when there are none. `.Reminder` emails the signed-in person who added the row when the time in the row's `field` has come. `.Cleanup` deletes rows added more than `days` days ago, for good, also ones edited since. Say plainly in your last message what a cleanup deletes and after how long.
+- `every` is `.Hour`, `.Day` (the default) or `.Week`. A day needs `at`, a week also `day`, an hour neither. `zone` is the person's time zone by its full name. Ask for it if you don't know it.
+- A reminder's `field` must hold exactly what `v.field` of kind `date` or `datetime-local` gives: `2026-12-27` or `2026-12-27T14:30`. Anything else is ignored. A date alone means the start of that day, so `every: .Day, at: "08:00"` writes that morning. It can't write before the time: for "a day before", let the person also pick when to be reminded. Each row is reminded of once, and changing the time after that brings no second email: add a new row for a new date.
+- A browser can't start or change a job, and a job runs no code and calls no service. If something else should happen on time, say that it can't.
+- In the preview nothing runs by itself: the person presses "Try it" under Jobs. A published app sleeps when nobody uses it, so a job that was due runs when someone next opens the app. Say so in your last message when a time matters, and that emails need Resend.
 
 ## Blood in one minute
 

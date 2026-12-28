@@ -29,6 +29,7 @@ The **More** button above the preview opens a list of screens:
 | Analytics | Reads the visits of the published app, if it counts them |
 | SEO | Sees what search engines and shared links will show |
 | Emails | Connects Resend, and reads what was or would be sent |
+| Jobs | Sees what the app does by itself, with its last and next runs, and tries a job in the preview |
 | Payments | Connects Stripe, and sees the orders |
 | Domains | Connects a domain to the published app |
 | Security | Reads fixed checks of the app's rules and code |
@@ -45,6 +46,8 @@ The start page has New, Projects, Connectors, Automations and Models. **Change L
 **Add a secret.** Open the app, More, Secrets. Each secret that `app.data()` names in `{BRACES}` has a line. The preview and the published app use it. For the published app, publish again after a change.
 
 **Send email.** They make a key with sending access at <https://resend.com/api-keys>, then open Emails and type the key, the sender and the address where they read mail. Until they have verified a domain at Resend, it only delivers to their own address. The preview never sends: the Emails screen shows what would go out.
+
+**Try a job.** Summaries, reminders and cleanups that the app declares are under Jobs. In the preview nothing runs by itself: they press "Try it", and read the email under Emails. That is something else than Automations on the start page, which sends requests to Lovablood's AI. A published app sleeps when nobody uses it, so a job that was due runs when someone next opens the app.
 
 **Take payments.** They copy keys from <https://dashboard.stripe.com/apikeys> into Payments. The test key works in the preview, and the live key takes real money in the published app. Refunds are made at Stripe.
 

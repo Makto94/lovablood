@@ -136,6 +136,14 @@
 <pre tabindex="0"><code>struct vein.Price { name: str, label: str, cents: u64, every: Every = .Once, currency: str = &quot;usd&quot; }
 </code></pre>
 <p>Something to pay for. <code>cents</code> is in the smallest unit of <code>currency</code>, for one of it.</p>
+<pre tabindex="0"><code>enum vein.Does { Summary, Reminder, Cleanup }
+</code></pre>
+<p><code>Summary</code> emails the owner the rows that were added to <code>table</code> since the last one, or nothing when there are none. <code>Reminder</code> emails the person who added a row, once, when the time in its <code>field</code> has come. <code>Cleanup</code> deletes the rows that were added more than <code>days</code> days ago.</p>
+<pre tabindex="0"><code>enum vein.Often { Hour, Day, Week }
+</code></pre>
+<pre tabindex="0"><code>struct vein.Job { name: str, does: Does, table: str, every: Often = .Day, at: str = &quot;&quot;, day: str = &quot;&quot;, zone: str = &quot;&quot;, subject: str = &quot;&quot;, text: str = &quot;&quot;, field: str = &quot;&quot;, days: u64 = 0 }
+</code></pre>
+<p>Something the app&#39;s server does by itself, on time. <code>at</code> is a time on the clock such as <code>08:00</code>, and <code>day</code> a weekday such as <code>monday</code>, for a job of every week. Both are in <code>zone</code>, a time zone&#39;s name such as <code>Europe/Oslo</code>. <code>subject</code> and <code>text</code> are the email&#39;s words, where <code>{field}</code> stands for the row&#39;s field. In a summary <code>text</code> is repeated for each row, and <code>{count}</code> in <code>subject</code> is how many there are. A reminder&#39;s <code>field</code> holds what a field of kind <code>date</code> or <code>datetime-local</code> gives.</p>
 <pre tabindex="0"><code>struct vein.Data {
     accounts: Accounts = .Off
     tables: Vec&lt;Table&gt; = []
@@ -152,6 +160,8 @@
     /// can look, but not add, change, upload, buy or use a service. Nobody who had an account before is asked.
     confirms: bool = false
     prices: Vec&lt;Price&gt; = []
+    /// What the server does by itself: summaries, reminders and cleanups.
+    jobs: Vec&lt;Job&gt; = []
 }
 </code></pre>
 <h2 id="what-comes-back-as-json">What comes back as JSON</h2>

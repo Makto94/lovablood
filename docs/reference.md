@@ -281,6 +281,28 @@ struct vein.Price { name: str, label: str, cents: u64, every: Every = .Once, cur
 Something to pay for. `cents` is in the smallest unit of `currency`, for one of it.
 
 ```blood
+enum vein.Does { Summary, Reminder, Cleanup }
+```
+
+`Summary` emails the owner the rows that were added to `table` since the last one, or nothing when there
+are none. `Reminder` emails the person who added a row, once, when the time in its `field` has come.
+`Cleanup` deletes the rows that were added more than `days` days ago.
+
+```blood
+enum vein.Often { Hour, Day, Week }
+```
+
+```blood
+struct vein.Job { name: str, does: Does, table: str, every: Often = .Day, at: str = "", day: str = "", zone: str = "", subject: str = "", text: str = "", field: str = "", days: u64 = 0 }
+```
+
+Something the app's server does by itself, on time. `at` is a time on the clock such as `08:00`, and `day` a
+weekday such as `monday`, for a job of every week. Both are in `zone`, a time zone's name such as `Europe/Oslo`.
+`subject` and `text` are the email's words, where `{field}` stands for the row's field. In a summary `text` is
+repeated for each row, and `{count}` in `subject` is how many there are. A reminder's `field` holds what a
+field of kind `date` or `datetime-local` gives.
+
+```blood
 struct vein.Data {
     accounts: Accounts = .Off
     tables: Vec<Table> = []
@@ -297,6 +319,8 @@ struct vein.Data {
     /// can look, but not add, change, upload, buy or use a service. Nobody who had an account before is asked.
     confirms: bool = false
     prices: Vec<Price> = []
+    /// What the server does by itself: summaries, reminders and cleanups.
+    jobs: Vec<Job> = []
 }
 ```
 
