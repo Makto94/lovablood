@@ -24,7 +24,7 @@ The **More** button above the preview opens a list of screens:
 | Versions | Sees what changed, and goes back |
 | Database | Reads and changes rows, in the preview or in the published app. "Download CSV" takes a whole table out, and "Add from CSV" brings a list in, after showing what is wrong with it |
 | Users | Adds people, makes someone an admin |
-| Storage | Sees and deletes uploaded files |
+| Storage | Sees and deletes uploaded files. Pictures show only when the app's files are open to whoever has their address |
 | Secrets | Types the values of the secrets that the app declares |
 | Analytics | Reads the visits of the published app, if it counts them |
 | SEO | Sees what search engines and shared links will show |
@@ -32,7 +32,7 @@ The **More** button above the preview opens a list of screens:
 | Jobs | Sees what the app does by itself, with its last and next runs, and tries a job in the preview |
 | Payments | Connects Stripe, and sees the orders |
 | Domains | Connects a domain to the published app |
-| Security | Reads fixed checks of the app's rules and code |
+| Security | Reads fixed checks of the app's rules and code, and says who may open uploaded files |
 | Files | Keeps what was attached to requests |
 | Publishing | Puts the app online, or takes it offline |
 | AI, Usage | Chooses the model, and sees the tokens it used |

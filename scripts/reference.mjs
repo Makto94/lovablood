@@ -52,7 +52,7 @@ A command returns at once. Its answer comes later, with the message you gave as 
 ${show(pick(x => x.name.startsWith('Cmds.') || x.name.startsWith('Reply')))}
 ## What the app declares: \`app.data()\`
 
-${show(pick(x => ['Data', 'Accounts', 'Table', 'Rule', 'Who', 'Service', 'Email', 'To', 'Price', 'Every', 'Job', 'Does', 'Often'].includes(x.name)))}
+${show(pick(x => ['Data', 'Accounts', 'Table', 'Rule', 'Who', 'Files', 'Service', 'Email', 'To', 'Price', 'Every', 'Job', 'Does', 'Often'].includes(x.name)))}
 ## What comes back as JSON
 
 Decode these from \`cmds.reply.body\`, or from the text that \`send\` got: \`std.json.decode<vein.User>(cmds.reply.body)\`.

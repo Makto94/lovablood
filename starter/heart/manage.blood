@@ -30,6 +30,7 @@ pub struct Part { pub rows: Vec<std.json.Value> = [], pub more: bool = false }
 @derive(std.Json)
 pub struct UserInfo { pub id: str, pub email: str, pub admin: bool, pub at: u64, pub unconfirmed: bool = false }
 
+/// `url` is empty for files that follow their rows: knowing the address opens nothing, for the owner either.
 @derive(std.Json)
 pub struct FileInfo { pub id: str, pub name: str, pub kind: str, pub size: u64, pub at: u64, pub owner: str, pub url: str }
 
@@ -127,7 +128,7 @@ priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: Man
             let out: Vec<FileInfo> = []
             for r in s.rows("_files") {
                 let x = std.json.decode<About>(r.body) catch { _ => continue }
-                out.push(FileInfo { id: r.id.clone(), name: x.name, kind: x.kind, size: x.size, at: r.at, owner: r.owner.clone(), url: "_files/${r.id}" })
+                out.push(FileInfo { id: r.id.clone(), name: x.name, kind: x.kind, size: x.size, at: r.at, owner: r.owner.clone(), url: if rules.data.files == .Rows { "" } else { "_files/${r.id}" } })
             }
             answer_json(std.json.encode(out))
         })?

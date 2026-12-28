@@ -11,13 +11,13 @@ priv fn rules() -> Rules {
 
 struct Browser { session: str = "", from: str = "1.1.1.1" }
 
-priv fn Browser.ask(mut b: Browser, db: std.sync.Shared<std.sync.Mutex<State>>, op: str, text: str) -> Reply
+fn Browser.ask(mut b: Browser, db: std.sync.Shared<std.sync.Mutex<State>>, op: str, text: str) -> Reply
     needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
 {
     b.ask_of(db, rules(), op, text)
 }
 
-priv fn Browser.ask_of(mut b: Browser, db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, op: str, text: str) -> Reply
+fn Browser.ask_of(mut b: Browser, db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, op: str, text: str) -> Reply
     needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
 {
     let r = answer(db, rules, Ask { op: op.clone(), text: text.clone(), session: b.session.clone(), from: b.from.clone() }, [])
@@ -464,7 +464,7 @@ priv fn club() -> Rules {
     } }
 }
 
-priv fn Browser.visit(mut b: Browser, db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, op: str, text: str) -> Reply
+fn Browser.visit(mut b: Browser, db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, op: str, text: str) -> Reply
     needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
 {
     let r = answer(db, rules, Ask { op: op.clone(), text: text.clone(), session: b.session.clone(), from: b.from.clone() }, [])

@@ -41,8 +41,15 @@ function send(kind, index, status = 0, text = '') {
 }
 
 function step() {
-  morph(root, read((p, n) => wasm.vein_html(session, p, n)))
+  morph(root, signed(read((p, n) => wasm.vein_html(session, p, n))))
   for (const c of JSON.parse(read((p, n) => wasm.vein_cmds(session, p, n)))) run(c)
+}
+
+// A picture or a link in a preview sends neither a cookie nor a header, so there the address of an uploaded
+// file says who is signed in. A real site never does this: its cookie is enough.
+function signed(html) {
+  const [, held] = self.origin === 'null' && window.name.match(/^vein:(\w+)$/) || []
+  return held ? html.replace(/ (src|href)="(_files\/\w+)"/g, ` $1="$2?session=${held}"`) : html
 }
 
 // Updates the page in place so that focus, selection, scrolling and frames survive a redraw.

@@ -22,6 +22,12 @@ pub enum Accounts { Off, Open, Closed }
 @derive(std.Json, Eq, Show)
 pub enum Who { Nobody, Members, Admins, Everyone }
 
+/// Who may open an uploaded file. `Open`: whoever has its address, which can't be guessed but can be passed on.
+/// `Rows`: whoever may read a row that holds the file's `url` or `id`, by that table's `rule` and `paid`. Nobody can
+/// open one that no row holds, and only the person who uploaded a file can put it in a row.
+@derive(std.Json, Eq, Show)
+pub enum Files { Open, Rows }
+
 /// `paid` names prices. Then only someone who paid for one of them, and still has it, may use the
 /// table, as far as `rule` lets them. Admins needn't pay.
 @derive(std.Json)
@@ -69,6 +75,8 @@ pub struct Data {
     pub accounts: Accounts = .Off
     pub tables: Vec<Table> = []
     pub uploads: Who = .Nobody
+    /// Who may open what was uploaded. Without it every file is `Open`.
+    pub files: Files = .Open
     pub services: Vec<Service> = []
     /// Whether the published app counts its visits, for Lovablood's Analytics screen.
     pub visits: bool = false
@@ -197,6 +205,7 @@ pub fn Data.problem(d: Data) -> str {
         if signs_in && d.accounts == .Off { return "The table ${t.name} is for people who signed in, so set accounts to .Open or .Closed." }
     }
     if d.uploads is .Members | .Admins && d.accounts == .Off { return "Uploads are for people who signed in, so set accounts to .Open or .Closed." }
+    if d.files == .Rows && d.uploads != .Nobody && d.tables.len() == 0 { return "files: .Rows opens a file to who may read a row that holds it, so declare a table for those rows." }
     let services: Vec<str> = []
     for s in d.services {
         if !plain_name(s.name) || services.contains(s.name) { return "The service name \"${s.name}\" must be unique, in lowercase letters, digits and _." }

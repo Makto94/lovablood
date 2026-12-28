@@ -489,7 +489,7 @@ pub fn storage(m: Model, mut v: vein.View<Msg>) {
     v.el("ul", "stored", "file-list") { mut v =>
         for f in d.files {
             v.el("li", f.id, "") { mut v =>
-                v.el("span", "face", "face") { mut v => if f.kind.starts_with("image/") { v.image("picture", "", "$base${f.url}", "") } else { icon("file", mut v) } }
+                v.el("span", "face", "face") { mut v => if f.kind.starts_with("image/") && f.url.len() > 0 { v.image("picture", "", "$base${f.url}", "") } else { icon("file", mut v) } }
                 v.text("span", "label", "open", f.name)
                 v.text("span", "size", "hint", size_words(f.size))
                 delete_button(m, f.id, f.name, .DeleteFile(f.id.clone()), mut v)

@@ -43,6 +43,22 @@ priv fn found(level: str, title: str, about: str, ask: str) -> studio.Finding {
     studio.Finding { level: level.clone(), title: title.clone(), about: about.clone(), ask: ask.clone() }
 }
 
+/// Whether everyone may read a table, so that the files in its rows are open too.
+priv fn all_read(t: vein.Table) -> bool { t.rule is .Posts | .Wall | .Site && t.paid.len() == 0 }
+
+/// Who may open what people uploaded. Open files are worth a warning only beside rows that aren't open.
+priv fn file_finding(d: vein.Data) -> studio.Finding {
+    let (free, kept) = (Vec<str>.new(), Vec<str>.new())
+    for t in d.tables { if all_read(t) { free.push(t.name.clone()) } else { kept.push(t.name.clone()) } }
+    if d.files == .Rows {
+        let open = if free.len() > 0 { " Everyone may read ${std.text.join(free, " and ")}, so files there are open to everyone." } else { "" }
+        return found("info", "A file opens only for people who may read its row", "Knowing the address isn't enough, and a file that is in no row opens for nobody.$open", "")
+    }
+    let about = "Addresses can't be guessed, but people can pass them on."
+    if kept.len() == 0 { return found("info", "Whoever has a file's address can open the file", about, "") }
+    found("warning", "Whoever has a file's address can open the file", "$about That is also true for files in ${std.text.join(kept, " and ")}, where not everyone may read the rows.", "Open uploaded files only to people who may read their row: set files to .Rows in app.data().")
+}
+
 /// What the declaration lets people do that its owner may not have meant.
 pub fn data_findings(d: vein.Data) -> Vec<studio.Finding> {
     let out: Vec<studio.Finding> = []
@@ -58,12 +74,12 @@ pub fn data_findings(d: vein.Data) -> Vec<studio.Finding> {
     for s in d.services {
         if s.who == .Everyone { out.push(found("warning", "Anyone can use ${s.name} on your account without signing in", "There is a limit for each visitor, but many visitors together can still run up a bill at ${s.host()}.", "Let only people who signed in use the service ${s.name}.")) }
     }
-    if d.uploads != .Nobody { out.push(found("info", "Whoever has a file's address can open the file", "Addresses can't be guessed, but people can pass them on.", "")) }
+    if d.uploads != .Nobody { out.push(file_finding(d)) }
     for j in d.jobs { if j.does == .Cleanup { out.push(found("info", "Old rows of ${j.table} are deleted by themselves", "${cleanup_words(j)} ${CLEANUP_NOTE} Files that people uploaded stay.", "")) } }
     let locked: Vec<str> = []
     for t in d.tables { if t.paid.len() > 0 { locked.push(t.name.clone()) } }
     if locked.len() > 0 {
-        out.push(found("info", "Only people who paid can read ${std.text.join(locked, " and ")}", "Access ends when a subscription ends or a payment is refunded in full. That can take an hour to notice, or a day for a payment older than 30 days. Files that someone opened before stay open to whoever has their address.", ""))
+        out.push(found("info", "Only people who paid can read ${std.text.join(locked, " and ")}", "Access ends when a subscription ends or a payment is refunded in full. That can take an hour to notice, or a day for a payment older than 30 days. ${if d.files == .Rows { "The files in those rows close at the same time." } else { "Files that people uploaded stay open to whoever has their address." }}", ""))
     } else if d.prices.len() > 0 { out.push(found("info", "Paying doesn't lock any data in this app", "No table asks for a payment, so the tables' rules alone decide who can read a row.", "")) }
     out
 }

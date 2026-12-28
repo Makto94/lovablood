@@ -101,6 +101,7 @@ pub fn data() -> vein.Data {
         accounts: .Open      // .Off: nobody signs in. .Open: anyone can sign up. .Closed: the owner adds people in Lovablood
         tables: [vein.Table { name: "recipes", rule: .Posts }, vein.Table { name: "shopping", rule: .Private }]
         uploads: .Members    // .Nobody, .Members, .Admins or .Everyone
+        files: .Rows         // a file opens only for who may read its row. .Open: for whoever has its address
         services: [vein.Service { name: "weather", url: "https://api.example.com/v1/", headers: ["authorization: Bearer {WEATHER_KEY}"], who: .Members }]
     }
 }
@@ -121,11 +122,21 @@ Choose the narrowest rule that does the job, and declare only what the app uses.
 - `cmds.list("recipes", .Listed)` answers with a JSON list, newest first, 1000 at most: `std.json.decode<Vec<Recipe>>(cmds.reply.body)`. `cmds.list_where(table, field, value, .Listed)` filters on a text field.
 - `cmds.insert(table, std.json.encode(row), .Saved)`, `cmds.update(table, id, std.json.encode(row), .Saved)`, which replaces the whole row, and `cmds.delete(table, id, .Gone)`.
 - `cmds.me(.Signed)` in `start` says who is signed in, as a `vein.User { id, email, admin, unconfirmed }`; status 401 means nobody. `cmds.sign_up(email, password, .Signed)`, `cmds.sign_in(...)`, `cmds.sign_out(.SignedOut)`, `cmds.change_password(now, next, .Changed)`. Passwords have 8 characters or more. Draw the password with a field of kind `password`, and clear it from the model after use.
-- `v.files(key, class, label, "_files", "image/*", { move s => .Photo(s) })` uploads files of 10 MB at most. The text is a `vein.Upload { id, name, status, body, done }`. When `done` and `status == 200`, `body` is a `vein.File { id, name, kind, size, url }`; keep its `url` in a row and draw it with `v.image` or `v.link`. The element is a label around a file input: hide the input in CSS, style the label as a button, and show `:focus-within`. Anyone who has a file's address can open it, so say so where that matters.
+- `v.files(key, class, label, "_files", "image/*", { move s => .Photo(s) })` uploads files of 10 MB at most. The text is a `vein.Upload { id, name, status, body, done }`. When `done` and `status == 200`, `body` is a `vein.File { id, name, kind, size, url }`; keep its `url` in a row and draw it with `v.image` or `v.link`. The element is a label around a file input: hide the input in CSS, style the label as a button, and show `:focus-within`. See "Who may open a file" below.
 - `cmds.call("weather", "today?city=Oslo", "", .Answered)` asks a service: GET when the body is empty, else POST with JSON. `{NAME}` stands for a secret that the owner types into Lovablood's Secrets panel. Never ask for its value; say in your last message which secret to add there.
 - Always look at `cmds.reply.ok()`. When it is false, `cmds.reply.body` is a sentence you can show. Keep what the person typed so that they can try again.
 - Nothing arrives by itself: for a shared screen, list again every few seconds with `cmds.after`.
 - A row's `at` says when it was saved. For things that should happen on time, see Jobs below.
+
+## Who may open a file
+
+Write `files: .Rows` in every new app that has uploads. Without it, or with `files: .Open`, whoever has a file's address can open it, and addresses get passed on.
+
+- With `.Rows` a file follows the row that holds its `url`: who may read the row, by the table's `rule` and `paid`, may open the file, and nobody else. In a `.Posts`, `.Wall` or `.Site` table without `paid` that is everyone. A file in two tables opens for who may read either.
+- A file that no row holds opens for nobody, not even for the person who uploaded it. So don't draw a new upload with `v.image` yet: show its `name`, insert the row, and draw the picture from the listed row. When the last row with it is deleted or changed, the file closes.
+- Only the person who uploaded a file can put it in a row, or an admin who can open it. For anyone else the insert or update answers 403 with a sentence to show. Others may still change a `.Team` row that has the file, if they keep its `url`. An admin can publish what someone sent in by putting its `url` in a row of a public table.
+- Keep the `url` in the row itself, in any field but `id`, also in a list. Don't build a file's address yourself, and don't copy it into a wider table than you mean.
+- An older app that has no `files` keeps its files open. Before you change it, look at where it draws a file that is in no row yet. If `files` isn't a field of `vein.Data`, the project is older: say that pressing "See what changes" in Lovablood brings it up to date.
 
 # Email and payments
 
@@ -146,7 +157,7 @@ Both are declared in `app.data()`, so a browser can change neither the words of 
 - Paying opens nothing by itself. To sell access, name the prices on the table: `vein.Table { name: "lessons", rule: .Site, paid: ["member"] }`. Then the server lets in only admins and signed-in people who paid for one of those prices, and `rule` still says what they may do. Reading, adding and changing all need it. It ends when the subscription ends or a single payment is refunded in full, up to an hour later, or a day for a payment older than 30 days.
 - For such a table `cmds.reply.status` is 401 for "sign in" and 402 for "pay first". Show a sign-in form for the first and the price with `cmds.buy` for the second, never an empty list. Buying a price that opens a table needs someone signed in, also for a single payment.
 - Put only what is sold in the paid table. What everyone may see, such as titles that make people want it, goes in a second table without `paid`. Text written in the code is never secret. `.Site` with `paid` fits content the owner writes, as an admin; `.Inbox` can't have `paid`. Don't rename a price that people have paid for: their access goes by its name.
-- An uploaded file isn't locked by a paid table: whoever has its address can open it, also after their access ended. Say so when files are what is sold.
+- When files are what is sold, set `files: .Rows` and keep each file's `url` in a row of the paid table. Then it closes together with the table. With open files, whoever has the address can open it, also after their access ended. What someone downloaded stays theirs.
 - In the preview a test payment opens the table. In the published app only real money does.
 - In your last message, say to connect Resend under Emails or Stripe under Payments in Lovablood. The preview sends no email, and shows there what it would send.
 

@@ -1,0 +1,86 @@
+/// Papers with a picture each that only their owner sees, a shared board, and lessons for members. The tests
+/// use it for files that open only to people who may read their row.
+namespace app
+
+pub const TITLE: str = "Papers"
+
+pub fn data() -> vein.Data {
+    vein.Data {
+        accounts: .Open
+        uploads: .Members
+        files: .Rows
+        prices: [vein.Price { name: "member", label: "Membership", cents: 900, every: .Month }]
+        tables: [vein.Table { name: "papers", rule: .Private }, vein.Table { name: "board", rule: .Posts }, vein.Table { name: "lessons", rule: .Site, paid: ["member"] }]
+    }
+}
+
+@derive(std.Json, Eq)
+pub struct Paper { pub id: str = "", pub name: str = "", pub url: str = "" }
+
+@derive(Eq)
+pub enum Msg { Email(str), Password(str), SignUp, SignOut, SignedOut, Signed, File(str), Keep, Kept, Drop(str), Listed }
+
+pub struct Model {
+    me: vein.User = vein.User {}
+    email: str = ""
+    password: str = ""
+    file: vein.File = vein.File {}
+    papers: Vec<Paper> = []
+    said: str = ""
+}
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) { cmds.me(.Signed) }
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "Papers")
+        if m.me.id.len() == 0 {
+            v.field("email", "", "email", "Email", m.email, { move s => .Email(s) })
+            v.field("password", "", "password", "Password", m.password, { move s => .Password(s) })
+            v.button("up", "", "Sign up", .SignUp)
+        } else {
+            v.text("p", "me", "", "Signed in as ${m.me.email}")
+            v.button("out", "", "Sign out", .SignOut)
+            v.files("file", "file", "Add a picture", "_files", "image/*", { move s => .File(s) })
+            if m.file.url.len() > 0 { v.text("p", "ready", "", "Ready: ${m.file.name}"); v.button("keep", "", "Keep it", .Keep) }
+            for p in m.papers {
+                v.el("article", p.id, "paper") { mut v =>
+                    v.image("picture", "", p.url, p.name)
+                    v.link("open", "", p.url, "Open ${p.name}")
+                    v.button("drop", "", "Delete", .Drop(p.id.clone()))
+                }
+            }
+        }
+        if m.said.len() > 0 { v.text("p", "said", "", m.said) }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Email(s) => m.email = s
+        .Password(s) => m.password = s
+        .SignUp => cmds.sign_up(m.email, m.password, .Signed)
+        .SignOut => cmds.sign_out(.SignedOut)
+        .SignedOut => { m.me = vein.User {}; m.papers = [] }
+        .Signed => {
+            if !cmds.reply.ok() { if m.email.len() > 0 { m.said = cmds.reply.body.clone() }; return }
+            m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}
+            m.password = ""
+            cmds.list("papers", .Listed)
+        }
+        .File(s) => {
+            let u = std.json.decode<vein.Upload>(s) ?? return
+            if !u.done { return }
+            if u.status != 200 { m.said = u.body.clone(); return }
+            m.file = std.json.decode<vein.File>(u.body) ?? vein.File {}
+        }
+        .Keep => cmds.insert("papers", std.json.encode(Paper { name: m.file.name.clone(), url: m.file.url.clone() }), .Kept)
+        .Drop(id) => cmds.delete("papers", id, .Kept)
+        .Kept => {
+            if !cmds.reply.ok() { m.said = cmds.reply.body.clone(); return }
+            m.file = vein.File {}
+            cmds.list("papers", .Listed)
+        }
+        .Listed => { if cmds.reply.ok() { m.papers = std.json.decode<Vec<Paper>>(cmds.reply.body) ?? [] } else { m.said = cmds.reply.body.clone() } }
+    }
+}

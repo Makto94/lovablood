@@ -55,6 +55,8 @@ If a name isn't on these pages, look it up before you use it: `blood_lookup` wit
 - **Not looking at `cmds.reply.ok()`.** When it is false, `cmds.reply.body` is a sentence for the person, not JSON.
 - **Hiding a button instead of choosing a rule.** Anyone can ask the server directly. The table's rule in `app.data()` is what protects a row.
 - **`.Team` with `.Open` accounts.** Anyone who signs up then reads and changes everything. A team needs `.Closed`.
+- **Leaving files open beside closed rows.** Without `files: .Rows` whoever has a file's address can open it, also when its table is `.Private` or has to be paid for.
+- **Drawing an upload before its row is saved.** With `files: .Rows` a file that no row holds opens for nobody. Show its name, insert the row, and draw the picture from the list.
 - **Using `cmds.save` for real data.** It stays in one browser. Rows belong in a table.
 - **One key for all items.** Build it from the item, `"note-${n.id}"`, or fields lose what was typed when the list changes.
 - **Changing half a row.** `cmds.update` replaces all of it, so send every field.

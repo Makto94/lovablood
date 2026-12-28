@@ -33,6 +33,24 @@ test "the Security screen knows which tables ask for a payment" {
     assert data_findings(d)[0].level == "warning" && data_findings(d)[0].title.contains("Anyone who pays")
 }
 
+priv fn first_of(d: vein.Data) -> studio.Finding { data_findings(d)[0].clone() }
+
+test "the Security screen says who may open a file, and warns when a closed table's files are open" {
+    let d = vein.Data { accounts: .Open, uploads: .Members, tables: [vein.Table { name: "posts", rule: .Posts }] }
+    assert first_of(d).level == "info" && first_of(d).title.starts_with("Whoever has a file's address")
+    d.tables.push(vein.Table { name: "papers", rule: .Private })
+    assert first_of(d).level == "warning" && first_of(d).about.contains("files in papers,") && first_of(d).ask.contains(".Rows")
+    d.files = .Rows
+    assert first_of(d).level == "info" && first_of(d).ask == "" && first_of(d).about.contains("Everyone may read posts, so")
+    d.tables.retain({ t => t.name != "posts" })
+    assert !first_of(d).about.contains("Everyone may read")
+    d.tables[0].paid = ["member"]
+    d.prices = [vein.Price { name: "member", label: "Membership", cents: 900 }]
+    assert data_findings(d).any({ f => f.title == "Only people who paid can read papers" && f.about.contains("close at the same time") })
+    d.files = .Open
+    assert data_findings(d).any({ f => f.about.contains("stay open to whoever has their address") })
+}
+
 test "domains and senders hold nothing else" {
     for good in ["example.com", "www.my-shop.co.uk"] { assert valid_domain(good) }
     for bad in ["example", "-a.com", "a..com", "a.com/x", "a.com --force", "A.com", ".com."] { assert !valid_domain(bad) }

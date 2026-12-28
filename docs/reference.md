@@ -255,6 +255,14 @@ enum vein.Who { Nobody, Members, Admins, Everyone }
 ```
 
 ```blood
+enum vein.Files { Open, Rows }
+```
+
+Who may open an uploaded file. `Open`: whoever has its address, which can't be guessed but can be passed on.
+`Rows`: whoever may read a row that holds the file's `url` or `id`, by that table's `rule` and `paid`. Nobody can
+open one that no row holds, and only the person who uploaded a file can put it in a row.
+
+```blood
 struct vein.Table { name: str, rule: Rule, paid: Vec<str> = [] }
 ```
 
@@ -317,6 +325,8 @@ struct vein.Data {
     accounts: Accounts = .Off
     tables: Vec<Table> = []
     uploads: Who = .Nobody
+    /// Who may open what was uploaded. Without it every file is `Open`.
+    files: Files = .Open
     services: Vec<Service> = []
     /// Whether the published app counts its visits, for Lovablood's Analytics screen.
     visits: bool = false
