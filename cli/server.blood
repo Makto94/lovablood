@@ -214,6 +214,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/p/{id}/left/delete", 43)?
         b.add(.Post, "/api/p/{id}/left/data/delete", 44)?
         b.add(.Get, "/api/p/{id}/csv/{where}/{table}", 41)?
+        b.add(.Get, "/api/p/{id}/backup/{where}", 48)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -222,7 +223,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if host != "localhost:${gate.port}" && host != "127.0.0.1:${gate.port}" { return http.Response.text(403, "This server only answers this computer.") }
         if http.unmatched_response(req) is .Some(answer) { return answer }
         let route = req.route_id
-        if route >= 8 && route != 13 && route != 16 && route != 17 && route != 22 && route != 25 && route != 26 && route != 41 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
+        if route >= 8 && route != 13 && route != 16 && route != 17 && route != 22 && route != 25 && route != 26 && route != 41 && route != 48 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
         // No other page may show the studio in a frame, where a click meant for that page would land here.
         if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())).with_header("content-security-policy", "frame-ancestors 'none'") }
         if route == 1 {
@@ -386,6 +387,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                 let wrong = left_start(dir, id, route == 44, std.text.from_utf8_lossy(req.body_bytes()))
                 if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
             }
+            48 => backup_download(dir, id, req.param(1) ?? "")
             41 => csv_file(dir, req.param(1) ?? "", req.param(2) ?? "")
             10 => { stop(dir); http.Response.text(200, "") }
             11 => {

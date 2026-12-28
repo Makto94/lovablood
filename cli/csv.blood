@@ -293,8 +293,8 @@ pub fn import_notes(rule: vein.Rule, before: u64, jobs: Vec<vein.Job>) -> Vec<st
 priv fn words(r: heart.Reply) -> str { std.text.from_utf8_lossy(r.body) }
 
 /// Asks the server of the preview or of the published app.
-priv fn ask_app(dir: str, home: str, port: u64, on_air: bool, text: str) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
-    let r = if on_air { live(dir, home, text, 120) } else { in_preview(dir, home, port, text) }
+priv fn ask_app(dir: str, home: str, port: u64, on_air: bool, text: str, seconds: u64 = 120) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
+    let r = if on_air { live(dir, home, text, seconds) } else { in_preview(dir, home, port, text) }
     // An older server doesn't know the request.
     if r.status == 404 && words(r) == "There is no such request." { heart.refuse(409, studio.CSV_OLD) } else { r }
 }

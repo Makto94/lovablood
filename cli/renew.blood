@@ -24,6 +24,7 @@ pub const NEWS: Vec<(str, str, str)> = [
     ("vein/app.blood", "pub fn Cmds.now", "Read the date and the time, and make random choices")
     ("vein/data.blood", "pub files", "Open uploaded files only to people who may read their row")
     ("vein/data.blood", "pub row_pages", "List a page for each row of a table in its sitemap")
+    ("heart/backup.blood", "", "Give you a backup of its data, and take one back")
     ("server/main.blood", "/manifest.webmanifest", "Be put on a phone's home screen, with an icon of its own")
     ("heart/events.blood", "", "Hear from Stripe at once about refunds and ended subscriptions")
 ]

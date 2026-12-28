@@ -326,7 +326,14 @@ priv fn remind(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, j: vein
         if !trial && time + LATE < clock(now, ahead) { late += 1; tidy.push(remembered(had.mark, r.id, now)); continue }
         due.push((time, r.id.clone()))
     }
-    if tidy.len() > 0 { let _ = change(db, { _s => Plan { changes: tidy.clone(), reply: answer_json("{}") } })? }
+    if tidy.len() > 0 {
+        let _ = change(db, { s =>
+            // A backup may have brought the row back since, and then it still counts as reminded of.
+            let out: Vec<Change> = []
+            for c in tidy { if !c.gone || s.row(j.table, c.row.id[had.mark.len()..c.row.id.len()].clone()) is .None { out.push(c.clone()) } }
+            Plan { changes: move out, reply: answer_json("{}") }
+        })?
+    }
     due.sort_by_key({ x => x.0 })
 
     let (sent, refused, unconfirmed, held, failed, in_a_row, left) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64, false)

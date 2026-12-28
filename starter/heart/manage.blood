@@ -14,6 +14,11 @@ pub struct ManageAsk {
     pub skip: u64 = 0
     /// The rows of an import, as JSON objects.
     pub rows: Vec<std.json.Value> = []
+    /// For a backup: the number of the last change that the caller saw, how many pieces its text came in, and the
+    /// SHA-256 of that text.
+    pub seq: u64 = 0
+    pub parts: u64 = 0
+    pub sha: str = ""
 }
 
 /// `paid` has the labels of the prices that open the table.
@@ -22,7 +27,7 @@ pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64, pub paid: Ve
 
 /// `listed` is how many pages of rows the sitemap has, and `fixed` how many others, where that is known.
 @derive(std.Json)
-pub struct Overview { pub accounts: str, pub tables: Vec<TableInfo>, pub users: u64, pub files: u64, pub bytes: u64, pub max_bytes: u64, pub visits: bool, pub hidden: bool, pub csv: bool, pub listed: u64, pub fixed: Option<u64> }
+pub struct Overview { pub accounts: str, pub tables: Vec<TableInfo>, pub users: u64, pub files: u64, pub bytes: u64, pub max_bytes: u64, pub visits: bool, pub hidden: bool, pub csv: bool, pub backup: bool, pub listed: u64, pub fixed: Option<u64> }
 
 /// A part of a table, oldest first, and whether there is more after it.
 @derive(std.Json)
@@ -61,7 +66,7 @@ priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: Man
                 for p in rules.data.prices { if t.paid.contains(p.name) { paid.push(p.label.clone()) } }
                 tables.push(TableInfo { name: t.name.clone(), rule: "${t.rule}".replace("vein.", "").replace("Rule.", ""), rows: s.count(t.name), paid })
             }
-            answer_json(std.json.encode(Overview { accounts: "${rules.data.accounts}".replace("vein.", "").replace("Accounts.", ""), tables, users: s.count("_users"), files: s.count("_files"), bytes: s.bytes, max_bytes: MAX_BYTES, visits: rules.data.visits, hidden: rules.data.hidden, csv: true, listed: s.count_pages(rules, now), fixed: if rules.pages.len() == 0 { .None } else if rules.data.hidden { .Some(0) } else { .Some(rules.pages.len()) } }))
+            answer_json(std.json.encode(Overview { accounts: "${rules.data.accounts}".replace("vein.", "").replace("Accounts.", ""), tables, users: s.count("_users"), files: s.count("_files"), bytes: s.bytes, max_bytes: MAX_BYTES, visits: rules.data.visits, hidden: rules.data.hidden, csv: true, backup: true, listed: s.count_pages(rules, now), fixed: if rules.pages.len() == 0 { .None } else if rules.data.hidden { .Some(0) } else { .Some(rules.pages.len()) } }))
         })? }
         "rows" => look(db, { s =>
             let all = s.rows(q.table)
@@ -71,6 +76,11 @@ priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: Man
         })?
         "all" => look(db, { s => part_after(s.rows(q.table), q.id) })?
         "import" => bring_in(db, q)?
+        "backup-rows" => look(db, { s => backup_part(s, q.seq, q.skip) })?
+        "backup-file" => backup_file(db, q.id)?
+        "backup-done" => look(db, { s => answer_json("{\"done\":${is_back(s, q.id)}}") })?
+        "backup-in" => put_back(db, rules, q)?
+        "backup-tidy" => drop_pieces()?
         "insert" | "update" => {
             let .Some(body) = fields(q.row) else { return refuse(400, "A row must be a JSON object of at most 64 KB.") }
             let now = now_ms()

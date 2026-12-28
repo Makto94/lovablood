@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeBucket } from './fake_bucket.mjs'
@@ -53,11 +53,11 @@ case " $* " in *" -K - "*) ;; *) exec ${real} "\${args[@]}" ;; esac
 config="$(cat)"
 case "$config" in *weather.example.com*) for ((i = 1; i <= $#; i++)); do [ "\${!i}" = -o ] && { j=$((i + 1)); out="\${!j}"; }; done
   case "$config" in *"https://weather.example.com/v1/today"*"Bearer ${SECRET}"*) printf Sunny > "$out"; printf '200 text/plain' ;; *) printf 'Wrong key' > "$out"; printf '401 text/plain' ;; esac; exit ;; esac
-# A server from before there was CSV: it doesn't say that it has it, and knows none of its requests.
+# A server from before there was CSV or a backup: it doesn't say that it has them, and knows none of their requests.
 if [ -e ${home}/old ]; then
   for ((i = 1; i <= $#; i++)); do [ "\${!i}" = -o ] && { j=$((i + 1)); out="\${!j}"; }; done
-  if grep -qE '"op":"(all|import)"' "\${out%.out}.in"; then printf 'There is no such request.' > "$out"; printf '404 text/plain'; exit; fi
-  printf %s "$config" | sed 's#https://club.example.run.app#http://127.0.0.1:${live}#' | ${real} "\${args[@]}"; sed -i 's/,"csv":true//' "$out"; exit
+  if grep -qE '"op":"(all|import|backup-[a-z]+)"' "\${out%.out}.in"; then printf 'There is no such request.' > "$out"; printf '404 text/plain'; exit; fi
+  printf %s "$config" | sed 's#https://club.example.run.app#http://127.0.0.1:${live}#' | ${real} "\${args[@]}"; sed -i 's/,"csv":true//; s/,"backup":true//' "$out"; exit
 fi
 printf %s "$config" | sed 's#https://club.example.run.app#http://127.0.0.1:${live}#' | ${real} "\${args[@]}"
 `)
@@ -304,6 +304,71 @@ try {
     assert.ok(csv.indexOf('Said once') < csv.indexOf('brought 0') && csv.includes('"brought 1199"'))
   })
 
+  await step('a backup goes back into the published app after a yes, all of it or nothing', async () => {
+    const own = name => join(home, 'projects', id, '.lovablood', name)
+    const kept = () => existsSync(own('backups')) ? readdirSync(own('backups')).filter(n => n.startsWith('live-')) : []
+    // Which rows, people and files there are, and which files open, as one short text.
+    const state = async () => { const o = await data('live', { op: 'overview' }); return JSON.stringify([o.tables.map(t => t.rows), (await data('live', { op: 'users' })).map(u => u.email), (await data('live', { op: 'files' })).map(f => f.id), (await data('live', { op: 'rows', table: 'posts' })).map(r => r.id)]) }
+    const restores = () => [...bucket.blobs].filter(([k, b]) => k.startsWith('log/') && b.includes('_restored')).length
+    await page.getByRole('button', { name: 'Backups', exact: true }).click()
+    const [out] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download a backup' }).click()])
+    assert.match(out.suggestedFilename(), /-published-/)
+    const backup = readFileSync(await out.path()), was = await state()
+    assert.ok(backup.includes('kim@example.com') && !backup.includes(SECRET) && !backup.includes(JSON.parse(readFileSync(given)).key))
+    const [photo] = await data('live', { op: 'files' }), [kim] = await data('live', { op: 'users' })
+    await data('live', { op: 'delete-file', id: photo.id })
+    await data('live', { op: 'delete-user', id: kim.id })
+    await data('live', { op: 'insert', table: 'posts', row: '{"text":"since then"}' })
+    const broken = await state()
+    assert.notEqual(broken, was)
+    await page.getByLabel('Put a backup back').setInputFiles({ name: 'x.backup', mimeType: '', buffer: backup })
+    const sheet = page.locator('[data-key=backup]')
+    await sheet.getByRole('button', { name: 'Put this backup back...' }).click()
+    const yes = page.getByRole('button', { name: 'Yes, replace the data of the published app' })
+    await yes.waitFor()
+    if (shots) await page.screenshot({ path: join(shots, 'backup-live.png') })
+    assert.deepEqual([await state(), restores(), kept().length], [broken, 0, 0], 'something changed before the yes')
+    // Without an answer from the app there is no backup of how it is now, so nothing starts.
+    bucket.down = true
+    await yes.click()
+    await page.getByText(/othing was changed/).waitFor()
+    bucket.down = false
+    assert.deepEqual([await state(), restores()], [broken, 0])
+    // The bucket keeps the change, and the server stops before it can say so.
+    bucket.onPut = () => { if (restores()) { bucket.onPut = undefined; process.kill(pid(), 'SIGKILL') } }
+    await yes.click()
+    await until(async () => { try { await fetch(site); return false } catch { return true } }, 'the server stops')
+    await startAgain()
+    await until(async () => !(await yes.count()) || await yes.isEnabled(), 'the studio answers')
+    assert.equal(await state(), was, 'half of it, or none of it')
+    if (await yes.count()) await yes.click()
+    await page.getByText(/is back in the published app/).waitFor()
+    assert.deepEqual([await state(), restores()], [was, 1], 'it went back twice')
+    assert.ok(kept().some(n => readFileSync(join(own('backups'), n)).includes('since then')), 'how it was before is not kept')
+    assert.equal([...bucket.blobs.keys()].filter(k => k.startsWith('restore/')).length, 0, 'a copy of the rows was left in the bucket')
+    assert.equal((await fetch(site + '/_files/' + photo.id)).status, 200)
+    const piece = headers => fetch(site + '/_backup/text-' + '0'.repeat(16) + '-0', { method: 'POST', headers: { 'x-lovablood': '1', ...headers }, body: 'x' })
+    assert.deepEqual([(await piece({})).status, (await piece({ 'x-manage-key': 'x'.repeat(64) })).status], [403, 403])
+    // Someone deletes an uploaded file while the parts are on their way. It is in the backup, so it comes back.
+    const arrived = await fetch(`${at}/api/p/${id}/backup/live`, { method: 'POST', headers: { 'x-lovablood': '1' }, body: backup })
+    const look = JSON.parse(await arrived.text())
+    bucket.onPut = async () => { if ([...bucket.blobs.keys()].some(k => k.startsWith('restore/'))) { bucket.onPut = undefined; await data('live', { op: 'delete-file', id: photo.id }) } }
+    await data('live', { op: 'backup-in', id: look.id })
+    assert.deepEqual([bucket.onPut, await state()], [undefined, was])
+    assert.equal((await fetch(site + '/_files/' + photo.id)).status, 200, 'a row came back without its file')
+    // The same file in the preview leaves the published app alone.
+    const r = await fetch(`${at}/api/p/${id}/backup/preview`, { method: 'POST', headers: { 'x-lovablood': '1' }, body: backup })
+    assert.equal(r.status, 200, await r.text())
+    await page.locator('[data-key=where-preview]').click()
+    await page.getByLabel('Open a backup in the preview').setInputFiles({ name: 'x.backup', mimeType: '', buffer: backup })
+    await sheet.getByRole('button', { name: 'Open it in the preview...' }).click()
+    await sheet.getByRole('button', { name: 'Yes, replace the data of the preview' }).click()
+    await page.getByText(/is open in the preview\. Reload the preview/).waitFor()
+    assert.ok((await data('preview', { op: 'users' })).some(u => u.email === 'kim@example.com'))
+    assert.equal(await state(), was)
+    await page.getByRole('button', { name: 'Database', exact: true }).click()
+  })
+
   const send = (text, headers = { 'x-lovablood': '1' }) => fetch(`${at}/api/p/${id}/csv/live/posts`, { method: 'POST', headers, body: text })
   await step('a published app with an older server says what to do instead', async () => {
     writeFileSync(join(home, 'old'), '')
@@ -315,6 +380,10 @@ try {
     const r = await send('text\nx')
     assert.deepEqual([r.status, /older than this/.test(await r.text())], [409, true])
     assert.equal((await send('text\nx', {})).status, 403)
+    assert.match(await data('live', { op: 'backup-make' }, 409), /older than this.*publish the app again/)
+    await page.getByRole('button', { name: 'Backups', exact: true }).click()
+    await page.getByText(/published app's server is older than this/).waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Download a backup' }).count() + await page.getByLabel('Put a backup back').count(), 0)
     rmSync(join(home, 'old'))
     await page.getByRole('button', { name: 'Back to the preview' }).click()
   })
@@ -330,6 +399,17 @@ try {
     for (let i = 0; i < 60 && !whole(); i++) await data('live', { op: 'insert', table: 'posts', row: '{"text":"one more"}' })
     assert.ok(whole(), 'no long snapshot was made')
     const { rows } = (await data('live', { op: 'overview' })).tables[0]
+    process.kill(pid(), 'SIGKILL')
+    await startAgain()
+    assert.equal((await data('live', { op: 'overview' })).tables[0].rows, rows)
+    // A backup of this size comes back too, and the server starts again from it.
+    const made = await data('live', { op: 'backup-make' })
+    const big = Buffer.from(await (await fetch(at + made.url)).arrayBuffer())
+    assert.ok(big.length > 20_000_000)
+    for (const r of (await data('live', { op: 'rows', table: 'posts' })).slice(0, 5)) await data('live', { op: 'delete', table: 'posts', id: r.id })
+    const look = await (await fetch(`${at}/api/p/${id}/backup/live`, { method: 'POST', headers: { 'x-lovablood': '1' }, body: big })).json()
+    await data('live', { op: 'backup-in', id: look.id })
+    assert.equal((await data('live', { op: 'overview' })).tables[0].rows, rows)
     process.kill(pid(), 'SIGKILL')
     await startAgain()
     assert.equal((await data('live', { op: 'overview' })).tables[0].rows, rows)

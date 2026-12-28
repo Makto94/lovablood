@@ -12,6 +12,7 @@ const PREFLIGHT_UPLOAD: u32 = 9006
 const PAID: u32 = 9007
 const JOBS_DUE: u32 = 9008
 pub const EVENT: u32 = 9013
+const BACKUP_PIECE: u32 = 9011
 
 /// What a server does beside answering requests. It must come back quickly when there is nothing to do.
 pub shareable service Chores { fn look_round() }
@@ -29,6 +30,7 @@ pub fn add_routes(mut b: http.RouterBuilder, base: str) fails { http.RouteConfli
     b.add_with_plan(.Get, "$base/_paid/{order}", PAID, .Worker {})?
     b.add_with_plan(.Post, "$base/_jobs", JOBS_DUE, .Worker { max_bytes: .Some(1_000) })?
     b.add_with_plan(.Post, "$base/_manage", MANAGE, .Worker { max_bytes: .Some(MAX_FILE) })?
+    b.add_with_plan(.Post, "$base/_backup/{piece}", BACKUP_PIECE, .Worker { max_bytes: .Some(MAX_FILE) })?
     // A preview's frame has no origin, so the browser asks before it sends a header.
     b.add_with_plan(.Options, "$base/_data/{op}", PREFLIGHT, .Worker {})?
     b.add_with_plan(.Options, "$base/_files", PREFLIGHT_UPLOAD, .Worker {})?
@@ -45,11 +47,11 @@ pub layer WithData: http.Exchange needs { http.App } {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome { .Reply(http.App.handle(mut req)) }
 }
 
-pub enum Want { Data(Ask), Upload(Ask), Manage(str), Preflight, Wrong }
+/// `Piece` is the name of a part of a backup, and the request's body is its content.
+pub enum Want { Data(Ask), Upload(Ask), Manage(str), Piece(str), Preflight, Wrong }
 
 /// Reads a request for this package. `last` is the number of the address's last parameter.
 pub fn want_of(req: http.Request, last: u64, session: str, from: str) -> Want {
-    let text = std.text.from_utf8_lossy(req.body_bytes())
     let route = req.route_id
     if route == PREFLIGHT || route == PREFLIGHT_UPLOAD { return .Preflight }
     if route == FILE { return .Data(Ask { op: "file", text: req.param(last) ?? "", session: session.clone(), seen: req.header("if-none-match") ?? "" }) }
@@ -58,6 +60,8 @@ pub fn want_of(req: http.Request, last: u64, session: str, from: str) -> Want {
     if route == JOBS_DUE { return .Data(Ask { op: "jobs" }) }
     // Another site can't send this header without asking first.
     if req.header("x-lovablood") is .None { return .Wrong }
+    if route == BACKUP_PIECE { return .Piece(req.param(last) ?? "") }
+    let text = std.text.from_utf8_lossy(req.body_bytes())
     if route == MANAGE { return .Manage(text) }
     if route == DATA { return .Data(Ask { op: req.param(last) ?? "", text, session: session.clone(), from: from.clone(), agent: req.header("user-agent") ?? "" }) }
     if route != UPLOAD { return .Wrong }

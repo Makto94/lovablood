@@ -211,13 +211,13 @@ layer Desk(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: heart.Kept, p
         let seen = (req.header("x-forwarded-for") ?? "").split(",")
         // The last address is the one that the platform's own front door added.
         let from = if public { seen[seen.len() - 1].trim() } else { "this computer" }
+        let key = req.header("x-manage-key") ?? ""
+        let owner = kept.key.len() >= 32 && std.crypto.ct_eq(std.bytes.of_str(key), std.bytes.of_str(kept.key))
         let r = match heart.want_of(req, 0, cookie(req.header("cookie") ?? ""), from) {
             .Data(a) => heart.answer(db, rules, a, [])
             .Upload(a) => heart.answer(db, rules, a, req.body_bytes().to_vec())
-            .Manage(text) => {
-                let key = req.header("x-manage-key") ?? ""
-                if kept.key.len() < 32 || !std.crypto.ct_eq(std.bytes.of_str(key), std.bytes.of_str(kept.key)) { heart.refuse(403, "That key isn't valid.") } else { heart.manage(db, rules, text) }
-            }
+            .Manage(text) => if owner { heart.manage(db, rules, text) } else { heart.refuse(403, "That key isn't valid.") }
+            .Piece(name) => if owner { heart.keep_piece(name, req.body_bytes().to_vec()) } else { heart.refuse(403, "That key isn't valid.") }
             .Preflight | .Wrong => heart.refuse(403, "forbidden")
         }
         let out = heart.response(r)

@@ -25,6 +25,7 @@ The **More** button above the preview opens a list of screens:
 | Database | Reads and changes rows, in the preview or in the published app. "Download CSV" takes a whole table out, and "Add from CSV" brings a list in, after showing what is wrong with it |
 | Users | Adds people, makes someone an admin |
 | Storage | Sees and deletes uploaded files. Pictures show only when the app's files are open to whoever has their address |
+| Backups | "Download a backup" gives one file with the app's tables, accounts, orders and uploaded files. It holds people's data and isn't encrypted. "Put a backup back" shows its date and what is in it, asks, and first makes a backup of how it is now. In the preview you can open one to try a change on it, and no email goes out from there |
 | Secrets | Types the values of the secrets that the app declares |
 | Analytics | Reads the visits of the published app, if it counts them |
 | SEO | Sees what search engines and shared links will show, and how many pages the sitemap lists |

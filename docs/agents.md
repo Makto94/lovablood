@@ -116,7 +116,7 @@ The same steps wait for you. The exit code is 0 when it worked.
 | `restore_version` | Makes an old version the latest one |
 | `export_app` | A `tar.gz` that builds without Lovablood |
 | `send_to_github` | Asks you to send every version to a private repository in your GitHub account |
-| `app_data` | Tables, people and files of the preview or the published app, its daily visits, and names of secrets |
+| `app_data` | Tables, people and files of the preview or the published app, its daily visits, and names of secrets. Backups are only for the person |
 | `publish_app` | Asks you to put the app online in your own Google Cloud |
 | `unpublish_app` | Asks you to take it offline |
 | `automations` | Requests that go to Lovablood's AI on a schedule: every hour, day or week, and also at a time such as every Monday at 9:00 in your time zone |

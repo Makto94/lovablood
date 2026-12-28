@@ -285,6 +285,9 @@ try {
 
   assert.ok((await agent.use('app_data', { app: 'club', op: 'insert', table: 'posts', row: { text: 'Hello' } })).ok)
   assert.equal(JSON.parse((await agent.use('app_data', { app: 'club', op: 'rows', table: 'posts' })).text)[0].text, 'Hello')
+  // A backup holds everyone's data, and putting one back replaces it. Both are for the person only.
+  for (const where of ['preview', 'live']) for (const op of ['backup-make', 'backup-list', 'backup-in', 'backup-rows', 'backup-tidy']) assert.match((await agent.use('app_data', { app: 'club', where, op })).text, /only for the person/, op)
+  assert.ok(!existsSync(join(home, 'projects/club/.lovablood/preview.backup')))
   r = await agent.use('app_data', { app: 'club', where: 'secrets' })
   assert.deepEqual(JSON.parse(r.text).map(x => [x.name, x.is_set]), [['WEATHER_KEY', false]])
   assert.match((await agent.use('export_app', { app: 'club' })).text, /export/)

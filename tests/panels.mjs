@@ -3,8 +3,9 @@
 //   node tests/panels.mjs [FOLDER FOR SCREENSHOTS]
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
@@ -128,6 +129,85 @@ try {
   await press('Storage')
   await page.waitForFunction(() => document.querySelector('.face img')?.naturalWidth > 0)
   await shot('panel-storage')
+
+  // Everything about the preview's data goes out and comes back, and the state in between is kept as well.
+  await press('Backups')
+  await page.getByText("The file holds people's data, and it isn't encrypted.").waitFor()
+  await shot('panel-backups')
+  const own = name => join(home, 'projects', id, '.lovablood', name)
+  const kept = () => existsSync(own('backups')) ? readdirSync(own('backups')) : []
+  const ask = async body => { const r = await post(`/api/p/${id}/data/preview`, body), text = await r.text(); assert.equal(r.status, 200, text); return JSON.parse(text) }
+  // As one short sum, because a difference here would print hundreds of rows.
+  const state = async () => createHash('sha256').update(JSON.stringify([{ ...await ask({ op: 'overview' }), bytes: 0 }, await ask({ op: 'rows', table: 'posts' }), await ask({ op: 'users' }), await ask({ op: 'files' })])).digest('hex')
+  const [out] = await Promise.all([page.waitForEvent('download'), press('Download a backup')])
+  assert.match(out.suggestedFilename(), /^[a-z0-9-]+-preview-20\d\d-\d\d-\d\d-\d{4}\.backup$/)
+  const backup = readFileSync(await out.path()), duel = readFileSync(join(root, 'studio/web/duel.png'))
+  assert.ok(backup.includes('sam@example.com') && backup.includes(duel))
+  assert.ok(!backup.includes('"_sessions"') && !backup.includes('a-weather-key') && !backup.includes(readFileSync(own('secrets-id'), 'utf8').trim()))
+  assert.ok(!existsSync(own('preview.backup')), 'the download was left behind')
+  const was = await state()
+  // Someone deletes the wrong things.
+  const [picture] = await ask({ op: 'files' })
+  await ask({ op: 'delete-file', id: picture.id })
+  for (const r of (await ask({ op: 'rows', table: 'posts' })).slice(0, 5)) await ask({ op: 'delete', table: 'posts', id: r.id })
+  await ask({ op: 'insert', table: 'posts', row: '{"text":"added since","photo":""}' })
+  const broken = await state(), bringBack = bytes => page.getByLabel('Open a backup in the preview').setInputFiles({ name: 'x.backup', mimeType: '', buffer: bytes })
+  const wrong = Buffer.from(backup); wrong[backup.indexOf('sam@example.com')] = 'p'.charCodeAt(0)
+  for (const [bytes, words] of [[wrong, 'This backup is damaged'], [backup.subarray(0, backup.length - 9), 'This backup is damaged'], [duel, "This file isn't a backup that Lovablood made."]]) {
+    await bringBack(bytes)
+    await page.getByText(words).waitFor()
+    assert.ok(!existsSync(own('backup-in')), 'a refused file was kept')
+  }
+  const other = await (await post('/api/projects', { text: 'Duel', provider: 'demo' })).text()
+  for (let i = 0; i < 300 && (await (await fetch(`${at}/api/p/${other}`)).json()).running; i++) await page.waitForTimeout(200)
+  const foreign = await fetch(`${at}/api/p/${other}/backup/preview`, { method: 'POST', headers: { 'x-lovablood': '1' }, body: backup })
+  assert.match(await foreign.text(), /is of another app, Club/)
+  assert.equal((await fetch(`${at}/api/p/${id}/backup/preview`, { method: 'POST', body: backup })).status, 403)
+  assert.equal((await fetch(`${at}/api/p/${id}/backup/preview`, { method: 'POST', headers: { 'x-lovablood': '1' }, body: Buffer.alloc(200_000_001) })).status, 413)
+  for (const op of ['backup-rows', 'backup-file', 'backup-tidy', 'backup-done']) assert.equal((await post(`/api/p/${id}/data/preview`, { op })).status, 404, op + ' can be asked for alone')
+  const sheet = page.locator('[data-key=backup]')
+  await bringBack(backup)
+  await sheet.getByText(/^Made 20.* UTC/).waitFor()
+  assert.deepEqual(await sheet.locator('[data-key="t-posts"] td').allTextContents(), ['508', '512'])
+  assert.deepEqual(await sheet.locator('[data-key=files] td').allTextContents(), ['0', '1'])
+  await shot('panel-backup')
+  await sheet.getByRole('button', { name: 'Open it in the preview...' }).click()
+  await sheet.getByText('Lovablood first makes a backup of how it is now').waitFor()
+  assert.equal(await state(), broken, 'something changed before the yes')
+  // Without a backup of the present state nothing starts.
+  writeFileSync(own('backups'), 'in the way')
+  await sheet.getByRole('button', { name: 'Yes, replace the data of the preview' }).click()
+  await page.getByText('could not be written on this computer, so nothing was changed').waitFor()
+  assert.equal(await state(), broken)
+  rmSync(own('backups'))
+  await sheet.getByRole('button', { name: 'Yes, replace the data of the preview' }).click()
+  await page.getByText(/is open in the preview\. Reload the preview/).waitFor()
+  assert.equal(await state(), was)
+  const base = (await (await fetch(`${at}/api/p/${id}`)).json()).preview.replace(/index\.html.*$/, '')
+  assert.ok(Buffer.from(await (await fetch(new URL(base + '_files/' + picture.id, at))).arrayBuffer()).equals(duel), 'the picture is not back')
+  assert.equal(kept().length, 1)
+  assert.equal(statSync(own('backups')).mode & 0o077, 0, 'others on this computer can read the backups')
+  assert.ok(!existsSync(own('backup-in')) && !(existsSync(own('data/restore')) && readdirSync(own('data/restore')).length), 'a copy of the rows was left behind')
+  // The state that was replaced can come back in the same way.
+  await page.getByRole('button', { name: 'Look inside' }).click()
+  await sheet.getByRole('button', { name: 'Open it in the preview...' }).click()
+  await sheet.getByRole('button', { name: 'Yes, replace the data of the preview' }).click()
+  await page.getByText(/is open in the preview\. Reload the preview/).waitFor()
+  assert.equal(await state(), broken)
+  assert.equal(kept().length, 2)
+  await page.getByRole('button', { name: 'Look inside' }).first().click()
+  await sheet.getByRole('button', { name: 'Open it in the preview...' }).click()
+  await sheet.getByRole('button', { name: 'Yes, replace the data of the preview' }).click()
+  await page.getByText(/is open in the preview\. Reload the preview/).waitFor()
+  assert.equal(await state(), was)
+  // Whoever was signed in signs in again.
+  await press('Back to the preview')
+  await page.frames().find(f => f.url().includes('/preview/')).evaluate(() => location.reload())
+  await app.getByLabel('Email').waitFor()
+  assert.equal(await app.getByText('Signed in as sam@example.com').count(), 0, 'a session outlived the backup')
+  await press('More'); await press('Database')
+  console.log('ok  a backup goes out, wrong ones are refused, and one comes back after a backup of what was there')
+
   await press('Secrets')
   await page.getByText('Sent only to weather.example.com').waitFor()
   await press('Add')

@@ -1,0 +1,209 @@
+/// The Backups screen: one file with an app's data on its way out, and one on its way back. The server reads the
+/// file and does the work. This only shows what it says, and asks before anything is replaced.
+namespace studio
+
+/// A backup that Lovablood took by itself before it put another one back.
+@derive(std.Json)
+pub struct KeptBackup { pub id: str, pub live: bool, pub when: str, pub size: u64 }
+
+/// How many rows a table has now and with the backup. `gone` is for one that the app doesn't declare any more.
+@derive(std.Json)
+pub struct BackupTable { pub name: str, pub now: u64 = 0, pub then: u64 = 0, pub gone: bool = false }
+
+/// What is in a backup, and what would happen with it. `live` says whether it would go into the published app.
+@derive(std.Json)
+pub struct BackupLook {
+    pub id: str = "", pub live: bool = false, pub from_live: bool = false, pub when: str = "", pub size: u64 = 0
+    pub tables: Vec<BackupTable> = []
+    pub people: u64 = 0, pub people_now: u64 = 0, pub files: u64 = 0, pub files_now: u64 = 0
+    pub notes: Vec<str> = []
+}
+
+/// `op` is `backup-list`, `backup-make`, `backup-open`, `backup-in`, `backup-drop` or `backup-delete`.
+@derive(std.Json)
+pub struct BackupAsk { pub op: str = "", pub id: str = "" }
+
+/// A backup that is ready to be downloaded from `url`, once.
+@derive(std.Json)
+pub struct BackupMade { pub url: str = "", pub note: str = "" }
+
+@derive(Eq)
+pub enum BackupMsg {
+    Out
+    /// Answers carry the visit that asked, as elsewhere.
+    Ready(u64)
+    Picked(str)
+    Open(str)
+    Opened(u64)
+    Ask
+    In
+    Done(u64)
+    Drop
+    Dropped
+    Delete(str)
+    Deleted(u64)
+}
+
+priv fn send_backup(m: Model, a: BackupAsk, move then: BackupMsg, mut cmds: vein.Cmds<Msg>) {
+    cmds.fetch("POST", "/api/p/${m.at.id}/data/${if m.vault.live { "live" } else { "preview" }}", std.json.encode(a), .Data(.Backup(move then)))
+}
+
+pub fn on_backup(mut m: Model, move msg: BackupMsg, mut cmds: vein.Cmds<Msg>) {
+    let ok = cmds.reply.ok()
+    let busy = m.vault.backup_busy.len() > 0
+    match msg {
+        .Out => if !busy {
+            m.vault.note = ""
+            m.vault.backup_busy = "Collecting the rows and files. This can take a few minutes..."
+            send_backup(m, BackupAsk { op: "backup-make" }, .Ready(m.asking()), mut cmds)
+        }
+        .Ready(visit) => {
+            if visit != m.asking() { return }
+            m.vault.backup_busy = ""
+            if !ok { m.vault.note = why(cmds.reply); return }
+            let made = std.json.decode<BackupMade>(cmds.reply.body) ?? BackupMade {}
+            m.vault.note = made.note.clone()
+            if made.url.starts_with("/api/p/") { cmds.open(made.url) }
+        }
+        .Picked(line) => {
+            let u = std.json.decode<vein.Upload>(line) catch { _ => return }
+            if !u.done { m.vault.note = ""; m.vault.backup_busy = "Reading the backup..."; return }
+            m.vault.backup_busy = ""
+            if u.status != 200 {
+                m.vault.note = if u.status == 0 || u.status == 413 { "The file didn't arrive. A backup can be 200 MB at most." } else { why(vein.Reply { status: u.status, body: u.body.clone() }) }
+                return
+            }
+            show_backup(mut m, u.body)
+        }
+        .Open(id) => if !busy {
+            m.vault.note = ""
+            m.vault.sure = ""
+            m.vault.backup_busy = "Reading the backup..."
+            send_backup(m, BackupAsk { op: "backup-open", id }, .Opened(m.asking()), mut cmds)
+        }
+        .Opened(visit) => {
+            if visit != m.asking() { return }
+            m.vault.backup_busy = ""
+            if ok { show_backup(mut m, cmds.reply.body) } else { m.vault.note = why(cmds.reply) }
+        }
+        .Ask => m.vault.sure = "backup"
+        .In => {
+            let .Some(b) = m.vault.backup.clone() else { return }
+            if busy || m.vault.sure != "backup" { return }
+            m.vault.note = ""
+            m.vault.backup_busy = "Backing up what is there now, and then putting the backup back. This can take a few minutes..."
+            send_backup(m, BackupAsk { op: "backup-in", id: b.id.clone() }, .Done(m.asking()), mut cmds)
+        }
+        .Done(visit) => {
+            if visit != m.asking() { return }
+            m.vault.backup_busy = ""
+            // The yes still counts for another try.
+            if ok { m.vault.sure = ""; m.vault.backup = .None }
+            let said = if ok { cmds.reply.body.clone() } else { why(cmds.reply) }
+            look(mut m, mut cmds)
+            m.vault.note = said
+        }
+        .Drop => {
+            if busy { return }
+            m.vault.note = ""
+            m.vault.sure = ""
+            if m.vault.backup is .Some(b) { send_backup(m, BackupAsk { op: "backup-drop", id: b.id.clone() }, .Dropped, mut cmds) }
+            m.vault.backup = .None
+        }
+        .Dropped => ()
+        .Delete(id) => if !busy { m.vault.note = ""; m.vault.sure = ""; send_backup(m, BackupAsk { op: "backup-delete", id }, .Deleted(m.asking()), mut cmds) }
+        .Deleted(visit) => {
+            if visit != m.asking() { return }
+            if ok { look(mut m, mut cmds) } else { m.vault.note = why(cmds.reply) }
+        }
+    }
+}
+
+priv fn show_backup(mut m: Model, body: str) {
+    let b = std.json.decode<BackupLook>(body) catch { _ => return }
+    // Someone may have gone from the preview to the published app while it was on its way.
+    if b.live == m.vault.live { m.vault.sure = ""; m.vault.backup = .Some(b) }
+}
+
+priv fn now_and_then(key: str, name: str, now: u64, then: u64, hint: str, mut v: vein.View<Msg>) {
+    v.el("tr", key, "") { mut v =>
+        v.el("th", "name", "") { mut v =>
+            v.text("span", "n", "", name)
+            if hint.len() > 0 { v.text("span", "hint", "hint block", hint) }
+        }
+        v.text("td", "now", "", "$now")
+        v.text("td", "then", "", "$then")
+    }
+}
+
+priv fn backup_sheet(m: Model, b: BackupLook, mut v: vein.View<Msg>) {
+    let busy = m.vault.backup_busy.len() > 0
+    let place = if b.live { "the published app" } else { "the preview" }
+    v.el("div", "backup", "csv row-form") { mut v =>
+        v.text("h3", "title", "", "A backup of ${if b.from_live { "the published app" } else { "the preview" }}")
+        v.text("p", "when", "", "Made ${b.when}, ${size_words(b.size)}")
+        v.text("p", "how", "hint", "Putting it back replaces what $place holds now. Nothing has changed yet.")
+        v.el("div", "grid", "grid") { mut v => v.el("table", "rows", "") { mut v =>
+            v.el("thead", "head", "") { mut v => v.el("tr", "names", "") { mut v => v.text("th", "what", "", "What"); v.text("th", "now", "", "Now"); v.text("th", "then", "", "In the backup") } }
+            v.el("tbody", "body", "") { mut v =>
+                for t in b.tables { now_and_then("t-${t.name}", "Rows in ${t.name}", t.now, t.then, if t.gone { "The app doesn't use this table now" } else { "" }, mut v) }
+                now_and_then("people", "Accounts", b.people_now, b.people, "", mut v)
+                now_and_then("files", "Uploaded files", b.files_now, b.files, "", mut v)
+            }
+        } }
+        v.el("ul", "notes", "issues") { mut v => for i in 0..b.notes.len() { v.text("li", "n-$i", "", b.notes[i]) } }
+        let sure = m.vault.sure == "backup"
+        if sure && !busy { v.text("p", "sure", "csv-sure", "What was added or changed in $place since this backup was made will be gone from it. Lovablood first makes a backup of how it is now, and doesn't start if it can't.") }
+        v.el("div", "form-end", "row") { mut v =>
+            if busy { v.text("span", "busy", "hint", m.vault.backup_busy); return }
+            v.button("cancel", "quiet", "Cancel", .Data(.Backup(.Drop)))
+            if !sure { v.button("backup-ask", "pill dark", if b.live { "Put this backup back..." } else { "Open it in the preview..." }, .Data(.Backup(.Ask))) }
+            else { v.button("backup-yes", "pill blood", "Yes, replace the data of $place", .Data(.Backup(.In))) }
+        }
+    }
+}
+
+pub fn backups(m: Model, mut v: vein.View<Msg>) {
+    head(m, "Backups", mut v)
+    let d = m.vault
+    if !d.loaded { v.text("p", "loading", "hint", "Loading..."); return }
+    if d.backup is .Some(b) { backup_sheet(m, b, mut v); return }
+    let empty = d.overview.tables.len() == 0 && d.overview.accounts == "Off" && d.overview.files == 0
+    if empty && d.kept.len() == 0 {
+        if d.note.len() == 0 { suggest("This app keeps nothing on its server yet, so there is nothing to back up.", "Save the data in a database, so that everyone who opens the app sees the same thing.", mut v) }
+        return
+    }
+    v.text("p", "what", "hint", "A backup is one file with the rows of all tables, the accounts, the orders and the uploaded files, as they are now.")
+    v.el("div", "warning", "csv-wrong") { mut v =>
+        v.text("strong", "said", "", "The file holds people's data, and it isn't encrypted.")
+        v.text("p", "more", "hint", "Whoever has it can read every row, private ones too, everyone's email address and all uploaded files. Passwords are in it only as hashes, from which weak ones can be guessed. Keep it where only you can open it, and delete it when you don't need it any more.")
+    }
+    if !d.overview.backup { v.text("p", "backup-old", "hint", CSV_OLD); return }
+    v.el("div", "table-tools", "table-tools") { mut v =>
+        // It stays while a file is read, because the browser hands the answer to it.
+        v.files("backup-file", "pill attach i i-up", if d.live { "Put a backup back" } else { "Open a backup in the preview" }, "/api/p/${m.at.id}/backup/${if d.live { "live" } else { "preview" }}", ".backup", { move s => .Data(.Backup(.Picked(s))) })
+        if d.backup_busy.len() == 0 { v.button("backup-out", "pill i i-down", "Download a backup", .Data(.Backup(.Out))) }
+        else { v.text("span", "backup-busy", "hint", d.backup_busy) }
+    }
+    v.text("p", "where", "hint", if d.live { "To try a change on this data first, open the backup in the preview." } else { "You can open a backup of the published app here, to try a change on its data. No email goes out from the preview, and the published app stays as it is." })
+    v.text("p", "own", "hint", "Lovablood puts a backup back only into the project it was made in, and only as it was made. Keys under Secrets, visits and the lists of sent emails and jobs aren't in it.")
+    if !d.kept.any({ k => k.live == d.live }) { return }
+    v.text("h3", "kept-title", "", "Made by Lovablood before it put a backup back")
+    v.text("p", "kept-about", "hint", "These are on this computer, in the project's folder. The newest three stay.")
+    v.el("ul", "kept", "file-list") { mut v =>
+        for k in d.kept {
+            if k.live != d.live { continue }
+            v.el("li", k.id, "") { mut v =>
+                v.el("span", "about", "open") { mut v =>
+                    v.text("span", "when", "", k.when)
+                    v.text("span", "size", "hint block", size_words(k.size))
+                }
+                if d.backup_busy.len() == 0 {
+                    v.link("get", "pill", "/api/p/${m.at.id}/backup/${k.id}", "Download")
+                    v.button("open-kept", "pill", "Look inside", .Data(.Backup(.Open(k.id.clone()))))
+                    delete_button(m, k.id, "this backup", .Backup(.Delete(k.id.clone())), mut v)
+                }
+            }
+        }
+    }
+}

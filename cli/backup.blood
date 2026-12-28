@@ -1,0 +1,465 @@
+/// One file with an app's data, for the Backups screen, and putting such a file back.
+///
+/// The app's server keeps the data and is the only one that changes it (starter/heart/backup.blood). Here its
+/// parts become one file, and a file its parts. A backup is put back in this order: the file is checked, the
+/// present state is backed up on this computer, the parts are sent, and then the server makes one change of them,
+/// but only if nothing changed since that second backup. So whatever stops in between, the app has the old state
+/// or the new one, and the old one is in a file.
+///
+/// The file is one line that names the format, one line of JSON about it, the rows as JSON, the uploaded files one
+/// after the other, and a seal: an HMAC with the project's own number, which is in no version and no export. A file
+/// that was damaged, or made by someone else, has the wrong seal. What is inside is checked all the same.
+namespace lovablood
+
+pub const BACKUP_MAX: u64 = 200_000_000
+const BACKUP_FIRST: str = "LOVABLOOD BACKUP 1\n"
+const SEAL: u64 = 64
+/// How many backups that Lovablood made by itself stay, for the preview and for the published app each.
+const BACKUPS_KEPT: u64 = 3
+const DAMAGED: str = "This backup is damaged, or somebody changed it after it was made. Nothing in it can be relied on, so it isn't used."
+
+/// `app` tells backups of different projects apart, and says nothing about the project. `rows` is how long the
+/// rows are, in bytes.
+@derive(std.Json)
+pub struct BackupHead { pub app: str = "", pub name: str = "", pub live: bool = false, pub at: u64 = 0, pub rows: u64 = 0, pub files: Vec<BackupFile> = [] }
+
+@derive(std.Json)
+pub struct BackupFile { pub id: str, pub size: u64 }
+
+/// A backup that was checked. `text` is its rows as they are sent, and `from` where its first file begins.
+pub struct OpenBackup { pub head: BackupHead, pub text: str, pub shelves: Vec<heart.Shelf>, pub from: u64 }
+
+// The file
+
+priv fn mark_of(number: str) -> str { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str("lovablood backup $number"))) }
+
+/// Puts a backup together. `files` holds the content of each uploaded file by its id. Fails when it would be one
+/// that can't be put back.
+pub fn write_backup(number: str, name: str, live: bool, at: u64, shelves: Vec<heart.Shelf>, files: Map<str, Vec<u8>>) -> std.bytes.Bytes fails { ProviderError } {
+    let text = std.json.encode(heart.Shelves { shelves: shelves.clone() })
+    let checked = heart.read_shelves(text) catch { heart.Unfit { why } => fail ProviderError { message: "This app's data can't go into a backup. $why" } }
+    text = std.json.encode(heart.Shelves { shelves: checked.clone() })
+    let head = BackupHead { app: mark_of(number), name: name.clone(), live, at, rows: text.len() }
+    let total = text.len()
+    for r in heart.rows_in(checked, "_files") {
+        let size = (files.get_view(r.id) ?? fail ProviderError { message: "An uploaded file is missing, so no backup was made. Try again." }).len()
+        head.files.push(BackupFile { id: r.id.clone(), size })
+        total += size
+    }
+    if total > BACKUP_MAX { fail ProviderError { message: too_large(total) } }
+    let out = std.bytes.Bytes.new()
+    out.push_str(BACKUP_FIRST)
+    out.push_str(std.json.encode(head))
+    out.push_byte('\n')
+    out.push_str(text)
+    for f in head.files { if files.get_view(f.id) is .Some(b) { out.push_bytes(b.view_of()) } }
+    let seal = std.enc.hex_32(std.crypto.hmac_sha256(std.bytes.of_str(number), out.view_of()))
+    out.push_str(seal)
+    if out.len() > BACKUP_MAX { fail ProviderError { message: too_large(out.len()) } }
+    out
+}
+
+priv fn too_large(size: u64) -> str { "The rows and uploaded files of this app come to ${studio.size_words(size)}. A backup can be ${BACKUP_MAX / 1_000_000} MB at most, so there is none, and none can be put back." }
+
+/// Reads a backup for the project with this number, and checks all of it before anyone uses a part.
+pub fn read_backup(number: str, file: [u8]) -> OpenBackup fails { ProviderError } {
+    let first = std.bytes.of_str(BACKUP_FIRST)
+    let known = first.len() - 2
+    if file.len() < first.len() + SEAL || file[0..known] != first[0..known] { fail ProviderError { message: "This file isn't a backup that Lovablood made." } }
+    if file[0..first.len()] != first { fail ProviderError { message: "This backup has a form that this Lovablood doesn't know. Update Lovablood and try again." } }
+    if file.len() > BACKUP_MAX { fail ProviderError { message: "This backup is too large. It can be ${BACKUP_MAX / 1_000_000} MB at most." } }
+    let start = first.len()
+    let line = start
+    while line < file.len() && file[line] != '\n' { line += 1 }
+    let head = std.json.decode<BackupHead>(std.text.from_utf8(file[start..line].to_vec()) catch { _ => fail ProviderError { message: DAMAGED } }) catch { _ => fail ProviderError { message: DAMAGED } }
+    if head.app != mark_of(number) { fail ProviderError { message: "This backup is of another app${if head.name.len() > 0 { ", ${short(head.name, 60)}" } else { "" }}. It can only be put back into the project it was made in." } }
+    let end = file.len() - SEAL
+    let seal = std.enc.hex_32(std.crypto.hmac_sha256(std.bytes.of_str(number), file[0..end]))
+    if line >= end || !std.crypto.ct_eq(std.bytes.of_str(seal), file[end..file.len()]) { fail ProviderError { message: DAMAGED } }
+
+    let from = line + 1
+    if head.rows > end - from { fail ProviderError { message: DAMAGED } }
+    let text = std.text.from_utf8(file[from..from + head.rows].to_vec()) catch { _ => fail ProviderError { message: DAMAGED } }
+    from += head.rows
+    let shelves = heart.read_shelves(text) catch { heart.Unfit { why } => fail ProviderError { message: "This backup can't be used. $why" } }
+    // Every file belongs to a row that names it, and is as long as the row says.
+    let rows = heart.rows_in(shelves, "_files")
+    let left = end - from
+    if rows.len() != head.files.len() { fail ProviderError { message: DAMAGED } }
+    for i in 0..rows.len() {
+        let f = head.files[i]
+        let about = std.json.decode<heart.About>(rows[i].body) catch { _ => fail ProviderError { message: DAMAGED } }
+        if f.id != rows[i].id || f.size != about.size || f.size > left { fail ProviderError { message: DAMAGED } }
+        left -= f.size
+    }
+    if left != 0 { fail ProviderError { message: DAMAGED } }
+    OpenBackup { head, text, shelves, from }
+}
+
+/// A time as people read it.
+priv fn when_words(ms: u64) -> str {
+    let s = std.time.format_rfc3339(std.time.Timestamp { ns: std.num.min(ms, 4_000_000_000_000).to_i64() * 1_000_000 })
+    "${s[0..10]} ${s[11..16]} UTC"
+}
+
+// Taking one
+
+/// The data at one moment, and the number of the change it belongs to.
+struct Gathered { shelves: Vec<heart.Shelf>, seq: u64, missing: u64 }
+
+/// Reads everything from the app's server. `files` keeps what was fetched, so that a second look is quick.
+priv fn gather(dir: str, home: str, port: u64, on_air: bool, mut files: Map<str, Vec<u8>>) -> Gathered needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } fails { ProviderError } {
+    for _try in 0..5u64 {
+        let all = Gathered { shelves: [], seq: 0, missing: 0 }
+        let (next, whole) = (0u64, false)
+        loop {
+            let r = ask_app(dir, home, port, on_air, std.json.encode(heart.ManageAsk { op: "backup-rows", seq: all.seq, skip: next }))
+            if r.status == 409 && words(r) == heart.MOVED_ON { break }
+            if r.status != 200 { fail ProviderError { message: words(r) } }
+            let p = std.json.decode<heart.BackupPart>(words(r)) catch { _ => fail ProviderError { message: "The app's answer could not be read. Try again." } }
+            for x in p.shelves {
+                let at = all.shelves.find_index({ s => s.name == x.name }) ?? all.shelves.len()
+                if at == all.shelves.len() { all.shelves.push(x.clone()) } else { for row in x.rows { all.shelves[at].rows.push(row.clone()) } }
+            }
+            all.seq = p.seq
+            if !p.more { whole = true; break }
+            if p.next <= next { fail ProviderError { message: "The app's answer could not be read. Try again." } }
+            next = p.next
+        }
+        if !whole { continue }
+        fetch_files(dir, home, port, on_air, mut all, mut files)?
+        return all
+    }
+    fail ProviderError { message: "The app's data keeps changing, so no backup of one moment could be made. Try again when fewer people use it." }
+}
+
+/// Fetches the uploaded files that `all` names. A row whose file is gone from the storage opens nothing in the app
+/// either, so it is left out and counted.
+priv fn fetch_files(dir: str, home: str, port: u64, on_air: bool, mut all: Gathered, mut files: Map<str, Vec<u8>>) needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } fails { ProviderError } {
+    let rows = heart.rows_in(all.shelves, "_files")
+    let total: u64 = 0
+    for r in rows { total += (std.json.decode<heart.About>(r.body) ?? heart.About { name: "", kind: "", size: 0 }).size }
+    // Said before the first of them is fetched.
+    if total > BACKUP_MAX { fail ProviderError { message: too_large(total) } }
+    let gone = Set.new<str>()
+    for row in rows {
+        if files.contains(row.id) { continue }
+        let r = ask_app(dir, home, port, on_air, std.json.encode(heart.ManageAsk { op: "backup-file", id: row.id.clone() }))
+        if r.status == 404 { gone.insert(row.id.clone()); continue }
+        if r.status != 200 { fail ProviderError { message: words(r) } }
+        files.insert(row.id.clone(), r.body.clone())
+    }
+    all.missing = gone.len()
+    for i in 0..all.shelves.len() { if all.shelves[i].name == "_files" { all.shelves[i].rows.retain({ r => !gone.contains(r.id) }) } }
+}
+
+priv fn place_word(on_air: bool) -> str { if on_air { "live" } else { "preview" } }
+
+/// Makes the file that the browser then fetches.
+priv fn make_backup(dir: str, home: str, port: u64, on_air: bool) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } fails { ProviderError } {
+    let files = Map<str, Vec<u8>>.new()
+    let all = gather(dir, home, port, on_air, mut files)?
+    let file = write_backup(number_here(dir)?, info_of(dir).name, on_air, now_ms(), all.shelves, files)?
+    std.sys.Fs.write(own(dir, "${place_word(on_air)}.backup"), file.into_vec()) catch { _ => fail ProviderError { message: "The backup could not be written on this computer." } }
+    let steps = dir.split("/")
+    let note = if all.missing == 0 { "" } else { "The backup is complete but for ${if all.missing == 1 { "one uploaded file" } else { "${all.missing} uploaded files" }} that the app's storage doesn't have any more." }
+    heart.answer_json(std.json.encode(studio.BackupMade { url: "/api/p/${steps[steps.len() - 1]}/backup/${place_word(on_air)}", note }))
+}
+
+priv fn number_here(dir: str) -> str needs { std.sys.Fs, std.sys.Random } fails { ProviderError } {
+    project_number(dir) catch { heart.Down { .. } => fail ProviderError { message: "The project's folder can't be written." } }
+}
+
+// Those that Lovablood makes by itself
+
+/// Such as `live-1766930400000`: the time in milliseconds.
+priv fn kept_time(id: str) -> Option<u64> {
+    let p = id.split("-")
+    if p.len() != 2 || (p[0] != "live" && p[0] != "preview") || p[1].len() != 13 { return .None }
+    let n = std.num.parse_u64(p[1]) ?? return .None
+    if "$n" == p[1] { .Some(n) } else { .None }
+}
+
+priv fn kept_path(dir: str, id: str) -> str { std.path.join(own(dir, "backups"), "$id.backup") }
+
+/// The newest first.
+priv fn kept_backups(dir: str) -> Vec<studio.KeptBackup> needs { std.sys.Fs } {
+    let out: Vec<studio.KeptBackup> = []
+    let all = std.sys.Fs.list(own(dir, "backups")) catch { _ => return out }
+    let found: Vec<(u64, str)> = []
+    for e in all {
+        let id = e.name.strip_suffix(".backup") ?? continue
+        found.push((std.u64.MAX - (kept_time(id) ?? continue), id.clone()))
+    }
+    found.sort_by_key({ x => x.0 })
+    for x in found {
+        let s = std.sys.Fs.lstat(kept_path(dir, x.1)) catch { _ => continue }
+        out.push(studio.KeptBackup { id: x.1.clone(), live: x.1.starts_with("live-"), when: when_words(std.u64.MAX - x.0), size: s.len })
+    }
+    out
+}
+
+/// Deletes the ones that are too many. It is called only after a backup was put back.
+priv fn drop_old_backups(dir: str, on_air: bool) needs { std.sys.Fs } {
+    let n: u64 = 0
+    for k in kept_backups(dir) {
+        if k.live != on_air { continue }
+        n += 1
+        if n > BACKUPS_KEPT { std.sys.Fs.remove(kept_path(dir, k.id)) ?? () }
+    }
+}
+
+/// The download at `/api/p/ID/backup/NAME`. One that was just made is there once.
+pub fn backup_download(dir: str, id: str, name: str) -> http.Response needs { std.sys.Fs } {
+    let once = name == "live" || name == "preview"
+    if !once && kept_time(name) is .None { return http.Response.empty(204) }
+    let path = if once { own(dir, "$name.backup") } else { kept_path(dir, name) }
+    let bytes = std.sys.Fs.read(path) catch { _ => return http.Response.empty(204) }
+    if once { std.sys.Fs.remove(path) ?? () }
+    let head = read_head(bytes.view_of())
+    let when = when_words(head.at).replace(" UTC", "").replace(" ", "-").replace(":", "")
+    let file = "$id-${if head.live { "published" } else { "preview" }}-$when.backup"
+    http.Response.bytes(200, move bytes).with_content_type("application/octet-stream").with_header("content-disposition", "attachment; filename=\"$file\"").with_header("cache-control", "no-store").with_header("x-content-type-options", "nosniff")
+}
+
+/// What a file of ours says about itself.
+priv fn read_head(file: [u8]) -> BackupHead {
+    let from = std.bytes.of_str(BACKUP_FIRST).len()
+    let line = from
+    while line < file.len() && file[line] != '\n' { line += 1 }
+    if line >= file.len() { return BackupHead {} }
+    std.json.decode<BackupHead>(std.text.from_utf8_lossy(file[from..line])) ?? BackupHead {}
+}
+
+// Looking into one
+
+/// The backup that someone is looking at. `id` also marks it for the app's server, which so puts it back once.
+@derive(std.Json)
+struct HeldBackup { id: str = "", live: bool = false, path: str = "" }
+
+priv fn held_backup(dir: str, id: str) -> HeldBackup needs { std.sys.Fs } fails { ProviderError } {
+    let h = std.json.decode<HeldBackup>(read_or(own(dir, "backup-in.json"), "")) ?? HeldBackup {}
+    if h.id.len() == 0 || h.id != id { fail ProviderError { message: "That backup isn't open any more. Choose it again." } }
+    h
+}
+
+priv fn drop_held(dir: str) needs { std.sys.Fs } {
+    std.sys.Fs.remove(own(dir, "backup-in")) ?? ()
+    std.sys.Fs.remove(own(dir, "backup-in.json")) ?? ()
+}
+
+/// Takes in a file that someone chose, and says what is in it. A file with anything wrong is never kept.
+pub fn backup_arrives(dir: str, home: str, port: u64, place: str, file: [u8]) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
+    if place != "live" && place != "preview" { return heart.refuse(404, "There is no such data.") }
+    try {
+        let b = read_backup(number_here(dir)?, file)?
+        let l = look_into(dir, home, port, place == "live", b, file.len())?
+        drop_held(dir)
+        std.sys.Fs.write(own(dir, "backup-in"), file.to_vec()) catch { _ => fail ProviderError { message: "The backup could not be kept on this computer." } }
+        hold_backup(dir, HeldBackup { id: l.id.clone(), live: l.live, path: own(dir, "backup-in") })?
+        heart.answer_json(std.json.encode(l))
+    } catch { ProviderError { message } => heart.refuse(409, message) }
+}
+
+priv fn hold_backup(dir: str, h: HeldBackup) needs { std.sys.Fs } fails { ProviderError } {
+    std.sys.write_text(own(dir, "backup-in.json"), std.json.encode(h)) catch { _ => fail ProviderError { message: "The backup could not be kept on this computer." } }
+}
+
+/// One of those that Lovablood made by itself.
+priv fn open_kept(dir: str, home: str, port: u64, on_air: bool, id: str) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } fails { ProviderError } {
+    if kept_time(id) is .None { return heart.refuse(404, "There is no such backup.") }
+    let file = std.sys.Fs.read(kept_path(dir, id)) catch { _ => return heart.refuse(404, "There is no such backup.") }
+    let b = read_backup(number_here(dir)?, file.view_of())?
+    let l = look_into(dir, home, port, on_air, b, file.len())?
+    drop_held(dir)
+    hold_backup(dir, HeldBackup { id: l.id.clone(), live: l.live, path: kept_path(dir, id) })?
+    heart.answer_json(std.json.encode(l))
+}
+
+/// What is in the backup beside what the app has now, and what else happens when it is put back.
+priv fn look_into(dir: str, home: str, port: u64, on_air: bool, b: OpenBackup, size: u64) -> studio.BackupLook needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } fails { ProviderError } {
+    let r = ask_app(dir, home, port, on_air, "{\"op\":\"overview\"}")
+    if r.status != 200 { fail ProviderError { message: words(r) } }
+    let o = std.json.decode<studio.Overview>(words(r)) ?? studio.Overview {}
+    if !o.backup { fail ProviderError { message: studio.CSV_OLD } }
+    let l = studio.BackupLook { live: on_air, from_live: b.head.live, when: when_words(b.head.at), size, people_now: o.users, files_now: o.files }
+    l.id = heart.random_hex(8) catch { heart.Down { .. } => fail ProviderError { message: "This computer gives no random numbers." } }
+    for t in o.tables { l.tables.push(studio.BackupTable { name: t.name.clone(), now: t.rows, then: heart.rows_in(b.shelves, t.name).len() }) }
+    for s in b.shelves {
+        if s.name.starts_with("_") || o.tables.any({ t => t.name == s.name }) { continue }
+        l.tables.push(studio.BackupTable { name: s.name.clone(), then: s.rows.len(), gone: true })
+    }
+    l.people = heart.rows_in(b.shelves, "_users").len()
+    l.files = b.head.files.len()
+    let people = ask_app(dir, home, port, on_air, "{\"op\":\"users\"}")
+    if people.status != 200 { fail ProviderError { message: words(people) } }
+    let jobs: Vec<vein.Job> = []
+    if on_air {
+        let all = ask_app(dir, home, port, true, "{\"op\":\"jobs\"}")
+        if all.status != 200 { fail ProviderError { message: words(all) } }
+        for j in std.json.decode<Vec<studio.JobInfo>>(words(all)) ?? [] { jobs.push(j.job.clone()) }
+    }
+    l.notes = backup_notes(b, on_air, std.json.decode<Vec<studio.UserInfo>>(words(people)) ?? [], jobs)
+    l
+}
+
+priv fn some_of(names: Vec<str>) -> str {
+    let out: Vec<str> = []
+    for i in 0..std.num.min(names.len(), 5) { out.push(names[i].clone()) }
+    "${std.text.join(out, ", ")}${if names.len() > 5 { " and ${names.len() - 5} more" } else { "" }}"
+}
+
+priv fn accounts(n: u64) -> str { if n == 1 { "1 account" } else { "$n accounts" } }
+
+/// What the numbers don't say, so that nobody is surprised. `now` are the people of the app that it goes into.
+pub fn backup_notes(b: OpenBackup, on_air: bool, now: Vec<studio.UserInfo>, jobs: Vec<vein.Job>) -> Vec<str> {
+    let out: Vec<str> = []
+    if on_air && !b.head.live { out.push("This is a backup of the preview, not of the published app. Its trial data would replace the real data of the people who use the app.") }
+    if !on_air && b.head.live { out.push("The preview gets a copy of the published app's data. The published app stays as it is, and no email goes out from the preview.") }
+    let then = heart.rows_in(b.shelves, "_users")
+    let (here, known) = (Set.new<str>(), Set.new<str>())
+    for u in now { here.insert(u.id.clone()) }
+    let (back, admins, since) = (Vec<str>.new(), Vec<str>.new(), 0u64)
+    for r in then {
+        known.insert(r.id.clone())
+        if here.contains(r.id) { continue }
+        let p = heart.person_in(r)
+        back.push(p.email.clone())
+        if p.admin { admins.push(p.email.clone()) }
+    }
+    for u in now { if !known.contains(u.id) { since += 1 } }
+    if then.len() + now.len() > 0 { out.push("Everyone has to sign in again. An account that is in both stays as it is now, with today's password.") }
+    if back.len() > 0 { out.push("${accounts(back.len())} ${if back.len() == 1 { "comes" } else { "come" }} back, with the password from then: ${some_of(back)}.") }
+    if admins.len() > 0 { out.push("${if admins.len() == 1 { "This one is an admin" } else { "These are admins" }} again: ${some_of(admins)}.") }
+    if since > 0 { out.push("${accounts(since)} made since then ${if since == 1 { "goes" } else { "go" }}, unless the person bought something.") }
+    if heart.rows_in(b.shelves, "_orders").len() > 0 { out.push("No order is taken away or set back. What Stripe last said about each one stays.") }
+    if !on_air { return out }
+    out.push("Putting it back sends no email to anyone.${if jobs.any({ j => j.does == .Reminder }) { " No reminder goes out for a time that has passed. Those for times still to come go out as always." } else { "" }}")
+    for j in jobs {
+        if j.does == .Cleanup && heart.rows_in(b.shelves, j.table).len() > 0 { out.push("The app deletes rows of ${j.table} by itself ${if j.days == 1 { "a day" } else { "${j.days} days" }} after they were added (${j.name}). So older ones that come back go again at its next run.") }
+    }
+    out
+}
+
+// Putting it back
+
+/// Sends one part to the app's server: an uploaded file, or a piece of the rows.
+priv fn send_piece(dir: str, home: str, on_air: bool, name: str, bytes: Vec<u8>) needs { std.sys.Fs, std.sys.Process, std.sys.Random } fails { ProviderError } {
+    let status = if on_air {
+        heart.curl("POST", "${place_of(dir).url}/_backup/$name", ["x-lovablood: 1", "x-manage-key: ${kept_of(dir, home).key}", "content-type: application/octet-stream"], .Some(bytes.clone()), 120).status
+    } else { provide { heart.Folder(own(dir, "data")) } { heart.keep_piece(name, bytes).status } }
+    if status != 200 { fail ProviderError { message: "The backup didn't reach the app, so nothing was changed. Try again." } }
+}
+
+/// Sends the uploaded files that the app doesn't have now. Nothing in the app refers to them before the last step.
+priv fn send_files(dir: str, home: str, on_air: bool, file: [u8], b: OpenBackup, now: Vec<heart.Row>, mut sent: Set<str>) needs { std.sys.Fs, std.sys.Process, std.sys.Random } fails { ProviderError } {
+    let there = Set.new<str>()
+    for r in now { there.insert(r.id.clone()) }
+    let at = b.from
+    for f in b.head.files {
+        if !there.contains(f.id) && !sent.contains(f.id) {
+            send_piece(dir, home, on_air, "file-${f.id}", file[at..at + f.size].to_vec())?
+            sent.insert(f.id.clone())
+        }
+        at += f.size
+    }
+}
+
+/// Sends the rows, and says in how many pieces.
+priv fn send_rows(dir: str, home: str, on_air: bool, mark: str, b: OpenBackup) -> u64 needs { std.sys.Fs, std.sys.Process, std.sys.Random } fails { ProviderError } {
+    let text = std.bytes.of_str(b.text)
+    let (sent, parts) = (0u64, 0u64)
+    while sent < text.len() {
+        let end = std.num.min(sent + heart.PIECE, text.len())
+        send_piece(dir, home, on_air, "text-$mark-$parts", text[sent..end].to_vec())?
+        sent = end
+        parts += 1
+    }
+    parts
+}
+
+priv const UNCLEAR: str = "The app gave no clear answer, so the backup may be back already, all of it or nothing. Press the button again: it isn't put back twice."
+
+/// Puts the open backup back. Fails, or refuses, only when nothing was changed, unless the answer is [[UNCLEAR]].
+priv fn put_backup_back(dir: str, home: str, port: u64, on_air: bool, id: str) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } fails { ProviderError } {
+    let h = held_backup(dir, id)?
+    if h.live != on_air { fail ProviderError { message: "That backup was opened for the other data. Choose it again." } }
+    if on_air && running(dir) is .Some(_) { fail ProviderError { message: "Lovablood is still working on the last request. Wait until it is done, so that no other version of the app goes online meanwhile." } }
+    let number = number_here(dir)?
+    let file = std.sys.Fs.read(h.path) catch { _ => fail ProviderError { message: "That backup isn't there any more. Choose it again." } }
+    let b = read_backup(number, file.view_of())?
+    // An earlier press may have done it without getting an answer.
+    let before = ask_app(dir, home, port, on_air, std.json.encode(heart.ManageAsk { op: "backup-done", id: h.id.clone() }))
+    if before.status != 200 { fail ProviderError { message: words(before) } }
+    if words(before) == "{\"done\":true}" { return backup_is_back(dir, home, port, on_air, b) }
+    let now = now_ms()
+    let safe = kept_path(dir, "${place_word(on_air)}-$now")
+    let kept = false
+    let done = try {
+        let files = Map<str, Vec<u8>>.new()
+        let sent = Set.new<str>()
+        let (parts, last) = (0u64, heart.refuse(409, heart.MOVED_ON))
+        for i in 0..5u64 {
+            let all = gather(dir, home, port, on_air, mut files)?
+            let present = write_backup(number, info_of(dir).name, on_air, now, all.shelves, files)?
+            save_present(dir, safe, present.into_vec())?
+            if i == 0 {
+                let _ = ask_app(dir, home, port, on_air, "{\"op\":\"backup-tidy\"}")
+                parts = send_rows(dir, home, on_air, h.id, b)?
+            }
+            // In every round, because someone may have deleted a file since the last one.
+            send_files(dir, home, on_air, file.view_of(), b, heart.rows_in(all.shelves, "_files"), mut sent)?
+            last = ask_app(dir, home, port, on_air, std.json.encode(heart.ManageAsk { op: "backup-in", id: h.id.clone(), seq: all.seq, parts, sha: std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(b.text))) }), 280)
+            // Somebody saved something after the backup of the present state, so it needs a new one.
+            if last.status != 409 || words(last) != heart.MOVED_ON { break }
+        }
+        last
+    } catch { ProviderError { message } => heart.refuse(409, message) }
+    if done.status == 200 { return backup_is_back(dir, home, port, on_air, b) }
+    if done.status >= 500 && done.status != 507 { return heart.refuse(502, UNCLEAR) }
+    // Nothing was changed, so the present state is still in the app.
+    std.sys.Fs.remove(safe) ?? ()
+    let _ = ask_app(dir, home, port, on_air, "{\"op\":\"backup-tidy\"}")
+    if words(done) == heart.MOVED_ON { fail ProviderError { message: "The app's data keeps changing, so there was no moment to put the backup back without losing something. Nothing was changed. Try again when fewer people use the app." } }
+    heart.refuse(if done.status == 400 { 409 } else { done.status }, words(done))
+}
+
+/// Writes the backup of the present state to the disk. Nothing goes on until it is there and can be read again.
+priv fn save_present(dir: str, path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { ProviderError } {
+    let sum = std.crypto.sha256(bytes.view_of())
+    let ok = try {
+        make_private_dir(own(dir, "backups"))?
+        std.sys.Fs.write(path, bytes)?
+        std.crypto.sha256(std.sys.Fs.read(path)?.view_of()) == sum
+    } catch { std.sys.IoError { .. } => false }
+    if !ok { fail ProviderError { message: "The backup of how it is now could not be written on this computer, so nothing was changed." } }
+}
+
+priv fn backup_is_back(dir: str, home: str, port: u64, on_air: bool, b: OpenBackup) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
+    let _ = ask_app(dir, home, port, on_air, "{\"op\":\"backup-tidy\"}")
+    drop_held(dir)
+    drop_old_backups(dir, on_air)
+    let from = "The backup from ${when_words(b.head.at)}"
+    if on_air { log(dir, "say", "$from was put back into the published app. A backup of how it was before is under Backups.", true) }
+    heart.Reply { kind: "text/plain; charset=utf-8", body: std.bytes.of_str(if on_air { "$from is back in the published app. How it was before is in the list below." } else { "$from is open in the preview. Reload the preview to see it. How it was before is in the list below." }) }
+}
+
+/// The requests of the Backups screen.
+pub fn backup_panel(dir: str, home: str, port: u64, on_air: bool, q: studio.BackupAsk) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
+    try {
+        match q.op {
+            "backup-list" => heart.answer_json(std.json.encode(kept_backups(dir)))
+            "backup-make" => make_backup(dir, home, port, on_air)?
+            "backup-open" => open_kept(dir, home, port, on_air, q.id)?
+            "backup-in" => put_backup_back(dir, home, port, on_air, q.id)?
+            "backup-drop" => { let _ = held_backup(dir, q.id)?; drop_held(dir); heart.answer_json("{}") }
+            "backup-delete" => {
+                if kept_time(q.id) is .None { return heart.refuse(404, "There is no such backup.") }
+                std.sys.Fs.remove(kept_path(dir, q.id)) catch { _ => return heart.refuse(404, "There is no such backup.") }
+                heart.answer_json("{}")
+            }
+            // The server's own steps, such as putting rows in without a backup first, can't be asked for one by one.
+            _ => heart.refuse(404, "There is no such request.")
+        }
+    } catch { ProviderError { message } => heart.refuse(409, message) }
+}

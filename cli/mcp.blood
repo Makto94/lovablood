@@ -378,6 +378,8 @@ priv fn app_data(id: str, dir: str, x: std.json.Value, by: str) -> (str, bool)
         let r = secrets(dir, secrets_home(), "{\"op\":\"list\"}")
         return (std.text.from_utf8_lossy(r.body.view_of()), r.status == 200)
     }
+    // A backup has everyone's password hashes in it, and putting one back replaces everything.
+    if op.starts_with("backup") { return ("Backups are only for the person, in the studio's Backups screen.", false) }
     let row = part(x, "row")
     let ask = std.json.encode(heart.ManageAsk {
         op: op.clone(), table: at_str(x, "table"), id: at_str(x, "id"), row: if row.is_object() { row.encode() } else { at_str(x, "row") }

@@ -168,3 +168,44 @@ test "the Payments screen says how Stripe's events are set up, and whether one e
     m.vault.secret = "hook"
     assert drawn(m).contains("Publish the app first. Stripe needs its address.")
 }
+
+test "a backup says what the file holds, and nothing is replaced without a second press" {
+    let m = Model { section: "backups", pane: .More }
+    m.at.id = "x"
+    m.at.live = "https://a.example"
+    m.vault.loaded = true
+    m.vault.live = true
+    m.vault.overview = Overview { tables: [TableInfo { name: "posts", rule: "Site", rows: 1 }] }
+    let old = vein.View.new<Msg>()
+    draw(m, mut old)
+    assert old.out.contains("server is older than this") && !old.out.contains("backup-out") && !old.out.contains("backup-file")
+    m.vault.overview.backup = true
+    m.vault.kept = [KeptBackup { id: "live-1766930400000", live: true, when: "then", size: 5 }, KeptBackup { id: "preview-1766930400001", live: false, when: "other", size: 5 }]
+    let ready = vein.View.new<Msg>()
+    draw(m, mut ready)
+    assert ready.out.contains("holds people&#39;s data, and it isn&#39;t encrypted") || ready.out.contains("holds people's data, and it isn't encrypted")
+    assert ready.out.contains("/api/p/x/backup/live") && ready.out.contains("live-1766930400000") && !ready.out.contains("preview-1766930400001")
+    let c = vein.Cmds.new<Msg>()
+    // An answer for the preview isn't shown over the published app.
+    c.reply = vein.Reply { status: 200, body: std.json.encode(BackupLook { id: "b", live: false }) }
+    on(mut m, .Data(.Backup(.Opened(m.asking()))), mut c)
+    assert m.vault.backup is .None
+    c.reply = vein.Reply { status: 200, body: std.json.encode(BackupLook { id: "b", live: true, from_live: true, when: "2026-12-28 14:00 UTC", tables: [BackupTable { name: "posts", now: 1, then: 7 }], notes: ["<b>"] }) }
+    on(mut m, .Data(.Backup(.Opened(m.asking()))), mut c)
+    let seen = vein.View.new<Msg>()
+    draw(m, mut seen)
+    assert seen.out.contains("2026-12-28 14:00 UTC") && seen.out.contains(">7<") && seen.out.contains("&lt;b&gt;") && !seen.out.contains("backup-yes")
+    let before = c.wire.len()
+    on(mut m, .Data(.Backup(.In)), mut c)
+    assert c.wire.len() == before
+    on(mut m, .Data(.Backup(.Ask)), mut c)
+    let sure = vein.View.new<Msg>()
+    draw(m, mut sure)
+    assert c.wire.len() == before && sure.out.contains("Yes, replace the data of the published app") && sure.out.contains("first makes a backup")
+    on(mut m, .Data(.Backup(.In)), mut c)
+    assert c.wire.len() == before + 1 && c.wire[before].c.contains("backup-in")
+    // While it runs, neither another press nor a look at the preview gets in between.
+    on(mut m, .Data(.Backup(.In)), mut c)
+    on(mut m, .Data(.Live(false)), mut c)
+    assert c.wire.len() == before + 1 && m.vault.live
+}
