@@ -15,6 +15,8 @@ pub struct Ask {
     pub agent: str = ""
     /// The marks of a file that the browser still has.
     pub seen: str = ""
+    /// Whether the page watches the table that it lists, and wants the mark of what it gets: see `watch.blood`.
+    pub marks: bool = false
 }
 
 /// `session` is a new one for the browser to hold; an empty one ends it.
@@ -28,6 +30,7 @@ pub struct Reply {
     /// A page of this app to open instead.
     pub go: str = ""
     /// Set for a file that not everyone may open: what names its content. A browser asks again each time.
+    /// With a list it is the mark of what was listed.
     pub mark: str = ""
 }
 
@@ -165,10 +168,11 @@ priv fn route(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask, 
     if a.op == "jobs" { do_due(db, rules, true)?; return answer_json("{}") }
     let who = person_of(db, rules, a.session)?
     // Every other request waits for the address, so a new one is refused until someone lists it here.
-    if who.unconfirmed && !(a.op == "me" || a.op == "list" || a.op == "file" || a.op == "orders" || a.op == "paid" || a.op == "confirm" || a.op == "new-code") { return refuse(403, unconfirmed_words(rules, who)) }
+    if who.unconfirmed && !(a.op == "me" || a.op == "list" || a.op == "changes" || a.op == "file" || a.op == "orders" || a.op == "paid" || a.op == "confirm" || a.op == "new-code") { return refuse(403, unconfirmed_words(rules, who)) }
     match a.op {
         "me" => if who.id.len() > 0 { answer_json(std.json.encode(who)) } else { refuse(401, "Nobody is signed in.") }
-        "list" => list_rows(db, rules, who, a)?
+        "list" => with_mark(a, list_rows(db, rules, who, a)?)
+        "changes" => changes(db, rules, who, a)?
         "insert" | "update" | "delete" => change_row(db, rules, who, a)?
         "upload" => upload(db, rules, who, a, file)?
         "file" => stored(db, rules, who, a.text, a.seen)?
@@ -196,17 +200,22 @@ priv fn unpaid(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who: ve
     .Some(refuse(402, "This is only for people who paid for ${std.text.join(labels, " or ")}."))
 }
 
+/// A rule that nothing satisfies answers so, instead of an empty list that looks like no data.
+priv fn shut(rule: vein.Rule, who: vein.User) -> Option<Reply> {
+    if rule is .Private | .Team && who.id.len() == 0 { return .Some(refuse(401, "Sign in first.")) }
+    if rule is .Inbox && !who.admin { return .Some(refuse(if who.id.len() == 0 { 401 } else { 403 }, "Only an admin can see this.")) }
+    .None
+}
+
 priv fn list_rows(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who: vein.User, a: Ask) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
     let .Some(q) = row_ask(a) else { return refuse(400, "That request isn't valid.") }
     let .Some(rule) = rule_of(rules.data, q.table) else { return refuse(404, "The app has no table ${q.table}.") }
-    // A rule that nothing satisfies answers so, instead of an empty list that looks like no data.
-    if rule is .Private | .Team && who.id.len() == 0 { return refuse(401, "Sign in first.") }
-    if rule is .Inbox && !who.admin { return refuse(if who.id.len() == 0 { 401 } else { 403 }, "Only an admin can see this.") }
+    if shut(rule, who) is .Some(why) { return why.clone() }
     if unpaid(db, rules, who, q.table)? is .Some(why) { return why.clone() }
-    let all = look(db, { s => s.rows(q.table) })?
+    let (all, mark) = look(db, { mut s => (s.rows(q.table), if a.marks { s.mark(rule, q.table, who) } else { "" }) })?
     let some: Vec<Row> = []
     for r in all { if may_read(rule, who, r) && (q.field.len() == 0 || holds(r, q.field, q.value)) { some.push(r.clone()) } }
-    answer_json(listed(some, SHOWN))
+    Reply { body: std.bytes.of_str(listed(some, SHOWN)), mark }
 }
 
 priv fn change_row(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who: vein.User, a: Ask) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {

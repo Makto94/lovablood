@@ -135,8 +135,25 @@ Choose the narrowest rule that does the job, and declare only what the app uses.
 - `v.files(key, class, label, "_files", "image/*", { move s => .Photo(s) })` uploads files of 10 MB at most. The text is a `vein.Upload { id, name, status, body, done }`. When `done` and `status == 200`, `body` is a `vein.File { id, name, kind, size, url }`; keep its `url` in a row and draw it with `v.image` or `v.link`. The element is a label around a file input: hide the input in CSS, style the label as a button, and show `:focus-within`. See "Who may open a file" below.
 - `cmds.call("weather", "today?city=Oslo", "", .Answered)` asks a service: GET when the body is empty, else POST with JSON. `{NAME}` stands for a secret that the owner types into Lovablood's Secrets panel. Never ask for its value; say in your last message which secret to add there.
 - Always look at `cmds.reply.ok()`. When it is false, `cmds.reply.body` is a sentence you can show. Keep what the person typed so that they can try again.
-- Nothing arrives by itself: for a shared screen, list again every few seconds with `cmds.after`.
+- What other people change shows by itself when the app watches the table: see "What others change" below.
 - A row's `at` says when it was saved. For things that should happen on time, see Jobs below.
+
+## What others change
+
+For a shared list, bookings or a slow chat, watch the table in `start`, and list it again when the message comes:
+
+```blood
+    cmds.list("tasks", .Listed)
+    cmds.watch("tasks", .Changed)
+// in `on`:  .Changed => cmds.list("tasks", .Listed)
+```
+
+- `.Changed` holds no row, only the table's name in `cmds.reply.body`. `rule` and `paid` decide who gets it: nobody hears of a row that they may not read. It also comes after someone signed in or out, so handle a 401 in `.Listed` by emptying the list. Your own changes bring it too.
+- Call `cmds.watch` once for each table that is on the screen, never again from `on`, and use no `cmds.after` for this. An app that shows nobody else's changes needs no watching.
+- A list that arrives must not take away what someone is typing. Keep that text in a field of its own in the model, never in the list: `.Edit(id)` copies the row's text to `m.draft` and sets `m.editing = id`, the field draws `m.draft`, and `.Listed` changes only `m.tasks`. Draw the field also when the row is gone meanwhile, and keep the draft when saving answers 404. Build keys from `t.id`, or the cursor moves to another row.
+- Someone else's change shows after about 2 seconds, and after 8 at worst, while the page is used. After half a minute without a change or a touch the page asks less often, up to every 30 seconds. A hidden page doesn't ask, and catches up when it is shown again or back online. A busy server makes pages wait up to a minute. That is too slow for a game or for seeing someone type: say so when it is asked for.
+- What it costs on Cloud Run, calculated from the prices of December 2026 for 1 vCPU and 512 MB, not measured, and before the free 50 hours a month: a page that asks every 3 seconds costs under $0.004 an hour, or about $2.50 if it did so all month. A connection that stays open would cost about $0.09 an hour, or $65 a month, so there is none. Tell the person when many pages will stay open all day.
+- If `cmds.watch` isn't among this project's functions, the project is older, as with `cmds.now`.
 
 ## Who may open a file
 

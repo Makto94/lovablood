@@ -39,6 +39,7 @@ node tests/lab_move.mjs
 node tests/mcp.mjs
 node tests/examples.mjs
 node tests/data.mjs
+node tests/live.mjs
 node tests/private_files.mjs
 node tests/shop.mjs
 node tests/jobs.mjs

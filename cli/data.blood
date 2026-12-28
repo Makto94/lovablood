@@ -290,9 +290,9 @@ priv fn preview_data(req: http.Request, gate: Gate, projects: str, home: str) ->
             .Manage(_) | .Piece(_) | .Preflight | .Wrong => heart.refuse(403, "forbidden")
         }
     }
-    let out = heart.response(r).with_header("access-control-allow-origin", "*")
+    let out = heart.response(r).with_header("access-control-allow-origin", "*").with_header("access-control-expose-headers", "x-session, x-mark")
     let .Some(s) = r.session else { return out }
-    out.with_header("x-session", s).with_header("access-control-expose-headers", "x-session")
+    out.with_header("x-session", s)
 }
 
 // Publishing

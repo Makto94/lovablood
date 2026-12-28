@@ -279,6 +279,13 @@ pub struct File { pub id: str = "", pub name: str = "", pub kind: str = "", pub 
 @derive(std.Json)
 pub struct RowAsk { pub table: str = "", pub id: str = "", pub field: str = "", pub value: str = "", pub row: str = "" }
 
+/// A page's question whether tables that it watches changed. `mark` is the server's own word for what it had then.
+@derive(std.Json)
+pub struct Watched { pub name: str = "", pub mark: str = "" }
+
+@derive(std.Json)
+pub struct WatchAsk { pub tables: Vec<Watched> = [] }
+
 @derive(std.Json)
 pub struct PersonAsk { pub email: str = "", pub password: str = "", pub next: str = "" }
 
@@ -306,6 +313,16 @@ pub fn Cmds.list<Msg>(mut c: Cmds<Msg>, table: str, move then: Msg) {
 /// Like `list`, for the rows whose `field` is `value`.
 pub fn Cmds.list_where<Msg>(mut c: Cmds<Msg>, table: str, field: str, value: str, move then: Msg) {
     c.queue("data", "list", std.json.encode(RowAsk { table: table.clone(), field: field.clone(), value: value.clone() }), "", .Some(move then))
+}
+
+/// Sends `then` soon after someone changed what this person may read of `table`, whoever it was, and after they signed in
+/// or out. Call it once for each table, in `start`. The message carries no rows: list them again when it arrives. It has
+/// the table's name in `cmds.reply.body`. It comes after about 3 seconds, or up to 30 when nothing has happened on the page
+/// for some minutes, and not while the page is hidden, but then as soon as it is shown again.
+pub fn Cmds.watch<Msg>(mut c: Cmds<Msg>, table: str, move then: Msg) {
+    let at = c.watched.find_index({ w => w.0 == table }) ?? c.watched.len()
+    if at < c.watched.len() { c.watched[at] = (table.clone(), move then) } else { c.watched.push((table.clone(), move then)) }
+    c.queue("watch", table, "$at", "", .None)
 }
 
 /// Adds a row from a JSON object. The answer is the row with its `id`.

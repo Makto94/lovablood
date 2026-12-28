@@ -197,6 +197,13 @@ The status is 401 for someone who has to sign in, and 402 for someone who has to
 
 Like `list`, for the rows whose `field` is `value`.
 
+`cmds.watch(table: str, move then: Msg)`
+
+Sends `then` soon after someone changed what this person may read of `table`, whoever it was, and after they signed in
+or out. Call it once for each table, in `start`. The message carries no rows: list them again when it arrives. It has
+the table's name in `cmds.reply.body`. It comes after about 3 seconds, or up to 30 when nothing has happened on the page
+for some minutes, and not while the page is hidden, but then as soon as it is shown again.
+
 `cmds.insert(table: str, row: str, move then: Msg)`
 
 Adds a row from a JSON object. The answer is the row with its `id`.

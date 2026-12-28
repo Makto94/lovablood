@@ -1,5 +1,5 @@
 /// Uploads and a shared screen: members post photos, everyone sees them, and the list refreshes by
-/// itself every five seconds.
+/// itself when someone changes it.
 namespace app
 
 pub const TITLE: str = "Trip photos"
@@ -15,7 +15,7 @@ pub fn data() -> vein.Data {
 pub struct Photo { pub id: str = "", pub owner: str = "", pub url: str = "", pub about: str = "" }
 
 @derive(Eq)
-pub enum Msg { Email(str), Password(str), SignIn, SignUp, Signed, File(str), About(str), Post, Posted, Remove(str), Listed, Tick }
+pub enum Msg { Email(str), Password(str), SignIn, SignUp, Signed, File(str), About(str), Post, Posted, Remove(str), Listed, Changed }
 
 pub struct Model {
     pub me: vein.User = vein.User {}, pub email: str = "", pub password: str = ""
@@ -26,7 +26,7 @@ pub struct Model {
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
     cmds.me(.Signed)
     cmds.list("photos", .Listed)
-    cmds.after(5000, .Tick)
+    cmds.watch("photos", .Changed)
 }
 
 pub fn draw(m: Model, mut v: vein.View<Msg>) {
@@ -95,8 +95,9 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.about = ""
             cmds.list("photos", .Listed)
         }
-        // A failed refresh keeps what is on the screen. The next one comes soon.
+        // A failed refresh keeps what is on the screen, and `.Changed` comes again soon.
         .Listed => if cmds.reply.ok() { m.loaded = true; m.photos = std.json.decode<Vec<Photo>>(cmds.reply.body) ?? [] }
-        .Tick => { cmds.list("photos", .Listed); cmds.after(5000, .Tick) }
+        // It holds no photos, only the word that they changed. What someone types is in `about`, not in the list.
+        .Changed => cmds.list("photos", .Listed)
     }
 }

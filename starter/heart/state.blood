@@ -48,6 +48,9 @@ pub struct State {
     pub found: Vec<Found> = []
     pub found_seq: u64 = 0
     pub found_ns: u64 = 0
+    /// What people see of the tables that their pages watch, and how often those should ask: see `watch.blood`.
+    pub marks: Map<str, str> = Map<str, str>.new()
+    pub pace: Pace = Pace {}
 }
 
 @derive(std.Json)
@@ -95,6 +98,11 @@ pub fn State.apply(mut s: State, changes: Vec<Change>) {
         if at == s.shelves.len() { s.shelves.push(Shelf { name: c.table.clone(), rows: [] }) }
         let ix = s.shelves[at].rows.find_index({ r => r.id == c.row.id }) ?? s.shelves[at].rows.len()
         let known = ix < s.shelves[at].rows.len()
+        if s.marks.len() > 0 {
+            // The change may not say whose row it was.
+            if known { let whose = s.shelves[at].rows[ix].owner.clone(); s.unmark(c.table, whose) }
+            s.unmark(c.table, c.row.owner)
+        }
         if known { s.bytes -= size_of(s.shelves[at].rows[ix]) }
         if c.gone {
             if known { let _ = s.shelves[at].rows.remove(ix) ?? c.row.clone() }
@@ -107,6 +115,7 @@ pub fn State.apply(mut s: State, changes: Vec<Change>) {
 
 /// The same for many changes, with a look at each row that is here only once per table.
 priv fn State.apply_many(mut s: State, changes: Vec<Change>) {
+    s.marks.clear()
     let names: Vec<str> = []
     for c in changes { if !names.contains(c.table) { names.push(c.table.clone()) } }
     for name in names {
@@ -145,6 +154,7 @@ pub fn State.catch_up(mut s: State) needs { Bucket, std.sys.Clock } fails { Down
             let snap = std.json.decode<Snap>(text(bytes)) catch { _ => fail Down {} }
             s.seq = snap.seq
             s.shelves = snap.shelves.clone()
+            s.marks.clear()
             for shelf in s.shelves { for r in shelf.rows { s.bytes += size_of(r) } }
         }
     }

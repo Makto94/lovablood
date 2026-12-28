@@ -27,6 +27,7 @@ pub const NEWS: Vec<(str, str, str)> = [
     ("heart/backup.blood", "", "Give you a backup of its data, and take one back")
     ("server/main.blood", "/manifest.webmanifest", "Be put on a phone's home screen, with an icon of its own")
     ("heart/events.blood", "", "Hear from Stripe at once about refunds and ended subscriptions")
+    ("vein/data.blood", "pub fn Cmds.watch", "Show what other people change without a reload")
     ("vein/view.blood", "pub fn View.dialog", "Open windows and menus that work with the keyboard and a screen reader")
 ]
 

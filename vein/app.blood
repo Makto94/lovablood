@@ -42,13 +42,15 @@ pub struct Cmds<Msg> {
     /// The app's pages, and the message that says which one is open. Empty for an app with one page.
     pub routes: Vec<(str, str)>
     pub moved: Vec<Msg>
+    /// The tables that the app watches, and the message that says that one changed.
+    pub watched: Vec<(str, Msg)>
 }
 
 /// One command as the host reads it, in JSON.
 @derive(std.Json)
 pub struct Wire { pub op: str, pub id: u64, pub a: str, pub b: str, pub c: str }
 
-pub fn Cmds.new<Msg>() -> Cmds<Msg> { Cmds<Msg> { reply: Reply {}, wire: [], pending: [], routes: [], moved: [] } }
+pub fn Cmds.new<Msg>() -> Cmds<Msg> { Cmds<Msg> { reply: Reply {}, wire: [], pending: [], routes: [], moved: [], watched: [] } }
 
 /// Hands one command to the host. Apps use the commands below instead.
 pub fn Cmds.queue<Msg>(mut c: Cmds<Msg>, op: str, a: str, b: str, body: str, move then: Option<Msg>) {

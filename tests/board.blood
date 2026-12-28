@@ -1,0 +1,84 @@
+/// A shared list and private notes that follow what others do, for tests/live.mjs. The text that someone is editing is
+/// in the model beside the list, so a list that arrives can't touch it.
+namespace app
+
+pub const TITLE: str = "Board"
+
+pub fn data() -> vein.Data {
+    vein.Data { accounts: .Open, tables: [vein.Table { name: "tasks", rule: .Team }, vein.Table { name: "notes", rule: .Private }] }
+}
+
+@derive(std.Json, Eq)
+pub struct Task { pub id: str = "", pub text: str = "" }
+
+@derive(Eq)
+pub enum Msg { Email(str), Password(str), SignUp, SignOut, Signed, New(str), Add, Note, Edit(str), Typed(str), Save, Saved, Remove(str), Changed, Listed, NotesChanged, Noted }
+
+pub struct Model {
+    pub me: vein.User = vein.User {}, pub email: str = "", pub password: str = ""
+    pub tasks: Vec<Task> = [], pub notes: Vec<Task> = [], pub new: str = ""
+    pub editing: str = "", pub draft: str = "", pub said: str = ""
+}
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
+    cmds.me(.Signed)
+    cmds.list("tasks", .Listed)
+    cmds.list("notes", .Noted)
+    cmds.watch("tasks", .Changed)
+    cmds.watch("notes", .NotesChanged)
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "Board")
+        if m.me.id.len() == 0 {
+            v.field("email", "", "email", "Email", m.email, { move s => .Email(s) })
+            v.field("password", "", "password", "Password", m.password, { move s => .Password(s) })
+            v.button("up", "", "Sign up", .SignUp)
+        } else {
+            v.text("p", "me", "", "Signed in as ${m.me.email}")
+            v.button("out", "", "Sign out", .SignOut)
+            v.field("new", "", "text", "New", m.new, { move s => .New(s) })
+            v.button("add", "", "Add", .Add)
+            v.button("note", "", "Note", .Note)
+        }
+        if m.editing.len() > 0 {
+            v.form("edit", "", .Save) { mut v =>
+                v.field("text", "", "text", "Edit", m.draft, { move s => .Typed(s) })
+                v.button("save", "", "Save", .Save)
+            }
+        }
+        v.text("p", "said", "", m.said)
+        for t in m.tasks {
+            v.el("div", t.id, "task") { mut v =>
+                v.text("span", "text", "", t.text)
+                v.button("change", "", "Change", .Edit(t.id.clone()))
+                v.button("remove", "", "Remove", .Remove(t.id.clone()))
+            }
+        }
+        for n in m.notes { v.text("p", n.id, "note", n.text) }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Email(s) => m.email = s
+        .Password(s) => m.password = s
+        .SignUp => cmds.sign_up(m.email, m.password, .Signed)
+        .SignOut => cmds.sign_out(.Signed)
+        .Signed => m.me = if cmds.reply.ok() { std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {} } else { vein.User {} }
+        .New(s) => m.new = s
+        .Add => cmds.insert("tasks", std.json.encode(Task { text: m.new.clone() }), .Saved)
+        .Note => cmds.insert("notes", std.json.encode(Task { text: m.new.clone() }), .Saved)
+        .Edit(id) => { for t in m.tasks { if t.id == id { m.draft = t.text.clone() } }; m.editing = id }
+        .Typed(s) => m.draft = s
+        .Save => if m.editing.len() > 0 { cmds.update("tasks", m.editing, std.json.encode(Task { text: m.draft.clone() }), .Saved) }
+        // What was typed stays when it couldn't be saved, also when the task is gone.
+        .Saved => if cmds.reply.ok() { m.said = ""; m.editing = ""; m.new = "" } else { m.said = cmds.reply.body.clone() }
+        .Remove(id) => cmds.delete("tasks", id, .Saved)
+        .Changed => cmds.list("tasks", .Listed)
+        .Listed => if cmds.reply.ok() { m.tasks = std.json.decode<Vec<Task>>(cmds.reply.body) ?? [] } else if cmds.reply.status == 401 { m.tasks = [] }
+        .NotesChanged => cmds.list("notes", .Noted)
+        .Noted => if cmds.reply.ok() { m.notes = std.json.decode<Vec<Task>>(cmds.reply.body) ?? [] } else if cmds.reply.status == 401 { m.notes = [] }
+    }
+}

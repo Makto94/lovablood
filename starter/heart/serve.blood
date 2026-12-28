@@ -63,7 +63,7 @@ pub fn want_of(req: http.Request, last: u64, session: str, from: str) -> Want {
     if route == BACKUP_PIECE { return .Piece(req.param(last) ?? "") }
     let text = std.text.from_utf8_lossy(req.body_bytes())
     if route == MANAGE { return .Manage(text) }
-    if route == DATA { return .Data(Ask { op: req.param(last) ?? "", text, session: session.clone(), from: from.clone(), agent: req.header("user-agent") ?? "" }) }
+    if route == DATA { return .Data(Ask { op: req.param(last) ?? "", text, session: session.clone(), from: from.clone(), agent: req.header("user-agent") ?? "", marks: std.text.from_utf8_lossy(req.query()) == "marks" }) }
     if route != UPLOAD { return .Wrong }
     let query = std.text.from_utf8_lossy(req.query())
     let name = ""
@@ -83,7 +83,7 @@ pub fn response(r: Reply) -> http.Response {
     let out = http.Response.bytes(r.status.to_u16(), r.body.clone()).with_content_type(r.kind)
         .with_header("x-content-type-options", "nosniff")
         .with_header("cache-control", "no-store")
-    if r.download.len() == 0 && (r.kind.starts_with("application/json") || r.kind.starts_with("text/plain")) { return out }
+    if r.download.len() == 0 && (r.kind.starts_with("application/json") || r.kind.starts_with("text/plain")) { return if r.mark.len() > 0 { out.with_header("x-mark", r.mark) } else { out } }
     // Someone else's file never runs as a page of this app.
     let safe = out.with_header("content-security-policy", "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:").with_header("cache-control", "private, max-age=86400")
     if r.mark.len() > 0 { safe = kept_closed(safe, r) }

@@ -24,6 +24,7 @@ Until this is released, the installer and `lob update` take the newest code.
 - Windows and menus that take the keyboard's focus, close with Escape and give it back.
 - Files that everyone can open, or only the people who may read their row.
 - The visitor's date, random choices, an icon for a phone's home screen, and a page in the sitemap for each row.
+- Lists that show by themselves what other people change, some seconds later.
 - Jobs: a daily summary by email, reminders, and deleting old rows.
 - Screens for its data, people, files, visits, search engines and security. Tables go out as CSV and come in from one.
 - A backup of an app's data in one file, which can be put back or opened in the preview.
