@@ -272,6 +272,12 @@ pub fn account_of(name: str, project: str) -> str {
     if parts.len() == 2 { "$name@${parts[1]}.${parts[0]}.iam.gserviceaccount.com" } else { "$name@$project.iam.gserviceaccount.com" }
 }
 
+/// The account that a published app with data runs as.
+pub fn data_account(p: Place) -> str {
+    let s = p.service
+    account_of("lb-${if s.len() > 6 { s[s.len() - 6..s.len()].clone() } else { s.clone() }}", p.project)
+}
+
 /// Makes what the app's data needs in the person's own project, and answers with what to add to the
 /// deployment: a private bucket, the app's secrets, and an account that can reach those two and
 /// nothing else. `.None` when Google refused, which is then in the record.
@@ -284,16 +290,15 @@ pub fn data_in_cloud(dir: str, mut place: Place) -> Option<Vec<str>> needs { std
     if !on.ok { log(dir, "fail", "Google Cloud refused: ${reason(on.err)}", false); return .None }
     let name = place.service.clone()
     let bucket = "$name-data"
-    let email = account_of("lb-${name[name.len() - 6..name.len()]}", project)
-    let made: Vec<(Vec<str>, Vec<str>)> = [
-        (["iam", "service-accounts", "describe", email.clone()], ["iam", "service-accounts", "create", email.split("@")[0].clone(), "--display-name=$name, made with Lovablood"])
-        (["storage", "buckets", "describe", "gs://$bucket"], ["storage", "buckets", "create", "gs://$bucket", "--location=${place.zone}", "--uniform-bucket-level-access", "--public-access-prevention"])
-        (["secrets", "describe", name.clone()], ["secrets", "create", name.clone(), "--replication-policy=automatic"])
+    let email = data_account(place)
+    let made: Vec<(str, str, Vec<str>, Vec<str>)> = [
+        ("account", email.clone(), ["iam", "service-accounts", "describe", email.clone()], ["iam", "service-accounts", "create", email.split("@")[0].clone(), "--display-name=$name, made with Lovablood"])
+        ("bucket", bucket.clone(), ["storage", "buckets", "describe", "gs://$bucket"], ["storage", "buckets", "create", "gs://$bucket", "--location=${place.zone}", "--uniform-bucket-level-access", "--public-access-prevention"])
+        ("secret", name.clone(), ["secrets", "describe", name.clone()], ["secrets", "create", name.clone(), "--replication-policy=automatic"])
     ]
     for m in made {
-        if gcloud(m.0, project).ok { continue }
-        let r = gcloud(m.1, project)
-        if !r.ok { log(dir, "fail", "Google Cloud refused: ${reason(r.err)}", false); return .None }
+        let why = make_noted(dir, mut place, Made { kind: m.0.clone(), name: m.1.clone(), project: project.clone() }, m.2, m.3)
+        if why.len() > 0 { log(dir, "fail", why, false); return .None }
     }
     place.bucket = bucket.clone()
     let home = secrets_home()
@@ -325,12 +330,14 @@ pub fn data_in_cloud(dir: str, mut place: Place) -> Option<Vec<str>> needs { std
     ])
 }
 
-priv fn gcloud(args: Vec<str>, project: str) -> Ran needs { std.sys.Process } {
+priv fn gcloud(args: Vec<str>, project: str) -> Ran needs { std.sys.Process } { gcloud_for(args, project, 120) }
+
+priv fn gcloud_for(args: Vec<str>, project: str, seconds: u64) -> Ran needs { std.sys.Process } {
     let a: Vec<str> = ["gcloud"]
     for x in args { a.push(x.clone()) }
     a.push("--project=$project")
     a.push("--quiet")
-    run(a, "", 120)
+    run(a, "", seconds)
 }
 
 /// Serves the studio until it is stopped, or answers `false` when the port is taken.

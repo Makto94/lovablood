@@ -109,6 +109,7 @@ pub enum Msg {
     Data(DataMsg)
     Page(PageMsg)
     Github(GithubMsg)
+    Left(LeftMsg)
     Lab(LabMsg)
     Renew(RenewMsg)
     Search(SearchMsg)
@@ -174,6 +175,7 @@ pub struct Model {
     pub file_saved: str = ""
     pub changes_of: str = ""
     pub publish_open: bool = false
+    pub leaving: Leaving = Leaving {}
     pub share_open: bool = false
     pub copied: bool = false
     pub listening: bool = false
@@ -634,7 +636,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.note = ""
             cmds.fetch("POST", "/api/p/${m.at.id}/duplicate", "", .Created)
         }
-        .AskDelete(open) => { m.delete_open = open; m.delete_note = ""; m.menu = "" }
+        .AskDelete(open) => { m.delete_open = open; m.delete_note = ""; m.leaving = Leaving {}; m.menu = "" }
         .Delete => {
             if m.busy || !m.can_delete() { return }
             m.busy = true
@@ -732,6 +734,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Export => { m.menu = ""; cmds.open("/api/p/${m.at.id}/export") }
         .ShowPublish(open) => {
             m.publish_open = open
+            m.leaving = Leaving {}
             m.share_open = false
             m.cloud_loaded = false
             if open {
@@ -790,6 +793,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             on_data(mut m, .Look, mut cmds)
         }
         .Page(what) => on_page(mut m, move what, mut cmds)
+        .Left(what) => on_left(mut m, move what, mut cmds)
         .Github(what) => on_github(mut m, move what, mut cmds)
         .Data(what) => on_data(mut m, move what, mut cmds)
         .Lab(what) => on_lab(mut m, move what, mut cmds)

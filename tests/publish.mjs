@@ -13,8 +13,9 @@ const { chromium } = createRequire(import.meta.url)('playwright')
 const root = new URL('..', import.meta.url).pathname
 const home = mkdtempSync(join(tmpdir(), 'lovablood-publish-'))
 const bin = join(home, 'bin'), calls = join(home, 'calls')
-const timers = join(home, 'timers')
-mkdirSync(bin); mkdirSync(timers)
+// What the stand-in has: a file for each thing, named after its kind and name. What it deletes moves to `gone`.
+const timers = join(home, 'timers'), things = join(home, 'things')
+mkdirSync(bin); mkdirSync(timers); mkdirSync(things); mkdirSync(join(home, 'gone'))
 const put = (name, text) => { writeFileSync(join(bin, name), text); chmodSync(join(bin, name), 0o755) }
 put('gcloud', `#!/bin/sh
 echo "$*" >> ${calls}
@@ -28,8 +29,23 @@ case "$*" in
     [ "$verb" != create ] && [ ! -e ${timers}/$name ] && { echo "ERROR: (gcloud.scheduler.jobs.$verb) NOT_FOUND: Job not found." >&2; exit 1; }
     case $verb in delete) rm ${timers}/$name ;; describe) echo https://someone-else.example/ ;; *) echo "$*" > ${timers}/$name ;; esac ;;
   "secrets versions add"*) cat > /dev/null ;;
-  "run services delete"*) [ -e ${home}/refuse-offline ] && { echo "ERROR: UNAVAILABLE" >&2; exit 1; }; true ;;
-  "run deploy"*) [ -e ${home}/refuse ] && { echo "Building..." >&2; echo "ERROR: (gcloud.run.deploy) PERMISSION_DENIED" >&2; exit 1; }; echo "https://app-duel.example.run.app" ;;
+  *add-iam-policy-binding*) ;;
+  "iam service-accounts list"*) for f in ${things}/account-*; do case "$*" in *"--filter=email=\${f#${things}/account-} "*) [ -e "$f" ] && echo "\${f#${things}/account-}" ;; esac; done; true ;;
+  "storage buckets "*|"storage rm "*|"secrets "*|"iam service-accounts "*|"run services "*)
+    case "$*" in
+      "storage rm --recursive "*) kind=bucket; verb=delete; name=$4 ;;
+      "storage buckets"*) kind=bucket; verb=$3; name=$4 ;;
+      secrets*) kind=secret; verb=$2; name=$3 ;;
+      iam*) kind=account; verb=$3; name=$4; case "$name" in *@*) ;; *) name=$name@my-shop-1.iam.gserviceaccount.com ;; esac ;;
+      *) kind=app; verb=$3; name=$4 ;;
+    esac
+    name=\${name#gs://}; thing=${things}/$kind-$name
+    [ $kind$verb = appdelete ] && [ -e ${home}/refuse-offline ] && { echo "ERROR: UNAVAILABLE" >&2; exit 1; }
+    [ -e ${home}/$verb-$kind ] && { echo "ERROR: (gcloud) $(cat ${home}/$verb-$kind)" >&2; exit 1; }
+    [ $verb = create ] && { touch "$thing"; exit; }
+    [ -e "$thing" ] || { case $kind in account) why="PERMISSION_DENIED: (or it may not exist)" ;; app) why="Cannot find service [$name]" ;; *) why="$name not found: 404." ;; esac; echo "ERROR: (gcloud) $why" >&2; exit 1; }
+    [ $verb = delete ] && mv "$thing" ${home}/gone; true ;;
+  "run deploy"*) [ -e ${home}/refuse ] && { echo "Building..." >&2; echo "ERROR: (gcloud.run.deploy) PERMISSION_DENIED" >&2; exit 1; }; touch ${things}/app-$3; [ -e ${home}/half ] && { echo "ERROR: the app didn't start" >&2; exit 1; }; echo "https://app-duel.example.run.app" ;;
 esac
 `)
 // The address is made up, so the check that the app answers there is played as well.
@@ -60,6 +76,9 @@ try {
   await page.locator('[data-key=publish-now]').click()
   await page.getByText('PERMISSION_DENIED').waitFor()
   assert.equal(await page.getByText('Open live app').count(), 0)
+  await press('Publish')
+  await page.getByText('Nothing that Lovablood made for this app is left.').waitFor()
+  await press('Cancel')
   rmSync(join(home, 'refuse'))
   console.log("ok  a refusal is shown in Google's words")
 
@@ -192,5 +211,167 @@ try {
   assert.deepEqual([last.filter(c => /scheduler/.test(c)), readdirSync(timers)], [[gone], ['someone-elses']])
   assert.match(last.at(-1), /^run services delete /)
   console.log('ok  going offline takes the timer along, and one that Google keeps is said, remembered and deleted later')
+
+  // From here on the app keeps data, so publishing makes more than the app.
+  Object.assign(plan, { accounts: 'Open', tables: [{ name: 'notes', rule: 'Private', paid: [] }] })
+  declare([])
+  const bucket = `${service}-data`, account = `lb-${service.slice(-6)}@my-shop-1.iam.gserviceaccount.com`
+  const ours = [`account-${account}`, `bucket-${bucket}`, `secret-${service}`]
+  for (const f of ['bucket-of-another-app', 'bucket-duel-data', 'secret-of-another-app', 'account-someone@my-shop-1.iam.gserviceaccount.com']) writeFileSync(join(things, f), '')
+  const others = readdirSync(things).sort()
+  const there = () => readdirSync(things).filter(f => !others.includes(f)).sort()
+  const made = () => place().made.map(m => [m.kind, m.name, m.project, m.ours])
+  const post = (path, body = '', headers = { 'x-lovablood': '1' }) => fetch(`http://localhost:${port}/api/p/${id}/${path}`, { method: 'POST', headers, body })
+  const no = async (path, body, why, status = 409) => { const a = await post(path, body); assert.equal(a.status, status); assert.match(await a.text(), why) }
+  const deletions = from => asked().slice(from).filter(c => / delete |storage rm/.test(c))
+  // What the window's presses lead to, without the window.
+  const drop = async (path, body) => { const seen = (await idle()).events.length, from = asked().length; const a = await post(path, body); assert.equal(a.status, 200, await a.text()); const p = await idle(); return { p, said: p.events.slice(seen), calls: deletions(from) } }
+  r = await publish()
+  assert.equal(r.p.live, address)
+  assert.deepEqual(there(), [...ours, `app-${service}`].sort())
+  assert.deepEqual(made().sort(), [['app', service, 'my-shop-1', true], ['account', account, 'my-shop-1', true], ['bucket', bucket, 'my-shop-1', true], ['secret', service, 'my-shop-1', true]].sort())
+  assert.deepEqual(r.p.left, [])
+  let mark = asked().length
+  await no('left/delete', '', /Take it offline first/)
+  await no('left/data/delete', r.p.name, /Take it offline first/)
+  // As an ordinary request there is no such thing.
+  for (const mode of ['left', 'left-data']) await no('ask', JSON.stringify({ mode, text: r.p.name }), /Unknown mode/, 400)
+  assert.equal((await post('left/data/delete', r.p.name, {})).status, 403)
+  await offline('Take it offline')
+  assert.deepEqual([there(), deletions(mark).length], [ours, 1])
+  await press('Publish')
+  for (const name of [bucket, service, account]) await page.locator('.left').getByText(name, { exact: true }).waitFor()
+  assert.equal(await page.locator('.left li').count(), 3)
+  await page.getByText(/It can't be undone/).waitFor()
+  await shot('left')
+  console.log('ok  going offline deletes the app alone, and the window lists what is left by name')
+
+  mark = asked().length
+  const field = page.locator('[data-key=left-name]'), forGood = page.getByRole('button', { name: 'Delete the data for good' })
+  await field.fill('duel')
+  assert.equal(await forGood.count(), 0)
+  await no('left/data/delete', '', /Type the app's name/)
+  await no('left/data/delete', bucket, /Type the app's name/)
+  assert.deepEqual([deletions(mark), there()], [[], ours])
+  writeFileSync(join(home, 'delete-account'), 'PERMISSION_DENIED: Not your account')
+  await press('Delete these')
+  await page.getByText(/Not everything could be deleted.*Not your account.*Press Publish to try again/).waitFor()
+  await idle()
+  assert.deepEqual(deletions(mark), [`secrets delete ${service} --project=my-shop-1 --quiet`, `iam service-accounts delete ${account} --project=my-shop-1 --quiet`])
+  assert.deepEqual(there(), ours.slice(0, 2))
+  assert.deepEqual(made().sort(), [['account', account, 'my-shop-1', true], ['bucket', bucket, 'my-shop-1', true]])
+  await press('Publish')
+  await page.locator('.left').getByText(/^Still there\. .*Not your account/).waitFor()
+  await press('Cancel')
+  // It is gone by now, which Google only says when asked for the list.
+  rmSync(join(home, 'delete-account')); rmSync(join(things, ours[0]))
+  r = await drop('left/delete')
+  assert.deepEqual([r.calls.length, made()], [1, [['bucket', bucket, 'my-shop-1', true]]])
+  await no('left/delete', '', /Nothing is on record/)
+  console.log('ok  the rest goes without the data, and what Google keeps stays on record for another try')
+
+  // Another project with the same bucket on record: somebody copied the folder by hand.
+  const copy = join(home, 'projects/by-hand/.lovablood')
+  mkdirSync(copy, { recursive: true })
+  for (const record of [JSON.stringify({ service: 'app-other', bucket }), `{"bucket": "${bucket}", "url`]) {
+    writeFileSync(join(copy, 'publish.json'), record)
+    r = await drop('left/data/delete', r.p.name)
+    assert.deepEqual([r.calls, there()], [[], [ours[1]]])
+    assert.match(r.said.at(-1).text, /The project "by-hand" has it on record too, so it stays/)
+  }
+  writeFileSync(join(copy, 'publish.json'), '{}')
+  writeFileSync(join(home, 'delete-bucket'), 'HTTPError 403: Objects are on hold')
+  r = await drop('left/data/delete', r.p.name)
+  assert.match(r.said.at(-1).text, /Objects are on hold/)
+  assert.deepEqual([there(), made().length, r.p.left[0].why.includes('on hold')], [[ours[1]], 1, true])
+  rmSync(join(home, 'delete-bucket'))
+  mark = asked().length
+  await press('Publish')
+  await field.fill(r.p.name)
+  await shot('left-data')
+  await forGood.click()
+  await page.getByText(`Deleted from your Google Cloud: ${bucket}.`).waitFor()
+  await idle()
+  assert.deepEqual(deletions(mark), [`storage rm --recursive gs://${bucket} --project=my-shop-1 --quiet`])
+  assert.deepEqual([readdirSync(things).sort(), made(), place().bucket], [others, [], ''])
+  console.log("ok  the data goes only after the app's name, only from this app's bucket, and not while another project has it")
+
+  mark = asked().length
+  r = await publish()
+  assert.equal(r.p.live, address)
+  assert.deepEqual(there(), [...ours, `app-${service}`].sort())
+  assert.ok(asked().slice(mark).some(c => c.startsWith('secrets versions add')), 'the new secret is empty')
+  await offline('Take it offline')
+  console.log('ok  after that, publishing makes everything anew')
+
+  // From before there was a list: named as far as it is known, and never deleted. Publishing again changes nothing about that.
+  const { made: _, noted, ...before } = place()
+  assert.equal(noted, true)
+  writeFileSync(own('publish.json'), JSON.stringify(before))
+  mark = asked().length
+  for (const again of [false, true]) {
+    if (again) { assert.equal((await publish()).p.live, address); await offline('Take it offline') }
+    const p = await idle()
+    assert.deepEqual(p.left.map(x => [x.name, x.ours]).sort(), [[account, false], [bucket, false], [service, false]].sort())
+    await press('Publish')
+    await page.getByText(/has no note that it made these/).waitFor()
+    await page.getByText(/An earlier Lovablood published this app first/).waitFor()
+    assert.equal(await page.getByRole('dialog').getByRole('button', { name: /Delete/ }).count(), 0)
+    await shot('left-before')
+    await press('Cancel')
+    await no('left/delete', '', /Nothing is on record/)
+    await no('left/data/delete', p.name, /Nothing is on record/)
+  }
+  assert.deepEqual([there(), deletions(mark).map(c => c.split(' ').slice(0, 3).join(' '))], [ours, ['run services delete']])
+  console.log('ok  what an earlier Lovablood left is named, and never deleted')
+
+  // An answer that never came: it may be someone else's, so it is named and stays.
+  for (const f of ours) rmSync(join(things, f))
+  const fresh = { service, project: 'my-shop-1', zone: 'us-central1', noted: true }
+  writeFileSync(own('publish.json'), JSON.stringify(fresh))
+  writeFileSync(join(home, 'create-bucket'), 'HTTPError 503: Try later')
+  await publish()
+  assert.deepEqual(made(), [['account', account, 'my-shop-1', true], ['bucket', bucket, 'my-shop-1', false]])
+  writeFileSync(join(home, 'create-bucket'), 'HTTPError 403: No billing')
+  writeFileSync(own('publish.json'), JSON.stringify(fresh))
+  rmSync(join(things, ours[0]))
+  await publish()
+  assert.deepEqual(made(), [['account', account, 'my-shop-1', true]])
+  rmSync(join(home, 'create-bucket'))
+  // An upload that fails halfway leaves the app, which goes before the data.
+  writeFileSync(join(home, 'half'), '')
+  r = await publish()
+  assert.deepEqual([r.p.live, r.p.left.map(x => x.kind).sort()], ['', ['account', 'app', 'bucket', 'secret']])
+  rmSync(join(home, 'half'))
+  writeFileSync(join(home, 'refuse-offline'), '')
+  r = await drop('left/data/delete', r.p.name)
+  assert.deepEqual([r.calls.length, there()], [1, [...ours, `app-${service}`].sort()])
+  rmSync(join(home, 'refuse-offline'))
+  // A record that was tampered with never becomes an argument.
+  const good = readFileSync(own('publish.json'), 'utf8')
+  writeFileSync(own('publish.json'), JSON.stringify({ ...fresh, made: ['*', '--all', 'duel*', 'duel-data/**'].map(name => ({ kind: 'bucket', name, project: 'my-shop-1', ours: true })) }))
+  r = await drop('left/data/delete', r.p.name)
+  assert.deepEqual([r.calls, r.p.left.length], [[], 4])
+  writeFileSync(own('publish.json'), good)
+  console.log('ok  a lost answer, a failed upload and a record that was changed delete nothing they should not')
+
+  await page.locator('[data-key=name-spot] > [data-key=name]').click()
+  await press('Delete')
+  const dialog = page.getByRole('dialog')
+  await dialog.locator('.left').getByText(bucket, { exact: true }).waitFor()
+  await dialog.getByText(/Lovablood can't reach it any more once the project is deleted/).waitFor()
+  await shot('left-delete')
+  await dialog.getByRole('button', { name: 'Delete these' }).click()
+  await dialog.locator('.left li').nth(1).waitFor({ state: 'detached' })
+  await idle()
+  await dialog.locator('[data-key=left-name]').fill(r.p.name)
+  assert.deepEqual(there(), [ours[1]])
+  await dialog.getByRole('button', { name: 'Delete the data for good' }).click()
+  await dialog.getByText('Nothing that Lovablood made for this app is left.').waitFor()
+  assert.deepEqual(readdirSync(things).sort(), others)
+  await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
+  await dialog.waitFor({ state: 'detached' })
+  assert.ok(!existsSync(join(home, 'projects', id)))
+  console.log('ok  deleting the project offers the same first')
 } catch (e) { await page.screenshot({ path: '/tmp/failed.png' }).catch(() => {}); throw e }
 finally { await cleanUp(home, [server], browser) }

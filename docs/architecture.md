@@ -33,7 +33,7 @@ Plan and Chat use the same conversation, and writing is refused by the tool, not
 `lovablood mcp` serves the product to an MCP client on standard input and output (`cli/mcp.blood`). It works on the same project folders as the studio, with the same worker for each request.
 
 - **An agent's own code goes through the same proof.** `change_app` keeps the files in `.lovablood/draft.json`, and a worker puts them into the app, proves them, and commits or takes them out again. So the app is always at a working version, and a fix is only the fix. A picture arrives as base64 in the same call. It is kept as an attachment, like a person's upload, and the draft only names it.
-- **Only a person starts what can't be taken back.** `cli/approvals.blood` keeps the exact step on this computer and puts a question in the studio. The answer names the step, and never describes it. Publishing, the published app's data and schedules go this way.
+- **Only a person starts what can't be taken back.** `cli/approvals.blood` keeps the exact step on this computer and puts a question in the studio. The answer names the step, and never describes it. Publishing, the published app's data and schedules go this way. Deleting what publishing left in the cloud can't even be asked for.
 
 ## A project
 
@@ -64,6 +64,8 @@ Jobs are declared there as well: a summary, a reminder or a cleanup, with their 
 Cloud Run stops an app that nobody uses, so `cli/timer.blood` gives a published app with jobs one Google Cloud Scheduler timer that sends `POST /_jobs` once an hour. [Google's delivery is at least once](https://docs.cloud.google.com/scheduler/docs/overview), so a call can come twice, and the second finds nothing due. The address is public, so the timer has no secret, no account and no permission. It comes two minutes after the jobs' own minute when they all share one, so a job at 08:30 runs at about 08:32. Otherwise it comes two minutes after the full hour, and a job runs within the hour after its time. More exact timers would each cost money, and failed runs and reminders need a visit every hour anyway. Where Google has no Cloud Scheduler in the app's region, the timer is in a near one.
 
 The timer's name is written into `publish.json` before Google hears of it, and stays until Google says that the timer is gone. Lovablood touches no other. A project can't be deleted while its record names a timer, because nobody would remember to delete it, and it can cost money.
+
+What else publishing makes is written down the same way, in `made` in `publish.json`: the app, the bucket, the secret and the service account, each with its project. It counts as Lovablood's only once Google said that it made it, and something that was there before never does. Only those names are ever deleted (`cli/leftovers.blood`), while the app is offline. The browser says which of two buttons was pressed and, for the data, the name that the person typed. It never says what to delete. No model, agent or automation has a way there. A name that another project has on record too stays, because somebody may have copied a folder by hand.
 
 Every change is one new numbered object, `log/00000000000000000042`, which can be created once and never replaced. A folder does that with a hard link, Google Cloud Storage with `ifGenerationMatch=0`. So two servers can't both write change 42: the loser reads what the winner wrote and decides again. The server holds all rows in memory and reads only what is new; a snapshot every 50 changes keeps the start quick.
 

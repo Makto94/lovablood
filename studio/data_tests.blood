@@ -57,3 +57,46 @@ test "a timer that is left behind can be deleted, and comes before the project" 
     draw(m, mut v)
     assert v.out.contains(">Delete the timer<") && !m.can_delete()
 }
+
+test "what is left is listed, and its data goes only after the app's name" {
+    let m = Model { publish_open: true, cloud_loaded: true }
+    m.at.id = "x"
+    m.at.name = "Tip jar"
+    m.at.built_in = "shop-1"
+    m.at.left = [Left { kind: "bucket", name: "app-x-data", project: "shop-1", ours: true }, Left { kind: "secret", name: "app-x", project: "shop-1", ours: true, why: "Not today" }]
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains(">app-x-data<") && v.out.contains(">Delete these<") && v.out.contains("Still there. Not today") && v.out.contains("be undone")
+    assert !v.out.contains(">Delete the data for good<")
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Left(.Name("tip jar")), mut c)
+    on(mut m, .Left(.DropData), mut c)
+    assert c.wire.len() == 0 && !m.may_drop_data()
+    on(mut m, .Left(.Name("Tip jar")), mut c)
+    let sure = vein.View.new<Msg>()
+    draw(m, mut sure)
+    assert sure.out.contains(">Delete the data for good<")
+    on(mut m, .Left(.DropData), mut c)
+    assert c.wire.len() == 1 && c.wire[0].b == "/api/p/x/left/data/delete"
+    // Opening the window again asks for the name again.
+    on(mut m, .ShowPublish(true), mut c)
+    assert !m.may_drop_data()
+}
+
+test "what Lovablood didn't make has no button, and a live app has no list" {
+    let m = Model { delete_open: true }
+    m.at.id = "x"
+    m.at.name = "Tip jar"
+    m.at.built_in = "shop-1"
+    m.at.left_unsure = true
+    m.at.left = [Left { kind: "bucket", name: "app-x-data" }]
+    m.leaving.name = "Tip jar"
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains(">app-x-data<") && v.out.contains("has no note that it made these") && v.out.contains("kept no full list")
+    assert !v.out.contains(">Delete these<") && !m.may_drop_data()
+    m.at.live = "https://x.example"
+    let live = vein.View.new<Msg>()
+    draw(m, mut live)
+    assert !live.out.contains("Left in your Google Cloud")
+}

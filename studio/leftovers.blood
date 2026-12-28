@@ -1,0 +1,104 @@
+/// What publishing left in the person's Google Cloud: the list in the publish window and before a project is
+/// deleted, and its messages. The server knows the names. What goes from here is only which press it was, and the
+/// app's name as the person typed it.
+namespace studio
+
+@derive(Eq)
+pub enum LeftMsg {
+    /// What someone types to delete the data.
+    Name(str)
+    DropRest
+    DropData
+    /// The answer, with the project it is about.
+    Started(str)
+}
+
+pub struct Leaving { pub name: str = "", pub note: str = "" }
+
+priv fn left_here(m: Model, ours: bool, data: bool) -> Vec<Left> {
+    let out: Vec<Left> = []
+    for x in m.at.left { if x.ours == ours && (!ours || (x.kind == "bucket") == data) { out.push(x.clone()) } }
+    out
+}
+
+/// Whether the name in the field is the app's, so that its data can go.
+pub fn Model.may_drop_data(m: Model) -> bool { m.at.name.trim().len() > 0 && m.leaving.name.trim() == m.at.name.trim() && left_here(m, true, true).len() > 0 }
+
+pub fn on_left(mut m: Model, move msg: LeftMsg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Name(name) => m.leaving.name = name
+        .DropRest => {
+            if m.busy || m.at.running || left_here(m, true, false).len() == 0 { return }
+            m.busy = true
+            m.leaving.note = ""
+            cmds.fetch("POST", "/api/p/${m.at.id}/left/delete", "", .Left(.Started(m.at.id.clone())))
+        }
+        .DropData => {
+            if m.busy || m.at.running || !m.may_drop_data() { return }
+            m.busy = true
+            m.leaving.note = ""
+            cmds.fetch("POST", "/api/p/${m.at.id}/left/data/delete", m.leaving.name.trim(), .Left(.Started(m.at.id.clone())))
+        }
+        .Started(id) => if id == m.at.id {
+            m.busy = false
+            if cmds.reply.ok() {
+                m.leaving = Leaving {}
+                // The conversation shows the work. The window before a deletion stays, for what comes next there.
+                m.publish_open = false
+                m.at.running = true
+                m.visit += 1
+                refresh(m, mut cmds)
+            } else { m.leaving.note = why(cmds.reply) }
+        }
+    }
+}
+
+priv fn what_it_is(x: Left) -> str {
+    let what = match x.kind { "app" => "app on Cloud Run, from an upload that failed", "bucket" => "bucket with the app's data", "secret" => "secret with the app's keys", _ => "service account of the app" }
+    if x.project.len() > 0 { "$what, in ${x.project}" } else { what }
+}
+
+priv fn left_lines(key: str, list: Vec<Left>, mut v: vein.View<Msg>) {
+    v.el("ul", key, "left") { mut v =>
+        for i in 0..list.len() {
+            v.el("li", "$i", "") { mut v =>
+                v.text("b", "name", "", list[i].name)
+                v.text("span", "what", "hint", what_it_is(list[i]))
+                if list[i].why.len() > 0 { v.text("p", "why", "note", "Still there. ${list[i].why}") }
+            }
+        }
+    }
+}
+
+/// Draws nothing while the app is live, or was never published.
+pub fn leftovers(m: Model, mut v: vein.View<Msg>) {
+    if m.at.live.len() > 0 || m.at.built_in.len() == 0 { return }
+    let (rest, data, others) = (left_here(m, true, false), left_here(m, true, true), left_here(m, false, false))
+    v.el("div", "leftovers", "") { mut v =>
+        v.text("h3", "h", "", "Left in your Google Cloud")
+        if rest.len() > 0 {
+            v.text("p", "rest-hint", "hint", "Publishing made these for this app. Publishing again uses them, or makes new ones.")
+            left_lines("rest", rest, mut v)
+            if !m.at.running { v.button("drop-rest", "pill", if m.busy { "Starting..." } else { "Delete these" }, .Left(.DropRest)) }
+        }
+        if data.len() > 0 {
+            v.text("p", "data-hint", "hint", "The app's data is a choice of its own. Google may charge for storing it. While it is there, publishing again brings it back.")
+            left_lines("data", data, mut v)
+            v.text("p", "data-warning", "note", "Deleting it deletes everything that people saved in the published app: accounts, entries and uploaded files. It can't be undone.")
+            v.text("p", "data-later", "hint", "Google itself usually keeps deleted files for seven more days, and may charge for them.")
+            if !m.at.running {
+                v.text("label", "left-label", "", "To delete the data, type the app's name: ${m.at.name}")
+                v.field("left-name", "", "text", "The app's name", m.leaving.name, { move s => .Left(.Name(s)) })
+                if m.may_drop_data() { v.button("drop-data", "pill blood", if m.busy { "Starting..." } else { "Delete the data for good" }, .Left(.DropData)) }
+            }
+        }
+        if others.len() > 0 {
+            v.text("p", "others-hint", "hint", "Lovablood has no note that it made these, so it doesn't delete them. If they are still there and nothing else uses them, you can delete them at console.cloud.google.com.")
+            left_lines("others", others, mut v)
+        }
+        if m.at.left_unsure { v.text("p", "unsure", "hint", "An earlier Lovablood published this app first and kept no full list, so more may be left in ${m.at.built_in}.") }
+        else if m.at.left.len() == 0 { v.text("p", "nothing", "hint", "Nothing that Lovablood made for this app is left.") }
+        v.text("p", "built", "hint", "Google also keeps what it built the app from: in ${m.at.built_in}, the Artifact Registry repository cloud-run-source-deploy, and a bucket whose name begins with run-sources-. Other apps may share both, so Lovablood leaves them alone.")
+        note(m.leaving.note, mut v)
+    }
+}

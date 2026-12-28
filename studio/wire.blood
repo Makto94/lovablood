@@ -45,6 +45,12 @@ pub struct Project {
     pub timer: bool = false
     /// Whether the app is offline and its timer is still in the person's cloud.
     pub timer_left: bool = false
+    /// What publishing left in the person's cloud, while the app is offline.
+    pub left: Vec<Left> = []
+    /// Whether more may be there, because an earlier Lovablood published it and kept no list.
+    pub left_unsure: bool = false
+    /// The cloud project of an app that is offline, where Google may still have what it built.
+    pub built_in: str = ""
     /// What would stay in the person's cloud and on GitHub if the project were deleted, in a sentence.
     pub stays: str = ""
     /// Whether the last thing asked for was a request to a model, which `again` can repeat.
@@ -52,6 +58,11 @@ pub struct Project {
     /// Only in the project that holds Lovablood's own source.
     pub lab: Lab = Lab {}
 }
+
+/// One thing that publishing left in the person's cloud. `kind` is `app`, `bucket` (the data), `secret` or `account`.
+/// Only what is `ours` can be deleted from here. `why` is why that failed the last time.
+@derive(std.Json)
+pub struct Left { pub kind: str, pub name: str, pub project: str = "", pub ours: bool = false, pub why: str = "" }
 
 /// The cloud that this computer is signed in to.
 @derive(std.Json)

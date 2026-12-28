@@ -1,0 +1,73 @@
+namespace lovablood
+
+priv fn a_bucket() -> Made { Made { kind: "bucket", name: "app-x-abcdef-data", project: "shop-1", ours: true } }
+
+test "only a plain name of its own kind can become an argument" {
+    let b = a_bucket()
+    assert is_plain(b)
+    for bad in ["", "ab", "*", "app-*", "app-x[a-z]", "-r", "--quiet", "gs://x-data", "app/x", "app-x-data/notes", "a b", "App-x", "app-x\n", "app..x", "a@b"] {
+        assert !is_plain(Made { name: bad.clone(), ..b.clone() })
+    }
+    assert !is_plain(Made { project: "--x", ..b.clone() }) && !is_plain(Made { project: "", ..b.clone() }) && !is_plain(Made { kind: "disk", ..b.clone() })
+    let who = Made { kind: "account", name: account_of("lb-abcdef", "example.com:shop"), project: "example.com:shop", ours: true }
+    assert is_plain(who) && !is_plain(Made { name: "someone@example.com", ..who.clone() }) && !is_plain(Made { name: "app-x", ..who.clone() })
+    assert !is_plain(Made { kind: "app", name: "app-x", ..b.clone() }) && is_plain(Made { kind: "app", name: "app-x", zone: "us-central1", ..b.clone() })
+}
+
+test "only what Lovablood made is deleted, the data alone, and nothing while the app is live" {
+    let p = Place { service: "app-x-abcdef", project: "shop-1", made: [a_bucket(), Made { kind: "secret", name: "app-x-abcdef", project: "shop-1", ours: true }, Made { kind: "account", name: "found@x", project: "shop-1" }] }
+    let (rest, data) = (to_drop(p, false), to_drop(p, true))
+    assert rest.len() == 1 && rest[0].kind == "secret" && data.len() == 1 && data[0].kind == "bucket"
+    p.url = "https://x.example"
+    assert to_drop(p, false).len() == 0 && to_drop(p, true).len() == 0 && left_of(p).len() == 0
+}
+
+test "an app that is still there goes before what it uses" {
+    let app = Made { kind: "app", name: "app-x-abcdef", project: "shop-1", zone: "us-central1", ours: true }
+    let p = Place { service: "app-x-abcdef", made: [a_bucket(), app.clone()] }
+    assert to_drop(p, true)[0].kind == "app" && to_drop(p, true).len() == 2 && to_drop(p, false).len() == 1
+    p.made = [app]
+    assert to_drop(p, true).len() == 0
+}
+
+test "a record from before is listed by the names it has, and nothing of it is deleted" {
+    let p = std.json.decode<Place>("{\"service\":\"app-x-abcdef\",\"project\":\"shop-1\",\"zone\":\"us-central1\",\"bucket\":\"app-x-abcdef-data\",\"secret_sha\":\"1f\"}") ?? Place {}
+    let left = left_of(p)
+    assert left.len() == 3 && !left.any({ x => x.ours }) && !p.noted
+    assert left[0].name == "app-x-abcdef-data" && left[1].name == "app-x-abcdef" && left[2].name == "lb-abcdef@shop-1.iam.gserviceaccount.com"
+    assert to_drop(p, true).len() == 0 && to_drop(p, false).len() == 0
+    // Without the digest, nobody knows in which project the other two are.
+    p.secret_sha = ""
+    assert left_of(p).len() == 1
+    assert left_of(Place { service: "app-x", project: "shop-1" }).len() == 0
+}
+
+test "a name is on record once, and what was found is never taken for Lovablood's" {
+    let p = Place {}
+    let found = Made { ours: false, project: "", ..a_bucket() }
+    note_made(mut p, found)
+    note_made(mut p, found)
+    assert p.made.len() == 1 && !p.made[0].ours
+    note_made(mut p, a_bucket())
+    note_made(mut p, found)
+    assert p.made.len() == 1 && p.made[0].ours
+    let secret = Made { kind: "secret", name: "app-x", project: "one" }
+    note_made(mut p, secret)
+    note_made(mut p, Made { project: "two", ..secret.clone() })
+    forget_made(mut p, secret)
+    assert p.made.len() == 2 && p.made[1].project == "two"
+}
+
+test "only Google's word about this very thing counts as gone" {
+    let b = a_bucket()
+    assert is_missing(b, "ERROR: (gcloud.storage.buckets.describe) gs://app-x-abcdef-data not found: 404.")
+    for err in ["ERROR: The project shop-1 was not found", "ERROR: gcloud credentials not found", "HTTPError 403: no access to app-x-abcdef-data", "", "could not start gcloud"] { assert !is_missing(b, err) }
+    let app = Made { kind: "app", name: "app-x", project: "shop-1", zone: "us-central1" }
+    assert is_missing(app, "ERROR: (gcloud.run.services.delete) Cannot find service [app-x]")
+    assert is_missing(Made { kind: "account", name: "lb-x@shop-1.iam.gserviceaccount.com" }, "NOT_FOUND: Unknown service account")
+}
+
+test "a lost answer keeps the name on record, and a clear refusal doesn't" {
+    for no in ["PERMISSION_DENIED: no", "HTTPError 403: no billing", "HTTPError 409: The requested bucket name is not available."] { assert was_not_made(no) }
+    for open in ["", "UNAVAILABLE", "ALREADY_EXISTS: it is there", "HTTPError 409: you already own it", "HTTPError 503: later"] { assert !was_not_made(open) }
+}
