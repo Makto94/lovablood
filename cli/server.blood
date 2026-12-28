@@ -208,6 +208,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/p/{id}/lab/try", 35)?
         b.add(.Post, "/api/p/{id}/lab/stop", 36)?
         b.add(.Post, "/api/p/{id}/lab/build", 37)?
+        b.add(.Post, "/api/p/{id}/lab/move", 51)?
         b.add(.Post, "/api/p/{id}/renew", 38)?
         b.add(.Post, "/api/p/{id}/search", 45)?
         b.add(.Post, "/api/p/{id}/left/delete", 43)?
@@ -371,6 +372,10 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             }
             36 => { stop_trial(dir); http.Response.text(200, "") }
             37 => if kind_at(dir) == .Lab && start(dir, studio.Ask { mode: "rebuild" }) { http.Response.text(200, "") } else { refuse("Wait for the current work to finish, or stop it.") }
+            51 => {
+                let wrong = move_start(dir, std.text.from_utf8_lossy(req.body_bytes()))
+                if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
+            }
             38 => {
                 let wrong = renew_start(dir, std.text.from_utf8_lossy(req.body_bytes()))
                 if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
@@ -442,9 +447,11 @@ priv fn export(dir: str, id: str) -> http.Response needs { std.sys.Fs, std.sys.P
 priv fn restore(dir: str, sha: str) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     let title = git(dir, ["show", "-s", "--format=%s", sha.clone()])
     if !title.ok { return http.Response.text(404, "No such version.") }
+    // Lovablood's own source goes back to what that version was made from, too.
+    let from = if kind_at(dir) == .Lab { "\n\n${source_line(source_at(dir, sha))}" } else { "" }
     if !git(dir, ["read-tree", "-u", "--reset", sha.clone()]).ok { return refuse("That version could not be restored.") }
     let name = short(title.out, 56)
-    if !commit(dir, "Back to: $name") { return refuse("The app already looks like that version.") }
+    if !commit(dir, "Back to: $name$from") { return refuse("The app already looks like that version.") }
     log(dir, "version", "Back to: $name", true)
     if start(dir, studio.Ask { mode: "rebuild" }) { http.Response.text(200, "") } else { refuse("The worker could not start.") }
 }

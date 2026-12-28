@@ -320,17 +320,20 @@ priv fn summary(m: Model, from: u64, to: u64) -> str {
     let passed = true
     let cloud = false
     let hub = false
+    let moved = false
     for i in from..to {
         let e = m.at.events[i]
         if e.kind == "check" { checked = true; passed = e.ok }
         else if e.text.starts_with("Wrote") { wrote += 1 }
         else if e.text.starts_with("Turning on Cloud Run") || e.text.starts_with("Uploading and building") || e.text.starts_with("Checking that") || e.text.starts_with("Setting up the timer") || e.text.starts_with("Deleting the timer") || (e.kind == "step" && e.text.ends_with("from your Google Cloud")) { cloud = true }
         else if e.text.starts_with("Making a private repository") || e.text.starts_with("Sending every version") { hub = true }
+        else if e.text == MOVE_STEP { moved = true }
         else if e.kind == "step" { read += 1 }
     }
     let parts: Vec<str> = []
     if wrote > 0 { parts.push(if wrote == 1 { "Wrote 1 file" } else { "Wrote $wrote files" }) }
     if checked { parts.push(if passed { "every check passed" } else { "a check failed" }) }
+    if moved && parts.len() == 0 { parts.push(MOVE_STEP.clone()) }
     if parts.len() == 0 && cloud { return "Worked in your Google Cloud account" }
     if parts.len() == 0 && hub { return "Worked with your GitHub account" }
     if parts.len() == 0 { return if read > 0 { "Looked through the project and Blood's docs" } else { "" } }

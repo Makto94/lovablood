@@ -1,0 +1,247 @@
+/// Moving the Lab's change to the source of the Lovablood that runs now, after an update.
+///
+/// Git puts the change on the new source, in the project's folder and in no version. The usual proof
+/// decides. Then one step of git adds two versions: the new source as it is, and the change on it. Until
+/// that step the latest version is the old one, so a move that fails or stops halfway loses nothing.
+/// Where the two don't fit, the person sees the places, and a model may fit them if the person asks.
+namespace lovablood
+
+/// The version that holds the new source alone. Its line `Source:` says what later versions are compared with.
+pub const NEW_SOURCE: str = "Lovablood's newest source"
+const MOVED: str = "Moved the change to Lovablood's newest source"
+
+/// A move under way. The file is there from before the first change in the project's folder until after
+/// the last one. `open` are the files that git left marks in for a model.
+@derive(std.Json)
+pub struct Moving { tree: str, commit: str = "", open: Vec<str> = [] }
+
+/// Why the last move failed. It counts only for the version `from` and the source of `commit`.
+@derive(std.Json)
+priv struct Stuck { from: str, commit: str, places: Vec<studio.Place> = [], report: str = "" }
+
+pub fn moving(dir: str) -> Option<Moving> needs { std.sys.Fs } {
+    let m = std.json.decode<Moving>(read_or(own(dir, "moving.json"), "")) catch { _ => return .None }
+    .Some(m)
+}
+
+/// What a version was made from: the last line `Source:` before it, or how the copy began.
+pub fn source_at(dir: str, sha: str) -> LabInfo needs { std.sys.Fs, std.sys.Process } {
+    for line in git(dir, ["log", "--first-parent", "--format=%(trailers:key=Source,valueonly,separator=%x2C)", sha.clone(), "--"]).out.lines() {
+        let p = line.trim().split(" ")
+        if p.len() == 2 && is_sha(p[0]) { return LabInfo { base: p[0].clone(), commit: if p[1] == "-" { "" } else { p[1].clone() } } }
+    }
+    lab_began(dir)
+}
+
+pub fn source_line(s: LabInfo) -> str { "Source: ${s.base} ${if s.commit.len() == 0 { "-" } else { s.commit.clone() }}" }
+
+/// Records what passed its checks as a version. During a move that is the new source and the change on it.
+pub fn record(dir: str, message: str) -> bool needs { std.sys.Fs, std.sys.Process } {
+    let .Some(m) = moving(dir) else { return commit(dir, message) }
+    let _ = git(dir, ["add", "-A"])
+    let head = git(dir, ["rev-parse", "HEAD"]).out.trim()
+    let tree = git(dir, ["write-tree"]).out.trim()
+    if !is_sha(tree) { return false }
+    let last = git(dir, ["commit-tree", m.tree.clone(), "-p", head.clone(), "-m", "$NEW_SOURCE\n\n${source_line(LabInfo { base: m.tree.clone(), commit: m.commit.clone() })}"]).out.trim()
+    // The new source can have the whole change already.
+    if is_sha(last) && tree != m.tree { last = git(dir, ["commit-tree", tree, "-p", last.clone(), "-m", message.clone()]).out.trim() }
+    // The one step: before it nothing has moved, after it everything has.
+    if !is_sha(last) || !git(dir, ["update-ref", "HEAD", last, head]).ok { return false }
+    end_move(dir)
+    true
+}
+
+priv fn end_move(dir: str) needs { std.sys.Fs } { std.sys.Fs.remove(own(dir, "moving.json")) ?? () }
+
+/// Puts the project's folder back to the latest version when a move ended halfway, for example with the computer.
+pub fn recover(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if !(std.sys.Fs.exists(own(dir, "moving.json")) ?? false) { return }
+    unlock(dir)
+    reset(dir)
+    end_move(dir)
+    log(dir, "stop", "The move to the newest version was cut off. The project is at its latest version, with all of your change.", true)
+}
+
+/// The installed source as one of git's trees, or an empty text. Nothing in the project's folder changes.
+priv fn new_tree(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let at = own(dir, "new")
+    let index = own(dir, "move.index")
+    defer { std.sys.Fs.remove_tree(own(dir, "new")) ?? (); std.sys.Fs.remove(own(dir, "move.index")) ?? () }
+    std.sys.Fs.remove_tree(at) ?? ()
+    std.sys.Fs.remove(index) ?? ()
+    std.sys.Fs.make_dir_all(at) catch { _ => return "" }
+    if !unpack_source(at) { return "" }
+    let with: Vec<str> = ["env", "GIT_INDEX_FILE=$index", "git", "--git-dir=${std.path.join(dir, ".git")}", "--work-tree=$at"]
+    let add = with.clone()
+    for x in ["add", "-A"] { add.push(x.clone()) }
+    with.push("write-tree")
+    if !run(add, at, 60).ok { return "" }
+    let tree = run(with, at, 60).out.trim()
+    if is_sha(tree) { tree } else { "" }
+}
+
+/// Puts the change on the new source, in the project's folder. `false` when git could not even try.
+priv fn put_on(dir: str, base: str, head: str, tree: str) -> bool needs { std.sys.Process } {
+    // The person's own git settings must not change how, or what the marks look like.
+    let r = run([
+        "env", "GITHEAD_$head=the person's change", "GITHEAD_$tree=the new source"
+        "git", "-c", "merge.conflictStyle=diff3", "-c", "merge.renames=true", "-c", "merge.directoryRenames=false"
+        "merge-recursive", base.clone(), "--", head.clone(), tree.clone()
+    ], dir, 60)
+    r.ok || git(dir, ["ls-files", "-u"]).out.len() > 0
+}
+
+/// The texts between git's marks, with the line where each begins in the person's own file.
+pub fn hunks(path: str, text: str) -> Vec<studio.Place> {
+    let out: Vec<studio.Place> = []
+    // 0 is outside, then the person's part, what both began with, and the new source's.
+    let part: u64 = 0
+    let line: u64 = 0
+    let now = studio.Place { path: path.clone() }
+    for x in text.lines() {
+        if part == 0 && x.starts_with("<<<<<<< ") { part = 1; now = studio.Place { path: path.clone(), line: line + 1 } }
+        else if part == 1 && x.starts_with("||||||| ") { part = 2 }
+        else if (part == 1 || part == 2) && x == "=======" { part = 3 }
+        else if part == 3 && x.starts_with(">>>>>>> ") { part = 0; out.push(now.clone()) }
+        else if part == 1 { line += 1; now.mine.push("$x\n") }
+        else if part == 3 { now.new.push("$x\n") }
+        else if part == 0 { line += 1 }
+    }
+    out
+}
+
+/// Where git could not fit the two.
+priv fn places(dir: str) -> Vec<studio.Place> needs { std.sys.Fs, std.sys.Process } {
+    let paths: Vec<(str, str)> = []
+    for x in git(dir, ["-c", "core.quotePath=false", "ls-files", "-u"]).out.lines() {
+        let p = x.splitn("\t", 2)
+        let about = p[0].split(" ")
+        if p.len() != 2 || about.len() != 3 { continue }
+        let known = false
+        for i in 0..paths.len() { if paths[i].0 == p[1] { paths[i].1.push(about[2]); known = true } }
+        if !known { paths.push((p[1].clone(), about[2].clone())) }
+    }
+    let out: Vec<studio.Place> = []
+    for p in paths {
+        let found = hunks(p.0, read_or(std.path.join(dir, p.0), ""))
+        for h in found { out.push(studio.Place { path: h.path.clone(), line: h.line, mine: clip(h.mine, 4_000), new: clip(h.new, 4_000) }) }
+        if found.len() == 0 { out.push(studio.Place { path: p.0.clone(), note: only_note(p.1) }) }
+    }
+    out
+}
+
+/// What happened to a file without marks, from the sides that still have it: 1 is what both began with,
+/// 2 the person's and 3 the new source's.
+pub fn only_note(sides: str) -> str {
+    match sides {
+        "12" => "You changed it, and the new source has no such file any more."
+        "13" => "You removed it, and the new source has a newer version of it."
+        "23" | "123" => "Both changed it, and it isn't text."
+        _ => "One side moved it, and the other changed it."
+    }
+}
+
+/// A mark in a file that git left without any, so that a model has to decide about it.
+priv fn mark_whole(dir: str, p: studio.Place) needs { std.sys.Fs } {
+    let full = std.path.join(dir, p.path)
+    let text = std.sys.Fs.read_text(full) catch { _ => return }
+    std.sys.write_text(full, "<<<<<<< ${p.note} Decide whether it stays: delete this line, or the file.\n$text") ?? ()
+}
+
+/// Whether a line is one of git's marks.
+pub fn is_mark(line: str) -> bool { line.starts_with("<<<<<<< ") || line.starts_with("||||||| ") || line.starts_with(">>>>>>> ") || line == "=======" }
+
+/// Says which files still have marks. Most of them no compiler reads, so the checks alone would let one through.
+pub fn unsettled(dir: str) -> str needs { std.sys.Fs } {
+    let .Some(m) = moving(dir) else { return "" }
+    let left: Vec<str> = []
+    for f in m.open { if read_or(std.path.join(dir, f), "").lines().any({ l => is_mark(l) }) { left.push(f.clone()) } }
+    if left.len() == 0 { "" } else { "These files still have git's marks (<<<<<<<, |||||||, =======, >>>>>>>): ${std.text.join(left, ", ")}. Fit both sides together there, and leave no mark." }
+}
+
+/// What a model is asked when the change and the new source don't fit.
+priv fn fit_text(dir: str, places: Vec<studio.Place>, report: str) -> str needs { std.sys.Fs, std.sys.Process } {
+    let s = "Move the change to Lovablood's newest source. Lovablood was updated, and the person's change was made for the source before that. The files are now the new source with the change put on it, and the two don't fit yet. What the change does must stay, and so must everything that the new source does. Add nothing else."
+    if places.len() > 0 {
+        s.push("\n\nGit could not fit these. Where both changed the same lines it left marks: after <<<<<<< comes the person's change, after ||||||| what both began with, and after ======= the new source, up to >>>>>>>. Write what does both, and leave no mark.")
+        for p in places { s.push("\n- ${p.path}${if p.note.len() > 0 { ": ${p.note}" } else { "" }}") }
+    }
+    if report.len() > 0 { s.push("\n\nThe checks say:\n\n$report") }
+    s.push("\n\nThis is the person's change, as it was for the source before:\n\n<patch>\n${clip(lab_diff(dir), 40_000)}\n</patch>")
+    s
+}
+
+/// The press of the button. Returns why nothing began, or an empty text.
+pub fn move_start(dir: str, text: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if kind_at(dir) != .Lab { return "Only Lovablood itself moves this way." }
+    let a = std.json.decode<studio.Ask>(text) catch { _ => return "That request isn't valid." }
+    if running(dir) is .Some(_) { return "Wait for the current work to finish, or stop it." }
+    let why = lab_problem()
+    if why.len() > 0 { return why }
+    if !lab_old(dir) { return "This copy has the newest source already." }
+    if a.pick != git(dir, ["rev-parse", "HEAD"]).out.trim() { return "Something changed since you opened this. Look at it again." }
+    log(dir, "user", if a.provider.len() > 0 { "Move to the newest version, and fit my change to it" } else { "Move to the newest version" }, true)
+    if start(dir, studio.Ask { mode: "move", pick: a.pick.clone(), provider: a.provider.clone(), model: a.model.clone() }) { "" } else { "The worker could not start." }
+}
+
+/// The worker's part. With a provider, a model may fit the two together: an ordinary build, with the same
+/// tools and the same proof.
+pub fn move_change(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
+    if git(dir, ["rev-parse", "HEAD"]).out.trim() != t.pick { log(dir, "fail", "The project changed in the meantime, so nothing was done.", false); return }
+    if files_changed(dir) { log(dir, "fail", "Something changed in the project's folder outside Lovablood, and no version has it yet. A move could lose that, so nothing was done. Commit it with git in that folder, or undo it.", false); return }
+    let ready = is_built(dir)
+    let commit = running_commit()
+    let base = lab_info(dir).base
+    let tree = new_tree(dir)
+    if tree.len() == 0 || !add_packages(dir) { log(dir, "fail", "The new source could not be unpacked, so nothing changed.", false); return }
+    std.sys.write_text(own(dir, "moving.json"), std.json.encode(Moving { tree: tree.clone(), commit: commit.clone() })) catch { _ => { log(dir, "fail", "The move could not be written down, so nothing changed.", false); return } }
+    if !put_on(dir, base, t.pick, tree) { back(dir); log(dir, "fail", "Git could not put the change on the new source, so nothing changed.", false); return }
+    log(dir, "step", studio.MOVE_STEP, true)
+    let open = places(dir)
+    let report = ""
+    if open.len() == 0 {
+        let p = prove(dir)
+        if p.ok {
+            let title = if touched(dir).len() > 0 { MOVED } else { NEW_SOURCE }
+            if record(dir, "$title\n\nBuilt-with: Lovablood $VERSION\nModel: none, git put the two together\nBlood: $BLOOD_VERSION") { log(dir, "version", title, true); return }
+            back(dir)
+            log(dir, "fail", "The move could not be recorded, so nothing changed.", false)
+            return
+        }
+        report = p.report
+    }
+    if t.provider.len() > 0 {
+        let files: Vec<str> = []
+        for p in open {
+            if p.note.len() > 0 { mark_whole(dir, p) }
+            if !files.contains(p.path) { files.push(p.path.clone()) }
+        }
+        std.sys.write_text(own(dir, "moving.json"), std.json.encode(Moving { tree, commit: commit.clone(), open: files })) ?? ()
+        // Until now git lists such a file once for each side.
+        let _ = git(dir, ["add", "-A"])
+        let a = studio.Ask { text: fit_text(dir, open, report), provider: t.provider.clone(), model: t.model.clone() }
+        if a.provider == CLAUDE_CODE { converse_claude(dir, a) } else { converse(dir, a) }
+        if git(dir, ["rev-parse", "HEAD"]).out.trim() != t.pick { return }
+    }
+    back(dir)
+    std.sys.write_text(own(dir, "stuck.json"), std.json.encode(Stuck { from: t.pick.clone(), commit, places: open, report: clip(report, 4_000) })) ?? ()
+    log(dir, "fail", studio.MOVE_FAILED, false)
+    if ready && !is_built(dir) { let _ = prove(dir) }
+}
+
+/// The project's folder is its latest version again.
+priv fn back(dir: str) needs { std.sys.Fs, std.sys.Process } { reset(dir); end_move(dir) }
+
+/// What the studio shows about a newer source.
+pub fn show_move(dir: str, mut l: studio.Lab) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    l.old = lab_old(dir)
+    // Nobody is there to finish it. A worker puts the folder back, so that no two do.
+    if (std.sys.Fs.exists(own(dir, "moving.json")) ?? false) && running(dir) is .None { let _ = start(dir, studio.Ask { mode: "recover" }) }
+    if !l.old { return }
+    l.newest = lab_origin(running_commit())
+    let s = std.json.decode<Stuck>(read_or(own(dir, "stuck.json"), "")) catch { _ => return }
+    if s.commit != running_commit() || s.from != git(dir, ["rev-parse", "HEAD"]).out.trim() { return }
+    l.stuck = true
+    l.places = s.places.clone()
+    l.report = s.report.clone()
+}

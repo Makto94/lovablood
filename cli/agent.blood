@@ -135,6 +135,8 @@ pub struct Proof { ok: bool, report: str }
 /// Lovablood's own build in `.lovablood/work`.
 pub fn prove(dir: str) -> Proof needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let kind = kind_at(dir)
+    let open = unsettled(dir)
+    if open.len() > 0 { log(dir, "check", "Fitting the change to the new source: not done yet", false); return Proof { ok: false, report: open } }
     for s in kind.stages() {
         let r = kind.run_stage(dir, s.1)
         log(dir, "check", "${s.0}: ${if r.ok { "passed" } else { "failed" }} in ${r.ms} ms", r.ok)
@@ -181,7 +183,9 @@ pub fn request_text(dir: str, t: studio.Ask) -> str needs { std.sys.Fs, std.sys.
 /// Runs one turn to its end. This is the whole life of a worker process.
 pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
     let t = std.json.decode<studio.Ask>(read_or(own(dir, "turn.json"), "")) catch { _ => return }
-    if t.mode == "text" { edit_text(dir, t) }
+    recover(dir)
+    if t.mode == "recover" {}
+    else if t.mode == "text" { edit_text(dir, t) }
     else if t.mode == "look" { edit_look(dir, t.look) }
     else if t.mode == "file" { edit_file(dir, t) }
     else if t.mode == "publish" { publish(dir, t.new, t.pick) }
@@ -191,6 +195,7 @@ pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.
     else if t.mode == "domain" { add_domain(dir, t.new) }
     else if t.mode == "undomain" { let _ = drop_domain(dir, t.new) }
     else if t.mode == "renew" { renew(dir, t) }
+    else if t.mode == "move" { move_change(dir, t) }
     else if t.mode == "draft" { settle_draft(dir) }
     else if t.mode == "live" { change_live(dir, t.text) }
     else if t.mode == "rebuild" {
@@ -207,7 +212,7 @@ pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.
 pub fn settle(dir: str, title: str, p: Proof, by: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     if p.ok {
         follow_title(dir, std.path.file_name(dir) ?? "")
-        if commit(dir, "${headline(title)}\n\nBuilt-with: Lovablood $VERSION\nModel: $by\nBlood: $BLOOD_VERSION") { log(dir, "version", headline(title), true) }
+        if record(dir, "${headline(title)}\n\nBuilt-with: Lovablood $VERSION\nModel: $by\nBlood: $BLOOD_VERSION") { log(dir, "version", headline(title), true) }
         return
     }
     std.sys.write_text(own(dir, "last-failure.txt"), p.report) ?? ()

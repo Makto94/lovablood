@@ -1,0 +1,22 @@
+namespace lovablood
+
+test "the texts that don't fit are shown with the line in the person's own file" {
+    let text = "one\n<<<<<<< mine\ntwo\nTWO\n||||||| base\n2\n=======\nzwei\n>>>>>>> new\nthree\n<<<<<<< mine\n||||||| base\nfour\n=======\nvier\n>>>>>>> new\n"
+    let h = hunks("a.md", text)
+    assert h.len() == 2
+    assert h[0].path == "a.md" && h[0].line == 2 && h[0].mine == "two\nTWO\n" && h[0].new == "zwei\n"
+    assert h[1].line == 5 && h[1].mine == "" && h[1].new == "vier\n"
+    // A line of equals signs is a heading in Markdown.
+    assert hunks("a.md", "Title\n=======\nwords\n").len() == 0
+}
+
+test "every mark that git leaves counts, and nothing that only looks like one" {
+    for x in ["<<<<<<< mine", "||||||| base", "=======", ">>>>>>> new"] { assert is_mark(x) }
+    for x in ["", "<<<<<<<", "========", "a <<<<<<< b", "// ======="] { assert !is_mark(x) }
+}
+
+test "what a version was made from is one line that says when it isn't known" {
+    let tree = "0123456789012345678901234567890123456789"
+    assert source_line(LabInfo { base: tree.clone(), commit: "abc-dirty" }) == "Source: $tree abc-dirty"
+    assert source_line(LabInfo { base: tree.clone() }) == "Source: $tree -"
+}

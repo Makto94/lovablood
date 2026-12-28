@@ -337,11 +337,19 @@ priv fn kill_all(pid: u64) needs { std.sys.Process } {
     for c in children { kill_all(std.num.parse_u64(c.trim()) ?? continue) }
 }
 
+/// Removes the locks of a git that was ended in the middle. With one of them there, git would refuse to go back.
+/// Only for when no worker runs.
+pub fn unlock(dir: str) needs { std.sys.Fs } {
+    for f in ["index.lock", "HEAD.lock", "refs/heads/main.lock"] { std.sys.Fs.remove(std.path.join(dir, ".git/$f")) ?? () }
+}
+
 /// Stops the running turn with everything it started and goes back to the latest version.
 pub fn stop(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if running(dir) is .Some(pid) {
         kill_all(pid)
+        unlock(dir)
         reset(dir)
+        std.sys.Fs.remove(own(dir, "moving.json")) ?? ()
         log(dir, "stop", "Stopped. The project is back at its latest version.", true)
     }
     std.sys.Fs.remove(own(dir, "run")) ?? ()
