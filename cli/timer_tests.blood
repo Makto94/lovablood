@@ -26,4 +26,7 @@ test "the timer comes shortly after the jobs' own minute, or after the full hour
 test "Google's no is told from an answer that never came" {
     assert is_gone("ERROR: (gcloud.scheduler.jobs.delete) NOT_FOUND: Job not found.") && !is_gone("stopped after 120 seconds")
     assert is_refusal("ERROR: (gcloud.scheduler.jobs.create.http) PERMISSION_DENIED: no") && !is_refusal("stopped after 120 seconds") && !is_refusal("ERROR: UNAVAILABLE")
+    // A gcloud that can't start says "not found" too. The timer may still be there.
+    let broken = "gcloud: 212: exec: /no/python3: not found"
+    assert !is_gone(broken) && !is_refusal(broken)
 }

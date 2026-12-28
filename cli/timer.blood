@@ -46,7 +46,7 @@ pub fn timer_minute(jobs: Vec<vein.Job>, now: u64) -> i64 needs { std.sys.Fs, st
 }
 
 /// Whether Google said that there is no such timer.
-pub fn is_gone(err: str) -> bool { let e = err.lower(); e.contains("not_found") || e.contains("not found") }
+pub fn is_gone(err: str) -> bool { err.contains("NOT_FOUND") }
 
 /// Whether Google said no. Anything else, such as no answer in time, leaves open whether the timer was made.
 pub fn is_refusal(err: str) -> bool {
