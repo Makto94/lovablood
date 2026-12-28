@@ -113,6 +113,7 @@ A CSV that is brought in is one such change with many rows (`bring_in` in `manag
 | `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
 | Perl, a few lines | What Blood can't do yet: a session of its own, a time limit for a whole group of processes, and carrying connections into a sandbox |
 | `tests/*.mjs` | Development only: driving a real browser |
+| `scripts/reference.mjs`, `scripts/measure.mjs` | Development only: writing the API reference, and [measuring how often a request works](measure.md) |
 | `tests/suite.mjs` | What those suites share: the toolchain, free ports, and a cleanup that ends every process they started |
 
 ## Security

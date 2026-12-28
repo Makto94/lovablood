@@ -20,3 +20,5 @@ To change something yourself:
 | Add what every new project starts with | `starter/` |
 
 The browser and harness tests need Node 22 and Playwright. They use a scripted stand-in for a model, so they cost nothing and need no key.
+
+`scripts/measure.mjs` is different: it builds ten apps with a real model and [measures how often that works](docs/measure.md). It uses your tokens, so no check runs it.
