@@ -1,0 +1,107 @@
+/// The date and a random choice: a list that starts over each day, and "Pick one for me". The habits
+/// stay in this browser.
+namespace app
+
+pub const TITLE: str = "Daily habits"
+
+pub fn data() -> vein.Data { vein.Data {} }
+
+/// `done` is the last date on which it was ticked, such as `2026-12-27`. So nothing has to be reset at midnight.
+@derive(std.Json, Eq)
+pub struct Habit { pub name: str = "", pub done: str = "" }
+
+@derive(Eq)
+pub enum Msg { Loaded, Clock, Now, Typed(str), Add, Tick(u64), Remove(u64), Choose, Chosen }
+
+/// `date` is empty until the browser has answered. The server draws that state too, since it can't
+/// know what day it is for the visitor.
+pub struct Model { pub date: str = "", pub habits: Vec<Habit> = [], pub draft: str = "", pub choice: str = "" }
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
+    cmds.load("habits", .Loaded)
+    cmds.now(.Now)
+}
+
+/// `Sunday, December 27` for `2026-12-27`.
+pub fn day_name(date: str) -> str {
+    let d = std.time.parse_date(date) catch { _ => return "" }
+    "${std.time.weekday_long(std.time.weekday(d))}, ${std.time.month_long(d.month)} ${d.day.to_u64()}"
+}
+
+/// Which habits are still open on `date`, by their places in the list.
+pub fn open_on(habits: Vec<Habit>, date: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in 0..habits.len() { if habits[i].done != date { out.push(i) } }
+    out
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    let ready = m.date.len() > 0
+    let open = open_on(m.habits, m.date).len()
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "Today")
+        v.text("p", "date", "quiet", if ready { day_name(m.date) } else { "Looking at the calendar" })
+        v.form("add", "row", .Add) { mut v =>
+            v.field("name", "wide", "text", "A new habit", m.draft, { move s => .Typed(s) })
+            v.button("add-button", "primary", "Add", .Add)
+        }
+        if m.habits.len() == 0 { v.text("p", "empty", "quiet", "Add something small that you want to do every day."); return }
+        if !ready { return }
+        v.el("ul", "habits", "list") { mut v =>
+            for i in 0..m.habits.len() {
+                let h = m.habits[i].clone()
+                v.el("li", "habit-${h.name}", "row") { mut v =>
+                    v.toggle("tick", "choice wide", h.name, h.done == m.date, .Tick(i))
+                    v.press("remove", "plain", "Remove ${h.name}", .Remove(i)) { mut v => v.text("span", "word", "", "Remove") }
+                }
+            }
+        }
+        if open == 0 { v.text("p", "all", "", "All done for today."); return }
+        v.button("choose", "", "Pick one for me", .Choose)
+        if m.choice.len() > 0 { v.text("p", "choice", "big", m.choice) }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Loaded => m.habits = std.json.decode<Vec<Habit>>(cmds.reply.body) ?? []
+        // The page may stay open past midnight, so it looks again every minute.
+        .Clock => cmds.now(.Now)
+        .Now => {
+            let now = std.json.decode<vein.Moment>(cmds.reply.body) ?? vein.Moment {}
+            if now.date.len() > 0 && now.date != m.date { m.date = now.date.clone(); m.choice = "" }
+            cmds.after(60_000, .Clock)
+        }
+        .Typed(s) => m.draft = s
+        .Add => {
+            let name = m.draft.trim()
+            if name.len() == 0 || m.habits.any({ h => h.name == name }) { return }
+            m.habits.push(Habit { name })
+            m.draft = ""
+            keep(m, mut cmds)
+        }
+        .Tick(i) => if i < m.habits.len() && m.date.len() > 0 {
+            m.habits[i].done = if m.habits[i].done == m.date { "" } else { m.date.clone() }
+            m.choice = ""
+            keep(m, mut cmds)
+        }
+        .Remove(i) => if i < m.habits.len() {
+            let name = m.habits[i].name.clone()
+            m.habits.retain({ h => h.name != name })
+            m.choice = ""
+            keep(m, mut cmds)
+        }
+        .Choose => {
+            let open = open_on(m.habits, m.date).len()
+            if open > 0 { cmds.random(0, open - 1, .Chosen) }
+        }
+        .Chosen => {
+            // The list may have changed while the answer was on its way.
+            let open = open_on(m.habits, m.date)
+            let n = std.num.parse_u64(cmds.reply.body) ?? return
+            if n < open.len() { m.choice = m.habits[open[n]].name.clone() }
+        }
+    }
+}
+
+priv fn keep(m: Model, mut cmds: vein.Cmds<Msg>) { cmds.save("habits", std.json.encode(m.habits)) }

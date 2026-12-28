@@ -1,10 +1,11 @@
 # Example apps
 
-Small complete apps, each showing one thing that apps often need. `tests/examples.mjs` puts every one through the same checks, tests and build as any app, and uses it in a browser. Copy from them.
+Small complete apps, each showing one thing that apps often need. `tests/examples.mjs` puts every one through the same checks, tests and build as any app, and uses it in a browser. Copy from them, or open one as a project of your own under **Examples** on the studio's first page.
 
 | Example | What it shows |
 |---|---|
 | [tip-splitter](tip-splitter/app.blood) | One page, typed numbers, money in whole cents, a setting that the browser remembers |
+| [habits](habits/app.blood) | The visitor's date, a list that starts over each day, a random choice, and tests that set both |
 | [notes](notes/app.blood) | Accounts, a forgotten password, rows that only their owner sees: add, edit, delete |
 | [contact](contact/app.blood) | Several pages with addresses, a form that anyone can send, an email to the owner, an inbox for the admin |
 | [photos](photos/app.blood) | Uploading pictures, a list that everyone sees, refreshing by itself |

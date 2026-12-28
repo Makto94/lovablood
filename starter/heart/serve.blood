@@ -27,7 +27,7 @@ pub fn add_routes(mut b: http.RouterBuilder, base: str) fails { http.RouteConfli
     b.add_with_plan(.Get, "$base/_files/{file}", FILE, .Worker {})?
     b.add_with_plan(.Get, "$base/_paid/{order}", PAID, .Worker {})?
     b.add_with_plan(.Post, "$base/_jobs", JOBS_DUE, .Worker { max_bytes: .Some(1_000) })?
-    b.add_with_plan(.Post, "$base/_manage", MANAGE, .Worker { max_bytes: .Some(200_000) })?
+    b.add_with_plan(.Post, "$base/_manage", MANAGE, .Worker { max_bytes: .Some(MAX_FILE) })?
     // A preview's frame has no origin, so the browser asks before it sends a header.
     b.add_with_plan(.Options, "$base/_data/{op}", PREFLIGHT, .Worker {})?
     b.add_with_plan(.Options, "$base/_files", PREFLIGHT_UPLOAD, .Worker {})?

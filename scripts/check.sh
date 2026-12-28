@@ -19,6 +19,7 @@ node tests/browser.mjs
 node tests/question.mjs
 node tests/files.mjs
 node tests/pictures.mjs
+node tests/search.mjs
 node tests/share.mjs
 node tests/git.mjs
 node tests/github.mjs
@@ -36,4 +37,5 @@ node tests/data.mjs
 node tests/shop.mjs
 node tests/jobs.mjs
 node tests/signin.mjs
+node tests/measure.mjs
 if command -v claude >/dev/null; then node tests/claude_code.mjs; else echo "skipped: Claude Code is not installed"; fi

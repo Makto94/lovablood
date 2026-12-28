@@ -6,9 +6,10 @@ namespace lovablood
 
 /// Where a project is published, in `.lovablood/publish.json`. The service keeps its name forever. `timer` is the
 /// name of what wakes the app for its jobs, from before it is made until Google says that it is gone, and `timer_on`
-/// whether it was set up without trouble.
+/// whether it was set up without trouble. `made` is what publishing made there (`cli/leftovers.blood`), and `noted` whether
+/// that was written down from the first time on.
 @derive(std.Json)
-pub struct Place { service: str = "", project: str = "", zone: str = "", url: str = "", sha: str = "", bucket: str = "", secret_sha: str = "", domains: Vec<str> = [], timer: str = "", timer_zone: str = "", timer_on: bool = false }
+pub struct Place { service: str = "", project: str = "", zone: str = "", url: str = "", sha: str = "", bucket: str = "", secret_sha: str = "", domains: Vec<str> = [], timer: str = "", timer_zone: str = "", timer_on: bool = false, made: Vec<Made> = [], noted: bool = false }
 
 pub fn place_of(dir: str) -> Place needs { std.sys.Fs } {
     std.json.decode<Place>(read_or(own(dir, "publish.json"), "")) catch { _ => Place {} }
@@ -54,6 +55,7 @@ pub fn publish(dir: str, project: str, zone: str) needs { std.sys.Fs, std.sys.Pr
         let tail = ""
         for b in std.sys.Random.bytes(6) catch { _ => return } { tail.push_byte(97u8 + b % 26u8) }
         place.service = "app-${short_name(name_of_dir(dir))}-$tail"
+        place.noted = true
     }
     // Another project has none of this app's secrets yet.
     if place.project != project { place.secret_sha = "" }
@@ -74,6 +76,10 @@ pub fn publish(dir: str, project: str, zone: str) needs { std.sys.Fs, std.sys.Pr
     if !on.ok { log(dir, "fail", "Google Cloud refused: ${reason(on.err)}", false); return }
     let .Some(extra) = data_in_cloud(dir, mut place) else { return }
     keep(dir, place)
+    // An upload that fails halfway can leave the app there.
+    let app = Made { kind: "app", name: place.service.clone(), project: project.clone(), zone: zone.clone(), ours: true }
+    note_made(mut place, app)
+    keep(dir, place)
     log(dir, "step", "Uploading and building in your account. This takes several minutes the first time.", true)
     let deploy: Vec<str> = [
         "gcloud", "run", "deploy", place.service.clone(), "--source=$source", "--project=$project", "--region=$zone"
@@ -82,7 +88,12 @@ pub fn publish(dir: str, project: str, zone: str) needs { std.sys.Fs, std.sys.Pr
     ]
     for x in extra { deploy.push(x.clone()) }
     let up = run(deploy, "", 1800)
-    if !up.ok { log(dir, "fail", "Publishing failed: ${reason(up.err)}", false); return }
+    if !up.ok {
+        let look = gcloud(["run", "services", "describe", place.service.clone(), "--region=$zone"], project)
+        if !look.ok && is_missing(app, look.err) { forget_made(mut place, app); keep(dir, place) }
+        log(dir, "fail", "Publishing failed: ${reason(up.err)}", false)
+        return
+    }
     let url = up.out.trim()
     if !url.starts_with("https://") { log(dir, "fail", "Google Cloud finished but gave no address.", false); return }
     place.url = url.clone()
@@ -114,10 +125,11 @@ pub fn unpublish(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } 
     let why = drop_timer(dir, mut place)
     let r = run(["gcloud", "run", "services", "delete", place.service.clone(), "--project=${place.project}", "--region=${place.zone}", "--quiet"], "", 300)
     if !r.ok { log(dir, "fail", "It is still online: ${reason(r.err)}${if had && why.len() == 0 { " Its timer is deleted already, so its jobs run only when someone opens the app. Take it offline again, or publish again to get the timer back." } else { "" }}", false); return }
+    forget_made(mut place, Made { kind: "app", name: place.service.clone(), project: place.project.clone(), zone: place.zone.clone() })
     place.url = ""
     place.sha = ""
     keep(dir, place)
-    log(dir, "stop", if place.bucket.len() > 0 { "The app is offline. Its data is still in your bucket ${place.bucket}, and comes back when you publish again." } else { "The app is offline." }, true)
+    log(dir, "stop", if place.bucket.len() > 0 { "The app is offline. Its data is still in your bucket ${place.bucket}, and comes back when you publish again. Press Publish to see what else is left there, and to delete it." } else { "The app is offline." }, true)
     if why.len() > 0 { log(dir, "fail", timer_left(place, why), false) }
 }
 

@@ -1,0 +1,34 @@
+namespace studio
+
+test "an example is known by its name in the list, and by nothing else" {
+    for e in EXAMPLES { assert example(e.id) is .Some(_) }
+    for x in ["", "duel ", "../demo", "notes/../../starter", "Notes", "by-example"] { assert example(x) is .None }
+}
+
+test "the first page offers every example with its picture and what it needs, and one press opens it" {
+    let m = Model {}
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    for e in EXAMPLES { assert v.out.contains("/${e.id}.png") && v.out.contains(e.about) && v.out.contains(e.needs) }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .TryExample("notes"), mut c)
+    on(mut m, .TryExample("photos"), mut c)
+    assert c.wire.len() == 1 && c.wire[0].b == "/api/projects" && !m.models_open
+    let a = std.json.decode<Ask>(c.wire[0].c)?
+    assert a.provider == "demo" && a.pick == "notes"
+    let w = vein.View.new<Msg>()
+    draw(m, mut w)
+    assert w.out.count("Opening...") == 1
+    c.reply = vein.Reply { status: 409, body: "No." }
+    on(mut m, .Created, mut c)
+    assert m.note == "No." && m.opening == "" && !m.busy
+}
+
+test "a search finds an example by what it does" {
+    let m = Model { find: "stripe", browse: true, note: "No." }
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains("/classes.png") && !v.out.contains("/notes.png") && !v.out.contains("Ideas</h2>")
+    // The front of the page is hidden here, so what went wrong is said beside the cards.
+    assert v.out.contains("No.")
+}

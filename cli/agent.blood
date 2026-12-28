@@ -185,6 +185,7 @@ pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.
     else if t.mode == "file" { edit_file(dir, t) }
     else if t.mode == "publish" { publish(dir, t.new, t.pick) }
     else if t.mode == "unpublish" { unpublish(dir) }
+    else if t.mode == "left" || t.mode == "left-data" { drop_left(dir, t.mode == "left-data") }
     else if t.mode == "github" { send_to_github(dir, t.new, t.pick, t.old) }
     else if t.mode == "domain" { add_domain(dir, t.new) }
     else if t.mode == "undomain" { let _ = drop_domain(dir, t.new) }
@@ -340,19 +341,34 @@ priv fn edit_file(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, 
     settle(dir, "Edited ${t.pick} by hand", p, "none, edited by hand")
 }
 
-/// Builds the bundled example through the same proof as any other change. It never calls a model.
+/// The example that a request names, from the fixed list in `studio/examples.blood`.
+pub fn example_asked(a: studio.Ask) -> Option<studio.Example> { studio.example(if a.pick.len() > 0 { a.pick.clone() } else { "duel" }) }
+
+/// Where the files of an example are. scripts/pack.sh puts them there.
+pub fn example_file(e: studio.Example, name: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
+    if e.id == "duel" { return std.path.join(share_dir(), "demo/$name") }
+    let all = std.path.join(share_dir(), "docs/examples")
+    // One style.css serves them all.
+    std.path.join(all, if name == "style.css" { name.clone() } else { "${e.id}/$name" })
+}
+
+/// Builds a finished example through the same proof as any other change. It never calls a model.
 priv fn demo(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     if versions(dir).len() > 1 || t.mode != "build" {
         log(dir, "fail", "The built-in example has no AI behind it. Connect a model to keep building.", false)
         return
     }
-    log(dir, "say", "This is the built-in example. The code was written ahead of time; the checks and the build are happening on your machine now.", true)
-    let from = std.path.join(share_dir(), "demo")
+    let .Some(e) = example_asked(t) else { log(dir, "fail", "There is no such example.", false); return }
+    log(dir, "say", "This is a built-in example. The code was written ahead of time; the checks and the build are happening on your machine now.", true)
     for f in ["app.blood", "app_tests.blood", "style.css"] {
-        let _ = run(["cp", std.path.join(from, f), std.path.join(dir, "app/$f")], "", 10)
+        if !run(["cp", example_file(e, f), std.path.join(dir, "app/$f")], "", 10).ok {
+            reset(dir)
+            log(dir, "fail", "A file of this example is missing. Install Lovablood again.", false)
+            return
+        }
         log(dir, "step", "Wrote app/$f", true)
     }
     let p = prove(dir)
-    if p.ok { log(dir, "say", "Duel is ready. Add a few options and settle it. Connect a model to change anything.", true) }
-    settle(dir, "Duel: settle any choice head to head", p, "none, built-in example")
+    if p.ok { log(dir, "say", "${e.name} is ready. ${e.first} Connect a model to change anything.", true) }
+    settle(dir, "${e.name}: ${e.about}", p, "none, built-in example")
 }

@@ -107,14 +107,19 @@ pub fn shown(r: Row) -> str {
 /// The fields to keep from what an app sent, or `.None` when it isn't a small JSON object.
 pub fn fields(text: str) -> Option<str> {
     if text.len() > MAX_ROW { return .None }
-    let v = std.json.decode<std.json.Value>(text) catch { _ => return .None }
+    fields_in(std.json.decode<std.json.Value>(text) catch { _ => return .None })
+}
+
+/// The same for a value that was read already.
+pub fn fields_in(v: std.json.Value) -> Option<str> {
     let std.json.Value.Object { keys, values } = v else { return .None }
     let parts: Vec<str> = []
     for i in 0..keys.len() {
         if keys[i] == "id" || keys[i] == "owner" || keys[i] == "at" { continue }
         parts.push("${std.json.encode(keys[i])}:${values[i].encode()}")
     }
-    .Some("{${std.text.join(parts, ",")}}")
+    let out = "{${std.text.join(parts, ",")}}"
+    if out.len() > MAX_ROW { .None } else { .Some(out) }
 }
 
 priv fn holds(r: Row, field: str, value: str) -> bool {

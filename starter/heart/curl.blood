@@ -19,8 +19,8 @@ priv fn quoted(s: str) -> str {
 }
 
 /// One request. The status is 0 when there was no answer. Redirects are not followed: a secret goes
-/// to the address it was meant for and nowhere else.
-pub fn curl(method: str, url: str, headers: Vec<str>, body: Option<Vec<u8>>, seconds: u64) -> Answer
+/// to the address it was meant for and nowhere else. An answer of more than `most` bytes counts as none.
+pub fn curl(method: str, url: str, headers: Vec<str>, body: Option<Vec<u8>>, seconds: u64, most: u64 = 20_000_000) -> Answer
     needs { std.sys.Process, std.sys.Fs, std.sys.Random }
 {
     let scratch = "/tmp/heart-${random_hex(12) catch { Down { .. } => return Answer {} }}"
@@ -33,7 +33,7 @@ pub fn curl(method: str, url: str, headers: Vec<str>, body: Option<Vec<u8>>, sec
         }
         defer std.sys.Fs.remove("$scratch.in") ?? ()
         defer std.sys.Fs.remove("$scratch.out") ?? ()
-        let cmd = std.sys.argv_command(["curl", "-sS", "--globoff", "--max-time", "$seconds", "--max-filesize", "20000000", "--proto", if url.starts_with("https:") { "=https" } else { "=http" }, "-o", "$scratch.out", "-w", "%{http_code} %{content_type}", "-K", "-"])
+        let cmd = std.sys.argv_command(["curl", "-sS", "--globoff", "--max-time", "$seconds", "--max-filesize", "$most", "--proto", if url.starts_with("https:") { "=https" } else { "=http" }, "-o", "$scratch.out", "-w", "%{http_code} %{content_type}", "-K", "-"])
         std.sys.timeout(mut cmd, (seconds + 5) * 1_000_000_000)
         let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
         let sent = try { c.write_all(config)?; true } catch { std.sys.IoError { .. } => false }

@@ -51,3 +51,18 @@ test "a command is answered once" {
     assert c.reply.ok()
     assert c.answer(9, 200, "") is .None
 }
+
+test "the time and a random number are asked for, and a test can set both" {
+    let c = Cmds.new<TMsg>()
+    c.now(.Got)
+    c.random(1, 6, .Loaded)
+    c.random(9, 3, .Loaded)
+    assert c.wire[0].op == "now"
+    assert c.wire[1].op == "random" && c.wire[1].a == "1" && c.wire[1].b == "6"
+    assert c.wire[2].a == "3" && c.wire[2].b == "9"
+    let set = Moment { date: "2028-02-29", year: 2028, month: 2, day: 29, weekday: "tuesday", ms: 1835438400000 }
+    assert c.answer(0, 200, std.json.encode(set)) == Option.Some(TMsg.Got)
+    assert (std.json.decode<Moment>(c.reply.body) ?? Moment {}) == set
+    assert c.answer(1, 200, "4") == Option.Some(TMsg.Loaded)
+    assert c.reply.body == "4"
+}

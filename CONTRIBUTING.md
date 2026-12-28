@@ -14,9 +14,11 @@ To change something yourself:
 | Add an AI provider with an OpenAI-compatible API | One line in `providers()` in `cli/provider.blood` |
 | Teach models to write better apps | `prompts/guide.md` |
 | Give models a new tool | `tools()` and `use_tool()` in `cli/agent.blood` |
-| Show how something is done in an app | A folder in `examples/`, a line in its `README.md`, and a step in `tests/examples.mjs` |
+| Show how something is done in an app | A folder in `examples/`, a line in its `README.md` and in `studio/examples.blood`, a step in `tests/examples.mjs`, and its picture, made by `tests/example_pictures.mjs` |
 | Let outside agents do something new | `offers()` and `use_offer()` in `cli/mcp.blood`, and the table in `docs/agents.md` |
 | Add an element every app can use | `vein/view.blood` |
 | Add what every new project starts with | `starter/` |
 
 The browser and harness tests need Node 22 and Playwright. They use a scripted stand-in for a model, so they cost nothing and need no key.
+
+`scripts/measure.mjs` is different: it builds ten apps with a real model and [measures how often that works](docs/measure.md). It uses your tokens, so no check runs it.

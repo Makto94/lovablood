@@ -1,0 +1,407 @@
+/// A table as a CSV file, and a CSV file as new rows, for the Database screen.
+///
+/// A file that comes in is kept in `.lovablood` until it is added or dropped, so that what goes in is what
+/// the person saw. The app's server adds all of its rows as one change (`bring_in` in starter/heart).
+namespace lovablood
+
+pub const CSV_MAX: u64 = 5_000_000
+/// How many columns a table can have here. Anyone may be able to add rows with any fields.
+const CSV_WIDE: u64 = 200
+const CSV_SHOWN: u64 = 5
+const CSV_PROBLEMS: u64 = 10
+/// How many rows an app gets when it lists a table.
+const APP_LISTS: u64 = 1000
+
+// The format
+
+/// Whether a spreadsheet could take `s` for a formula. Apostrophes at the start don't count: one of them is
+/// what makes it harmless.
+priv fn is_formula(s: str) -> bool {
+    let rest = s[std.text.skip_bytes(s, 0, { b => b == '\'' })..s.len()].clone()
+    if rest.starts_with("\t") || rest.starts_with("\r") || rest.starts_with("\n") { return true }
+    rest = rest.trim_start()
+    for x in ["=", "+", "-", "@", "＝", "＋", "－", "＠"] { if rest.starts_with(x) { return true } }
+    false
+}
+
+/// A text that no spreadsheet runs: one more apostrophe in front when it could be a formula. [[as_it_was]] takes it off.
+pub fn harmless(s: str) -> str { if is_formula(s) { "'$s" } else { s.clone() } }
+
+pub fn as_it_was(s: str) -> str { if s.starts_with("'") && is_formula(s) { s[1..s.len()].clone() } else { s.clone() } }
+
+priv fn push_cell(mut out: str, s: str) {
+    out.push("\"")
+    out.push(s.replace("\"", "\"\""))
+    out.push("\"")
+}
+
+/// The rows as CSV, with a column for each field in the order they first appear. Then come the three that the
+/// server keeps. The mark at the start tells Excel that this is UTF-8.
+pub fn write_csv(rows: Vec<std.json.Value>) -> str fails { ProviderError } {
+    let names: Vec<str> = []
+    let known = Set.new<str>()
+    for own in studio.CSV_OWN { known.insert(own.clone()) }
+    for r in rows {
+        let std.json.Value.Object { keys, .. } = r else { continue }
+        for i in 0..keys.len() {
+            let k = keys[i].clone()
+            if known.contains(k) { continue }
+            known.insert(k.clone())
+            names.push(k.clone())
+            if names.len() > CSV_WIDE { fail ProviderError { message: "The rows of this table have more than $CSV_WIDE different fields, which is too many for the columns of a CSV." } }
+        }
+    }
+    for own in studio.CSV_OWN { names.push(own.clone()) }
+    let out = "\u{feff}"
+    for i in 0..names.len() { if i > 0 { out.push(",") }; push_cell(mut out, harmless(names[i])) }
+    out.push("\r\n")
+    for r in rows {
+        for i in 0..names.len() {
+            if i > 0 { out.push(",") }
+            let v = r.get(names[i]) ?? continue
+            if names[i] == "at" { if v.as_u64() is .Some(ms) { out.push(std.time.format_rfc3339(std.time.Timestamp { ns: ms.to_i64() * 1_000_000 })) }; continue }
+            if v.as_str() is .Some(s) { push_cell(mut out, harmless(s)) }
+            else if v.is_number() || v.is_bool() { out.push(v.encode()) }
+            else if !v.is_null() { push_cell(mut out, harmless(v.encode())) }
+        }
+        out.push("\r\n")
+    }
+    out
+}
+
+/// What stands between the cells: a comma, a semicolon or a tab, whichever the first line has most of.
+priv fn separator(b: [u8]) -> u8 {
+    let (commas, semicolons, tabs, quoted) = (0u64, 0u64, 0u64, false)
+    for i in 0..b.len() {
+        if b[i] == '"' { quoted = !quoted }
+        if quoted { continue }
+        if b[i] == '\n' || b[i] == '\r' { break }
+        if b[i] == ',' { commas += 1 } else if b[i] == ';' { semicolons += 1 } else if b[i] == '\t' { tabs += 1 }
+    }
+    if semicolons > commas && semicolons >= tabs { ';' } else if tabs > commas { '\t' } else { ',' }
+}
+
+/// The cells of a CSV file, line by line. A quoted cell may hold separators, line breaks and doubled quotes.
+pub fn read_csv(file: str) -> Vec<Vec<str>> fails { ProviderError } {
+    let text = file.strip_prefix("\u{feff}") ?? file.clone()
+    let b = std.bytes.of_str(text)
+    let sep = separator(b)
+    let out: Vec<Vec<str>> = []
+    let row: Vec<str> = []
+    let i: u64 = 0
+    loop {
+        let cell = ""
+        if i < b.len() && b[i] == '"' {
+            let from = i + 1
+            i = from
+            loop {
+                if i >= b.len() { fail ProviderError { message: "In row ${out.len() + 1} a cell begins with a quotation mark, and the one at its end is missing." } }
+                if b[i] != '"' { i += 1; continue }
+                if i + 1 >= b.len() || b[i + 1] != '"' { break }
+                i += 2
+            }
+            cell = text[from..i].clone().replace("\"\"", "\"")
+            i += 1
+        }
+        let from = i
+        while i < b.len() && b[i] != sep && b[i] != '\n' && b[i] != '\r' { i += 1 }
+        cell.push(text[from..i])
+        row.push(move cell)
+        if row.len() > CSV_WIDE { fail ProviderError { message: "Row ${out.len() + 1} has more than $CSV_WIDE columns." } }
+        if i < b.len() && b[i] == sep { i += 1; continue }
+        out.push(row.clone())
+        row.clear()
+        if out.len() > heart.MOST_ROWS + 1 { fail ProviderError { message: "The file has more than ${heart.MOST_ROWS} rows, which is the most that can be added at once. Split it into several files." } }
+        if i + 1 < b.len() && b[i] == '\r' && b[i + 1] == '\n' { i += 1 }
+        i += 1
+        if i >= b.len() { return out }
+    }
+}
+
+// What a cell means
+
+priv fn number_in(s: str) -> Option<std.json.Value> {
+    let v = std.json.decode<std.json.Value>(s) catch { _ => return .None }
+    if v.is_number() { .Some(v) } else { .None }
+}
+
+priv fn is_whole(v: std.json.Value) -> bool { v.as_i64() is .Some(_) || v.as_u64() is .Some(_) }
+
+/// A cell as JSON, `.Some("")` for one that leaves its field out, or `.None` when it isn't of this kind.
+pub fn cell_json(cell: str, kind: str) -> Option<str> {
+    if kind == "text" { return .Some(std.json.encode(cell)) }
+    let s = cell.trim()
+    if s.len() == 0 { return .Some("") }
+    if kind == "yes" {
+        let low = s.lower()
+        return if low == "true" || low == "yes" || low == "1" { .Some("true") } else if low == "false" || low == "no" || low == "0" { .Some("false") } else { .None }
+    }
+    if kind == "json" { return .Some((std.json.decode<std.json.Value>(s) catch { _ => return .None }).encode()) }
+    let v = number_in(s) ?? return .None
+    if kind == "whole" && !is_whole(v) { .None } else { .Some(v.encode()) }
+}
+
+/// The kind that all of these values have. An app that finds another kind in one row can't read any row of the table.
+priv fn kind_of_values(values: Vec<std.json.Value>) -> str {
+    let some: Vec<std.json.Value> = []
+    for v in values { if !v.is_null() { some.push(v.clone()) } }
+    if some.len() == 0 { return "" }
+    if some.any({ v => v.is_str() }) { return "text" }
+    if some.all({ v => v.is_bool() }) { return "yes" }
+    if some.all({ v => v.is_number() }) { return if some.all({ v => is_whole(v) }) { "whole" } else { "number" } }
+    "json"
+}
+
+/// The kind for a field that no row has yet: what every cell of the column can be. A number with a zero in
+/// front, such as 0047, stays a text.
+priv fn guessed(cells: Vec<str>) -> str {
+    let values: Vec<std.json.Value> = []
+    for c in cells {
+        if c.trim().len() == 0 { continue }
+        let low = c.trim().lower()
+        let v = std.json.decode<std.json.Value>(if low == "true" || low == "false" { low } else { c }) catch { _ => return "text" }
+        if v.is_null() { return "text" }
+        values.push(v)
+    }
+    let kind = kind_of_values(values)
+    if kind.len() == 0 { "text" } else { kind }
+}
+
+priv fn kind_words(kind: str) -> str {
+    match kind { "whole" => "a whole number", "number" => "a number such as 12.5", "yes" => "yes or no", _ => "a list or other JSON" }
+}
+
+/// What is known about the table and the file when the file arrives.
+@derive(std.Json)
+pub struct OpenCsv {
+    pub id: str = "", pub live: bool = false, pub table: str = "", pub text: str = ""
+    /// The fields of the rows that are there, with their kinds.
+    pub fields: Vec<studio.CsvColumn> = []
+    /// How much text still fits.
+    pub room: u64 = 0
+    pub notes: Vec<str> = []
+}
+
+/// The fields of some rows and the kind of each.
+pub fn fields_of(rows: Vec<std.json.Value>) -> Vec<studio.CsvColumn> {
+    let out: Vec<studio.CsvColumn> = []
+    for r in rows {
+        let std.json.Value.Object { keys, .. } = r else { continue }
+        for i in 0..keys.len() {
+            let k = keys[i].clone()
+            if out.len() >= CSV_WIDE || studio.CSV_OWN.contains(k) || out.any({ c => c.to == k }) { continue }
+            let values: Vec<std.json.Value> = []
+            for x in rows { values.push(x.get(k) ?? continue) }
+            out.push(studio.CsvColumn { to: k.clone(), kind: kind_of_values(values) })
+        }
+    }
+    out
+}
+
+priv fn same_name(a: str, b: str) -> bool { a.trim().lower().replace(" ", "_").replace("-", "_") == b.trim().lower().replace(" ", "_").replace("-", "_") }
+
+/// What the file means with these columns, and the rows as JSON. Without columns they are chosen here.
+/// Row numbers are those that a spreadsheet shows, where the names are row 1.
+pub fn looked(h: OpenCsv, chosen: Vec<studio.CsvColumn>) -> (studio.CsvLook, Vec<str>) fails { ProviderError } {
+    let cells = read_csv(h.text)?
+    let l = studio.CsvLook { id: h.id.clone(), live: h.live, table: h.table.clone(), notes: h.notes.clone() }
+    for f in h.fields { l.fields.push(f.to.clone()) }
+    let used: Vec<u64> = []
+    for i in 1..cells.len() { if cells[i].any({ c => c.trim().len() > 0 }) { used.push(i) } }
+    if used.len() == 0 { fail ProviderError { message: "The file has no rows. Its first line must be the names of the columns, and the rows come below." } }
+    l.rows = used.len()
+
+    let wrong: Vec<str> = []
+    for i in 0..cells[0].len() {
+        let name = as_it_was(cells[0][i]).trim()
+        if name.len() > 200 { fail ProviderError { message: "The first line must be the names of the columns. The one in column ${i + 1} is too long for a name." } }
+        let c = studio.CsvColumn { name: if name.len() > 0 { name.clone() } else { "Column ${i + 1}" } }
+        let own = studio.CSV_OWN.contains(name)
+        if chosen.len() == cells[0].len() { c.to = if own { "" } else { chosen[i].to.trim() }; c.kind = chosen[i].kind.clone() }
+        else if name.len() > 0 && !own {
+            c.to = name.clone()
+            if !l.fields.contains(name) { for f in l.fields { if same_name(f, name) { c.to = f.clone(); break } } }
+        }
+        if c.to.len() > 0 {
+            if studio.CSV_OWN.contains(c.to) { wrong.push("The server fills in ${c.to} itself.") }
+            if l.columns.any({ x => x.to == c.to }) { wrong.push("Two columns go to the field ${c.to}. Leave one of them out.") }
+            if !studio.is_kind(c.kind) {
+                c.kind = ""
+                for f in h.fields { if f.to == c.to { c.kind = f.kind.clone() } }
+                if c.kind.len() == 0 {
+                    let all: Vec<str> = []
+                    for n in used { if i < cells[n].len() { all.push(as_it_was(cells[n][i])) } }
+                    c.kind = guessed(all)
+                }
+            }
+        }
+        l.columns.push(c)
+    }
+    if !l.columns.any({ c => c.to.len() > 0 }) { wrong.push("No column goes to a field yet.") }
+
+    let rows: Vec<str> = []
+    let (size, kept) = (0u64, 0u64)
+    for n in used {
+        let parts: Vec<str> = []
+        let sample: Vec<str> = []
+        for i in 0..cells[n].len() {
+            if i >= l.columns.len() { if cells[n][i].trim().len() > 0 { wrong.push("Row ${n + 1} has more cells than the first line has names."); break }; continue }
+            let c = l.columns[i]
+            if c.to.len() == 0 { continue }
+            let cell = as_it_was(cells[n][i])
+            if l.first.len() < CSV_SHOWN { sample.push(short(cell, 200)) }
+            let .Some(json) = cell_json(cell, c.kind) else { wrong.push("Row ${n + 1}, ${c.name}: \"${short(cell, 60)}\" isn't ${kind_words(c.kind)}."); continue }
+            if json.len() > 0 { parts.push("${std.json.encode(c.to)}:$json") }
+        }
+        let row = "{${std.text.join(parts, ",")}}"
+        if row.len() > 64_000 { wrong.push("Row ${n + 1} is too long. A row can hold 64 KB at most.") }
+        size += row.len()
+        // What the server counts for a row beside its text.
+        kept += row.len() + 100
+        if l.first.len() < CSV_SHOWN { l.first.push(sample) }
+        rows.push(row)
+    }
+    if size > heart.MOST_TEXT { wrong.push("With the names of its fields this comes to more than ${heart.MOST_TEXT / 1_000_000} MB, which is the most that can be added at once. Split the file.") }
+    if kept > h.room { wrong.push("The app has room for ${studio.size_words(h.room)} more, and this needs ${studio.size_words(kept)}. An app holds 64 MB at most.") }
+    let missing: Vec<str> = []
+    for f in l.fields { if !l.columns.any({ c => c.to == f }) { missing.push(f.clone()) } }
+    if missing.len() > 0 { l.notes.push("No column goes to ${std.text.join(missing, ", ")}. The new rows won't have ${if missing.len() == 1 { "it" } else { "them" }}.") }
+    l.wrong = wrong.len()
+    for i in 0..std.num.min(wrong.len(), CSV_PROBLEMS) { l.problems.push(wrong[i].clone()) }
+    (l, rows)
+}
+
+/// What else happens to the new rows, so that nobody is surprised. `jobs` are those that run by themselves.
+pub fn import_notes(rule: vein.Rule, before: u64, jobs: Vec<vein.Job>) -> Vec<str> {
+    let out: Vec<str> = []
+    if before == 0 { out.push("This table has no rows yet, so Lovablood can't compare the file with any. The app finds only fields that have exactly the names and kinds it uses. Where a name differs, change it in the file's first line.") }
+    out.push("Adding the rows sends no email to anyone.")
+    for j in jobs {
+        match j.does {
+            .Summary => out.push("But the next summary email that the app sends you (${j.name}) will list them.")
+            .Reminder => out.push("The reminder ${j.name} won't go out for them either, because nobody who is signed in added them.")
+            .Cleanup => out.push("The app deletes them by itself ${if j.days == 1 { "a day" } else { "${j.days} days" }} after you add them (${j.name}).")
+        }
+    }
+    if rule == .Private { out.push("In this table people see only their own rows, and the new ones belong to nobody. So nobody sees them in the app.") }
+    if rule == .Posts { out.push("The new rows belong to nobody, so in the app only admins can change them.") }
+    out
+}
+
+// Asking the app's server
+
+priv fn words(r: heart.Reply) -> str { std.text.from_utf8_lossy(r.body) }
+
+/// Asks the server of the preview or of the published app.
+priv fn ask_app(dir: str, home: str, port: u64, on_air: bool, text: str) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
+    let r = if on_air { live(dir, home, text, 120) } else { in_preview(dir, home, port, text) }
+    // An older server doesn't know the request.
+    if r.status == 404 && words(r) == "There is no such request." { heart.refuse(409, studio.CSV_OLD) } else { r }
+}
+
+priv fn held_path(dir: str) -> str { own(dir, "import.json") }
+
+priv fn held(dir: str, id: str) -> OpenCsv needs { std.sys.Fs } fails { ProviderError } {
+    let h = std.json.decode<OpenCsv>(read_or(held_path(dir), "")) ?? OpenCsv {}
+    if h.id.len() == 0 || h.id != id { fail ProviderError { message: "That file isn't open any more. Add it again." } }
+    h
+}
+
+/// Where a finished download waits. Reading it deletes it.
+priv fn out_path(dir: str, place: str, table: str) -> str { own(dir, "$place-$table.csv") }
+
+priv fn is_place(place: str, table: str) -> bool { (place == "live" || place == "preview") && vein.plain_name(table) }
+
+/// Takes in a file that someone chose, and says what would happen with it.
+pub fn csv_arrives(dir: str, home: str, port: u64, place: str, table: str, bytes: Vec<u8>) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
+    if !is_place(place, table) { return heart.refuse(404, "There is no such table.") }
+    if bytes.len() > CSV_MAX { return heart.refuse(413, "The file is too large. It can be ${CSV_MAX / 1_000_000} MB at most, so split it.") }
+    let text = std.text.from_utf8(bytes) catch { _ => return heart.refuse(400, "This file isn't in UTF-8, so its letters can't be read safely. In Excel, save it as \"CSV UTF-8\".") }
+    let on_air = place == "live"
+    let h = OpenCsv { id: heart.random_hex(8) catch { heart.Down { .. } => return heart.refuse(500, "The file could not be kept.") }, live: on_air, table: table.clone(), text }
+    // What is wrong with the file itself is said before the app is asked.
+    let _ = looked(h, []) catch { ProviderError { message } => return heart.refuse(400, message) }
+    let r = ask_app(dir, home, port, on_air, "{\"op\":\"overview\"}")
+    if r.status != 200 { return r }
+    let o = std.json.decode<studio.Overview>(words(r)) ?? studio.Overview {}
+    if !o.csv { return heart.refuse(409, studio.CSV_OLD) }
+    let at = o.tables.find_index({ t => t.name == table }) ?? return heart.refuse(404, "The app has no table $table.")
+    h.room = o.max_bytes - std.num.min(o.bytes, o.max_bytes)
+    let newest = ask_app(dir, home, port, on_air, std.json.encode(heart.ManageAsk { op: "rows", table: table.clone() }))
+    if newest.status != 200 { return newest }
+    h.fields = fields_of(std.json.decode<Vec<std.json.Value>>(words(newest)) ?? [])
+    let jobs: Vec<vein.Job> = []
+    // Nothing runs by itself in a preview.
+    if on_air {
+        let all = ask_app(dir, home, port, true, "{\"op\":\"jobs\"}")
+        if all.status != 200 { return all }
+        for j in std.json.decode<Vec<studio.JobInfo>>(words(all)) ?? [] { if j.job.table == table { jobs.push(j.job.clone()) } }
+    }
+    let rule = std.json.decode<vein.Rule>("\"${o.tables[at].rule}\"") ?? vein.Rule.Site
+    h.notes = import_notes(rule, o.tables[at].rows, jobs)
+    let (l, _) = looked(h, []) catch { ProviderError { message } => return heart.refuse(400, message) }
+    if o.tables[at].rows + l.rows > APP_LISTS { h.notes.push("The app itself gets the newest $APP_LISTS rows of a table. The others stay here and in the download."); l.notes.push(h.notes[h.notes.len() - 1].clone()) }
+    std.sys.write_text(held_path(dir), std.json.encode(h)) catch { _ => return heart.refuse(500, "The file could not be kept.") }
+    heart.answer_json(std.json.encode(l))
+}
+
+/// The requests of the screen about a file, or a download.
+pub fn csv_panel(dir: str, home: str, port: u64, on_air: bool, q: studio.CsvAsk) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
+    try {
+        match q.op {
+            "csv-out" => take_out(dir, home, port, on_air, q.table)?
+            "csv-check" => { let (l, _) = looked(held(dir, q.id)?, q.columns)?; heart.answer_json(std.json.encode(l)) }
+            "csv-in" => bring_file_in(dir, home, port, on_air, q)?
+            "csv-drop" => { let _ = held(dir, q.id)?; std.sys.Fs.remove(held_path(dir)) ?? (); heart.answer_json("{}") }
+            _ => heart.refuse(404, "There is no such request.")
+        }
+    } catch { ProviderError { message } => heart.refuse(409, message) }
+}
+
+/// Every row of a table. If a row that the next part begins after is deleted meanwhile, it starts again.
+priv fn every_row(dir: str, home: str, port: u64, on_air: bool, table: str) -> Vec<std.json.Value> needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } fails { ProviderError } {
+    for _try in 0..5u64 {
+        let rows: Vec<std.json.Value> = []
+        let last = ""
+        loop {
+            let r = ask_app(dir, home, port, on_air, std.json.encode(heart.ManageAsk { op: "all", table: table.clone(), id: last.clone() }))
+            if r.status == 409 && words(r) != studio.CSV_OLD && last.len() > 0 { break }
+            if r.status != 200 { fail ProviderError { message: words(r) } }
+            let p = std.json.decode<heart.Part>(words(r)) catch { _ => fail ProviderError { message: "The app's answer could not be read. Try again." } }
+            for x in p.rows { rows.push(x.clone()) }
+            if !p.more || p.rows.len() == 0 { return rows }
+            last = at_str(p.rows[p.rows.len() - 1], "id")
+        }
+    }
+    fail ProviderError { message: "The table keeps changing, so not every row could be read. Try again in a moment." }
+}
+
+priv fn take_out(dir: str, home: str, port: u64, on_air: bool, table: str) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } fails { ProviderError } {
+    let place = if on_air { "live" } else { "preview" }
+    if !is_place(place, table) { return heart.refuse(404, "There is no such table.") }
+    let text = write_csv(every_row(dir, home, port, on_air, table)?)?
+    std.sys.write_text(out_path(dir, place, table), text) catch { _ => fail ProviderError { message: "The file could not be written." } }
+    let steps = dir.split("/")
+    heart.Reply { kind: "text/plain; charset=utf-8", body: std.bytes.of_str("/api/p/${steps[steps.len() - 1]}/csv/$place/$table") }
+}
+
+/// The download that `csv-out` made. It is there once. Without one the browser stays on its page.
+pub fn csv_file(dir: str, place: str, table: str) -> http.Response needs { std.sys.Fs } {
+    if !is_place(place, table) { return http.Response.empty(204) }
+    let bytes = std.sys.Fs.read(out_path(dir, place, table)) catch { _ => return http.Response.empty(204) }
+    std.sys.Fs.remove(out_path(dir, place, table)) ?? ()
+    http.Response.bytes(200, move bytes).with_content_type("text/csv; charset=utf-8").with_header("content-disposition", "attachment; filename=\"$table.csv\"").with_header("cache-control", "no-store").with_header("x-content-type-options", "nosniff")
+}
+
+priv fn bring_file_in(dir: str, home: str, port: u64, on_air: bool, q: studio.CsvAsk) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } fails { ProviderError } {
+    let h = held(dir, q.id)?
+    if h.live != on_air { fail ProviderError { message: "That file is for the other data. Add it again." } }
+    let (l, rows) = looked(h, q.columns)?
+    if l.wrong > 0 { fail ProviderError { message: l.problems[0].clone() } }
+    let r = ask_app(dir, home, port, on_air, "{\"op\":\"import\",\"table\":${std.json.encode(h.table)},\"id\":\"${h.id}\",\"rows\":[${std.text.join(rows, ",")}]}")
+    // The app may have saved the rows and stopped before it could say so. The file stays, with its mark.
+    if r.status >= 500 && r.status != 507 { return heart.refuse(502, "The app gave no clear answer, so the rows may be there already, all of them or none. Press the button again: nothing is added twice.") }
+    if r.status != 200 { return r }
+    std.sys.Fs.remove(held_path(dir)) ?? ()
+    heart.Reply { kind: "text/plain; charset=utf-8", body: std.bytes.of_str("Added ${studio.many_rows(rows.len())} to ${h.table}.") }
+}

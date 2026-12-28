@@ -115,6 +115,9 @@ priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.s
     p.live = live.url.clone()
     p.timer = p.live.len() > 0 && live.timer_on
     p.timer_left = p.live.len() == 0 && live.timer.len() > 0
+    p.left = left_of(live)
+    p.left_unsure = live.service.len() > 0 && !live.noted
+    if live.service.len() > 0 && live.url.len() == 0 { p.built_in = live.project.clone() }
     p.stays = "${left_in_cloud(live)} ${left_on_github(sent_of(dir))}".trim()
     p.live_is_latest = p.versions.len() > 0 && p.versions[0].sha == live.sha
     for f in files(dir) { if f.starts_with("app/") { p.files.push(f.clone()) } }
@@ -203,6 +206,10 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/p/{id}/lab/stop", 36)?
         b.add(.Post, "/api/p/{id}/lab/build", 37)?
         b.add(.Post, "/api/p/{id}/renew", 38)?
+        b.add(.Post, "/api/p/{id}/search", 45)?
+        b.add(.Post, "/api/p/{id}/left/delete", 43)?
+        b.add(.Post, "/api/p/{id}/left/data/delete", 44)?
+        b.add(.Get, "/api/p/{id}/csv/{where}/{table}", 41)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -211,13 +218,15 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         if host != "localhost:${gate.port}" && host != "127.0.0.1:${gate.port}" { return http.Response.text(403, "This server only answers this computer.") }
         if http.unmatched_response(req) is .Some(answer) { return answer }
         let route = req.route_id
-        if route >= 8 && route != 13 && route != 16 && route != 17 && route != 22 && route != 25 && route != 26 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
+        if route >= 8 && route != 13 && route != 16 && route != 17 && route != 22 && route != 25 && route != 26 && route != 41 && req.header("x-lovablood") is .None { return http.Response.text(403, "Missing header.") }
         // No other page may show the studio in a frame, where a click meant for that page would land here.
         if route == 0 { return http.Response.html(200, html.Html.raw_trusted(page())).with_header("content-security-policy", "frame-ancestors 'none'") }
         if route == 1 {
             let name = req.param(0) ?? ""
             // Where Stripe sends someone who tried a payment in a preview.
             if name == "paid" { return http.Response.text(200, "That was a test payment, so no money moved. Close this tab and go back to Lovablood.") }
+            // The pictures of the examples. Duel's is one of the interface's own files.
+            if name != "duel.png" && studio.example(name.strip_suffix(".png") ?? "") is .Some(e) { return file(example_file(e, "picture.png")) }
             if name != "app.wasm" && name != "host.js" && name != "style.css" && name != "hanken-grotesk.woff2" && name != "duel.png" { return http.Response.text(404, "Not found.") }
             let dir = if name == "host.js" { "vein" } else { "studio" }
             return file(std.path.join(share_dir(), "$dir/$name"))
@@ -242,7 +251,8 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             let why = problem()
             if why.len() == 0 { why = files_problem("", a.files) }
             if why.len() > 0 { return refuse(why) }
-            let id = create(if a.provider == "demo" { a.text.clone() } else { name_from(a.text) }, a.provider != "demo") catch { _ => return refuse("The project could not be created in ${projects_dir()}.") }
+            let name = if a.provider != "demo" { name_from(a.text) } else if example_asked(a) is .Some(e) { e.name } else { return http.Response.text(400, "There is no such example.") }
+            let id = create(name, a.provider != "demo") catch { _ => return refuse("The project could not be created in ${projects_dir()}.") }
             let r = accept(dir_of(id), a)
             return if r.status == 200 { http.Response.text(200, id) } else { r }
         }
@@ -356,6 +366,13 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                 let wrong = renew_start(dir, std.text.from_utf8_lossy(req.body_bytes()))
                 if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
             }
+            45 => http.Response.json(200, search_files(dir, std.text.from_utf8_lossy(req.body_bytes())) catch { ProviderError { message } => return refuse(message) })
+            // The browser says which of the two, and for the data the name that the person typed. Never what to delete.
+            43 | 44 => {
+                let wrong = left_start(dir, id, route == 44, std.text.from_utf8_lossy(req.body_bytes()))
+                if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
+            }
+            41 => csv_file(dir, req.param(1) ?? "", req.param(2) ?? "")
             10 => { stop(dir); http.Response.text(200, "") }
             11 => {
                 let sha = req.param(1) ?? ""

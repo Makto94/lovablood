@@ -64,6 +64,10 @@ There is no JavaScript and there are no event handlers. State lives in `Model`; 
 
 - `cmds.after(ms, .Tick)` sends a message later. A clock asks again from `.Tick`. Give repeated ticks a number, such as `.Tick(m.run)`, so that an old one can be ignored after a pause.
 - `cmds.save(name, text)` and `cmds.load(name, .Loaded)` keep something small in this one browser, such as a theme or a draft. In the preview it lasts until a reload. The answer is in `cmds.reply.body`, empty when nothing was saved. Anything that must last, or that other people or devices should see, belongs on the server: see the next part.
+- `cmds.now(.Now)` asks the visitor's own clock. The answer is a `vein.Moment` in `cmds.reply.body`: `std.json.decode<vein.Moment>(cmds.reply.body) ?? vein.Moment {}`. It has `date` (`2026-12-27`), `year`, `month`, `day`, `weekday` (`monday`), `hour`, `minute`, `ms` since 1970 and `zone`, all in the visitor's time zone. Keep what you need in the model, and ask again from an `.after` when the page may stay open. For days between dates, see "dates" in `by-example`.
+- `cmds.random(1, 6, .Rolled)` asks the browser for a whole number, both ends included: `std.num.parse_u64(cmds.reply.body) ?? 1`. To pick from a list, ask for `0` to `xs.len() - 1` when it isn't empty, and compare the answer with `xs.len()` before you use it. To shuffle, ask for `0` to `1_000_000_000` and use the answer as the start of `std.rand.seeded(n)`.
+- The first page is drawn before either answer is there, also on the server. Draw something that is true without it, such as the list without a date, never a made-up day. In a test, set the answer: `c.reply = vein.Reply { status: 200, body: "4" }`, or `std.json.encode(vein.Moment { date: "2026-12-27" })`, and call `on` with your message.
+- If `cmds.now` isn't among this project's functions, the project is older: say that pressing "See what changes" in Lovablood brings it up to date.
 - `cmds.fetch(method, url, body, .Answered)` calls a public HTTP API that allows cross-origin requests. Look at `cmds.reply.status`; it is 0 when there was no answer. Never put a secret in an app; use a service, below.
 
 # Pages
@@ -121,7 +125,7 @@ Choose the narrowest rule that does the job, and declare only what the app uses.
 - `cmds.call("weather", "today?city=Oslo", "", .Answered)` asks a service: GET when the body is empty, else POST with JSON. `{NAME}` stands for a secret that the owner types into Lovablood's Secrets panel. Never ask for its value; say in your last message which secret to add there.
 - Always look at `cmds.reply.ok()`. When it is false, `cmds.reply.body` is a sentence you can show. Keep what the person typed so that they can try again.
 - Nothing arrives by itself: for a shared screen, list again every few seconds with `cmds.after`.
-- An app can't read the clock or make real random numbers. Say so when that is asked for. A row's `at` says when it was saved. For things that should happen on time, see Jobs below.
+- A row's `at` says when it was saved. For things that should happen on time, see Jobs below.
 
 # Email and payments
 

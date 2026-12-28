@@ -5,6 +5,7 @@ namespace lovablood
 /// What publishing made in the person's cloud and only they can delete, or nothing.
 pub fn left_in_cloud(p: Place) -> str {
     if p.service.len() == 0 { return "" }
+    if p.noted && left_of(p).len() == 0 { return if p.url.len() > 0 { "" } else { "Google may still have what it built this app from in your project ${p.project}." } }
     let data = if p.bucket.len() > 0 { ", with the app's data in the bucket ${p.bucket}" } else { "" }
     "Taking an app offline deletes the app there and its timer. What else publishing made in your Google Cloud project ${p.project} stays$data. Lovablood can't reach it any more once the project is deleted."
 }

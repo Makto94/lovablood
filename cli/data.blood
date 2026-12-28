@@ -124,11 +124,11 @@ priv fn secrets(dir: str, home: str, text: str) -> heart.Reply needs { std.sys.F
 }
 
 /// Manages the data of the published app, through the app itself.
-priv fn live(dir: str, home: str, text: str) -> heart.Reply needs { std.sys.Fs, std.sys.Random, std.sys.Process } {
+priv fn live(dir: str, home: str, text: str, seconds: u64 = 40) -> heart.Reply needs { std.sys.Fs, std.sys.Random, std.sys.Process } {
     let place = place_of(dir)
     let kept = kept_of(dir, home)
     if place.url.len() == 0 || place.bucket.len() == 0 || kept.key.len() == 0 { return heart.refuse(409, "The published app has no data yet. Publish it first.") }
-    let r = heart.curl("POST", "${place.url}/_manage", ["x-lovablood: 1", "x-manage-key: ${kept.key}", "content-type: application/json"], .Some(std.bytes.of_str(text)), 40)
+    let r = heart.curl("POST", "${place.url}/_manage", ["x-lovablood: 1", "x-manage-key: ${kept.key}", "content-type: application/json"], .Some(std.bytes.of_str(text)), seconds)
     if r.status == 0 { return heart.refuse(502, "The published app didn't answer.") }
     // Its answer is data: a page would not be an answer to this.
     heart.Reply { status: r.status, kind: if r.kind.starts_with("application/json") { "application/json" } else { "text/plain; charset=utf-8" }, body: r.body.clone() }
@@ -140,6 +140,8 @@ const OPEN_GIT: u32 = 9102
 const CONNECTOR_BACK: u32 = 9103
 const GITHUB_LOOK: u32 = 9110
 const RENEW_LOOK: u32 = 9130
+/// A CSV file on its way in. Its way out is route 41 in `cli/server.blood`.
+const CSV_IN: u32 = 42
 
 /// The studio's own addresses, the data of previews, and the panels.
 layer Front: http.Exchange needs { http.App } {
@@ -147,6 +149,7 @@ layer Front: http.Exchange needs { http.App } {
         http.App.routes(mut b)?
         heart.add_routes(mut b, "/preview/{token}/{id}")?
         b.add_with_plan(.Post, "/api/p/{id}/data/{where}", PANEL, .Worker { max_bytes: .Some(200_000) })?
+        b.add_with_plan(.Post, "/api/p/{id}/csv/{where}/{table}", CSV_IN, .Worker { max_bytes: .Some(heart.MAX_FILE) })?
         b.add_with_plan(.Post, "/api/connectors", CONNECTORS, .Worker { max_bytes: .Some(20_000) })?
         b.add_with_plan(.Post, "/api/open-git", OPEN_GIT, .Worker { max_bytes: .Some(2_000) })?
         b.add_with_plan(.Post, "/api/p/{id}/github/look", GITHUB_LOOK, .Worker { max_bytes: .Some(1_000) })?
@@ -182,6 +185,12 @@ layer Backend(gate: Gate, projects: str, home: str, env: std.sys.EnvMap): http.W
             if running(dir) is .Some(_) { return .Reply(http.Response.text(409, "Lovablood is still working on the last request.")) }
             return .Reply(provide { std.sys.Env.Fixed(env.clone()) } { http.Response.json(200, renew_look(dir) catch { ProviderError { message } => return .Reply(http.Response.text(409, message.clone())) }) })
         }
+        if req.route_id == CSV_IN {
+            if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
+            let dir = std.path.join(projects, req.param(0) ?? "")
+            if !valid_id(req.param(0) ?? "") || !(std.sys.Fs.exists(own(dir, "info.json")) ?? false) { return .Reply(http.Response.text(404, "No such project.")) }
+            return .Reply(heart.response(csv_arrives(dir, home, gate.port, req.param(1) ?? "", req.param(2) ?? "", req.body_bytes().to_vec())))
+        }
         if req.route_id == GITHUB_LOOK {
             if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
             let dir = std.path.join(projects, req.param(0) ?? "")
@@ -210,11 +219,18 @@ priv fn panel(req: http.Request, gate: Gate, projects: str, home: str) -> http.R
     if !valid_id(id) || !(std.sys.Fs.exists(own(dir, "info.json")) ?? false) { return http.Response.text(404, "No such project.") }
     let text = std.text.from_utf8_lossy(req.body_bytes())
     let place = req.param(1) ?? ""
-    heart.response(if place == "secrets" { secrets(dir, home, text) } else if place == "setup" { setup(dir, home, text) } else if place == "security" { heart.answer_json(std.json.encode(findings(dir))) } else if place == "domains" { domains(dir) } else if place == "live" { live(dir, home, text) } else if place == "preview" {
-        let db = heart.new_store()
-        defer std.sync.Shared.release_mutex(move db)
-        provide { heart.Folder(own(dir, "data")) } { heart.manage(db, preview_rules(dir, home, gate.port), text) }
-    } else { heart.refuse(404, "There is no such data.") })
+    if place == "live" || place == "preview" {
+        let q = std.json.decode<studio.CsvAsk>(text) ?? studio.CsvAsk {}
+        if q.op.starts_with("csv-") { return heart.response(csv_panel(dir, home, gate.port, place == "live", q)) }
+    }
+    heart.response(if place == "secrets" { secrets(dir, home, text) } else if place == "setup" { setup(dir, home, text) } else if place == "security" { heart.answer_json(std.json.encode(findings(dir))) } else if place == "domains" { domains(dir) } else if place == "live" { live(dir, home, text) } else if place == "preview" { in_preview(dir, home, gate.port, text) } else { heart.refuse(404, "There is no such data.") })
+}
+
+/// Manages the data of the preview.
+priv fn in_preview(dir: str, home: str, port: u64, text: str) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
+    let db = heart.new_store()
+    defer std.sync.Shared.release_mutex(move db)
+    provide { heart.Folder(own(dir, "data")) } { heart.manage(db, preview_rules(dir, home, port), text) }
 }
 
 priv fn preview_rules(dir: str, home: str, port: u64) -> heart.Rules needs { std.sys.Fs, std.sys.Random } {
@@ -272,6 +288,12 @@ pub fn account_of(name: str, project: str) -> str {
     if parts.len() == 2 { "$name@${parts[1]}.${parts[0]}.iam.gserviceaccount.com" } else { "$name@$project.iam.gserviceaccount.com" }
 }
 
+/// The account that a published app with data runs as.
+pub fn data_account(p: Place) -> str {
+    let s = p.service
+    account_of("lb-${if s.len() > 6 { s[s.len() - 6..s.len()].clone() } else { s.clone() }}", p.project)
+}
+
 /// Makes what the app's data needs in the person's own project, and answers with what to add to the
 /// deployment: a private bucket, the app's secrets, and an account that can reach those two and
 /// nothing else. `.None` when Google refused, which is then in the record.
@@ -284,16 +306,15 @@ pub fn data_in_cloud(dir: str, mut place: Place) -> Option<Vec<str>> needs { std
     if !on.ok { log(dir, "fail", "Google Cloud refused: ${reason(on.err)}", false); return .None }
     let name = place.service.clone()
     let bucket = "$name-data"
-    let email = account_of("lb-${name[name.len() - 6..name.len()]}", project)
-    let made: Vec<(Vec<str>, Vec<str>)> = [
-        (["iam", "service-accounts", "describe", email.clone()], ["iam", "service-accounts", "create", email.split("@")[0].clone(), "--display-name=$name, made with Lovablood"])
-        (["storage", "buckets", "describe", "gs://$bucket"], ["storage", "buckets", "create", "gs://$bucket", "--location=${place.zone}", "--uniform-bucket-level-access", "--public-access-prevention"])
-        (["secrets", "describe", name.clone()], ["secrets", "create", name.clone(), "--replication-policy=automatic"])
+    let email = data_account(place)
+    let made: Vec<(str, str, Vec<str>, Vec<str>)> = [
+        ("account", email.clone(), ["iam", "service-accounts", "describe", email.clone()], ["iam", "service-accounts", "create", email.split("@")[0].clone(), "--display-name=$name, made with Lovablood"])
+        ("bucket", bucket.clone(), ["storage", "buckets", "describe", "gs://$bucket"], ["storage", "buckets", "create", "gs://$bucket", "--location=${place.zone}", "--uniform-bucket-level-access", "--public-access-prevention"])
+        ("secret", name.clone(), ["secrets", "describe", name.clone()], ["secrets", "create", name.clone(), "--replication-policy=automatic"])
     ]
     for m in made {
-        if gcloud(m.0, project).ok { continue }
-        let r = gcloud(m.1, project)
-        if !r.ok { log(dir, "fail", "Google Cloud refused: ${reason(r.err)}", false); return .None }
+        let why = make_noted(dir, mut place, Made { kind: m.0.clone(), name: m.1.clone(), project: project.clone() }, m.2, m.3)
+        if why.len() > 0 { log(dir, "fail", why, false); return .None }
     }
     place.bucket = bucket.clone()
     let home = secrets_home()
@@ -325,12 +346,14 @@ pub fn data_in_cloud(dir: str, mut place: Place) -> Option<Vec<str>> needs { std
     ])
 }
 
-priv fn gcloud(args: Vec<str>, project: str) -> Ran needs { std.sys.Process } {
+priv fn gcloud(args: Vec<str>, project: str) -> Ran needs { std.sys.Process } { gcloud_for(args, project, 120) }
+
+priv fn gcloud_for(args: Vec<str>, project: str, seconds: u64) -> Ran needs { std.sys.Process } {
     let a: Vec<str> = ["gcloud"]
     for x in args { a.push(x.clone()) }
     a.push("--project=$project")
     a.push("--quiet")
-    run(a, "", 120)
+    run(a, "", seconds)
 }
 
 /// Serves the studio until it is stopped, or answers `false` when the port is taken.

@@ -1,0 +1,200 @@
+/// What publishing left in the person's Google Cloud after the app went offline, and deleting it.
+///
+/// A name reaches a deletion only from `made` in `publish.json`, where Lovablood wrote it when it made the
+/// thing for this project. No name is put together again here, and none comes from the browser. What
+/// Lovablood can't be sure of is only named. What Google refuses to delete stays on record.
+namespace lovablood
+
+/// One thing in the person's cloud. `kind` is `app`, `bucket` (the data), `secret` or `account`. `ours` is whether
+/// Google said that it made it when Lovablood asked. `why` is why it wasn't deleted the last time.
+@derive(std.Json)
+pub struct Made { kind: str, name: str, project: str = "", zone: str = "", ours: bool = false, why: str = "" }
+
+// A bucket's name is one for the whole world, and an account's holds its project.
+priv fn is_same(a: Made, b: Made) -> bool {
+    a.kind == b.kind && a.name == b.name && (a.kind == "bucket" || (a.project == b.project && a.zone == b.zone))
+}
+
+pub fn on_record(p: Place, m: Made) -> bool { p.made.any({ x => is_same(x, m) }) }
+
+/// Writes `m` down, unless it is there already. Whether Lovablood made it is only ever learned, never forgotten.
+pub fn note_made(mut p: Place, m: Made) {
+    let list: Vec<Made> = []
+    let known = false
+    for x in p.made {
+        if is_same(x, m) { known = true; list.push(Made { ours: x.ours || m.ours, ..x.clone() }) } else { list.push(x.clone()) }
+    }
+    if !known { list.push(m.clone()) }
+    p.made = list
+}
+
+pub fn forget_made(mut p: Place, m: Made) {
+    let list: Vec<Made> = []
+    for x in p.made { if !is_same(x, m) { list.push(x.clone()) } }
+    p.made = list
+}
+
+/// Whether Google said for certain that it made nothing. Anything else leaves the name on record.
+pub fn was_not_made(err: str) -> bool {
+    if err.contains("ALREADY_EXISTS") { return false }
+    for x in ["HTTPError 400", "HTTPError 401", "HTTPError 403", "bucket name is not available"] { if err.contains(x) { return true } }
+    is_refusal(err)
+}
+
+/// Makes something with `create`, unless `describe` finds it. The name is on record before Google hears of it.
+/// The answer is empty, or why it isn't there. Something that was there before is never taken for Lovablood's.
+pub fn make_noted(dir: str, mut place: Place, m: Made, describe: Vec<str>, create: Vec<str>) -> str needs { std.sys.Fs, std.sys.Process } {
+    if gcloud(describe, place.project).ok {
+        // Which project an unknown bucket is in, nobody said.
+        note_made(mut place, Made { project: if m.kind == "bucket" { "" } else { m.project.clone() }, ..m.clone() })
+        keep(dir, place)
+        return ""
+    }
+    let known = on_record(place, m)
+    note_made(mut place, m)
+    keep(dir, place)
+    if !on_record(place_of(dir), m) { return "The name ${m.name} could not be written down on this computer, so nothing was made." }
+    let r = gcloud(create, place.project)
+    if r.ok { note_made(mut place, Made { ours: true, ..m.clone() }) }
+    else if !known && was_not_made(r.err) { forget_made(mut place, m) }
+    keep(dir, place)
+    if r.ok { "" } else { "Google Cloud refused: ${reason(r.err)}" }
+}
+
+/// What the windows list while the app is offline. A project from before there was a record has its names in
+/// other places, or nowhere.
+pub fn left_of(p: Place) -> Vec<studio.Left> {
+    if p.url.len() > 0 { return [] }
+    let all: Vec<Made> = p.made.clone()
+    let old: Vec<Made> = []
+    if p.bucket.len() > 0 { old.push(Made { kind: "bucket", name: p.bucket.clone() }) }
+    // The digest is of what this very project's secret was given.
+    if p.bucket.len() > 0 && p.secret_sha.len() > 0 {
+        old.push(Made { kind: "secret", name: p.service.clone(), project: p.project.clone() })
+        old.push(Made { kind: "account", name: data_account(p), project: p.project.clone() })
+    }
+    for m in old { if !on_record(p, m) { all.push(m.clone()) } }
+    let out: Vec<studio.Left> = []
+    for m in all { out.push(studio.Left { kind: m.kind.clone(), name: m.name.clone(), project: m.project.clone(), ours: m.ours, why: m.why.clone() }) }
+    out
+}
+
+/// Whether a name can be an argument that means one thing and nothing else: no option, no wildcard, no path.
+pub fn is_plain(m: Made) -> bool {
+    let b = std.bytes.of_str(m.name)
+    if b.len() < 3 || b.len() > 200 || !std.text.is_ascii_lower(b[0]) || !valid_cloud_name(m.project) { return false }
+    let ats: u64 = 0
+    for i in 0..b.len() {
+        if b[i] == '@' { ats += 1 }
+        else if !(std.text.is_ascii_lower(b[i]) || std.text.is_ascii_digit(b[i]) || b[i] == '-' || (b[i] == '.' && ats == 1)) { return false }
+    }
+    match m.kind {
+        "account" => ats == 1 && m.name.ends_with(".iam.gserviceaccount.com")
+        "app" => ats == 0 && valid_cloud_name(m.zone)
+        "bucket" | "secret" => ats == 0
+        _ => false
+    }
+}
+
+/// Whether Google said that this very thing doesn't exist. A missing project or sign-in says nothing about it.
+pub fn is_missing(m: Made, err: str) -> bool {
+    let e = err.lower()
+    if m.kind == "account" && e.contains("unknown service account") { return true }
+    e.contains(m.name) && (e.contains("not found") || e.contains("not_found") || e.contains("cannot find") || e.contains("does not exist"))
+}
+
+/// The name of another project on this computer whose record has the same app or the same thing, or nothing.
+/// Someone may have copied a project's folder by hand. Fails when nobody can tell.
+priv fn shared_with(dir: str, service: str, m: Made) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { ProviderError } {
+    let me = std.path.file_name(dir) ?? ""
+    let all = run(["ls", "-1", projects_dir()], "", 10)
+    if !all.ok || !all.out.lines().any({ x => x == me }) { fail ProviderError { message: "Lovablood could not look whether another project uses it." } }
+    for id in all.out.lines() {
+        if id == me || !valid_id(id) { continue }
+        let path = own(dir_of(id), "publish.json")
+        if !(std.sys.Fs.exists(path) ?? true) { continue }
+        let text = std.sys.Fs.read_text(path) catch { _ => fail ProviderError { message: "Lovablood could not read whether the project $id uses it." } }
+        // As text, so that a record that is damaged still counts.
+        if text.contains("\"${m.name}\"") || (service.len() > 0 && text.contains("\"$service\"")) { return name_of(dir_of(id), id) }
+    }
+    ""
+}
+
+/// Deletes one thing. The answer is empty when it is gone, and otherwise why it isn't.
+priv fn drop_made(dir: str, service: str, m: Made) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if !m.ours || !is_plain(m) { return "The record of it can't be used, so Lovablood leaves it alone." }
+    let other = shared_with(dir, service, m) catch { ProviderError { message } => return message }
+    if other.len() > 0 { return "The project \"$other\" has it on record too, so it stays." }
+    let (verb, seconds): (Vec<str>, u64) = match m.kind {
+        // Everything in the bucket goes first, and that can take long.
+        "bucket" => (["storage", "rm", "--recursive", "gs://${m.name}"], 1800)
+        "secret" => (["secrets", "delete", m.name.clone()], 120)
+        "account" => (["iam", "service-accounts", "delete", m.name.clone()], 120)
+        _ => (["run", "services", "delete", m.name.clone(), "--region=${m.zone}"], 300)
+    }
+    let r = gcloud_for(verb, m.project, seconds)
+    // Someone may have deleted it in Google's console.
+    if r.ok || is_missing(m, r.err) { return "" }
+    // For these two the answer to a deletion doesn't say whether they are there.
+    if m.kind == "bucket" {
+        let look = gcloud(["storage", "buckets", "describe", "gs://${m.name}"], m.project)
+        if !look.ok && is_missing(m, look.err) { return "" }
+    }
+    if m.kind == "account" {
+        let look = gcloud(["iam", "service-accounts", "list", "--filter=email=${m.name}", "--format=value(email)"], m.project)
+        if look.ok && look.out.trim().len() == 0 { return "" }
+    }
+    "Google Cloud refused: ${reason(r.err)}"
+}
+
+/// What one press deletes, in order: the data alone, or everything else. An app that is still there comes first
+/// either way, because it uses the others.
+pub fn to_drop(p: Place, data: bool) -> Vec<Made> {
+    let out: Vec<Made> = []
+    if p.url.len() > 0 { return out }
+    let kinds: Vec<str> = if data { ["app", "bucket"] } else { ["app", "secret", "account"] }
+    for kind in kinds {
+        for m in p.made { if m.ours && m.kind == kind { out.push(m.clone()) } }
+    }
+    if data && !out.any({ m => m.kind == "bucket" }) { return [] }
+    out
+}
+
+/// The person's press, from the studio only: no model, agent or automation has a way here. For the data, `typed` is
+/// the app's name as they wrote it. The answer is empty, or why nothing starts.
+pub fn left_start(dir: str, id: str, data: bool, typed: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if running(dir) is .Some(_) { return "Lovablood is still working on the last request." }
+    let place = place_of(dir)
+    if place.url.len() > 0 { return "This app is live. Take it offline first." }
+    if to_drop(place, data).len() == 0 { return "Nothing is on record that Lovablood could delete." }
+    if data && typed.trim() != name_of(dir, id).trim() { return "Type the app's name to delete its data. Nothing was deleted." }
+    log(dir, "user", if data { "Delete the published app's data from Google Cloud" } else { "Delete what else publishing left in Google Cloud" }, true)
+    if start(dir, studio.Ask { mode: if data { "left-data" } else { "left" } }) { "" } else { "The worker could not start." }
+}
+
+/// The worker's part. It reads the record again, and says what came of it.
+pub fn drop_left(dir: str, data: bool) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let place = place_of(dir)
+    let list = to_drop(place, data)
+    if list.len() == 0 { log(dir, "fail", "Nothing was deleted: the app is live, or nothing is on record.", false); return }
+    let gone: Vec<str> = []
+    let stays: Vec<str> = []
+    for m in list {
+        log(dir, "step", "Deleting ${m.name} from your Google Cloud", true)
+        let why = drop_made(dir, place.service, m)
+        forget_made(mut place, m)
+        if why.len() > 0 {
+            place.made.push(Made { why: why.clone(), ..m.clone() })
+            stays.push("${m.name}: $why")
+        } else {
+            gone.push(m.name.clone())
+            // Publishing again makes a new one, and gives it everything.
+            if m.kind == "bucket" && place.bucket == m.name { place.bucket = "" }
+            if m.kind == "secret" { place.secret_sha = "" }
+        }
+        keep(dir, place)
+        if why.len() > 0 && m.kind == "app" { break }
+    }
+    if gone.len() > 0 { log(dir, "stop", "Deleted from your Google Cloud: ${std.text.join(gone, ", ")}.", true) }
+    if stays.len() > 0 { log(dir, "fail", "Not everything could be deleted. ${std.text.join(stays, " ")} The record keeps what is left. Press Publish to try again.", false) }
+}

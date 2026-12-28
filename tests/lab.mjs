@@ -90,6 +90,16 @@ try {
       assert.deepEqual([await editor.locator('textarea').count(), await editor.getByRole('button').count(), await editor.locator('img').count()], [0, 0, 0])
     }
     await shot('lab-not-text')
+    // Text inside its files, each of which can be opened and none of which the build makes.
+    const line = readFileSync(join(dir, 'studio/screens.blood'), 'utf8').split('\n').findIndex(l => l.includes("Let's build something")) + 1
+    await page.getByLabel('Search files').fill("let's build something")
+    await page.getByRole('button', { name: `studio/screens.blood:${line}` }).click()
+    await editor.getByRole('note', { name: `Line ${line}` }).waitFor({ state: 'attached' })
+    await page.waitForFunction(() => { const s = document.querySelector('.sheet').getBoundingClientRect(), l = document.querySelector('#found-line').getBoundingClientRect(); return l.top > s.top && l.top < s.bottom })
+    await shot('lab-search')
+    const hits = async text => (await (await post('/api/p/lovablood/search', text)).json()).hits.map(h => h.path)
+    assert.ok((await hits('pub fn View.press')).includes('vein/view.blood'))
+    assert.ok(!(await hits('pub fn View.press')).includes('docs/reference.md'))
     await page.getByLabel('Search files').fill('')
     await press('Change')
   })

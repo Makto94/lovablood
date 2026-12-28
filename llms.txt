@@ -58,7 +58,7 @@ Apps are web apps only. Publishing goes to the person's own Google Cloud and sta
 - [How to write an app](https://lovablood.dev/docs/guide.md): the structure, view and data functions, access rules, and Blood in one minute
 - [Mistakes that AI models make in Blood](https://lovablood.dev/docs/mistakes.md): what the compiler refuses, what goes wrong silently, and what an app can't do
 - [Every function an app can call](https://lovablood.dev/docs/reference.md): signatures and what comes back
-- [Example apps](https://lovablood.dev/docs/examples.md): accounts, a contact form, uploads, an AI chat, payments, and Blood by example
+- [Example apps](https://lovablood.dev/docs/examples.md): the date and random choices, accounts, a contact form, uploads, an AI chat, payments, and Blood by example
 - [The studio](https://lovablood.dev/docs/studio.md): screens, commands and fixes, for guiding a person
 - [What a project contains](https://lovablood.dev/docs/project.md): folders, versions, and building without Lovablood
 - [What works and what doesn't](https://lovablood.dev/docs/support.md): what was tested, and the known limits

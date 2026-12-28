@@ -58,7 +58,11 @@ try {
     const environments = new Set()
     const watch = setInterval(() => {
       for (const pid of readdirSync('/proc')) try {
-        if (/^\d+$/.test(pid) && /^bwrap.*\/work/.test(readFileSync(`/proc/${pid}/cmdline`, 'utf8'))) environments.add(readFileSync(`/proc/${pid}/environ`, 'utf8'))
+        // Only this suite's own sandboxes. A process that is just starting still shows no environment.
+        const command = /^\d+$/.test(pid) ? readFileSync(`/proc/${pid}/cmdline`, 'utf8') : ''
+        if (!/^bwrap.*\/work/.test(command) || !command.includes(home)) continue
+        const environment = readFileSync(`/proc/${pid}/environ`, 'utf8')
+        if (environment) environments.add(environment)
       } catch {}
     }, 5)
     const made = await post('/api/projects', { mode: 'build', text: 'A counter', provider: 'local', model: 'scripted' })

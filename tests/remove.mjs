@@ -51,7 +51,7 @@ try {
   assert.equal((await post('/api/p/duel/files?name=notes.txt', 'private notes')).status, 200)
   mkdirSync(own('duel', 'data'), { recursive: true }); writeFileSync(own('duel', 'data/row'), 'private row')
   writeFileSync(own('duel', 'transcript-x.jsonl'), 'private words')
-  const place = { service: 'app-duel-abcdef', project: 'my-shop-1', zone: 'us-central1', url: 'https://app-duel.example.run.app', bucket: 'app-duel-abcdef-data', secret_sha: 'x' }
+  const place = { service: 'app-duel-abcdef', project: 'my-shop-1', zone: 'us-central1', url: 'https://app-duel.example.run.app', bucket: 'app-duel-abcdef-data', secret_sha: 'x', noted: true, made: [{ kind: 'bucket', name: 'app-duel-abcdef-data', project: 'my-shop-1', ours: true }] }
   const publish = p => writeFileSync(own('duel', 'publish.json'), typeof p === 'string' ? p : JSON.stringify(p))
   publish(place)
 
@@ -65,6 +65,7 @@ try {
   assert.equal(git('duel-2', 'status', '--porcelain') + git('duel-2', 'remote') + git('duel-2', 'for-each-ref', 'refs/remotes'), '')
   const p = await project('duel-2')
   assert.deepEqual([p.name, p.live, p.stays, p.attached.length], ['Duel 2', '', '', 0])
+  assert.deepEqual([p.left, p.left_unsure, p.built_in], [[], false, ''])
   assert.ok(!p.events.some(e => e.kind === 'user'))
   for (const f of ['publish.json', 'secrets-id', 'data', 'files', 'transcript-x.jsonl', 'approvals.json']) assert.ok(!existsSync(own('duel-2', f)), 'the copy has ' + f)
   assert.ok(!existsSync(join(projects, 'duel-2/.git/objects/info/alternates')))

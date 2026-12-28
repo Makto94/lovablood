@@ -1,0 +1,198 @@
+/// CSV on the Database screen: a table on its way out, and a file on its way in. The server reads the file
+/// and decides what is wrong with it. This only shows that, and sends what the person chose.
+namespace studio
+
+/// A column of the file. `to` is the field that it goes to, or empty when it is left out. `kind` is `text`,
+/// `number`, `whole`, `yes` or `json`. Empty lets the server choose.
+@derive(std.Json, Eq)
+pub struct CsvColumn { pub name: str = "", pub to: str = "", pub kind: str = "" }
+
+/// What would happen if the file went in now. `first` has the first rows, with a cell for each column that
+/// goes somewhere. `wrong` counts all problems, and `problems` says the first ones.
+@derive(std.Json)
+pub struct CsvLook {
+    pub id: str = "", pub live: bool = false, pub table: str = ""
+    pub columns: Vec<CsvColumn> = [], pub fields: Vec<str> = []
+    pub rows: u64 = 0, pub first: Vec<Vec<str>> = []
+    pub wrong: u64 = 0, pub problems: Vec<str> = [], pub notes: Vec<str> = []
+}
+
+/// `op` is `csv-out`, `csv-check`, `csv-in` or `csv-drop`.
+@derive(std.Json)
+pub struct CsvAsk { pub op: str = "", pub table: str = "", pub id: str = "", pub columns: Vec<CsvColumn> = [] }
+
+pub const CSV_OLD: str = "The published app's server is older than this, and can't do it yet. Press the app's name at the top. If \"Bring it up to date\" is there, press it first. Then publish the app again."
+
+/// Fields that the server fills in itself.
+pub const CSV_OWN: Vec<str> = ["id", "owner", "at"]
+
+@derive(Eq)
+pub enum CsvMsg {
+    Out
+    /// The file is ready, or not. The number is the visit that asked, as in the other answers.
+    Ready(u64)
+    Picked(str)
+    Goes(u64, str)
+    Kind(u64, str)
+    Checked(u64)
+    /// The first press for the published app, where the second one counts.
+    Ask
+    In
+    Added(u64)
+    Drop
+    Dropped
+}
+
+priv fn send_csv(m: Model, a: CsvAsk, move then: CsvMsg, mut cmds: vein.Cmds<Msg>) {
+    cmds.fetch("POST", "/api/p/${m.at.id}/data/${if m.vault.live { "live" } else { "preview" }}", std.json.encode(a), .Data(.Csv(move then)))
+}
+
+/// Closes the file, here and on the server.
+priv fn drop_csv(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    if m.vault.csv is .Some(l) { send_csv(m, CsvAsk { op: "csv-drop", id: l.id.clone() }, .Dropped, mut cmds) }
+    m.vault.csv = .None
+}
+
+priv fn check_csv(mut m: Model, l: CsvLook, mut cmds: vein.Cmds<Msg>) {
+    m.vault.sure = ""
+    m.vault.csv_busy = "Checking..."
+    m.vault.csv = .Some(l.clone())
+    send_csv(m, CsvAsk { op: "csv-check", id: l.id.clone(), columns: l.columns.clone() }, .Checked(m.asking()), mut cmds)
+}
+
+pub fn on_csv(mut m: Model, move msg: CsvMsg, mut cmds: vein.Cmds<Msg>) {
+    let ok = cmds.reply.ok()
+    match msg {
+        .Out => if m.vault.csv_busy.len() == 0 {
+            m.vault.note = ""
+            m.vault.csv_busy = "Getting every row..."
+            send_csv(m, CsvAsk { op: "csv-out", table: m.vault.table.clone() }, .Ready(m.asking()), mut cmds)
+        }
+        .Ready(visit) => {
+            if visit != m.asking() { return }
+            m.vault.csv_busy = ""
+            // The answer is the address, so a table that was opened meanwhile doesn't matter.
+            if ok { cmds.open(cmds.reply.body.clone()) } else { m.vault.note = why(cmds.reply) }
+        }
+        .Picked(line) => {
+            let u = std.json.decode<vein.Upload>(line) catch { _ => return }
+            if !u.done { m.vault.note = ""; m.vault.csv_busy = "Reading the file..."; return }
+            m.vault.csv_busy = ""
+            if u.status != 200 {
+                m.vault.note = if u.status == 0 || u.status == 413 { "The file didn't arrive. It can be 5 MB at most." } else { why(vein.Reply { status: u.status, body: u.body.clone() }) }
+                return
+            }
+            let l = std.json.decode<CsvLook>(u.body) catch { _ => return }
+            // Someone may have gone to another table while it was on its way.
+            if l.table != m.vault.table || l.live != m.vault.live { return }
+            m.vault.form = .None
+            m.vault.sure = ""
+            m.vault.csv = .Some(l)
+        }
+        .Goes(i, to) => {
+            let .Some(l) = m.vault.csv.clone() else { return }
+            if i >= l.columns.len() || m.vault.csv_busy.len() > 0 { return }
+            l.columns[i].to = to
+            l.columns[i].kind = ""
+            check_csv(mut m, l, mut cmds)
+        }
+        .Kind(i, kind) => {
+            let .Some(l) = m.vault.csv.clone() else { return }
+            if i >= l.columns.len() || m.vault.csv_busy.len() > 0 { return }
+            l.columns[i].kind = kind
+            check_csv(mut m, l, mut cmds)
+        }
+        .Checked(visit) => {
+            if visit != m.asking() || m.vault.csv is .None { return }
+            m.vault.csv_busy = ""
+            if !ok { m.vault.note = why(cmds.reply); m.vault.csv = .None; return }
+            let l = std.json.decode<CsvLook>(cmds.reply.body) catch { _ => return }
+            m.vault.csv = .Some(l)
+        }
+        .Ask => m.vault.sure = "csv"
+        .In => {
+            let .Some(l) = m.vault.csv.clone() else { return }
+            if l.wrong > 0 || m.vault.csv_busy.len() > 0 { return }
+            m.vault.note = ""
+            m.vault.csv_busy = "Adding the rows..."
+            send_csv(m, CsvAsk { op: "csv-in", id: l.id.clone(), columns: l.columns.clone() }, .Added(m.asking()), mut cmds)
+        }
+        .Added(visit) => {
+            if visit != m.asking() { return }
+            m.vault.csv_busy = ""
+            // The yes still counts for another try.
+            if !ok { m.vault.note = why(cmds.reply); return }
+            m.vault.sure = ""
+            m.vault.csv = .None
+            m.vault.skip = 0
+            m.vault.note = cmds.reply.body.clone()
+            look(mut m, mut cmds)
+        }
+        .Drop => { m.vault.note = ""; m.vault.sure = ""; drop_csv(mut m, mut cmds) }
+        .Dropped => ()
+    }
+}
+
+/// The buttons above a table. `total` is how many rows it has.
+priv fn csv_buttons(m: Model, total: u64, mut v: vein.View<Msg>) {
+    let d = m.vault
+    if !d.overview.csv { return }
+    // It stays while a file is read, because the browser hands the answer to it.
+    v.files("csv-in", "pill attach i i-plus", "Add from CSV", "/api/p/${m.at.id}/csv/${if d.live { "live" } else { "preview" }}/${d.table}", ".csv,.tsv,.txt", { move s => .Data(.Csv(.Picked(s))) })
+    if total > 0 { v.button("csv-out", "pill i i-down", "Download CSV", .Data(.Csv(.Out))) }
+    if d.csv_busy.len() > 0 { v.text("span", "csv-busy", "hint", d.csv_busy) }
+}
+
+const KINDS: Vec<(str, str)> = [("text", "Text"), ("whole", "Whole number"), ("number", "Number"), ("yes", "Yes or no"), ("json", "List or other JSON")]
+
+pub fn is_kind(kind: str) -> bool { KINDS.any({ k => k.0 == kind }) }
+
+pub fn many_rows(n: u64) -> str { if n == 1 { "1 row" } else { "$n rows" } }
+
+priv fn csv_import(m: Model, l: CsvLook, mut v: vein.View<Msg>) {
+    let busy = m.vault.csv_busy.len() > 0
+    v.el("div", "csv", "csv row-form") { mut v =>
+        v.text("h3", "title", "", "Add ${many_rows(l.rows)} to ${l.table}")
+        v.text("p", "how", "hint", "The first line of the file has the names of its columns. Choose the field that each one goes to. Nothing is saved yet.")
+        v.el("div", "columns", "csv-columns") { mut v =>
+            for i in 0..l.columns.len() {
+                let c = l.columns[i]
+                v.el("div", "column-$i", "csv-column") { mut v =>
+                    v.text("span", "from", "", c.name)
+                    if CSV_OWN.contains(c.name) { v.text("span", "own", "hint", "Left out. The server fills this in itself."); return }
+                    let options: Vec<(str, str)> = [("", "Leave it out")]
+                    for f in l.fields { options.push((f.clone(), "Field ${f}")) }
+                    if !l.fields.contains(c.name) { options.push((c.name.clone(), "New field ${c.name}")) }
+                    v.select("to", "", "Where ${c.name} goes", c.to, options, { move s => .Data(.Csv(.Goes(i, s))) })
+                    if c.to.len() > 0 { v.select("kind", "", "What ${c.name} is", c.kind, KINDS, { move s => .Data(.Csv(.Kind(i, s))) }) }
+                }
+            }
+        }
+        if l.wrong > 0 {
+            v.el("div", "wrong", "csv-wrong") { mut v =>
+                v.text("strong", "said", "", "Nothing can be added until this is put right:")
+                v.el("ul", "problems", "issues") { mut v => for i in 0..l.problems.len() { v.text("li", "p-$i", "", l.problems[i]) } }
+                if l.wrong > l.problems.len() { v.text("p", "more", "hint", "And ${l.wrong - l.problems.len()} more.") }
+                v.text("p", "fix", "hint", "Choose something else above, or correct the file and add it again.")
+            }
+        }
+        if l.first.len() > 0 {
+            v.text("span", "sample", "label", if l.first.len() == l.rows { "What goes in" } else { "The first ${l.first.len()} of ${many_rows(l.rows)}" })
+            v.el("div", "grid", "grid") { mut v => v.el("table", "rows", "") { mut v =>
+                v.el("thead", "head", "") { mut v => v.el("tr", "names", "") { mut v => for i in 0..l.columns.len() { if l.columns[i].to.len() > 0 { v.text("th", "c-$i", "", l.columns[i].to) } } } }
+                v.el("tbody", "body", "") { mut v => for i in 0..l.first.len() { v.el("tr", "r-$i", "") { mut v => for j in 0..l.first[i].len() { v.text("td", "c-$j", "", short_cell(l.first[i][j])) } } } }
+            } }
+        }
+        for i in 0..l.notes.len() { v.text("p", "note-$i", "hint", l.notes[i]) }
+        let sure = m.vault.sure == "csv"
+        if l.live && sure && !busy { v.text("p", "sure", "csv-sure", "These rows go into the real data of the published app. You can take them out again only one by one.") }
+        v.el("div", "form-end", "row") { mut v =>
+            if busy { v.text("span", "busy", "hint", m.vault.csv_busy); return }
+            v.button("cancel", "quiet", "Cancel", .Data(.Csv(.Drop)))
+            if l.wrong > 0 { return }
+            if l.live && !sure { v.button("csv-ask", "pill dark", "Add ${many_rows(l.rows)}...", .Data(.Csv(.Ask))) }
+            else if l.live { v.button("csv-yes", "pill blood", "Yes, add ${many_rows(l.rows)} to the published app", .Data(.Csv(.In))) }
+            else { v.button("csv-yes", "pill dark", "Add ${many_rows(l.rows)}", .Data(.Csv(.In))) }
+        }
+    }
+}

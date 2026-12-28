@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { mkdtempSync, mkdirSync, readFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
@@ -63,6 +63,54 @@ try {
   await press('Save')
   await page.getByRole('cell', { name: 'Added by hand' }).waitFor()
   console.log('ok  rows are shown, edited, added, and deleted on the second click')
+
+  const table = page.locator('[data-key=csv]'), bring = text => page.getByLabel('Add from CSV').setInputFiles({ name: 'posts.csv', mimeType: 'text/csv', buffer: Buffer.from(text) })
+  const hard = ['=HYPERLINK("http://x")', 'one\r\ntwo', 'a, "b"; c', 'שלום 日本 Ærlig 🩸']
+  await bring('Text,photo,Mood\n' + hard.map(t => `"${t.replaceAll('"', '""')}",,good`).join('\n') + '\n"never","ends')
+  await page.getByText('In row 6 a cell begins with a quotation mark').waitFor()
+  await bring(Buffer.from([0x54, 0x0a, 0xe6, 0x0a]))
+  await page.getByText("This file isn't in UTF-8").waitFor()
+  await bring('text\n' + 'x'.repeat(5_000_001))
+  await page.getByText('It can be 5 MB at most').waitFor()
+  await bring('Text,photo,Mood\n' + hard.map((t, i) => `"${t.replaceAll('"', '""')}",,${i}`).join('\n') + '\n')
+  assert.equal(await table.getByLabel('Where Text goes').inputValue(), 'text')
+  assert.equal(await table.getByLabel('What Mood is').inputValue(), 'whole')
+  await table.getByLabel('What Mood is').selectOption('yes')
+  await table.getByText('Row 4, Mood: "2" isn\'t yes or no.').waitFor()
+  assert.equal(await table.getByRole('button', { name: /^Add/ }).count(), 0, 'a file with a mistake can be added')
+  await shot('panel-csv-wrong')
+  await table.getByLabel('Where Mood goes').selectOption('')
+  await table.getByRole('button', { name: 'Add 4 rows' }).waitFor()
+  await shot('panel-csv')
+  const count = async () => (await (await post(`/api/p/${id}/data/preview`, { op: 'overview' })).json()).tables[0].rows
+  assert.equal(await count(), 2, 'rows were saved before anyone said so')
+  await table.getByRole('button', { name: 'Add 4 rows' }).click()
+  await page.getByText('Added 4 rows to posts.').waitFor()
+  await page.getByRole('cell', { name: hard[3] }).waitFor()
+  assert.equal(await count(), 6)
+  // More rows than one page, and out again: the download has them all, and going back in they are the same.
+  await bring('text,photo\n' + Array.from({ length: 250 }, (_, i) => `row ${i},`).join('\n'))
+  await table.getByRole('button', { name: 'Add 250 rows' }).click()
+  await page.getByText('Added 250 rows to posts.').waitFor()
+  const [file] = await Promise.all([page.waitForEvent('download'), press('Download CSV')])
+  assert.equal(file.suggestedFilename(), 'posts.csv')
+  const csv = readFileSync(await file.path(), 'utf8')
+  assert.equal(csv.split('\r\n').length, 256 + 1 + 1 + 1, 'not every row is in the download')
+  assert.ok(csv.startsWith('\ufeff"text","photo","id","owner","at"\r\n') && csv.includes(`"'=HYPERLINK(""http://x"")"`))
+  assert.ok(!readdirSync(join(home, 'projects', id, '.lovablood')).some(f => f.endsWith('.csv') || f === 'import.json'), 'a copy of the rows was left behind')
+  await bring(csv)
+  await table.getByRole('button', { name: 'Add 256 rows' }).click()
+  await page.getByText('Added 256 rows to posts.').waitFor()
+  const read = async skip => (await (await post(`/api/p/${id}/data/preview`, { op: 'rows', table: 'posts', skip })).json()).map(r => [r.text, r.photo])
+  const newest = [...await read(0), ...await read(100), ...await read(200)].slice(0, 256)
+  const before = [...await read(256), ...await read(356), ...await read(456)]
+  assert.deepEqual(newest, before)
+  assert.deepEqual(newest.slice(250, 254).map(r => r[0]).reverse(), hard)
+  await bring('text\nchanged my mind')
+  await table.getByRole('button', { name: 'Cancel' }).click()
+  await table.waitFor({ state: 'detached' })
+  assert.equal(await count(), 512)
+  console.log('ok  a CSV goes in after its mistakes are said, and a table comes out whole and harmless')
 
   await press('Users')
   await page.getByText('sam@example.com').waitFor()

@@ -1,0 +1,71 @@
+namespace lovablood
+
+priv fn rows_of(text: str) -> Vec<std.json.Value> { std.json.decode<Vec<std.json.Value>>(text) ?? [] }
+
+priv fn cells(text: str) -> str { std.json.encode(read_csv(text) catch { ProviderError { message } => return message.clone() }) }
+
+test "a file is read as spreadsheets write it" {
+    assert cells("a,b\r\n1,2\r\n") == "[[\"a\",\"b\"],[\"1\",\"2\"]]"
+    assert cells("\u{feff}a;b;c\n1,5;2;") == "[[\"a\",\"b\",\"c\"],[\"1,5\",\"2\",\"\"]]"
+    assert cells("a\tb\r1\t2") == "[[\"a\",\"b\"],[\"1\",\"2\"]]"
+    assert cells("\"a;b;c\",b\n\"one\r\ntwo\",\"say \"\"hi\"\"\"") == "[[\"a;b;c\",\"b\"],[\"one\\r\\ntwo\",\"say \\\"hi\\\"\"]]"
+    assert cells("a\n\"never ends").contains("In row 2")
+    let many = "a\n"
+    for _i in 0..heart.MOST_ROWS + 1 { many.push("1\n") }
+    assert cells(many).contains("more than 10000 rows")
+}
+
+test "what a spreadsheet would run is made harmless, and comes back as it was" {
+    for bad in ["=1+1", "+47 900 00 000", "-2+3", "@SUM(A1)", "\t=1", "\r=1", "  =1", "＝1+1", "'=1", "''=1"] {
+        let safe = harmless(bad)
+        assert safe == "'$bad"
+        assert as_it_was(safe) == bad
+    }
+    for fine in ["", "'", "it's", "'quoted'", "a=b", "3-4", "Ærlig 日本 🩸"] { assert harmless(fine) == fine && as_it_was(fine) == fine }
+}
+
+test "a table survives the way out and back" {
+    let text = "[{\"id\":\"x1\",\"owner\":\"\",\"at\":1800000000000,\"title\":\"a \\\"b\\\", c\\nd; e\",\"n\":-5,\"price\":12.50,\"done\":true,\"tags\":[\"=x\",1],\"=key\":\"שלום 你好\"},{\"id\":\"x2\",\"owner\":\"sam\",\"at\":1800000000000,\"title\":\"'=1+1\",\"n\":7,\"price\":3,\"done\":false,\"tags\":[],\"=key\":\"\"}]"
+    let rows = rows_of(text)
+    let csv = write_csv(rows)?
+    assert csv.contains("\"''=1+1\"") && csv.contains("\"'=key\"") && csv.contains(",-5,12.50,true,") && csv.contains("2027-01-15T08:00:00")
+    // Into a table that has such rows, and into an empty one.
+    for fields in [fields_of(rows), []] {
+        let (l, back) = looked(OpenCsv { id: "a", table: "t", text: csv.clone(), fields: fields.clone(), room: 10_000 }, [])?
+        assert l.wrong == 0 && l.rows == 2
+        for i in 0..2u64 {
+            let was = rows[i].encode()
+            // The server gives a new row its own three.
+            assert was.ends_with(back[i][1..back[i].len()])
+        }
+    }
+}
+
+test "what is wrong with a row is said with its number, and nothing is ready to go in" {
+    let there = fields_of(rows_of("[{\"id\":\"1\",\"owner\":\"\",\"at\":1,\"name\":\"Sam\",\"age\":30,\"in\":true}]"))
+    let h = OpenCsv { id: "a", table: "t", text: "Name,Age,in,Shoe size\nKim,31,yes,38\n\nRiley,old,maybe,\nLee,1.5,no,40,extra\n", fields: there, room: 10_000 }
+    let (l, rows) = looked(h, [])?
+    assert l.columns[0].to == "name" && l.columns[1].kind == "whole" && l.columns[3].to == "Shoe size" && l.columns[3].kind == "whole"
+    assert l.rows == 3 && rows[0] == "{\"name\":\"Kim\",\"age\":31,\"in\":true,\"Shoe size\":38}"
+    assert std.text.join(l.problems, "|") == "Row 4, Age: \"old\" isn't a whole number.|Row 4, in: \"maybe\" isn't yes or no.|Row 5, Age: \"1.5\" isn't a whole number.|Row 5 has more cells than the first line has names."
+    // Another choice, and a mistake in it.
+    let c = l.columns.clone()
+    c[1].kind = "text"
+    c[2].to = ""
+    c[3].to = "name"
+    let (again, _) = looked(h, c)?
+    assert again.problems[0] == "Two columns go to the field name. Leave one of them out." && again.wrong == 2
+    // An empty cell leaves its field out, unless it is a text. A code with zeros in front stays one.
+    let (free, made) = looked(OpenCsv { text: "name,age,code\n,,0047\nA,2,12\n", room: 10_000 }, [])?
+    assert free.wrong == 0 && made[0] == "{\"name\":\"\",\"code\":\"0047\"}" && made[1] == "{\"name\":\"A\",\"age\":2,\"code\":\"12\"}"
+    let (full, _) = looked(OpenCsv { text: "name\nA\n", room: 50 }, [])?
+    assert full.wrong == 1 && full.problems[0].contains("64 MB at most")
+}
+
+test "an import says what the app's jobs will do with the rows" {
+    let job = vein.Job { name: "daily", does: .Summary, table: "t" }
+    let said = std.text.join(import_notes(.Private, 5, [job]), " ")
+    assert said.contains("sends no email to anyone") && said.contains("next summary email that the app sends you (daily)") && said.contains("nobody sees them")
+    assert std.text.join(import_notes(.Site, 5, [vein.Job { name: "old", does: .Cleanup, table: "t", days: 30 }]), " ").contains("deletes them by itself 30 days after")
+    assert std.text.join(import_notes(.Site, 0, []), " ").contains("no rows yet")
+}

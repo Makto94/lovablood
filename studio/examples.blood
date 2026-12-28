@@ -1,0 +1,63 @@
+/// The finished apps that someone can open from the first page. Their code is in `demo/` and `examples/`.
+/// The server knows an example only from this list, so a browser can't name a folder.
+namespace studio
+
+pub struct Example {
+    /// Its folder in `examples/`, and the name of its picture. Duel has a folder of its own.
+    pub id: str
+    pub name: str
+    pub about: str
+    /// What it needs from the person before all of it works, for the card. Empty when nothing is missing.
+    pub needs: str = ""
+    /// What to do first, said when the app is ready.
+    pub first: str
+}
+
+pub const EXAMPLES: Vec<Example> = [
+    Example { id: "duel", name: "Duel", about: "Settle any choice head to head", first: "Add a few options and settle it." }
+    Example { id: "notes", name: "Notes", about: "Accounts, and notes that only their owner sees", needs: "Needs a Resend key for forgotten passwords", first: "Create an account in it and write a note. To email a code to people who forgot their password, connect Resend under More, Emails." }
+    Example { id: "photos", name: "Trip photos", about: "Members post pictures, and everyone sees them", first: "Create an account in it and post a picture." }
+    Example { id: "contact", name: "Contact page", about: "A small site with a form, and an inbox for you", needs: "Needs a Resend key to email you each message", first: "Send a message with its form. To read it at /inbox, add yourself as an admin under More, Users. To get an email for each message, connect Resend under More, Emails, and publish the app." }
+    Example { id: "classes", name: "Yoga classes", about: "Sells one class, or a membership by the month", needs: "Needs a Stripe key to take payments", first: "The prices are there, but nobody can pay yet: connect Stripe under More, Payments. A test key is enough to try it." }
+    Example { id: "assistant", name: "Letter explainer", about: "Claude says what a hard letter wants", needs: "Needs an Anthropic key for the answers", first: "Add yourself under More, Users, and sign in with the password it shows. For the answers, enter your Anthropic key under More, Secrets. Each answer costs you a little." }
+    Example { id: "tip-splitter", name: "Tip splitter", about: "What each person pays, with the tip", first: "Type a bill to see what each person pays." }
+    Example { id: "habits", name: "Daily habits", about: "A list that starts over each day, and picks one for you", first: "Add a few habits. They stay in this browser." }
+]
+
+pub fn example(id: str) -> Option<Example> {
+    for e in EXAMPLES { if e.id == id { return .Some(e.clone()) } }
+    .None
+}
+
+priv fn example_cards(m: Model, mut v: vein.View<Msg>) {
+    let shown: u64 = 0
+    for e in EXAMPLES {
+        if !matches(m, "${e.name} ${e.about} ${e.needs}") { continue }
+        if shown == 0 { cards_title("examples", "Finished apps", "One press opens a copy of your own. No AI needed.", mut v) }
+        shown += 1
+        v.el("article", "card-${e.id}", "card") { mut v =>
+            v.el("div", "thumb", "thumb") { mut v => v.image("shot", "", "/${e.id}.png", "") }
+            v.button("open-card", "card-name", if m.opening == e.id { "Opening..." } else { e.name.clone() }, .TryExample(e.id.clone()))
+            v.text("p", "about", "card-about", e.about)
+            if e.needs.len() > 0 { v.text("p", "needs", "card-needs i i-key", e.needs) }
+        }
+    }
+    let ideas: u64 = 0
+    for e in IDEAS {
+        if !matches(m, "${e.0} ${e.1}") { continue }
+        if ideas == 0 { cards_title("ideas", "Ideas", "One press sends the words to your model, which builds the app.", mut v) }
+        ideas += 1
+        v.el("article", "card-${e.0}", "card") { mut v =>
+            v.el("div", "thumb", "thumb words") { mut v => v.text("p", "ask", "", e.1) }
+            v.button("open-card", "card-name", e.0, .Idea(e.1.clone()))
+        }
+    }
+    if shown + ideas == 0 { v.text("p", "none", "hint", "No example has these words.") }
+}
+
+priv fn cards_title(key: str, title: str, about: str, mut v: vein.View<Msg>) {
+    v.el("div", key, "cards-title") { mut v =>
+        v.text("h2", "title", "", title)
+        v.text("p", "about", "hint", about)
+    }
+}

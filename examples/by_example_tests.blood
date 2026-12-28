@@ -138,11 +138,28 @@ test "functions that change what they are given" {
     assert list.len() == 1
 }
 
+test "dates" {
+    // `cmds.now(.Now)` answers with this as JSON. A test writes its own.
+    let body = std.json.encode(vein.Moment { date: "2026-12-27", year: 2026, month: 12, day: 27, weekday: "sunday", hour: 9, minute: 5 })
+    let now = std.json.decode<vein.Moment>(body) ?? vein.Moment {}
+    assert "${now.hour}:${if now.minute < 10 { "0" } else { "" }}${now.minute}" == "9:05"
+    // Dates written like this sort and compare as text.
+    assert std.text.cmp("2026-12-27", "2027-01-01") == .Less
+    // Days from one date to another. A field of kind `date` gives the same form, and "" when it is empty.
+    let to = std.time.parse_date("2027-01-01") ?? return
+    let from = std.time.parse_date(now.date) ?? return
+    assert std.time.days_from_civil(to) - std.time.days_from_civil(from) == 5
+    assert std.time.weekday_long(std.time.weekday(to)) == "Friday"
+    assert std.time.format_date(std.time.add_days(from, 7)) == "2027-01-03"
+}
+
 test "chance" {
-    // An app has no random numbers of its own. The same seed gives the same numbers.
-    let r = std.rand.seeded(42)
-    let die = r.range_u64(1, 7)
-    assert die >= 1 && die <= 6
+    // For one number, ask the browser: `cmds.random(1, 6, .Rolled)`. The answer comes as text.
+    let reply = vein.Reply { status: 200, body: "4" }
+    assert (std.num.parse_u64(reply.body) ?? 1) == 4
+    // For a new order, ask for one large number, `cmds.random(0, 1_000_000_000, .Mixed)`, and start
+    // from it. The same start gives the same order.
+    let r = std.rand.seeded(std.num.parse_u64(reply.body) ?? 0)
     let xs: Vec<u64> = [1, 2, 3]
     r.shuffle(mut xs)
     assert xs.len() == 3

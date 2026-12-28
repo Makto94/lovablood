@@ -38,8 +38,10 @@ pub enum Msg {
     /// The answer to an opening, with the visit that asked for it.
     GitOpened(u64)
     Send
-    Example(str)
-    TryDemo
+    /// Sends the words of an idea to the model.
+    Idea(str)
+    /// Opens a copy of a finished app, by its id in `EXAMPLES`.
+    TryExample(str)
     Mode(str)
     BuildPlan
     Stop
@@ -109,8 +111,10 @@ pub enum Msg {
     Data(DataMsg)
     Page(PageMsg)
     Github(GithubMsg)
+    Left(LeftMsg)
     Lab(LabMsg)
     Renew(RenewMsg)
+    Search(SearchMsg)
     Turn
     Reload
     Pick(str)
@@ -134,6 +138,8 @@ pub struct Model {
     pub git_address: str = ""
     /// A project is on its way from a git address.
     pub getting: bool = false
+    /// The example that is on its way, by its id.
+    pub opening: str = ""
     pub renaming: bool = false
     pub new_name: str = ""
     pub delete_open: bool = false
@@ -173,6 +179,7 @@ pub struct Model {
     pub file_saved: str = ""
     pub changes_of: str = ""
     pub publish_open: bool = false
+    pub leaving: Leaving = Leaving {}
     pub share_open: bool = false
     pub copied: bool = false
     pub listening: bool = false
@@ -189,6 +196,8 @@ pub struct Model {
     pub tab: str = ""
     pub find: str = ""
     pub find_file: str = ""
+    pub search: Search = Search {}
+    pub drafts: Drafts = Drafts {}
     pub folded: Vec<str> = ["server", "vein", "web"]
     pub section: str = "versions"
     pub vault: Vault = Vault {}
@@ -318,6 +327,9 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.picking = false
     m.crash = ""
     m.path = ""
+    m.find_file = ""
+    m.search = Search { turn: m.search.turn + 1 }
+    m.drafts = Drafts {}
     m.changes_of = ""
     m.publish_open = false
     m.github = Github {}
@@ -455,6 +467,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 look_at_lab(mut m, mut cmds)
                 // A picture may be another one now, or gone. Text stays, because someone may be changing it.
                 if m.latest() != version && m.path.len() > 0 && m.not_text is .Some(_) { cmds.fetch("GET", "/api/p/${m.at.id}/file?path=${m.path}", "", .FileLoaded(m.path.clone())) }
+                if m.latest() != version { search_again(mut m, mut cmds) }
                 look_for_newer(mut m, mut cmds)
                 if m.at.preview != old_preview { m.crash = ""; m.picking = false }
             } else { m.note = why(cmds.reply) }
@@ -462,6 +475,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .Created => {
             m.busy = false
+            m.opening = ""
             if cmds.reply.ok() { let id = cmds.reply.body.clone(); open_project(mut m, id, mut cmds); cmds.fetch("GET", "/api/home", "", .HomeLoaded) } else { m.note = why(cmds.reply) }
         }
         .Asked => {
@@ -546,11 +560,14 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .Send => send_draft(mut m, mut cmds)
         .SendNow => { m.signin_open = false; send_draft(mut m, mut cmds) }
-        .Example(text) => { m.draft = text; send_draft(mut m, mut cmds) }
-        .TryDemo => {
+        .Idea(text) => { m.draft = text; send_draft(mut m, mut cmds) }
+        .TryExample(id) => {
             if m.busy { return }
+            let e = example(id) ?? return
             m.busy = true
-            cmds.fetch("POST", "/api/projects", std.json.encode(Ask { text: "Duel", provider: "demo" }), .Created)
+            m.opening = id
+            m.note = ""
+            cmds.fetch("POST", "/api/projects", std.json.encode(Ask { text: e.name.clone(), provider: "demo", pick: e.id.clone() }), .Created)
         }
         .Mode(mode) => { m.mode = mode; m.menu = "" }
         .BuildPlan => {
@@ -627,7 +644,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.note = ""
             cmds.fetch("POST", "/api/p/${m.at.id}/duplicate", "", .Created)
         }
-        .AskDelete(open) => { m.delete_open = open; m.delete_note = ""; m.menu = "" }
+        .AskDelete(open) => { m.delete_open = open; m.delete_note = ""; m.leaving = Leaving {}; m.menu = "" }
         .Delete => {
             if m.busy || !m.can_delete() { return }
             m.busy = true
@@ -686,6 +703,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             ask(mut m, move a, mut cmds)
         }
         .OpenFile(path) => {
+            keep_draft(mut m)
+            m.search.line = 0
             m.path = path.clone()
             m.file = ""
             m.file_saved = ""
@@ -697,8 +716,13 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.not_text = if cmds.reply.ok() { .None } else { .Some(std.json.decode<NotText>(cmds.reply.body) ?? NotText { why: why(cmds.reply) }) }
             m.file = if cmds.reply.ok() { cmds.reply.body.clone() } else { "" }
             m.file_saved = m.file.clone()
+            if m.not_text is .None {
+                if m.drafts.take(path) is .Some(text) { m.file = text; m.search.line = moved_line(m.file_saved, m.file, m.search.line) }
+                if m.search.line > 0 { cmds.open("#found-line") }
+            }
         }
-        .FileText(text) => m.file = text
+        // The band stays on the line it was put on only while the text is the same.
+        .FileText(text) => { m.file = text; m.search.line = 0 }
         .SaveFile => {
             let a = Ask { mode: "file", pick: m.path.clone(), new: m.file.clone() }
             m.file_saved = m.file.clone()
@@ -718,6 +742,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Export => { m.menu = ""; cmds.open("/api/p/${m.at.id}/export") }
         .ShowPublish(open) => {
             m.publish_open = open
+            m.leaving = Leaving {}
             m.share_open = false
             m.cloud_loaded = false
             if open {
@@ -761,7 +786,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Browse(open) => { m.browse = open; m.find = ""; m.pages = Pages {} }
         .Tab(name) => m.tab = name
         .Find(text) => m.find = text
-        .FindFile(text) => m.find_file = text
+        .FindFile(text) => { m.find_file = text; new_search(mut m, mut cmds) }
         .Fold(name) => {
             let left: Vec<str> = []
             for x in m.folded { if x != name { left.push(x.clone()) } }
@@ -776,10 +801,12 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             on_data(mut m, .Look, mut cmds)
         }
         .Page(what) => on_page(mut m, move what, mut cmds)
+        .Left(what) => on_left(mut m, move what, mut cmds)
         .Github(what) => on_github(mut m, move what, mut cmds)
         .Data(what) => on_data(mut m, move what, mut cmds)
         .Lab(what) => on_lab(mut m, move what, mut cmds)
         .Renew(what) => on_renew(mut m, move what, mut cmds)
+        .Search(what) => on_search(mut m, move what, mut cmds)
         .Turn => m.width = match m.width { .Desktop => .Tablet, .Tablet => .Phone, .Phone => .Desktop }
         .Reload => { m.reloads += 1; m.crash = "" }
         .Pick(label) => { m.choice = label; m.own_answer = "" }

@@ -1,0 +1,118 @@
+namespace studio
+
+priv fn in_code() -> Model {
+    let m = Model {}
+    m.at = Project { id: "a", name: "A", files: ["app/app.blood", "app/b.blood"], versions: [Version { sha: "1", title: "x" }] }
+    m.pane = .Code
+    m
+}
+
+priv fn shown(m: Model) -> str {
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    v.out
+}
+
+priv fn answer(mut m: Model, turn: u64, text: str, more: bool) {
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status: 200, body: std.json.encode(Found { hits: [Hit { path: "app/b.blood", line: 2, text: text.clone() }], more }) }
+    on(mut m, .Search(.Found(turn)), mut c)
+}
+
+priv fn open(mut m: Model, path: str, text: str) -> vein.Cmds<Msg> {
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status: 200, body: text.clone() }
+    on(mut m, .FileLoaded(path.clone()), mut c)
+    c
+}
+
+test "only the pause after the last letter searches, with the text as it was typed" {
+    let m = in_code()
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .FindFile("--he"), mut c)
+    let early = m.search.turn
+    on(mut m, .FindFile(" --help"), mut c)
+    c.wire = []
+    on(mut m, .Search(.Ask(early)), mut c)
+    assert c.wire.len() == 0
+    on(mut m, .Search(.Ask(m.search.turn)), mut c)
+    assert c.wire.len() == 1 && c.wire[0].b == "/api/p/a/search" && c.wire[0].c == " --help"
+    c.wire = []
+    on(mut m, .FindFile("x"), mut c)
+    assert c.wire.len() == 0 && shown(m).contains("Type one more character")
+}
+
+test "an answer that comes late doesn't replace a newer one" {
+    let m = in_code()
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .FindFile("one"), mut c)
+    let first = m.search.turn
+    on(mut m, .FindFile("two"), mut c)
+    answer(mut m, first, "of one", false)
+    assert !shown(m).contains("of one") && shown(m).contains("Searching inside the files.")
+    answer(mut m, m.search.turn, "of <two>", true)
+    answer(mut m, first, "of one", false)
+    let page = shown(m)
+    assert page.contains("of &lt;two&gt;") && page.contains("app/b.blood:2") && !page.contains("of one") && page.contains("These are the first 1 lines")
+    // Nor does one for a project that was left.
+    let last = m.search.turn
+    on(mut m, .OpenProject("b"), mut c)
+    answer(mut m, last, "of two", false)
+    assert m.find_file == "" && m.search.found.hits.len() == 0
+}
+
+test "a new version searches again, and keeps the results until the answer" {
+    let m = in_code()
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .FindFile("two"), mut c)
+    answer(mut m, m.search.turn, "of two", false)
+    c.wire = []
+    c.reply = vein.Reply { status: 200, body: std.json.encode(Project { id: "a", versions: [Version { sha: "2", title: "y" }] }) }
+    on(mut m, .ProjectLoaded(m.visit), mut c)
+    assert c.wire.any({ w => w.b == "/api/p/a/search" }) && shown(m).contains("of two")
+}
+
+test "a result opens the file at its line, and a click on a file doesn't" {
+    let m = in_code()
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Search(.Go("app/b.blood", 3)), mut c)
+    assert open(mut m, "app/b.blood", "a\nb\nc\nd").wire.any({ w => w.b == "#found-line" || w.a == "#found-line" })
+    assert shown(m).contains("data-key=\"found\">\n\n\n<i>") && shown(m).contains("Line 3")
+    // The file became shorter since the search.
+    let _ = open(mut m, "app/b.blood", "a\nb")
+    assert shown(m).contains("Line 2")
+    on(mut m, .FileText("new\na\nb"), mut c)
+    assert !shown(m).contains("found-line")
+    on(mut m, .OpenFile("app/app.blood"), mut c)
+    assert open(mut m, "app/app.blood", "x").wire.len() == 0 && !shown(m).contains("found-line")
+}
+
+test "text that isn't saved is there again when its file is opened again" {
+    let m = in_code()
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .OpenFile("app/app.blood"), mut c)
+    let _ = open(mut m, "app/app.blood", "old")
+    on(mut m, .FileText("mine"), mut c)
+    on(mut m, .Search(.Go("app/b.blood", 1)), mut c)
+    // Clicking on before the file is there loses nothing either.
+    on(mut m, .OpenFile("app/b.blood"), mut c)
+    let _ = open(mut m, "app/b.blood", "other")
+    assert m.file == "other" && m.file_saved == "other"
+    on(mut m, .OpenFile("app/app.blood"), mut c)
+    let _ = open(mut m, "app/app.blood", "old")
+    assert m.file == "mine" && m.file_saved == "old" && shown(m).contains("save-file")
+    // Once it is saved, the file on disk counts.
+    on(mut m, .SaveFile, mut c)
+    on(mut m, .OpenFile("app/b.blood"), mut c)
+    let _ = open(mut m, "app/b.blood", "other")
+    on(mut m, .OpenFile("app/app.blood"), mut c)
+    let _ = open(mut m, "app/app.blood", "newer")
+    assert m.file == "newer"
+}
+
+test "a line is found again in text that was changed" {
+    assert moved_line("a\nb\nc", "x\na\nb\nc", 2) == 3
+    assert moved_line("a\nb\nc", "b\nc", 3) == 2
+    assert moved_line("a\nb\nc", "a\nc", 2) == 2
+    assert moved_line("a\nb", "a\nb", 0) == 0 && moved_line("a", "a", 9) == 9
+}

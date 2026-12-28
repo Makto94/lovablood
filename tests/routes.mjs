@@ -81,6 +81,20 @@ try {
   assert.ok((await (await fetch(site + '/llms.txt')).text()).includes(`- [Recipes](${site}/recipes)`))
   assert.equal((await fetch(site + '/nothing')).status, 404)
   assert.equal((await fetch(site + '/server')).status, 404)
+  // What the browser draws first, before any answer, is what the server sent. The date comes after that.
+  await page.goto(site + '/')
+  await page.getByText(/^It is [a-z]+day\.$/).waitFor()
+  assert.ok(!front.includes('It is '), 'the server drew a date')
+  const drawn = await page.evaluate(async () => {
+    const { instance: { exports: w } } = await WebAssembly.instantiateStreaming(fetch('/app.wasm'), {})
+    w.__wasm_call_ctors?.()
+    const s = w.vein_open(), at = w.blood_alloc(65536, 16) >>> 0
+    new Uint8Array(w.memory.buffer, at, 1)[0] = 47
+    w.vein_event(s, 3, 0n, 0n, at, 1)
+    const n = w.vein_html(s, at, 65536) >>> 0
+    return new TextDecoder().decode(new Uint8Array(w.memory.buffer, at, n))
+  })
+  assert.ok(drawn.includes('for dinner?') && front.includes(`<div id="app">${drawn}</div>`), drawn)
   await page.goto(site + '/recipes/1')
   const title = text => page.getByRole('heading', { name: text }).waitFor()
   await title('Flatbread')

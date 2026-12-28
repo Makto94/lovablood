@@ -16,6 +16,7 @@ lovablood ── starts one worker per request ── ┤
 | `cli/` | The program: server, projects, sandbox, providers and the build loop |
 | `starter/` | What a new project contains |
 | `demo/` | The bundled Duel example |
+| `examples/` | The other example apps, each with the picture that the first page shows. `studio/examples.blood` is the list of what can be opened there |
 | `landing/` | The page at lovablood.dev: a Vein app like any other, built into static files by `scripts/landing.sh` |
 | `prompts/guide.md` | What a model is told about writing apps |
 
@@ -33,7 +34,7 @@ Plan and Chat use the same conversation, and writing is refused by the tool, not
 `lovablood mcp` serves the product to an MCP client on standard input and output (`cli/mcp.blood`). It works on the same project folders as the studio, with the same worker for each request.
 
 - **An agent's own code goes through the same proof.** `change_app` keeps the files in `.lovablood/draft.json`, and a worker puts them into the app, proves them, and commits or takes them out again. So the app is always at a working version, and a fix is only the fix. A picture arrives as base64 in the same call. It is kept as an attachment, like a person's upload, and the draft only names it.
-- **Only a person starts what can't be taken back.** `cli/approvals.blood` keeps the exact step on this computer and puts a question in the studio. The answer names the step, and never describes it. Publishing, the published app's data and schedules go this way.
+- **Only a person starts what can't be taken back.** `cli/approvals.blood` keeps the exact step on this computer and puts a question in the studio. The answer names the step, and never describes it. Publishing, the published app's data and schedules go this way. Deleting what publishing left in the cloud can't even be asked for.
 
 ## A project
 
@@ -65,7 +66,11 @@ Cloud Run stops an app that nobody uses, so `cli/timer.blood` gives a published 
 
 The timer's name is written into `publish.json` before Google hears of it, and stays until Google says that the timer is gone. Lovablood touches no other. A project can't be deleted while its record names a timer, because nobody would remember to delete it, and it can cost money.
 
+What else publishing makes is written down the same way, in `made` in `publish.json`: the app, the bucket, the secret and the service account, each with its project. It counts as Lovablood's only once Google said that it made it, and something that was there before never does. Only those names are ever deleted (`cli/leftovers.blood`), while the app is offline. The browser says which of two buttons was pressed and, for the data, the name that the person typed. It never says what to delete. No model, agent or automation has a way there. A name that another project has on record too stays, because somebody may have copied a folder by hand.
+
 Every change is one new numbered object, `log/00000000000000000042`, which can be created once and never replaced. A folder does that with a hard link, Google Cloud Storage with `ifGenerationMatch=0`. So two servers can't both write change 42: the loser reads what the winner wrote and decides again. The server holds all rows in memory and reads only what is new; a snapshot every 50 changes keeps the start quick.
+
+A CSV that is brought in is one such change with many rows (`bring_in` in `manage.blood`), so all of them are there or none is. The rows' ids begin with a mark that belongs to the file, and that is how a second try after a lost answer finds them. `cli/csv.blood` reads and writes the files. One that is about to go in waits in `.lovablood/import.json`, and a download is deleted as the browser gets it.
 
 - **Preview.** Its data is in `.lovablood/data`, which git ignores. Requests run on worker threads of the studio's server. The frame has no origin and so no cookies: the session travels in a header and stays in the frame's name.
 - **Published.** A private bucket, one secret in Secret Manager, and a service account that reaches those two and nothing else, all in your own project. The studio's panels reach the data through the app's `/_manage`, with a key that only your computer and the secret hold.
@@ -80,6 +85,8 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 **Pages are data too.** An app names its pages once in `start`, and gets a message when one opens. The server sends the same message before it draws, so every address arrives as a finished page, and Lovablood's page menu reads the same list. In a preview the frame has no address, so the page is only remembered there.
 
 **The app counts its own visits.** Another company's script would need cookies, consent and an account. A visitor leaves one mark in a HyperLogLog, a sketch of 1024 letters that can only be counted, and each day starts a new one with a different hash. No address, browser name or full referrer is kept. Counts are written at most once a minute, which keeps the number of objects in the bucket low.
+
+**The time and chance are answers.** `update` stays a plain function: an app asks with `cmds.now` or `cmds.random`, and the browser's answer arrives as a message. So a test sets both, and the server's page and the browser's first one are drawn from the same model, before any answer. The check that presses every control answers with two fixed moments and the lowest and highest number, so it finds the same thing every day.
 
 **A process per request.** A trap in a Blood HTTP handler ends the server, so risky work happens elsewhere.
 
@@ -106,6 +113,7 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 | `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
 | Perl, a few lines | What Blood can't do yet: a session of its own, a time limit for a whole group of processes, and carrying connections into a sandbox |
 | `tests/*.mjs` | Development only: driving a real browser |
+| `scripts/reference.mjs`, `scripts/measure.mjs` | Development only: writing the API reference, and [measuring how often a request works](measure.md) |
 | `tests/suite.mjs` | What those suites share: the toolchain, free ports, and a cleanup that ends every process they started |
 
 ## Security
