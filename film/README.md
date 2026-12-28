@@ -42,10 +42,11 @@ OIDN_LIB=/path/to/libOpenImageDenoise.so.2 film/render.sh      # dist/lovablood-
 
 The full render takes a few hours on four CPU cores. It can be stopped and started again.
 
+- After a change to motion, check the finished file for flashing with `./scripts/bloodshot qa --video FILE` in the Bloodshot checkout. Pale letters swept across black, and fast ripples, fail it. That is why the words arrive from the lens and the pool swells slowly.
 - Rendered on Linux x86-64, on the CPU. Not tried on a Mac or a GPU.
 - The 3D shots are traced at 1080p and enlarged for the 4K file. The flat type and the end card are true 4K.
 - `bloodshot-linux-tracer.patch` changes one line of Bloodshot. Its Linux tracer accepts only 512 triangles in a mesh that changes shape; its documentation allows 4,194,304.
 
 ## Licences
 
-The film is under the repository's MIT licence. The type is Hanken Grotesk, three fixed weights cut from the variable font, under the SIL Open Font License in `launch/fonts/OFL.txt`.
+The film is under the repository's MIT licence. The type is Hanken Grotesk, two fixed weights cut from the variable font, under the SIL Open Font License in `launch/fonts/OFL.txt`.

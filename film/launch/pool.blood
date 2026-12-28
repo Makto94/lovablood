@@ -67,15 +67,16 @@ pub fn pool_rest() -> bloodshot.Mesh3D {
     m
 }
 
-/// A ring train leaving the shore: `d` from it, `s` seconds after the blow.
+/// A swell leaving the shore: `d` from it, `s` seconds after the blow. Long and slow on purpose:
+/// a train of short bright crests on red would flash more than three times a second.
 priv fn ring(d: f32, s: f32, amp: f32) -> f32 {
     if s <= 0.0 { return 0.0 }
-    let front = 3.6 * s
+    let front = 2.6 * s
     let into = front - d
     if into <= 0.0 { return 0.0 }
     let head = 1.0 - std.f32.exp(-into * 3.2)
-    let tail = std.f32.exp(-into * 0.62)
-    amp * head * tail * std.f32.exp(-0.85 * s) * std.f32.sin(into * 7.4)
+    let tail = std.f32.exp(-into * 1.3)
+    amp * head * tail * std.f32.exp(-1.1 * s) * std.f32.sin(into * 4.0)
 }
 
 pub fn pool_pose(first: Vec<f32>, second: Vec<f32>, t: f32) -> Skin {

@@ -188,45 +188,52 @@ priv fn seam(f: Film) -> f32 { 0.5 * f.joined_w - f.blood.w }
 /// Distance each word still has to travel, 1 at rest and 0 at the crash.
 priv fn gap_left(t: f32) -> f32 {
     let u = unit(t, 4.62, CRASH)
-    1.0 + 0.20 * soft(t, 4.3, 4.64) - 1.20 * u * u * u
+    1.0 + 0.08 * soft(t, 4.3, 4.64) - 1.08 * u * u * u
 }
 priv fn enter(t: f32, at: f32) -> f32 { std.f32.exp(-13.0 * std.f32.max(t - at, 0.0)) }
 
 priv fn word_x(f: Film, t: f32) -> (f32, f32) {
-    let total = f.lovable.w + f.blood.w + 0.55
+    let total = f.lovable.w + f.blood.w + 0.42
     let l0 = -0.5 * total + 0.5 * f.lovable.w; let l1 = -0.5 * f.joined_w + 0.5 * f.lovable.w
     let b0 = 0.5 * total - 0.5 * f.blood.w; let b1 = 0.5 * f.joined_w - 0.5 * f.blood.w
     let g = gap_left(t)
-    (l1 + (l0 - l1) * g - 9.0 * enter(t, LOVABLE), b1 + (b0 - b1) * g + 9.0 * enter(t, BLOOD))
+    (l1 + (l0 - l1) * g, b1 + (b0 - b1) * g)
 }
 
-priv fn type_cam(t: f32) -> bloodshot.Camera3D {
-    let hit = std.f32.max(t - CRASH, 0.0)
-    let shake = if t < CRASH { 0.0 } else { 0.10 * std.f32.exp(-9.0 * hit) }
-    let dist = if t < CRASH { 12.1 - 0.25 * (t - LOVABLE) } else { 9.2 + 1.5 * std.f32.exp(-8.0 * hit) - 0.22 * hit }
-    let aim = p3(shake * std.f32.sin(71.0 * hit), shake * std.f32.cos(57.0 * hit), 0.0)
-    eye(aim.x + 0.4 * (t - 4.75), aim.y + 0.1, dist, aim, 0.0)
+/// Before the blow the camera follows "Lovable" part of the way, so the two words share the travel. The blow is a cut
+/// to the word they become, already centred. Pale letters swept over black would flash too often.
+priv fn type_cam(f: Film, t: f32) -> bloodshot.Camera3D {
+    if t < CRASH {
+        let (l, _) = word_x(f, t); let (home, _) = word_x(f, LOVABLE)
+        let aim = p3(0.3 * (l - home), 0.0, 0.0)
+        return eye(aim.x, aim.y + 0.1, 12.0 - 0.12 * (t - LOVABLE), aim, 0.0)
+    }
+    let hit = t - CRASH
+    let aim = p3(0.0, 0.04 * std.f32.exp(-9.0 * hit) * std.f32.cos(19.0 * hit), 0.0)
+    eye(0.12 * hit, aim.y + 0.1, 9.7 - 0.12 * hit, aim, 0.0)
 }
 
 priv fn type_shot(f: Film, t: f32, shutter: f32, mut s: bloodshot.Scene3D) {
     let end = if t < CRASH { std.f32.min(t + shutter, CRASH - 0.0001) } else { t + shutter }
-    s.begin_shutter(type_cam(t), type_cam(end), look(f, 24u32))
+    s.begin_shutter(type_cam(f, t), type_cam(f, end), look(f, 24u32))
     // The overhead box slides across as the word settles, one slow pass of light.
     studio(f, mut s, -2.0 + 1.5 * (t - 4.0))
     if t < CRASH {
         let (l, b) = word_x(f, t); let (l2, b2) = word_x(f, end)
-        s.moving_instance(f.lovable.id, bloodshot.Transform3D.at(p3(l, 0.0, 0.0)), bloodshot.Transform3D.at(p3(l2, 0.0, 0.0)), porcelain())
-        if t >= BLOOD { s.moving_instance(f.blood.id, bloodshot.Transform3D.at(p3(b, 0.0, 0.0)), bloodshot.Transform3D.at(p3(b2, 0.0, 0.0)), blood_red()) }
+        // Both words land from the lens. Sliding in from the side would strobe letter after letter past one spot.
+        let near = 0.8
+        s.moving_instance(f.lovable.id, bloodshot.Transform3D.at(p3(l, 0.0, near * enter(t, LOVABLE))), bloodshot.Transform3D.at(p3(l2, 0.0, near * enter(end, LOVABLE))), porcelain())
+        if t >= BLOOD { s.moving_instance(f.blood.id, bloodshot.Transform3D.at(p3(b, 0.0, near * enter(t, BLOOD))), bloodshot.Transform3D.at(p3(b2, 0.0, near * enter(end, BLOOD))), blood_red()) }
         return
     }
     let k = ((t - CRASH) * 60.0 + 0.01).to_u64()
     let id = if k >= f.melt_first && k - f.melt_first < f.melt.len() { f.melt[k - f.melt_first] } else { f.joined }
     let hit = t - CRASH
-    let squash = 1.0 + 0.10 * std.f32.exp(-7.0 * hit) * std.f32.cos(24.0 * hit)
+    let squash = 1.0 + 0.05 * std.f32.exp(-7.0 * hit) * std.f32.cos(15.0 * hit)
     s.instance(id, bloodshot.Transform3D { x: p3(2.0 - squash, 0.0, 0.0), y: p3(0.0, squash, 0.0), z: p3(0.0, 0.0, squash) }, bloodshot.Material3D { albedo: p3(1.0, 1.0, 1.0), ..porcelain() })
     // Beads thrown off by the blow.
     let from = seam(f) - 0.2
-    for i in 0..46 {
+    for i in 0..36 {
         let n = i.to_f32()
         let a = std.f32.TAU * chance(n, 1.0)
         let v = 1.6 + 7.0 * chance(n, 2.0)
@@ -270,7 +277,9 @@ priv fn pool_shot(f: Film, t: f32, mut s: bloodshot.Scene3D) {
     let wide = 1.0 - std.f32.exp(-6.0 * std.f32.max(t - SOURCE, 0.0))
     let creep = 0.25 * (t - OPEN)
     let aim = p3(0.0, mix(OPEN_Y, 0.0, wide), POOL_Z)
-    s.begin(eye(0.0, aim.y - 1.1, mix(8.0, 10.6, wide) - creep, aim, 0.0), look(f, 24u32))
+    // A little further back until SOURCE! arrives, so OPEN keeps clear of the frame's edge.
+    let room = 0.65 * (1.0 - soft(t, SOURCE, SOURCE + 0.45))
+    s.begin(eye(0.0, aim.y - 1.1, mix(8.0, 10.6, wide) + room - creep, aim, 0.0), look(f, 24u32))
     s.silk(f.card, p3(-1.0, 7.4, POOL_Z + 6.0), p3(19.0, 0.0, 0.0), p3(0.0, 3.0, -4.2), p3(40.0, 39.0, 38.0))
     s.silk(f.card, p3(-10.0, 0.5, POOL_Z + 5.0), p3(2.0, 0.0, 3.0), p3(0.0, 11.0, 0.0), p3(34.0, 32.0, 32.0))
     s.silk(f.card, p3(10.0, -0.5, POOL_Z + 5.0), p3(-2.0, 0.0, 3.0), p3(0.0, 11.0, 0.0), p3(34.0, 32.0, 32.0))
