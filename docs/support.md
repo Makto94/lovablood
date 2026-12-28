@@ -42,7 +42,7 @@ Checked on 2026-12-27 with Blood 0.0.25 on Ubuntu x86-64.
 | Changing Lovablood itself: a change that passes, its patch applied to a clean checkout with new and deleted files, a change that fails, paths that may not be written, and a second copy without keys or network that ends with Lovablood | `tests/lab.mjs`, in Chromium, with a scripted model. No real model has changed Lovablood this way yet |
 | The same in a container, as an ordinary user, where the second copy also built the Duel example, and `scripts/docker.sh` when port 4601 is taken | By hand on Linux, in a container with this computer's own tools. The image from the `Dockerfile` has not been built since |
 | Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
-| The published container | Built from its `Dockerfile` and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once |
+| The published container | Built from its `Dockerfile` and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once. The time zones that jobs need were added to it later, and it has not been built since |
 | Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
 | Lovablood builds on a clean Ubuntu 24.04 | By hand, in a container |
 | `lob` and `lob doctor` | `tests/lob.sh`, with stand-ins for Docker and the network, and by hand on Linux |
