@@ -18,21 +18,29 @@ priv fn quoted(s: str) -> str {
     out.to_str() ?? "\"\""
 }
 
+/// A new folder that only this user can open, for what a request sends and gets. Rows can be in it, and others
+/// may use this computer too. Whoever asked for it removes it.
+pub fn closed_folder() -> str needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError } {
+    let dir = "/tmp/heart-${random_hex(12) catch { Down { .. } => fail std.sys.io(.Denied, "random numbers") }}"
+    std.sys.Fs.create_dir_mode(dir, 0o700)?
+    dir
+}
+
 /// One request. The status is 0 when there was no answer. Redirects are not followed: a secret goes
 /// to the address it was meant for and nowhere else. An answer of more than `most` bytes counts as none.
 pub fn curl(method: str, url: str, headers: Vec<str>, body: Option<Vec<u8>>, seconds: u64, most: u64 = 20_000_000) -> Answer
     needs { std.sys.Process, std.sys.Fs, std.sys.Random }
 {
-    let scratch = "/tmp/heart-${random_hex(12) catch { Down { .. } => return Answer {} }}"
     let config = "request = ${quoted(method)}\nurl = ${quoted(url)}\n"
     for h in headers { config.push("header = ${quoted(h)}\n") }
     try {
+        let folder = closed_folder()?
+        defer std.sys.Fs.remove_tree(folder) ?? ()
+        let scratch = "$folder/request"
         if body is .Some(bytes) {
             std.sys.Fs.write("$scratch.in", bytes)?
             config.push("data-binary = \"@$scratch.in\"\n")
         }
-        defer std.sys.Fs.remove("$scratch.in") ?? ()
-        defer std.sys.Fs.remove("$scratch.out") ?? ()
         let cmd = std.sys.argv_command(["curl", "-sS", "--globoff", "--max-time", "$seconds", "--max-filesize", "$most", "--proto", if url.starts_with("https:") { "=https" } else { "=http" }, "-o", "$scratch.out", "-w", "%{http_code} %{content_type}", "-K", "-"])
         std.sys.timeout(mut cmd, (seconds + 5) * 1_000_000_000)
         let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?

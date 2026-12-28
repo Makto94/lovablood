@@ -106,11 +106,11 @@ priv struct Back { status: u64 = 0, session: str = "", challenge: str = "", body
 /// One POST. The token goes to curl on its standard input, and redirects are not followed, so it
 /// reaches only the address it was given for.
 priv fn mcp_post(c: Connector, headers: Vec<str>, body: str) -> Back needs { std.sys.Process, std.sys.Fs, std.sys.Random } {
-    let scratch = "/tmp/lovablood-${heart.random_hex(12) catch { heart.Down { .. } => return Back {} }}"
     try {
+        let folder = heart.closed_folder()?
+        defer std.sys.Fs.remove_tree(folder) ?? ()
+        let scratch = "$folder/request"
         std.sys.write_text("$scratch.in", body)?
-        defer std.sys.Fs.remove("$scratch.in") ?? ()
-        defer std.sys.Fs.remove("$scratch.head") ?? ()
         let config = "header = \"content-type: application/json\"\nheader = \"accept: application/json, text/event-stream\"\n"
         for h in headers { config.push("header = ${std.json.encode(h)}\n") }
         if c.token.len() > 0 { config.push("header = ${std.json.encode("authorization: Bearer ${c.token}")}\n") }
