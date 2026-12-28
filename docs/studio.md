@@ -22,7 +22,7 @@ The **More** button above the preview opens a list of screens:
 | Screen | What the person does there |
 |---|---|
 | Versions | Sees what changed, and goes back |
-| Database | Reads and changes rows, in the preview or in the published app |
+| Database | Reads and changes rows, in the preview or in the published app. "Download CSV" takes a whole table out, and "Add from CSV" brings a list in, after showing what is wrong with it |
 | Users | Adds people, makes someone an admin |
 | Storage | Sees and deletes uploaded files |
 | Secrets | Types the values of the secrets that the app declares |

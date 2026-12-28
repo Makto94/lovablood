@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeBucket } from './fake_bucket.mjs'
@@ -53,6 +53,12 @@ case " $* " in *" -K - "*) ;; *) exec ${real} "\${args[@]}" ;; esac
 config="$(cat)"
 case "$config" in *weather.example.com*) for ((i = 1; i <= $#; i++)); do [ "\${!i}" = -o ] && { j=$((i + 1)); out="\${!j}"; }; done
   case "$config" in *"https://weather.example.com/v1/today"*"Bearer ${SECRET}"*) printf Sunny > "$out"; printf '200 text/plain' ;; *) printf 'Wrong key' > "$out"; printf '401 text/plain' ;; esac; exit ;; esac
+# A server from before there was CSV: it doesn't say that it has it, and knows none of its requests.
+if [ -e ${home}/old ]; then
+  for ((i = 1; i <= $#; i++)); do [ "\${!i}" = -o ] && { j=$((i + 1)); out="\${!j}"; }; done
+  if grep -qE '"op":"(all|import)"' "\${out%.out}.in"; then printf 'There is no such request.' > "$out"; printf '404 text/plain'; exit; fi
+  printf %s "$config" | sed 's#https://club.example.run.app#http://127.0.0.1:${live}#' | ${real} "\${args[@]}"; sed -i 's/,"csv":true//' "$out"; exit
+fi
 printf %s "$config" | sed 's#https://club.example.run.app#http://127.0.0.1:${live}#' | ${real} "\${args[@]}"
 `)
 
@@ -184,6 +190,13 @@ try {
   })
 
   const site = `http://127.0.0.1:${live}`
+  // As Google does when the server has stopped.
+  const startAgain = async () => {
+    await until(async () => { try { await fetch(site); return false } catch { return true } }, 'the server stops')
+    const again = spawn('./server', ['--public'], { cwd: readFileSync(join(home, 'live.dir'), 'utf8').trim(), env: { ...env, PORT: String(live), HEART_BUCKET: 'any', HEART_SECRETS: readFileSync(given, 'utf8'), HEART_GOOGLE: google, HEART_GOOGLE_META: google }, stdio: 'ignore' })
+    writeFileSync(join(home, 'live.pid'), String(again.pid))
+    await until(async () => (await fetch(site)).ok, 'the server starts again')
+  }
   const pid = () => Number(readFileSync(join(home, 'live.pid'), 'utf8'))
   await step('the published app keeps everything in the bucket', async () => {
     const context = await browser.newContext()
@@ -203,10 +216,7 @@ try {
     await visitor.getByText('Said once').waitFor()
     assert.equal(await visitor.getByText('Said once').count(), 1, 'a lost answer made two posts')
     process.kill(pid())
-    await until(async () => { try { await fetch(site); return false } catch { return true } }, 'the server stops')
-    const again = spawn('./server', ['--public'], { cwd: readFileSync(join(home, 'live.dir'), 'utf8').trim(), env: { ...env, PORT: String(live), HEART_BUCKET: 'any', HEART_SECRETS: readFileSync(given, 'utf8'), HEART_GOOGLE: google, HEART_GOOGLE_META: google }, stdio: 'ignore' })
-    writeFileSync(join(home, 'live.pid'), String(again.pid))
-    await until(async () => (await fetch(site)).ok, 'the server starts again')
+    await startAgain()
     await visitor.reload()
     await visitor.getByText('Signed in as kim@example.com').waitFor()
     await visitor.locator('.note').getByText('A secret plan').waitFor()
@@ -252,6 +262,72 @@ try {
     bucket.down = false
     await data('live', { op: 'insert', table: 'posts', row: '{"text":"after"}' })
     assert.deepEqual((await data('live', { op: 'rows', table: 'posts' })).map(r => r.text).slice(0, 2), ['after', 'Said once'])
+  })
+
+  await step('a CSV goes into the published app after a yes, once, and all of it or nothing', async () => {
+    await page.getByRole('button', { name: 'More', exact: true }).click()
+    await page.getByRole('button', { name: 'Database', exact: true }).click()
+    await page.getByRole('button', { name: 'Published', exact: true }).click()
+    const rows = async () => (await data('live', { op: 'overview' })).tables[0].rows, before = await rows()
+    const pieces = () => [...bucket.blobs].filter(([k, b]) => k.startsWith('log/') && b.includes('brought ')).length
+    await page.getByLabel('Add from CSV').setInputFiles({ name: 'x.csv', mimeType: 'text/csv', buffer: Buffer.from('text\n' + Array.from({ length: 1200 }, (_, i) => `brought ${i}`).join('\n')) })
+    await page.getByText('Adding the rows sends no email to anyone.').waitFor()
+    await page.getByRole('button', { name: 'Add 1200 rows...' }).click()
+    const yes = page.getByRole('button', { name: 'Yes, add 1200 rows to the published app' })
+    await yes.waitFor()
+    if (shots) await page.screenshot({ path: join(shots, 'csv-live.png') })
+    assert.equal(await rows(), before, 'rows went in before the yes')
+    const unsure = page.getByText('all of them or none. Press the button again')
+    bucket.down = true
+    await yes.click()
+    await unsure.waitFor()
+    bucket.down = false
+    assert.deepEqual([await rows(), pieces()], [before, 0])
+    // The bucket keeps it, and the server stops before it can say so. The next press finds the rows there.
+    bucket.onPut = () => { if (pieces()) { bucket.onPut = undefined; process.kill(pid(), 'SIGKILL') } }
+    await yes.click()
+    await unsure.waitFor({ state: 'detached' })
+    await unsure.waitFor()
+    await startAgain()
+    assert.equal(await rows(), before + 1200)
+    await yes.click()
+    await page.getByText('Added 1200 rows to posts.').waitFor()
+    assert.deepEqual([await rows(), pieces()], [before + 1200, 1], 'the rows went in twice, or in pieces')
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Download CSV' }).click()])
+    const csv = readFileSync(await file.path(), 'utf8')
+    assert.equal(csv.split('\r\n').length, before + 1200 + 2)
+    assert.ok(csv.indexOf('Said once') < csv.indexOf('brought 0') && csv.includes('"brought 1199"'))
+  })
+
+  const send = (text, headers = { 'x-lovablood': '1' }) => fetch(`${at}/api/p/${id}/csv/live/posts`, { method: 'POST', headers, body: text })
+  await step('a published app with an older server says what to do instead', async () => {
+    writeFileSync(join(home, 'old'), '')
+    await page.locator('[data-key=where-preview]').click()
+    await page.locator('[data-key=where-live]').click()
+    await page.getByText(/published app's server is older than this/).waitFor()
+    assert.equal(await page.getByRole('button', { name: 'Download CSV' }).count() + await page.getByLabel('Add from CSV').count(), 0)
+    assert.match(await data('live', { op: 'csv-out', table: 'posts' }, 409), /older than this.*publish the app again/)
+    const r = await send('text\nx')
+    assert.deepEqual([r.status, /older than this/.test(await r.text())], [409, true])
+    assert.equal((await send('text\nx', {})).status, 403)
+    rmSync(join(home, 'old'))
+    await page.getByRole('button', { name: 'Back to the preview' }).click()
+  })
+
+  await step('an app starts again with more data than 20 MB', async () => {
+    const long = 'x'.repeat(60_000)
+    for (let i = 0; i < 5; i++) {
+      const l = await (await send('text\n' + (long + '\n').repeat(80))).json()
+      const r = await post(`/api/p/${id}/data/live`, { op: 'csv-in', id: l.id, columns: l.columns })
+      assert.equal(r.status, 200, await r.text())
+    }
+    const whole = () => [...bucket.blobs].some(([k, b]) => k.startsWith('snap/') && b.length > 20_000_000)
+    for (let i = 0; i < 60 && !whole(); i++) await data('live', { op: 'insert', table: 'posts', row: '{"text":"one more"}' })
+    assert.ok(whole(), 'no long snapshot was made')
+    const { rows } = (await data('live', { op: 'overview' })).tables[0]
+    process.kill(pid(), 'SIGKILL')
+    await startAgain()
+    assert.equal((await data('live', { op: 'overview' })).tables[0].rows, rows)
   })
 
   await step('taking it offline leaves the bucket alone', async () => {

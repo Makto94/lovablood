@@ -69,6 +69,8 @@ What else publishing makes is written down the same way, in `made` in `publish.j
 
 Every change is one new numbered object, `log/00000000000000000042`, which can be created once and never replaced. A folder does that with a hard link, Google Cloud Storage with `ifGenerationMatch=0`. So two servers can't both write change 42: the loser reads what the winner wrote and decides again. The server holds all rows in memory and reads only what is new; a snapshot every 50 changes keeps the start quick.
 
+A CSV that is brought in is one such change with many rows (`bring_in` in `manage.blood`), so all of them are there or none is. The rows' ids begin with a mark that belongs to the file, and that is how a second try after a lost answer finds them. `cli/csv.blood` reads and writes the files. One that is about to go in waits in `.lovablood/import.json`, and a download is deleted as the browser gets it.
+
 - **Preview.** Its data is in `.lovablood/data`, which git ignores. Requests run on worker threads of the studio's server. The frame has no origin and so no cookies: the session travels in a header and stays in the frame's name.
 - **Published.** A private bucket, one secret in Secret Manager, and a service account that reaches those two and nothing else, all in your own project. The studio's panels reach the data through the app's `/_manage`, with a key that only your computer and the secret hold.
 - **Secrets.** They are in `~/.config/lovablood/apps`, outside the project, so they are in no export, prompt or version. Each belongs to one host, and the server fills it in only for requests to that host.

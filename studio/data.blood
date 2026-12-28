@@ -6,7 +6,7 @@ namespace studio
 pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64, pub paid: Vec<str> = [] }
 
 @derive(std.Json)
-pub struct Overview { pub accounts: str = "Off", pub tables: Vec<TableInfo> = [], pub users: u64 = 0, pub files: u64 = 0, pub bytes: u64 = 0, pub max_bytes: u64 = 0, pub visits: bool = false, pub hidden: bool = false }
+pub struct Overview { pub accounts: str = "Off", pub tables: Vec<TableInfo> = [], pub users: u64 = 0, pub files: u64 = 0, pub bytes: u64 = 0, pub max_bytes: u64 = 0, pub visits: bool = false, pub hidden: bool = false, pub csv: bool = false }
 
 @derive(std.Json)
 pub struct UserInfo { pub id: str, pub email: str, pub admin: bool, pub at: u64, pub unconfirmed: bool = false }
@@ -75,6 +75,9 @@ pub struct Vault {
     pub second: str = ""
     /// What a second click will delete.
     pub sure: str = ""
+    /// The CSV file that is about to go in, and what the screen waits for.
+    pub csv: Option<CsvLook> = .None
+    pub csv_busy: str = ""
 }
 
 @derive(Eq)
@@ -106,6 +109,7 @@ pub enum DataMsg {
     TryJob(str)
     AddDomain
     DropDomain(str)
+    Csv(CsvMsg)
     /// An answer to a change. The flag says that a new password comes with it.
     Changed(bool, u64)
 }
@@ -197,7 +201,8 @@ pub fn columns(rows: Vec<Row>) -> Vec<str> {
 pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
     match msg {
         .Look => look(mut m, mut cmds)
-        .Live(live) => { m.vault = Vault { live, table: m.vault.table.clone() }; look(mut m, mut cmds) }
+        .Csv(x) => on_csv(mut m, move x, mut cmds)
+        .Live(live) => { drop_csv(mut m, mut cmds); m.vault = Vault { live, table: m.vault.table.clone() }; look(mut m, mut cmds) }
         .Loaded(what, visit) => {
             if visit != m.asking() { return }
             // The list of orders or emails can come before the screen knows what it is about.
@@ -230,7 +235,13 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             else if what == "secrets" { m.vault.secrets = std.json.decode<Vec<SecretInfo>>(body) ?? [] }
             else if what == "rows:${m.vault.table}" { m.vault.rows = read_rows(body) }
         }
-        .Table(name) => { m.vault.table = name; m.vault.rows.clear(); m.vault.skip = 0; m.vault.form = .None; m.vault.sure = ""; look_rows(m, mut cmds) }
+        .Table(name) => {
+            // Rows that are going in go where the screen says.
+            if (m.vault.csv is .Some(_)) && m.vault.csv_busy.len() > 0 { return }
+            drop_csv(mut m, mut cmds)
+            m.vault.csv_busy = ""
+            m.vault.note = ""; m.vault.table = name; m.vault.rows.clear(); m.vault.skip = 0; m.vault.form = .None; m.vault.sure = ""; look_rows(m, mut cmds)
+        }
         .Turn(skip) => { m.vault.skip = skip; m.vault.sure = ""; look_rows(m, mut cmds) }
         .Edit(id) => {
             let r = Row { id: id.clone(), cells: [] }
@@ -361,8 +372,15 @@ pub fn database(m: Model, mut v: vein.View<Msg>) {
     }
     let total: u64 = 0
     for t in d.overview.tables { if t.name == d.table { total = t.rows; v.text("p", "rule", "hint", rule_words(t.rule, t.paid)) } }
+    if d.csv is .Some(l) { csv_import(m, l, mut v); return }
     if d.form is .Some(r) { row_form(r, mut v) }
-    else if d.rows.len() > 0 { v.button("add-row", "pill i i-plus", "Add a row", .Data(.Edit(""))) }
+    else {
+        v.el("div", "table-tools", "table-tools") { mut v =>
+            if d.rows.len() > 0 { v.button("add-row", "pill i i-plus", "Add a row", .Data(.Edit(""))) }
+            csv_buttons(m, total, mut v)
+        }
+        if !d.overview.csv { v.text("p", "csv-old", "hint", "To take this table out as CSV or bring one in: $CSV_OLD") }
+    }
     if d.rows.len() == 0 { v.text("p", "empty", "hint", if total == 0 { "No rows yet. They appear here when someone uses the app." } else { "Loading..." }); return }
     let names = columns(d.rows)
     v.el("div", "grid", "grid") { mut v =>

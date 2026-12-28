@@ -14,7 +14,8 @@ pub layer GoogleBucket(name: str, api: str, meta: str): Bucket needs { std.sys.P
         if r.status == 200 { .Made } else if r.status == 412 { .Taken } else { .Lost }
     }
     fn get(file: str) -> Got {
-        let r = curl("GET", "$api/storage/v1/b/$name/o/${escaped(file)}?alt=media", [token(held, meta)], .None, 30)
+        // The whole state is one blob, and may be longer than the 64 MB of its rows: their quotes are escaped there.
+        let r = curl("GET", "$api/storage/v1/b/$name/o/${escaped(file)}?alt=media", [token(held, meta)], .None, 60, 200_000_000)
         if r.status == 200 { .Found { bytes: r.body.clone() } } else if r.status == 404 { .Nothing } else { .Lost }
     }
     fn drop_file(file: str) { let _ = curl("DELETE", "$api/storage/v1/b/$name/o/${escaped(file)}", [token(held, meta)], .None, 30) }

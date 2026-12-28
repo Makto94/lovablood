@@ -68,6 +68,11 @@ pub fn State.count(s: State, table: str) -> u64 {
     0
 }
 
+pub fn State.any_row(s: State, table: str, is: |Row| -> bool) -> bool {
+    for shelf in s.shelves { if shelf.name == table { return shelf.rows.any(is) } }
+    false
+}
+
 pub fn State.row(s: State, table: str, id: str) -> Option<Row> {
     for shelf in s.shelves {
         if shelf.name != table { continue }
