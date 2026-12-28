@@ -51,7 +51,7 @@ priv fn home() -> str {
     let v = vein.View.new<app.Msg>()
     app.draw(m, mut v)
     let top = head(app.TITLE, app.ABOUT, "/", "/index.md", FACTS)
-    "$top<body><div id=\"app\">${v.out}</div><script type=\"module\" src=\"/host.js\"></script><script type=\"module\" src=\"/tools.js\"></script></body></html>\n"
+    "$top<body><div id=\"app\">${v.out}</div><script type=\"module\" src=\"/host.js\"></script><script type=\"module\" src=\"/tools.js\"></script><script type=\"module\" src=\"/film.js\"></script></body></html>\n"
 }
 
 /// A page made from Markdown. In the documentation, a list of its pages stands beside the text.
