@@ -40,3 +40,6 @@ new IntersectionObserver(([seen]) => {
   if (seen.intersectionRatio >= .5) { if (wanted && film.paused) play() }
   else if (!film.paused) { leaving = true; film.pause() }
 }, { threshold: .5 }).observe(film)
+
+// The page's top is clear over the film, and an ordinary bar once the film is behind it.
+new IntersectionObserver(([seen]) => root.classList.toggle('past', !seen.isIntersecting), { rootMargin: '-60px 0px 0px' }).observe(film)
