@@ -20,11 +20,13 @@ Until this is released, the installer and `lob update` take the newest code.
 **What an app can have**
 
 - Several pages, accounts, tables with rules for who sees what, uploads, secrets, and emails through Resend.
-- Payments and subscriptions through Stripe, refunds, and tables only for people who paid.
+- Payments and subscriptions through Stripe, refunds, and tables only for people who paid. Stripe can tell the app at once about a refund or an ended subscription.
+- Windows and menus that take the keyboard's focus, close with Escape and give it back.
 - Files that everyone can open, or only the people who may read their row.
 - The visitor's date, random choices, an icon for a phone's home screen, and a page in the sitemap for each row.
 - Jobs: a daily summary by email, reminders, and deleting old rows.
 - Screens for its data, people, files, visits, search engines and security. Tables go out as CSV and come in from one.
+- A backup of an app's data in one file, which can be put back or opened in the preview.
 
 **Keep it, move it, publish it**
 
@@ -32,10 +34,13 @@ Until this is released, the installer and `lob update` take the newest code.
 - Export a project, share it as a file, open one from a git address, or send it to a private GitHub repository. It builds without Lovablood.
 - Publish to your own Google Cloud, connect a domain, take the app offline, and delete what publishing left. This has not been tried on the real Google Cloud yet.
 - Duplicate or delete a project, and bring an older one up to date.
+- Ten projects take about a third of the disk they took before, and one that rests for a month frees most of its own.
 
 **Around it**
 
+- Use it with the keyboard alone. A screen reader hears when the work starts, ends or fails, and text and fields have more contrast in light and dark.
 - Connectors to MCP servers, and automations at a time you choose.
 - Claude Code, Cursor and other agents can build apps with Lovablood over MCP.
-- Change Lovablood itself, and try the change in a second copy.
+- They can also copy an app, attach PDFs and text files, and ask you to open a git address or to send an app to GitHub.
+- Change Lovablood itself, and try the change in a second copy. After an update, your change moves to the new source.
 - One line installs it on Linux, and on a Mac with Docker. `lob doctor` finds what is wrong.

@@ -25,4 +25,6 @@ The server also gives a web app manifest and an icon, so people can put the app 
 
 If the app declares `jobs` in `data()`, the server does them while it runs, by its own clock. One that was missed runs once at the next start. It needs the system's time zone files, the package `tzdata`, and for emails `"mail": {"key": "...", "from": "...", "owner": "..."}` in `HEART_SECRETS`. If something puts the server to sleep, let a timer send `POST /_jobs` every hour: it does what is due, and nothing when nothing is, so a call too many does no harm. Publishing from Lovablood sets up such a timer in Google Cloud.
 
+If the app sells something, `"pay": {"live": "sk_live_...", "hook": "whsec_..."}` in `HEART_SECRETS` holds the key of your Stripe account and the signing secret of a webhook endpoint there. `hook` is optional: with it, the server takes Stripe's events at `/_stripe`, in the format Snapshot, and asks Stripe at once about the order that one names. Without it, that address answers 404.
+
 A container's own disk is lost when it stops. Mount a volume at `HEART_DIR`, or use a bucket. With a read-only disk (`docker run --read-only`), add `--tmpfs /tmp`: the server needs that folder for its calls to a bucket, to Resend and to other services.

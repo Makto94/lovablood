@@ -355,7 +355,7 @@ try {
   writeFileSync(own('publish.json'), good)
   console.log('ok  a lost answer, a failed upload and a record that was changed delete nothing they should not')
 
-  await page.locator('[data-key=name-spot] > [data-key=name]').click()
+  await page.locator('[data-key=name-spot] [data-key=name]').click()
   await press('Delete')
   const dialog = page.getByRole('dialog')
   await dialog.locator('.left').getByText(bucket, { exact: true }).waitFor()

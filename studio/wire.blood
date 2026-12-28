@@ -222,10 +222,18 @@ pub struct Setup {
     /// Whether there is a key for test payments, and one for real ones.
     pub trial: bool = false
     pub real: bool = false
+    /// Whether there is a secret for Stripe's events, and whether the project's server can take them.
+    pub hook: bool = false
+    pub hears: bool = false
     pub emails: Vec<vein.Email> = []
     pub prices: Vec<vein.Price> = []
     pub jobs: Vec<vein.Job> = []
 }
+
+/// Stripe's events, as the published app knows them. `ago` is how long the newest one on record is, in
+/// milliseconds, and `on` says that the app has the secret.
+@derive(std.Json)
+pub struct Heard { pub on: bool = false, pub ever: bool = false, pub ago: u64 = 0 }
 
 @derive(std.Json)
 pub struct DnsRecord { pub kind: str, pub name: str, pub value: str }

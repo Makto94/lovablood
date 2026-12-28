@@ -12,6 +12,11 @@ pub enum Width { Desktop, Tablet, Phone }
 @derive(Eq)
 pub enum Msg {
     HomeLoaded
+    /// Looks whether an outside agent asked for something that no app has a place for.
+    Watch
+    Watched
+    /// The answer to such a question was taken, with the visit that gave it.
+    OpeningDone(u64)
     ChoiceLoaded
     PlaceLoaded
     GoHome
@@ -207,11 +212,21 @@ pub struct Model {
     pub github: Github = Github {}
     pub bench: Bench = Bench {}
     pub renew: Renew = Renew {}
+    pub aloud: Aloud = Aloud {}
     pub reloads: u64 = 0
     /// The option chosen for the open question; empty means the model's own pick.
     pub choice: str = ""
+    /// The question that `choice` is for. Another one must not find it picked already.
+    pub choice_for: str = ""
+    /// Questions on the start screen, from outside agents.
+    pub asks: Vec<Question> = []
     pub own_answer: str = ""
 }
+
+const WATCH_MS: u64 = 3000
+
+/// The option that counts for this question now.
+pub fn Model.picked(m: Model, q: Question) -> str { if m.choice.len() > 0 && m.choice_for == q.id { m.choice.clone() } else { q.pick.clone() } }
 
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
     cmds.fetch("GET", "/api/home", "", .HomeLoaded)
@@ -231,7 +246,7 @@ pub fn Model.can_build(m: Model) -> bool {
 }
 
 /// The latest version, or nothing before there is one.
-priv fn Model.latest(m: Model) -> str { if m.at.versions.len() > 0 { m.at.versions[0].sha.clone() } else { "" } }
+pub fn Model.latest(m: Model) -> str { if m.at.versions.len() > 0 { m.at.versions[0].sha.clone() } else { "" } }
 
 /// Claude Code is chosen and installed, but known to have no sign-in.
 pub fn Model.needs_signin(m: Model) -> bool { m.source == "claude-code" && m.signin.known && m.signin.installed && !m.signin.signed_in }
@@ -266,6 +281,7 @@ pub fn Model.can_delete(m: Model) -> bool { m.at.id.len() > 0 && !m.at.running &
 
 /// The oldest question that nobody has answered or skipped.
 pub fn Model.open_question(m: Model) -> Option<Question> {
+    if m.at.id.len() == 0 { return if m.asks.len() > 0 { .Some(m.asks[0].clone()) } else { .None } }
     for e in m.at.events {
         if e.kind != "ask" { continue }
         let q = std.json.decode<Question>(e.text) catch { _ => continue }
@@ -314,6 +330,7 @@ priv fn refresh(m: Model, mut cmds: vein.Cmds<Msg>) {
 priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.visit += 1
     m.at = Project { id: id.clone() }
+    m.aloud = Aloud {}
     m.pages = Pages {}
     m.bench = Bench {}
     m.renaming = false
@@ -349,6 +366,7 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.note = ""
     m.busy = false
     cmds.save("place", id)
+    cmds.focus_if_lost("name")
     refresh(m, mut cmds)
 }
 
@@ -413,6 +431,7 @@ priv fn stop_picking(mut m: Model, mut cmds: vein.Cmds<Msg>) {
 pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
     match msg {
         .HomeLoaded => {
+            if !m.loaded { cmds.fetch("GET", "/api/opening", "", .Watched) }
             m.loaded = true
             if !cmds.reply.ok() { m.note = why(cmds.reply); return }
             m.home = std.json.decode<Home>(cmds.reply.body) ?? Home {}
@@ -425,6 +444,17 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             }
             if !m.signin.known { cmds.fetch("GET", "/api/claude", "", .SignInLoaded) }
         }
+        .Watch => if m.at.id.len() == 0 { cmds.fetch("GET", "/api/opening", "", .Watched) } else { cmds.after(WATCH_MS, .Watch) }
+        .Watched => {
+            // While an answer is on its way, the question may still be on record.
+            if cmds.reply.ok() && !m.getting { m.asks = std.json.decode<Vec<Question>>(cmds.reply.body) ?? [] }
+            cmds.after(WATCH_MS, .Watch)
+        }
+        .OpeningDone(visit) => {
+            if visit != m.visit { if cmds.reply.ok() { cmds.fetch("GET", "/api/home", "", .HomeLoaded) }; return }
+            m.getting = false
+            if cmds.reply.ok() && cmds.reply.body.len() == 0 { m.busy = false } else { on(mut m, .Created, mut cmds) }
+        }
         .ChoiceLoaded => {
             let p = cmds.reply.body.splitn(" ", 2)
             if p.len() == 2 { m.source = p[0].clone(); m.model = p[1].clone() }
@@ -433,6 +463,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .GoHome => {
             m.visit += 1
             m.at = Project {}
+            m.aloud = Aloud {}
             m.draft = ""
             m.files.clear()
             m.note = ""
@@ -448,6 +479,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.github = Github {}
             m.renew = Renew {}
             cmds.save("place", "")
+            cmds.focus_if_lost("headline")
             cmds.fetch("GET", "/api/home", "", .HomeLoaded)
         }
         .OpenProject(id) => open_project(mut m, id, mut cmds)
@@ -461,6 +493,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 let worked = m.at.running
                 let version = m.latest()
                 m.at = std.json.decode<Project>(cmds.reply.body) ?? return
+                tell_aloud(mut m, worked)
+                cmds.focus_if_lost(if m.pane == .More { "h" } else { "draft" })
                 // What these two show may have changed with the work that just ended.
                 if worked && !m.at.running && m.pane == .More && (m.section == "domains" || m.section == "security") { on_data(mut m, .Look, mut cmds) }
                 if worked && m.stopped_at_signin() { cmds.fetch("GET", "/api/claude", "", .SignInLoaded) }
@@ -479,7 +513,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Created => {
             m.busy = false
             m.opening = ""
-            if cmds.reply.ok() { let id = cmds.reply.body.clone(); open_project(mut m, id, mut cmds); cmds.fetch("GET", "/api/home", "", .HomeLoaded) } else { m.note = why(cmds.reply) }
+            if cmds.reply.ok() { let id = cmds.reply.body.clone(); cmds.focus_if_lost("draft"); open_project(mut m, id, mut cmds); cmds.fetch("GET", "/api/home", "", .HomeLoaded) } else { m.note = why(cmds.reply) }
         }
         .Asked => {
             m.busy = false
@@ -491,6 +525,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 m.look = Looking {}
                 m.pick = Note {}
                 m.at.running = true
+                work_begins(mut m)
+                cmds.focus_if_lost("draft")
                 // Start a new visit, so that only one refresh loop runs.
                 m.visit += 1
                 refresh(m, mut cmds)
@@ -515,6 +551,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             let left: Vec<vein.Upload> = []
             for f in m.files { if f.id != id { left.push(f.clone()) } }
             m.files = left
+            cmds.focus_if_lost("draft")
         }
         .Heard(line) => {
             let s = std.json.decode<vein.Speech>(line) catch { _ => return }
@@ -632,13 +669,14 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.busy = true
             cmds.fetch("POST", "/api/p/${m.at.id}/ask", std.json.encode(a), .AgainAsked)
         }
-        .Rename(open) => { m.renaming = open; m.new_name = m.at.name.clone(); m.menu = "" }
+        .Rename(open) => { m.renaming = open; m.new_name = m.at.name.clone(); m.menu = ""; cmds.focus_if_lost(if open { "new-name" } else { "name" }) }
         .NewName(name) => m.new_name = name
         .SaveName => if m.new_name.trim().len() > 0 {
             cmds.fetch("POST", "/api/p/${m.at.id}/name", m.new_name.trim(), .NameSaved)
         }
         .NameSaved => if cmds.reply.ok() {
             m.renaming = false
+            cmds.focus_if_lost("name")
             m.visit += 1
             refresh(m, mut cmds)
             cmds.fetch("GET", "/api/home", "", .HomeLoaded)
@@ -670,11 +708,12 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .AgainAsked => {
             m.busy = false
-            if cmds.reply.ok() { m.at.running = true; m.visit += 1; refresh(m, mut cmds) } else { m.note = why(cmds.reply) }
+            if cmds.reply.ok() { m.at.running = true; work_begins(mut m); cmds.focus_if_lost("draft"); m.visit += 1; refresh(m, mut cmds) } else { m.note = why(cmds.reply) }
         }
         .ShowPane(pane) => {
             if m.picking { stop_picking(mut m, mut cmds) }
             m.pane = pane
+            cmds.focus_if_lost("preview")
         }
         .ShowWidth(width) => m.width = width
         .Picking(on_now) => {
@@ -699,14 +738,18 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if note.vein == "ready" && m.pane == .More && m.section == "seo" { cmds.post("seo", "audit") }
             if note.vein == "ready" && m.new_look().set.len() > 0 { try_look(m, mut cmds) }
             if note.vein == "audit" { m.audit = note.audit.clone() }
+            if note.vein == "mark" && m.picking { mark_aloud(mut m, note) }
+            if note.vein == "unpick" && m.picking { stop_picking(mut m, mut cmds); m.aloud.said = ""; cmds.focus("pick") }
             if note.vein == "pick" && m.picking {
                 m.new_text = note.text.clone()
                 m.pick = move note
                 begin_look(mut m)
                 stop_picking(mut m, mut cmds)
+                m.aloud.said = ""
+                cmds.focus("picked")
             }
         }
-        .ClearPick => { drop_look(mut m, mut cmds); m.look = Looking {}; m.pick = Note {} }
+        .ClearPick => { drop_look(mut m, mut cmds); m.look = Looking {}; m.pick = Note {}; cmds.focus_if_lost("draft") }
         .Look(what) => on_look(mut m, move what, mut cmds)
         .NewText(text) => m.new_text = text
         .SaveText => if m.new_text != m.pick.text && m.new_text.trim().len() > 0 {
@@ -737,6 +780,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .SaveFile => {
             let a = Ask { mode: "file", pick: m.path.clone(), new: m.file.clone() }
             m.file_saved = m.file.clone()
+            cmds.focus_if_lost("source")
             ask(mut m, move a, mut cmds)
         }
         .ShowChanges(sha) => {
@@ -820,20 +864,32 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Search(what) => on_search(mut m, move what, mut cmds)
         .Turn => m.width = match m.width { .Desktop => .Tablet, .Tablet => .Phone, .Phone => .Desktop }
         .Reload => { m.reloads += 1; m.crash = "" }
-        .Pick(label) => { m.choice = label; m.own_answer = "" }
+        .Pick(label) => { m.choice = label; m.choice_for = if m.open_question() is .Some(q) { q.id.clone() } else { "" }; m.own_answer = "" }
         .OwnAnswer(text) => m.own_answer = text
         .Answer(give) => if m.open_question() is .Some(q) {
             let own = m.own_answer.trim()
-            let text = if !give { "" } else if own.len() > 0 { own } else if m.choice.len() > 0 { m.choice.clone() } else { q.pick.clone() }
+            let text = if !give { "" } else if own.len() > 0 { own } else { m.picked(q) }
             let a = Answer { id: q.id.clone(), question: q.question.clone(), text, provider: m.source.clone(), model: m.model.trim() }
+            if m.at.id.len() == 0 {
+                if m.busy { return }
+                m.busy = true
+                m.getting = true
+                m.note = ""
+                m.asks = m.asks[1..m.asks.len()].to_vec()
+                m.choice = ""
+                cmds.focus_if_lost("draft")
+                cmds.fetch("POST", "/api/opening", std.json.encode(a), .OpeningDone(m.visit))
+                return
+            }
             // Shown at once; the server's record replaces it at the next refresh.
             m.at.events.push(Event { kind: "answer", text: std.json.encode(a) })
             m.choice = ""
             m.own_answer = ""
+            cmds.focus_if_lost("draft")
             cmds.fetch("POST", "/api/p/${m.at.id}/answer", std.json.encode(a), .Answered)
         }
         .Answered => if cmds.reply.ok() { m.visit += 1; refresh(m, mut cmds) } else { m.note = why(cmds.reply) }
-        .CloseCheckout => m.checkout = ""
+        .CloseCheckout => { m.checkout = ""; cmds.focus_if_lost("preview") }
         .FixCrash => {
             m.mode = "build"
             m.draft = "The app crashed in the preview: ${m.crash}. Find out why, add a test that catches it, and fix it."

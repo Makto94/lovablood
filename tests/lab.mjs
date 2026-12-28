@@ -1,6 +1,7 @@
 // The Lab: Lovablood's own source as a project. A change that passes becomes a patch that git applies to
 // a clean checkout, one that fails leaves nothing behind, a second copy runs beside the first without
-// its keys, and the installation stays as it was. The model is a script. It builds Lovablood twice.
+// its keys, the change moves to a newer source, and the installation stays as it was. The model is a script.
+// It builds Lovablood three times.
 //   node tests/lab.mjs [FOLDER FOR SCREENSHOTS]
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
@@ -32,6 +33,7 @@ const at = `http://localhost:${port}`
 const env = { ...process.env, HOME: person, LOVABLOOD_HOME: projects, XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_LOCAL_URL: model.url, ANTHROPIC_API_KEY: KEY }
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env, stdio: ['ignore', 'ignore', 'inherit'] })
 const started = [server]
+let running = server
 const post = (path, body = '', headers = { 'x-lovablood': '1' }) => fetch(at + path, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) })
 const project = async () => (await fetch(`${at}/api/p/lovablood`)).json()
 const until = async (what, test, limit = 600) => { for (let i = 0; i < limit * 5; i++) { if (await test()) return; await new Promise(r => setTimeout(r, 200)) } assert.fail('waited too long: ' + what) }
@@ -224,11 +226,39 @@ try {
     assert.equal(git(dir, 'rev-list', '--max-parents=0', 'HEAD'), base)
   })
 
+  await step('after an update of Lovablood the change moves to its source', async () => {
+    // The newer Lovablood is this one with a source that differs in two places.
+    const share = join(home, 'share'), newer = join(home, 'newer')
+    for (const d of [share, newer]) mkdirSync(d)
+    for (const f of readdirSync(join(root, 'dist/share'))) if (!['source.tar.gz', 'COMMIT'].includes(f)) symlinkSync(join(root, 'dist/share', f), join(share, f))
+    execFileSync('tar', ['-xzf', join(root, 'dist/share/source.tar.gz'), '-C', newer])
+    writeFileSync(join(newer, 'cli/newer.blood'), 'namespace lovablood\n\n/// Only in the newer source.\npub fn newer() -> u64 { 1 }\n')
+    const screens = join(newer, 'studio/screens.blood')
+    writeFileSync(screens, readFileSync(screens, 'utf8') + '\n// Newer.\n')
+    execFileSync('tar', ['-czf', join(share, 'source.tar.gz'), '-C', newer, ...readdirSync(newer)])
+    git(newer, 'init', '-q'); git(newer, 'add', '-A'); git(newer, 'commit', '-qm', 'x')
+    writeFileSync(join(share, 'COMMIT'), git(newer, 'rev-parse', 'HEAD'))
+    const gone = new Promise(r => server.once('exit', r))
+    server.kill('SIGKILL'); await gone
+    const updated = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...env, LOVABLOOD_SHARE: share }, stdio: ['ignore', 'ignore', 'inherit'] })
+    started.push(updated)
+    await until('the server', () => fetch(at).then(() => true, () => false))
+    assert.equal((await post('/api/p/lovablood/lab/move', { pick: git(dir, 'rev-parse', 'HEAD') })).status, 200)
+    const p = await finished()
+    assert.deepEqual([p.versions.length, p.lab.ready, p.lab.old, p.lab.stuck, p.lab.changed.length], [4, true, false, false, 5], JSON.stringify(p.events.slice(-6)))
+    const to = join(home, 'moved.patch')
+    writeFileSync(to, await (await fetch(`${at}/api/p/lovablood/export`)).text())
+    git(newer, 'apply', to); git(newer, 'add', '-A')
+    assert.equal(git(newer, 'write-tree'), git(dir, 'rev-parse', 'HEAD^{tree}'))
+    assert.ok(readFileSync(join(dir, 'studio/screens.blood'), 'utf8').endsWith('// Newer.\n') && existsSync(join(dir, 'cli/newer.blood')))
+    running = updated
+  })
+
   await step('the second copy ends with the project, and with Lovablood', async () => {
     const start = async () => { assert.equal((await post('/api/p/lovablood/lab/try')).status, 200); const p = new URL((await project()).lab.trial).port; await until('the copy', () => fetch(`http://localhost:${p}`).then(() => true, () => false), 10); return p }
     const over = p => until('the end', async () => !(await reaches(p)) && trialOf(p).length === 0, 10)
     let p = await start()
-    server.kill('SIGKILL')
+    running.kill('SIGKILL')
     await over(p)
     const again = spawn(join(root, 'dist/lovablood'), [String(port)], { env, stdio: ['ignore', 'ignore', 'inherit'] })
     started.push(again)

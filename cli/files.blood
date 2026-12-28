@@ -66,14 +66,56 @@ pub fn waiting(name: str) -> str needs { std.sys.Env } { std.path.join(uploads()
 
 pub fn attached(dir: str, name: str) -> str { std.path.join(own(dir, "files"), name) }
 
+/// What an attachment holds, when it is one that Lovablood takes.
+priv fn readable(b: [u8]) -> FileKind fails { ProviderError } {
+    if b.len() > MAX_FILE { fail ProviderError { message: "That file is too large. The limit is 3.7 MB." } }
+    kind_of(b) ?? fail ProviderError { message: "Lovablood can read pictures (PNG, JPEG, GIF, WebP), PDFs and text files." }
+}
+
 /// Keeps an uploaded file in `folder`. Returns its new name.
 pub fn keep_file(folder: str, name: str, b: [u8]) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, ProviderError } {
-    if b.len() > MAX_FILE { fail ProviderError { message: "That file is too large. The limit is 3.7 MB." } }
-    let kind = kind_of(b) ?? fail ProviderError { message: "Lovablood can read pictures (PNG, JPEG, GIF, WebP), PDFs and text files." }
+    let kind = readable(b)?
     std.sys.Fs.make_dir_all(folder)?
     let id = "${now_ms()}-${file_name(name, kind)}"
     std.sys.Fs.write_atomic(std.path.join(folder, id), b)?
     id
+}
+
+/// A file that an outside agent sends with a request: its `text`, or its bytes as `base64`.
+@derive(std.Json)
+pub struct SentFile { pub name: str = "", pub text: str = "", pub base64: str = "" }
+
+/// The bytes that an agent wrote out as base64. `name` says which file, for the agent.
+pub fn bytes_sent(name: str, base64: str) -> Vec<u8> fails { ProviderError } {
+    // Programs that print base64 break its lines.
+    let letters = base64.replace("\n", "").replace("\r", "")
+    std.enc.base64_decode_vec(std.bytes.of_str(letters), .Standard) catch { _ => fail ProviderError { message: "$name: that isn't valid base64. Send the bytes of the file itself: a path, an address or a data: link is never followed." } }
+}
+
+/// Keeps an agent's files as attachments, with the rules of an upload, and returns their new names.
+/// A mistake in one of them refuses them all, and keeps nothing.
+pub fn keep_sent_files(dir: str, list: Vec<SentFile>) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { ProviderError } {
+    if list.len() > MAX_FILES { fail ProviderError { message: "Attach up to $MAX_FILES files at a time." } }
+    let good: Vec<(str, Vec<u8>)> = []
+    for f in list {
+        if f.name.trim().len() == 0 { fail ProviderError { message: "Give each file a name." } }
+        if (f.text.len() > 0) == (f.base64.len() > 0) { fail ProviderError { message: "${f.name}: send its text, or its bytes as base64." } }
+        let b = if f.base64.len() > 0 { bytes_sent(f.name, f.base64)? } else { std.bytes.of_str(f.text) }
+        let kind = readable(b.view_of()) catch { ProviderError { message } => fail ProviderError { message: "${f.name}: $message" } }
+        if kind == FileKind.Picture("image/png") && !is_whole_png(b.view_of()) { fail ProviderError { message: "${f.name}: the picture arrived damaged or cut off. Encode it again and copy every character." } }
+        // Two files kept in the same millisecond would otherwise be one.
+        let name = file_name(f.name, kind)
+        if good.any({ g => g.0 == name }) { fail ProviderError { message: "${f.name}: give each file a name of its own." } }
+        good.push((name, b))
+    }
+    let out: Vec<str> = []
+    for g in good {
+        out.push(keep_file(own(dir, "files"), g.0, g.1.view_of()) catch {
+            ProviderError { message } => fail ProviderError { message }
+            std.sys.IoError { .. } => fail ProviderError { message: "The attached files could not be kept." }
+        })
+    }
+    out
 }
 
 /// Moves the files of an accepted request into the project. Those already there stay.

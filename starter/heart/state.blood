@@ -42,6 +42,8 @@ pub struct State {
     pub jobs_at: u64 = 0
     pub jobs_busy: bool = false
     pub jobs_waited: bool = false
+    /// How many of Stripe's events wait for an answer from Stripe.
+    pub asking: u64 = 0
     /// The pages that rows fill, as they were at `found_seq`. `found_ns` is when they were looked up, 0 for never.
     pub found: Vec<Found> = []
     pub found_seq: u64 = 0
@@ -87,6 +89,7 @@ pub fn State.row(s: State, table: str, id: str) -> Option<Row> {
 }
 
 pub fn State.apply(mut s: State, changes: Vec<Change>) {
+    if changes.len() > 100 { s.apply_many(changes); return }
     for c in changes {
         let at = s.shelves.find_index({ x => x.name == c.table }) ?? s.shelves.len()
         if at == s.shelves.len() { s.shelves.push(Shelf { name: c.table.clone(), rows: [] }) }
@@ -99,6 +102,35 @@ pub fn State.apply(mut s: State, changes: Vec<Change>) {
         }
         s.bytes += size_of(c.row)
         if known { s.shelves[at].rows[ix] = c.row.clone() } else { s.shelves[at].rows.push(c.row.clone()) }
+    }
+}
+
+/// The same for many changes, with a look at each row that is here only once per table.
+priv fn State.apply_many(mut s: State, changes: Vec<Change>) {
+    let names: Vec<str> = []
+    for c in changes { if !names.contains(c.table) { names.push(c.table.clone()) } }
+    for name in names {
+        let at = s.shelves.find_index({ x => x.name == name }) ?? s.shelves.len()
+        if at == s.shelves.len() { s.shelves.push(Shelf { name: name.clone(), rows: [] }) }
+        let rows = std.mem.take(mut s.shelves[at].rows)
+        let where_is = Map<str, u64>.new()
+        let there: Vec<bool> = []
+        for i in 0..rows.len() { where_is.insert(rows[i].id.clone(), i); there.push(true) }
+        for c in changes {
+            if c.table != name { continue }
+            let known = where_is.get_cloned(c.row.id)
+            if known is .Some(i) { s.bytes -= size_of(rows[i]) }
+            if c.gone {
+                if known is .Some(i) { there[i] = false; let _ = where_is.remove(c.row.id) }
+                continue
+            }
+            s.bytes += size_of(c.row)
+            if known is .Some(i) { rows[i] = c.row.clone() }
+            else { where_is.insert(c.row.id.clone(), rows.len()); rows.push(c.row.clone()); there.push(true) }
+        }
+        let i: u64 = 0
+        rows.retain({ _r => i += 1; there[i - 1] })
+        s.shelves[at].rows = move rows
     }
 }
 
@@ -166,7 +198,8 @@ pub fn look<R>(db: std.sync.Shared<std.sync.Mutex<State>>, f: |mut State| -> R f
 }
 
 /// What a request decided: the changes to save, and what to answer once they are.
-pub struct Plan { pub changes: Vec<Change> = [], pub reply: Reply }
+/// `fits` says that whoever decided has made sure that there is room.
+pub struct Plan { pub changes: Vec<Change> = [], pub reply: Reply, pub fits: bool = false }
 
 /// Lets `decide` look at the data and saves what it asks for. It runs again when the data changed
 /// underneath it, so it must not do anything but decide.
@@ -176,19 +209,19 @@ pub fn change(db: std.sync.Shared<std.sync.Mutex<State>>, decide: |mut State| ->
         let seen = std.sync.Shared.with_mutex(db, { mut s => s.seq })
         let plan = std.sync.Shared.with_mutex(db, decide)
         if plan.changes.len() == 0 { return plan.reply.clone() }
-        if commit(db, seen, plan.changes)? is .Some(full) { return if full { refuse(507, "This app's storage is full.") } else { plan.reply.clone() } }
+        if commit(db, seen, plan.changes, plan.fits)? is .Some(full) { return if full { refuse(507, "This app's storage is full.") } else { plan.reply.clone() } }
     }
     fail Down {}
 }
 
 /// Saves what was decided when the data was at `seen`. `.None` when it has moved on since, and
 /// `.Some(true)` when there is no room.
-priv fn commit(db: std.sync.Shared<std.sync.Mutex<State>>, seen: u64, changes: Vec<Change>) -> Option<bool> needs { Bucket, std.sys.Clock, std.sys.Random } fails { Down } {
+priv fn commit(db: std.sync.Shared<std.sync.Mutex<State>>, seen: u64, changes: Vec<Change>, fits: bool) -> Option<bool> needs { Bucket, std.sys.Clock, std.sys.Random } fails { Down } {
     std.sync.Shared.with_mutex(db, { mut s =>
         if s.seq != seen { return Option<bool>.None }
         let more: u64 = 0
         for c in changes { if !c.gone { more += size_of(c.row) } }
-        if more > 0 && s.bytes + more > MAX_BYTES { return Option<bool>.Some(true) }
+        if !fits && more > 0 && s.bytes + more > MAX_BYTES { return Option<bool>.Some(true) }
         if s.write(changes)? { return Option<bool>.Some(false) }
         s.catch_up()?
         Option<bool>.None

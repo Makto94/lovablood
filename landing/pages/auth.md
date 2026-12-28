@@ -9,10 +9,10 @@ There is nothing to sign in to. Lovablood has no accounts, no API keys and no se
 
 ## What only the person can give
 
-- **A yes.** Publishing, taking an app offline, changing a published app's data and adding an automation wait until the person allows them in the studio, at <http://localhost:4600>. Ask with the tool, tell the person where to answer, and go on with other work. An unanswered request expires after a day.
+- **A yes.** Publishing, taking an app offline, sending it to GitHub, changing a published app's data and adding an automation wait until the person allows them in the studio, at <http://localhost:4600>. Ask with the tool, tell the person where to answer, and go on with other work. An unanswered request expires after a day.
 - **Keys of other companies.** An AI provider's key, Resend, Stripe and an app's own secrets are typed by the person in the studio. Never ask for one in your conversation. You can see the names of secrets, not their values.
 - **Sign-ins.** `lob claude` signs in to Claude Code and `lob gcloud` to Google Cloud, in the person's own terminal and browser.
-- **Steps without a tool.** Sending a project to GitHub, adding a connector and connecting a domain happen only in the studio.
+- **Steps without a tool.** Signing in to GitHub, adding a connector and connecting a domain happen only in the studio.
 
 Reading a published app's data doesn't wait for a yes. What you read goes to your own AI provider, so take care when it is about other people.
 

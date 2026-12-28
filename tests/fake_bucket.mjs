@@ -17,7 +17,7 @@ export async function fakeBucket(TOKEN = 'token-of-the-server') {
       if (u.searchParams.get('ifGenerationMatch') !== '0') return say(400)
       if (blobs.has(name)) return say(412)
       blobs.set(name, Buffer.concat(chunks))
-      state.onPut?.(name)
+      await state.onPut?.(name)
       // It was kept, but the server never hears so.
       if (state.loseNext) { state.loseNext = false; return res.destroy() }
       return say(200, '{}')

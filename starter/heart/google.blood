@@ -10,7 +10,7 @@ pub layer GoogleBucket(name: str, api: str, meta: str): Bucket needs { std.sys.P
     let held: std.sync.Shared<std.sync.Mutex<Token>> = std.sync.Shared.new_mutex<Token>(Token {})
 
     fn put(file: str, bytes: Vec<u8>) -> Put {
-        let r = curl("POST", "$api/upload/storage/v1/b/$name/o?uploadType=media&ifGenerationMatch=0&name=${escaped(file)}", [token(held, meta), "content-type: application/octet-stream"], .Some(bytes.clone()), 30)
+        let r = curl("POST", "$api/upload/storage/v1/b/$name/o?uploadType=media&ifGenerationMatch=0&name=${escaped(file)}", [token(held, meta), "content-type: application/octet-stream"], .Some(bytes.clone()), 30 + bytes.len() / 1_000_000)
         if r.status == 200 { .Made } else if r.status == 412 { .Taken } else { .Lost }
     }
     fn get(file: str) -> Got {

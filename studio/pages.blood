@@ -94,6 +94,7 @@ pub fn on_page(mut m: Model, move msg: PageMsg, mut cmds: vein.Cmds<Msg>) {
         .Open(name) => {
             on(mut m, .GoHome, mut cmds)
             m.pages = Pages { open: name.clone() }
+            cmds.focus_if_lost("$name-item")
             if m.home.projects.len() > 0 { m.pages.new.project = m.home.projects[0].id.clone() }
             if name == "connectors" { ask_connectors(mut m, ConnectorAsk { op: "list" }, mut cmds) }
             else { ask_automations(mut m, AutomationAsk { op: "list" }, mut cmds); cmds.zone(.Page(.Zone)) }
@@ -104,6 +105,7 @@ pub fn on_page(mut m: Model, move msg: PageMsg, mut cmds: vein.Cmds<Msg>) {
             if !cmds.reply.ok() { m.pages.note = why(cmds.reply); return }
             let before = m.pages.connectors.len()
             m.pages.connectors = std.json.decode<Vec<ConnectorInfo>>(cmds.reply.body) ?? []
+            cmds.focus_if_lost("h")
             for c in m.pages.connectors {
                 if c.page.len() == 0 { continue }
                 // The sign-in comes back to the front page, which then opens this one.
@@ -121,6 +123,7 @@ pub fn on_page(mut m: Model, move msg: PageMsg, mut cmds: vein.Cmds<Msg>) {
             let before = m.pages.automations.len()
             m.pages.automations = std.json.decode<Vec<Automation>>(cmds.reply.body) ?? []
             if m.pages.automations.len() > before { m.pages.new.text = "" }
+            cmds.focus_if_lost("h")
         }
         .Url(text) => m.pages.url = text
         .Name(text) => m.pages.name = text
@@ -206,10 +209,13 @@ priv fn connectors_page(m: Model, mut v: vein.View<Msg>) {
     v.text("h2", "own-title", "", "Add your own")
     v.form("own", "row-form", .Page(.Connect(p.name.clone(), p.url.clone()))) { mut v =>
         v.text("span", "l-url", "label", "Address")
+        v.aria("label", "Address, such as https://example.com/mcp")
         v.field("url", "", "text", "https://example.com/mcp", p.url, { move s => .Page(.Url(s)) })
         v.text("span", "l-name", "label", "Name (optional)")
+        v.aria("label", "Name (optional): what to call it")
         v.field("name", "", "text", "What to call it", p.name, { move s => .Page(.Name(s)) })
         v.text("span", "l-token", "label", "Token, if it has no sign-in page")
+        v.aria("label", "Token, if it has no sign-in page: paste an access token")
         v.field("token", "", "password", "Paste an access token", p.token, { move s => .Page(.Token(s)) })
         v.text("p", "token-hint", "hint", "If the server has a sign-in page, leave this empty and Lovablood takes you there. A token stays in a private file on this computer and goes only to this address. The AI never sees it.")
         if p.own_app {
@@ -219,6 +225,7 @@ priv fn connectors_page(m: Model, mut v: vein.View<Msg>) {
             v.text("span", "l-client", "label", "Client ID")
             v.field("client", "", "text", "The app's client ID", p.client, { move s => .Page(.Client(s)) })
             v.text("span", "l-secret", "label", "Client secret, if you got one")
+            v.aria("label", "Client secret, if you got one: the app's client secret")
             v.field("secret", "", "password", "The app's client secret", p.secret, { move s => .Page(.Secret(s)) })
             v.text("p", "secret-hint", "hint", "The secret stays in the same private file as a token, and goes only to the server's sign-in. The AI never sees it.")
         }
@@ -266,6 +273,7 @@ priv fn automations_page(m: Model, mut v: vein.View<Msg>) {
     v.text("h2", "new-title", "", "New automation")
     v.form("new-automation", "row-form", .Page(.Schedule)) { mut v =>
         v.text("span", "l-text", "label", "What should it do?")
+        v.aria("label", "What should it do?")
         v.area("text", "", "Look for anything confusing on the first screen and fix one thing", p.new.text, { move s => .Page(.Text(s)) })
         v.text("span", "l-project", "label", "Project")
         let projects: Vec<(str, str)> = []
@@ -274,14 +282,14 @@ priv fn automations_page(m: Model, mut v: vein.View<Msg>) {
         v.text("span", "l-every", "label", "How often")
         v.select("every", "", "How often", p.new.every, TIMES, { move s => .Page(.Every(s)) })
         if p.new.every == "week" {
-            v.text("span", "l-day", "label", "On")
+            v.text("span", "l-day", "label", "Weekday")
             let days: Vec<(str, str)> = []
             for d in vein.WEEKDAYS { days.push((d.clone(), "${d[0..1].upper()}${d[1..d.len()]}")) }
             v.select("day", "", "Weekday", p.new.day, days, { move s => .Page(.Day(s)) })
         }
         if p.new.every == "hour" { v.text("p", "from-now", "hint", "The first one goes out one hour from now.") }
         else {
-            v.text("span", "l-at", "label", "At")
+            v.text("span", "l-at", "label", "Time")
             v.field("at", "", "time", "Time", p.new.at, { move s => .Page(.At(s)) })
             v.text("p", "zone", "hint", if p.new.zone.len() > 0 { "In your time zone, ${p.new.zone.replace("_", " ")}." } else { "Your browser doesn't say which time zone you are in, so a time can't be planned." })
         }

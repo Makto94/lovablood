@@ -162,6 +162,14 @@ pub fn Cmds.to_clipboard_then<Msg>(mut c: Cmds<Msg>, text: str, move then: Msg) 
 /// Scrolls the element drawn with `key` to its end.
 pub fn Cmds.scroll_end<Msg>(mut c: Cmds<Msg>, key: str) { c.queue("scroll", key, "", "", .None) }
 
+/// Moves the keyboard's focus to the element drawn with `key`: a field that needs an answer, or the heading
+/// of what just opened. Only do this after the person did something.
+pub fn Cmds.focus<Msg>(mut c: Cmds<Msg>, key: str) { c.queue("focus", key, "", "", .None) }
+
+/// The same, but only when the element that had the focus went away with this message, such as the button
+/// that was pressed. Elsewhere the person is left alone.
+pub fn Cmds.focus_if_lost<Msg>(mut c: Cmds<Msg>, key: str) { c.queue("focus", key, "lost", "", .None) }
+
 /// The message of command `id`, with its answer placed in `c.reply`.
 pub fn Cmds.answer<Msg: std.Storable>(mut c: Cmds<Msg>, id: u64, status: u64, text: str) -> Option<Msg> {
     let then = Vec.replace(mut c.pending, id, Option<Msg>.None) ?? return .None

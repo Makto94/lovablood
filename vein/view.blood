@@ -15,19 +15,21 @@ pub struct View<Msg> {
     priv want: u64
     priv text: str
     pub found: Option<Msg>
+    /// What `aria` said about the next element.
+    priv says: Vec<(str, str)>
     /// What search engines and shared links say about the page: see `describe`.
     pub about: str
     pub picture: str
 }
 
 pub fn View.new<Msg>() -> View<Msg> {
-    View<Msg> { out: "", clicks: [], inputs: 0, want: std.u64.MAX, text: "", found: .None, about: "", picture: "" }
+    View<Msg> { out: "", clicks: [], inputs: 0, want: std.u64.MAX, text: "", found: .None, says: [], about: "", picture: "" }
 }
 
 /// A view that asks input `index` which message `text` makes. Drawing again finds it, so a field's
 /// function can use anything `draw` can see and never has to be stored.
 pub fn View.asking<Msg>(index: u64, text: str) -> View<Msg> {
-    View<Msg> { out: "", clicks: [], inputs: 0, want: index, text: text.clone(), found: .None, about: "", picture: "" }
+    View<Msg> { out: "", clicks: [], inputs: 0, want: index, text: text.clone(), found: .None, says: [], about: "", picture: "" }
 }
 
 /// Appends `s` with the five HTML-significant characters escaped, for text and quoted attributes.
@@ -63,6 +65,7 @@ priv fn View.open<Msg>(mut v: View<Msg>, tag: str, key: str, class: str) {
     v.out.push(tag)
     v.attr("data-key", key)
     if class.len() > 0 { v.attr("class", class) }
+    for s in std.mem.replace(mut v.says, []) { v.attr("aria-${s.0}", s.1) }
 }
 
 priv fn View.attr<Msg>(mut v: View<Msg>, name: str, value: str) {
@@ -98,6 +101,17 @@ pub fn View.describe<Msg>(mut v: View<Msg>, about: str) { v.about = about.clone(
 /// The picture that a shared link to this page shows.
 pub fn View.share_picture<Msg>(mut v: View<Msg>, url: str) { v.picture = if safe_url(url) { url.clone() } else { "" } }
 
+/// Tells assistive technology more about the next element, in an attribute whose name begins with `aria-`:
+/// `v.aria("expanded", "true")` before the button that opened something, `v.aria("label", "Main")` before
+/// a `nav`. Use it where the words on the screen don't say it.
+pub fn View.aria<Msg>(mut v: View<Msg>, name: str, value: str) { v.says.push((name.clone(), value.clone())) }
+
+/// The spoken name of an element, unless `aria` just gave it another one.
+priv fn View.label<Msg>(mut v: View<Msg>, named: bool, label: str) { if !named { v.attr("aria-label", label) } }
+
+/// Whether `aria` gave the next element a name.
+priv fn View.named<Msg>(v: View<Msg>) -> bool { v.says.any({ s => s.0 == "label" }) }
+
 /// A container: `v.el("section", "hero", "hero wide") { mut v => ... }`.
 pub fn View.el<Msg>(mut v: View<Msg>, tag: str, key: str, class: str, body: (mut View<Msg>) -> ()) {
     v.open(tag, key, class)
@@ -108,9 +122,10 @@ pub fn View.el<Msg>(mut v: View<Msg>, tag: str, key: str, class: str, body: (mut
 
 /// A container that sends `msg` when clicked, reachable by keyboard.
 pub fn View.press<Msg>(mut v: View<Msg>, key: str, class: str, label: str, move msg: Msg, body: (mut View<Msg>) -> ()) {
+    let named = v.named()
     v.open("button", key, class)
     v.attr("type", "button")
-    if label.len() > 0 { v.attr("aria-label", label) }
+    if label.len() > 0 { v.label(named, label) }
     v.click_attr(move msg)
     v.out.push(">")
     body(mut v)
@@ -168,9 +183,10 @@ pub fn View.image<Msg>(mut v: View<Msg>, key: str, class: str, src: str, alt: st
 /// A one-line field. `send` makes a message from the new text.
 /// `kind` is an HTML input type such as `text`, `number`, `email`, `date` or `password`.
 pub fn View.field<Msg>(mut v: View<Msg>, key: str, class: str, kind: str, label: str, value: str, send: (move str) -> Msg) {
+    let named = v.named()
     v.open("input", key, class)
     v.attr("type", kind)
-    v.attr("aria-label", label)
+    v.label(named, label)
     v.attr("placeholder", label)
     v.attr("value", value)
     v.input_attr(send)
@@ -179,8 +195,9 @@ pub fn View.field<Msg>(mut v: View<Msg>, key: str, class: str, kind: str, label:
 
 /// A field for several lines of text.
 pub fn View.area<Msg>(mut v: View<Msg>, key: str, class: str, label: str, value: str, send: (move str) -> Msg) {
+    let named = v.named()
     v.open("textarea", key, class)
-    v.attr("aria-label", label)
+    v.label(named, label)
     v.attr("placeholder", label)
     v.input_attr(send)
     // HTML drops one newline right after the tag, so a value that starts with one needs another.
@@ -191,8 +208,9 @@ pub fn View.area<Msg>(mut v: View<Msg>, key: str, class: str, label: str, value:
 
 /// A menu of `(value, label)` pairs.
 pub fn View.select<Msg>(mut v: View<Msg>, key: str, class: str, label: str, value: str, options: Vec<(str, str)>, send: (move str) -> Msg) {
+    let named = v.named()
     v.open("select", key, class)
-    v.attr("aria-label", label)
+    v.label(named, label)
     v.input_attr(send)
     v.out.push(">")
     for o in options {
@@ -226,9 +244,10 @@ pub fn View.files<Msg>(mut v: View<Msg>, key: str, class: str, label: str, url: 
 /// A button that turns speech into text with the browser's own recognition, which may use an online
 /// service. `send` gets a `Speech` as JSON. Browsers that can't do it get `no-voice` on the page's root.
 pub fn View.voice<Msg>(mut v: View<Msg>, key: str, class: str, label: str, send: (move str) -> Msg) {
+    let named = v.named()
     v.open("button", key, class)
     v.attr("type", "button")
-    v.attr("aria-label", label)
+    v.label(named, label)
     v.attr("title", label)
     v.out.push(" data-voice")
     v.input_attr(send)
@@ -245,6 +264,43 @@ pub fn View.form<Msg>(mut v: View<Msg>, key: str, class: str, move msg: Msg, bod
     v.out.push(">")
     body(mut v)
     v.close("form")
+}
+
+/// A window over the page, such as a question before something is deleted. Draw it while it is open. It
+/// takes the keyboard's focus and keeps it, Escape sends `close`, and the focus goes back afterwards.
+/// `title` is its spoken name: show it too. Style `class`, and a container around it that covers the page.
+pub fn View.dialog<Msg>(mut v: View<Msg>, key: str, class: str, title: str, move close: Msg, body: (mut View<Msg>) -> ()) {
+    v.over("dialog", key, class, title, move close, body)
+}
+
+/// A small menu beside the button that opened it, with the same keys as `dialog`. Put
+/// `v.aria("expanded", "true")` or `"false"` before that button.
+pub fn View.popup<Msg>(mut v: View<Msg>, key: str, class: str, label: str, move close: Msg, body: (mut View<Msg>) -> ()) {
+    v.over("group", key, class, label, move close, body)
+}
+
+priv fn View.over<Msg>(mut v: View<Msg>, role: str, key: str, class: str, label: str, move close: Msg, body: (mut View<Msg>) -> ()) {
+    v.open("div", key, class)
+    v.attr("role", role)
+    if role == "dialog" { v.attr("aria-modal", "true") }
+    v.attr("aria-label", label)
+    v.attr("tabindex", "-1")
+    let n = v.clicks.len()
+    v.clicks.push(move close)
+    v.attr("data-close", "$n")
+    v.out.push(">")
+    body(mut v)
+    v.close("div")
+}
+
+/// Words that screen readers say when they change, such as "Saved". Draw it always, also with an empty
+/// text, because what appears together with its words often stays unsaid.
+pub fn View.status<Msg>(mut v: View<Msg>, key: str, class: str, s: str) {
+    v.open("div", key, class)
+    v.attr("role", "status")
+    v.out.push(">")
+    escape_into(mut v.out, s)
+    v.close("div")
 }
 
 /// A sandboxed frame without access to this page. Text it posts arrives through `send`.

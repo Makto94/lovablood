@@ -1,5 +1,5 @@
 /// Steps that an outside agent may ask for and only the person may start: going online or offline,
-/// changing a published app's data, and work on a schedule.
+/// opening a git address, sending to GitHub, changing a published app's data, and work on a schedule.
 ///
 /// The agent's request becomes a question in the studio. The step itself is kept here, on the
 /// server's side, so what runs is what was asked, whatever the answer's own text says. It runs once.
@@ -10,7 +10,8 @@ pub const NO: str = "Don't allow it"
 priv const LASTS: u64 = 86_400_000
 
 /// `kind`: `publish` (to the cloud project `to` and region `zone`, where `timer` is whether the question told of one), `unpublish`, `live` (a request to
-/// the published app's data in `body`) or `schedule` (an automation in `body`).
+/// the published app's data in `body`), `github` (what the window's button sends, in `body`: the account, the repository
+/// and the exact version), `schedule` (an automation in `body`) or `open` (the git address `to`: see `opening.blood`).
 @derive(std.Json)
 pub struct Step { pub kind: str, pub to: str = "", pub zone: str = "", pub body: str = "", pub timer: bool = false }
 
@@ -37,10 +38,13 @@ pub fn request_approval(dir: str, question: str, about: str, step: Step) -> bool
     let id = "step-${heart.random_hex(12) catch { heart.Down { .. } => return false }}"
     list.push(Approval { id: id.clone(), at: now_ms(), question: question.clone(), step: step.clone() })
     if !save_approvals(dir, list) { return false }
-    // The safe answer is the one that is already picked.
-    let q = studio.Question { id, question: question.clone(), options: [studio.Choice { label: NO, about: "Nothing happens." }, studio.Choice { label: YES, about: about.clone() }], pick: NO }
-    log(dir, "ask", std.json.encode(q), true)
+    log(dir, "ask", std.json.encode(approval_question(id, question, about)), true)
     true
+}
+
+/// The safe answer is the one that is already picked.
+pub fn approval_question(id: str, question: str, about: str) -> studio.Question {
+    studio.Question { id: id.clone(), question: question.clone(), options: [studio.Choice { label: NO, about: "Nothing happens." }, studio.Choice { label: YES, about: about.clone() }], pick: NO }
 }
 
 /// Whether an answer from the studio is about a step, waiting or long gone. It never reaches a model.
@@ -68,6 +72,13 @@ pub fn decide(dir: str, a: studio.Answer) -> str needs { std.sys.Fs, std.sys.Env
         let r = automation_panel(s.body)
         if r.status != 200 { return "The automation could not be saved." }
         log(dir, "say", "The automation is on.", true)
+        return ""
+    }
+    if s.kind == "github" {
+        // It refuses when a newer version or another repository came since the question. That question can
+        // never be right again, so the record says why nothing was sent, for the agent too.
+        let wrong = github_send(dir, s.body)
+        if wrong.len() > 0 { log(dir, "fail", "Nothing was sent to GitHub. $wrong", false) }
         return ""
     }
     let turn = if s.kind == "live" { studio.Ask { mode: "live", text: s.body.clone() } } else { studio.Ask { mode: s.kind.clone(), new: s.to.clone(), pick: s.zone.clone() } }

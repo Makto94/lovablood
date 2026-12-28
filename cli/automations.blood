@@ -109,10 +109,14 @@ priv fn tick() needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock }
 
 /// The clock's whole life: it ends when the server `parent` does.
 pub fn clock(parent: u64) needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let look_again: u64 = 0
     loop {
         try { std.sys.Process.kill(parent, 0)? } catch { std.os.Errno { .. } => return }
         // One clock for each folder of projects, or two copies of Lovablood would send everything twice.
-        if holds_clock() { tick() }
+        if holds_clock() {
+            tick()
+            if now_ms() >= look_again { free_unused(); look_again = now_ms() + 24 * 3600 * 1000 }
+        }
         std.sys.Clock.sleep(std.time.seconds(5))
     }
 }

@@ -1,0 +1,93 @@
+namespace lovablood
+
+const NUMBER: str = "0123456789abcdef0123456789abcdef"
+
+priv fn a_row(id: str, body: str) -> heart.Row { heart.Row { id: id.clone(), owner: "", at: 1_766_930_400_000, body: body.clone() } }
+
+priv fn picture() -> str { std.text.repeat("a", 32) }
+
+priv fn some_shelves() -> Vec<heart.Shelf> {
+    let hash = std.text.repeat("b", 64)
+    [
+        heart.Shelf { name: "posts", rows: [a_row("a", "{\"text\":\"שלום \\n 🩸\"}"), a_row("b", "{\"text\":\"\"}")] }
+        heart.Shelf { name: "_files", rows: [a_row(picture(), "{\"name\":\"a.png\",\"kind\":\"image/png\",\"size\":3}")] }
+        heart.Shelf { name: "_users", rows: [a_row("u1", "{\"email\":\"ann@example.com\",\"salt\":\"s\",\"hash\":\"$hash\",\"admin\":true}"), a_row("u2", "{\"email\":\"bob@example.com\",\"salt\":\"s\",\"hash\":\"$hash\"}")] }
+    ]
+}
+
+priv fn some_backup(live: bool) -> Vec<u8> fails { ProviderError } {
+    let files = Map<str, Vec<u8>>.new()
+    files.insert(picture(), [0, 255, 10])
+    write_backup(NUMBER, "Club", live, 1_766_930_400_000, some_shelves(), files)?.into_vec()
+}
+
+priv fn turned_away(number: str, file: Vec<u8>) -> str {
+    let _ = read_backup(number, file.view_of()) catch { ProviderError { message } => return message.clone() }
+    ""
+}
+
+test "a backup comes back as it was, with its files" {
+    let file = some_backup(true)?
+    let b = read_backup(NUMBER, file.view_of())?
+    assert b.head.live && b.head.name == "Club" && when_words(b.head.at) == "2025-12-28 14:00 UTC"
+    assert heart.rows_in(b.shelves, "posts") == some_shelves()[0].rows
+    assert b.head.files.len() == 1 && file[b.from] == 0 && file[b.from + 1] == 255 && file[b.from + 2] == 10
+    assert !std.text.from_utf8_lossy(file).contains(NUMBER)
+}
+
+test "a damaged, foreign, shortened or altered backup is refused" {
+    let file = some_backup(true)?
+    // Whatever byte is another one, and wherever it ends.
+    for i in 0..file.len() {
+        let bad = file.clone()
+        bad[i] = if bad[i] == '1' { '2' } else { '1' }
+        assert turned_away(NUMBER, bad).len() > 0
+        assert turned_away(NUMBER, file[0..i].to_vec()).len() > 0
+    }
+    let longer = file.clone()
+    longer.push('x')
+    assert turned_away(NUMBER, longer) == DAMAGED
+    assert turned_away("f123456789abcdef0123456789abcdef", file).contains("another app, Club")
+    assert turned_away(NUMBER, std.bytes.of_str(std.text.repeat("PK", 200))).contains("isn't a backup")
+    assert turned_away(NUMBER, []).contains("isn't a backup")
+}
+
+/// A file with a right seal that `write_backup` would never make.
+priv fn sealed(head: BackupHead, rest: str) -> Vec<u8> {
+    let out = std.bytes.Bytes.new()
+    out.push_str("${BACKUP_FIRST}${std.json.encode(head)}\n$rest")
+    let seal = std.enc.hex_32(std.crypto.hmac_sha256(std.bytes.of_str(NUMBER), out.view_of()))
+    out.push_str(seal)
+    out.into_vec()
+}
+
+test "a right seal alone lets nothing through" {
+    let text = std.json.encode(heart.Shelves { shelves: some_shelves() })
+    let head = BackupHead { app: mark_of(NUMBER), rows: text.len(), files: [BackupFile { id: picture(), size: 3 }] }
+    assert turned_away(NUMBER, sealed(head, "${text}abc")) == ""
+    assert turned_away(NUMBER, sealed(head, "${text}ab")) == DAMAGED
+    assert turned_away(NUMBER, sealed(head, "${text}abcd")) == DAMAGED
+    assert turned_away(NUMBER, sealed(BackupHead { rows: std.u64.MAX, ..head.clone() }, "${text}abc")) == DAMAGED
+    assert turned_away(NUMBER, sealed(BackupHead { files: [], ..head.clone() }, text)) == DAMAGED
+    assert turned_away(NUMBER, sealed(BackupHead { files: [BackupFile { id: "../../x", size: 3 }], ..head.clone() }, "${text}abc")) == DAMAGED
+    assert turned_away(NUMBER, sealed(BackupHead { files: [BackupFile { id: picture(), size: std.u64.MAX }], ..head.clone() }, "${text}abc")) == DAMAGED
+    let bad = "{\"shelves\":[{\"name\":\"_sessions\",\"rows\":[]}]}"
+    assert turned_away(NUMBER, sealed(BackupHead { rows: bad.len(), files: [], ..head.clone() }, bad)).contains("no app can have")
+}
+
+test "the names of kept backups lead nowhere else" {
+    assert kept_time("live-1766930400000") == Option.Some(1_766_930_400_000)
+    for bad in ["", "live", "live-", "../x-1766930400000", "live-1766930400000/..", "live-0000000000001", "other-1766930400000", "live-17669304000000", "live-+766930400000"] { assert kept_time(bad) is .None }
+}
+
+test "the window says who comes back, who goes, and what is sent" {
+    let b = read_backup(NUMBER, some_backup(true)?.view_of())?
+    let now: Vec<studio.UserInfo> = [studio.UserInfo { id: "u2", email: "bob@example.com", admin: false, at: 1 }, studio.UserInfo { id: "u3", email: "cy@example.com", admin: false, at: 1 }]
+    let jobs: Vec<vein.Job> = [vein.Job { name: "tidy", does: .Cleanup, table: "posts", days: 30 }, vein.Job { name: "soon", does: .Reminder, table: "posts", field: "day" }]
+    let said = std.text.join(backup_notes(b, true, now, jobs), "\n")
+    for x in ["1 account comes back, with the password from then: ann@example.com.", "This one is an admin again: ann@example.com.", "1 account made since then goes, unless", "sends no email to anyone. No reminder", "30 days after they were added (tidy)"] { assert said.contains(x) }
+    assert !said.contains("preview") && !said.contains("order")
+    assert std.text.join(backup_notes(b, false, now, []), " ").contains("no email goes out from the preview")
+    let trial = read_backup(NUMBER, some_backup(false)?.view_of())?
+    assert std.text.join(backup_notes(trial, true, now, []), " ").contains("not of the published app")
+}

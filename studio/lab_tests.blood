@@ -63,3 +63,33 @@ test "the first screen offers the source, or says why it can't" {
     m.home.lab = "Without its source."
     assert !drawn(m).contains("Change Lovablood itself") && drawn(m).contains("Without its source.")
 }
+
+test "an updated Lovablood offers the way to its source, and says where a change doesn't fit" {
+    let l = Lab { on: true, old: true, newest: "commit new", changed: [Touched { path: "a" }] }
+    let page = drawn(in_lab(l))
+    assert page.contains("Move to the newest version") && page.contains("commit new") && page.contains("If they fail, nothing changes") && !page.contains("fit them together")
+    l.stuck = true
+    l.places = [Place { path: "cli/x.blood", line: 7, mine: "<my> words", new: "their words" }, Place { path: "docs/y.md", note: "You removed it." }]
+    let m = in_lab(l)
+    assert drawn(m).contains("Let a model fit them together")
+    m.model = ""
+    page = drawn(m)
+    for x in ["cli/x.blood, line 7", "&lt;my&gt; words", "their words", "You removed it.", "Nothing moved", "Connect a model", "Try again"] { assert page.contains(x) }
+    m.at.running = true
+    page = drawn(m)
+    assert page.contains("Waiting for the current work") && !page.contains("Try again")
+    assert !drawn(in_lab(Lab { on: true })).contains("newest")
+}
+
+test "a move is about the version on screen, and only a press for a model names one" {
+    let m = in_lab(Lab { on: true, old: true })
+    m.model = ""
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Lab(.Move(true)), mut c)
+    assert c.wire.len() == 0 && m.models_open
+    on(mut m, .Lab(.Move(false)), mut c)
+    on(mut m, .Lab(.Move(false)), mut c)
+    assert c.wire.len() == 1 && c.wire[0].b == "/api/p/lovablood/lab/move"
+    let a = std.json.decode<Ask>(c.wire[0].c) ?? Ask {}
+    assert a.pick == "b" && a.provider == ""
+}

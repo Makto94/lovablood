@@ -53,3 +53,18 @@ test "a refusal says that nothing there was changed" {
     assert left_on_github(Sent {}) == ""
     assert left_on_github(Sent { repo: "a/b" }).contains("a/b on GitHub stays")
 }
+
+test "the question about GitHub tells all that the window would" {
+    let sha = "1234567890123456789012345678901234567890"
+    let g = studio.GithubLook { account: "someone", name: "duel", sha: sha.clone(), versions: 3, others: [".env"], key: "private" }
+    let q = github_question(g, "Cursor")
+    assert q.0 == "Cursor wants to send this app with all its versions to a new private repository someone/duel on GitHub. Allow it?"
+    for want in ["A private key is written", "go too: .env. ", "3 versions", "what you removed later"] { assert q.1.contains(want) }
+    // What a yes starts names the version, so it can't cover a later one.
+    assert std.json.decode<studio.GithubSend>(q.2)?.sha == sha
+    g.repo = "someone/other"
+    g.key = ""
+    g.others = []
+    let later = github_question(g, "Cursor")
+    assert later.0.contains("to your repository someone/other on GitHub") && later.1.starts_with("This sends 3 versions")
+}

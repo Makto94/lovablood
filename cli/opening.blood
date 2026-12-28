@@ -1,0 +1,104 @@
+/// An outside agent's wish to open a git address. The address itself can carry something out: an agent that
+/// was misled could write what it knows into it. So nothing asks for the address, not even for where its host
+/// is, before the person has seen it whole and said yes. There is no app yet, so the question is on the start screen.
+namespace lovablood
+
+/// More than the person would read one by one.
+const MOST_WAITING: u64 = 5
+const OPEN_ABOUT: str = "Lovablood gets this one address, and its site sees the whole of it. Allow it only if you know the project: an agent that was misled could have put something of yours into the address."
+
+/// What became of an address, for the agent. `state`: `opening`, `opened` (as `app`), `failed` (`why`) or `refused`.
+@derive(std.Json)
+pub struct Opening { pub address: str, pub state: str, pub app: str = "", pub why: str = "", pub at: u64 = 0 }
+
+/// It isn't a project: no id begins with a dot.
+priv fn opening_dir() -> str needs { std.sys.Env } { std.path.join(projects_dir(), ".opening") }
+
+priv fn outcomes(dir: str) -> Vec<Opening> needs { std.sys.Fs } { std.json.decode<Vec<Opening>>(read_or(own(dir, "outcomes.json"), "")) ?? [] }
+
+priv fn save_outcomes(dir: str, list: Vec<Opening>) needs { std.sys.Fs } {
+    let from = std.u64.saturating_sub(list.len(), 20)
+    std.sys.write_text(own(dir, "outcomes.json"), std.json.encode(list[from..list.len()].to_vec())) catch { _ => () }
+}
+
+/// Puts an address before the person. It reaches nothing.
+priv fn ask_to_open(text: str, by: str) -> (str, bool) needs { std.sys.Fs, std.sys.Env, std.sys.Clock, std.sys.Random } {
+    let place = read_place(text) catch { ProviderError { message } => return (message, false) }
+    let dir = opening_dir()
+    let question = "$by wants to open the project at ${place.url} as a new app. Allow it?"
+    try {
+        std.sys.Fs.make_dir_all(own(dir, ""))?
+        let wrong = std.sys.Fs.with_lock(own(dir, "lock"), .Exclusive, { =>
+            let step = Step { kind: "open", to: place.url.clone() }
+            let waiting = approvals(dir)
+            if waiting.len() >= MOST_WAITING && !waiting.any({ a => a.step.to == place.url }) { return "$MOST_WAITING addresses wait for the person already. Let them answer those first." }
+            let known = outcomes(dir)
+            known.retain({ o => o.address != place.url })
+            save_outcomes(dir, known)
+            if request_approval(dir, question, OPEN_ABOUT, step) { "" } else { "The request could not be saved." }
+        })?
+        if wrong.len() > 0 { return (wrong, false) }
+    } catch { std.sys.IoError { .. } => return ("The request could not be saved.", false) }
+    ("This waits for the person. Tell them to open Lovablood's start screen at ${studio_address()} and answer \"$question\". Nothing has been asked of that address yet. list_apps shows what became of it, under addresses.", true)
+}
+
+/// The questions for the start screen, oldest first.
+pub fn opening_questions() -> Vec<studio.Question> needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let out: Vec<studio.Question> = []
+    for a in approvals(opening_dir()) { out.push(approval_question(a.id, a.question, OPEN_ABOUT)) }
+    out
+}
+
+/// Every address that an agent asked for lately, and how it went.
+priv fn openings() -> Vec<Opening> needs { std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let out = outcomes(opening_dir())
+    for a in approvals(opening_dir()) { out.push(Opening { address: a.step.to.clone(), state: "waits for the person", at: a.at }) }
+    out
+}
+
+/// Takes the question away, so that its yes counts once, and returns the address it was about.
+priv fn take_opening(dir: str, id: str, yes: bool) -> Option<str> needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    std.sys.Fs.with_lock(own(dir, "lock"), .Exclusive, { =>
+        let list = approvals(dir)
+        let address: Option<str> = .None
+        for a in list { if a.id == id && a.step.kind == "open" { address = .Some(a.step.to.clone()) } }
+        let .Some(to) = address else { return .None }
+        list.retain({ a => a.id != id })
+        if !save_approvals(dir, list) { fail std.sys.io(.Denied, "approvals.json") }
+        let known = outcomes(dir)
+        known.push(Opening { address: to.clone(), state: if yes { "opening" } else { "refused" }, at: now_ms() })
+        save_outcomes(dir, known)
+        .Some(to)
+    })?
+}
+
+priv fn note_opening(dir: str, done: Opening) needs { std.sys.Fs } {
+    std.sys.Fs.with_lock(own(dir, "lock"), .Exclusive, { =>
+        let known = outcomes(dir)
+        known.retain({ o => o.address != done.address })
+        known.push(done.clone())
+        save_outcomes(dir, known)
+    }) catch { std.sys.IoError { .. } => () }
+}
+
+/// The person's answer. After a yes this takes as long as the download, and answers with the new app's id.
+pub fn answer_opening(text: str) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let a = std.json.decode<studio.Answer>(text) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+    let dir = opening_dir()
+    let yes = a.text == YES
+    let taken = take_opening(dir, a.id, yes) catch { std.sys.IoError { .. } => return http.Response.text(409, "The answer could not be saved, so nothing was opened.") }
+    let .Some(address) = taken else { return if yes { http.Response.text(409, "This question is gone, so nothing was opened. The agent can ask again.") } else { http.Response.text(200, "") } }
+    if !yes { return http.Response.text(200, "") }
+    let done = Opening { address: address.clone(), state: "opened", at: now_ms() }
+    let why = problem()
+    if why.len() > 0 { done.why = why }
+    else {
+        done.app = open_git(address, CLONE_SECONDS) catch {
+            ProviderError { message } => { done.why = message.clone(); "" }
+            std.sys.IoError { .. } => { done.why = "The project could not be opened."; "" }
+        }
+    }
+    if done.why.len() > 0 { done.state = "failed" }
+    note_opening(dir, done)
+    if done.why.len() > 0 { http.Response.text(409, done.why.clone()) } else { http.Response.text(200, done.app.clone()) }
+}

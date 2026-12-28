@@ -1,6 +1,6 @@
 # Lovablood for AI agents
 
-Your agent can do almost everything a person does in Lovablood: make an app, change it, see it proven, work with its data, export it and ask to publish it. It talks to Lovablood over [MCP](https://modelcontextprotocol.io), on your computer. No account, no key.
+Your agent can do almost everything a person does in Lovablood: make an app, open or copy one, change it, see it proven, work with its data, export it, and ask to publish it or to send it to GitHub. It talks to Lovablood over [MCP](https://modelcontextprotocol.io), on your computer. No account, no key.
 
 ## Connect
 
@@ -64,6 +64,20 @@ The app then shows it at `pictures/logo.png`. It is part of the version, so goin
 
 A site can have several pages with their own addresses, and descriptions for search engines and shared links. `blood_guide` shows how, under "Pages" and "Being found, and counting visits". The sitemap, `robots.txt` and the app's own `llms.txt` come by themselves. `row_pages` in `app.data()` adds a page for each row of a table that everyone may read.
 
+### Files for Lovablood's own AI
+
+`ask_lovablood` can take files that show what is wanted, as when you attach them in the studio:
+
+```json
+{ "app": "club", "text": "Use these opening hours", "files": [{ "name": "hours.txt", "text": "Open from seven" }] }
+```
+
+A PDF or a picture goes as `base64` instead of `text`. The limits are those of the studio: 5 files for a request, 3.7 MB each, and only PDFs, text and PNG, JPEG, GIF or WebP pictures, by what is in them. PDFs work with Claude Code and Anthropic. A path or a web address is never followed.
+
+### An app that is already there
+
+`open_git` takes a public `https://` address and refuses what the studio refuses: an address with a sign-in in it, one that moved, one inside a private network, a project over 50 MB, and one that isn't a Lovablood project. Only the code and pictures in `app/` come along. It waits for you: the question is on Lovablood's start screen and shows the whole address. An agent that was misled could write something of yours into an address, so allow only a project you know. Until you do, nothing is asked of that address, not even where its host is. A yes counts once and for that address. `list_apps` tells the agent what became of it, under `addresses`.
+
 ## What an agent can read
 
 `blood_guide` has more than the guide, by topic:
@@ -92,14 +106,17 @@ The same steps wait for you. The exit code is 0 when it worked.
 | `blood_lookup` | Real signatures and docs from the installed compiler |
 | `list_apps` | All apps, the AI providers that are ready, and what this computer still needs |
 | `create_app` | A new blank app that already builds |
+| `open_git` | Asks you to open a Lovablood project from a public git address as a new app |
+| `copy_app` | A second app from the latest version of one, with its older versions, and without its conversation, data, keys and address |
 | `read_app` | All files in `app/`, one file, or what a version changed |
 | `change_app` | Write files and pictures, check, test, build and record, in one call |
 | `app_status` | Waits for work to end, then: preview link, versions, latest events, what waits for you |
-| `ask_lovablood` | Hands the work to Lovablood's own AI, on your provider and at your cost |
+| `ask_lovablood` | Hands the work to Lovablood's own AI, on your provider and at your cost. PDFs, text files and pictures can go along |
 | `stop_work` | Stops it and returns to the latest version |
 | `restore_version` | Makes an old version the latest one |
 | `export_app` | A `tar.gz` that builds without Lovablood |
-| `app_data` | Tables, people and files of the preview or the published app, its daily visits, and names of secrets |
+| `send_to_github` | Asks you to send every version to a private repository in your GitHub account |
+| `app_data` | Tables, people and files of the preview or the published app, its daily visits, and names of secrets. Backups are only for the person |
 | `publish_app` | Asks you to put the app online in your own Google Cloud |
 | `unpublish_app` | Asks you to take it offline |
 | `automations` | Requests that go to Lovablood's AI on a schedule: every hour, day or week, and also at a time such as every Monday at 9:00 in your time zone |
@@ -111,12 +128,15 @@ A call answers within about 45 seconds. When work takes longer, it says so, and 
 These steps cost money, reach other people or can't be undone, so an agent can only ask for them:
 
 - publishing, and taking an app offline
+- sending an app to GitHub
 - changing a published app's data
 - adding an automation
 
 The request appears as a question in that app in the studio, at <http://localhost:4600>. "Don't allow it" is already picked. One yes starts that one step once, exactly as it was asked, and an unanswered request expires after a day.
 
-An agent never sees or sets the value of a secret or a provider's key. You type those in the studio, where you also send a project to GitHub, for which agents have no tool, add connectors, connect Resend for emails, Stripe for payments and a domain, and see the Security checks. An app's emails and prices are part of its code, so an agent can write them.
+The question about GitHub names the repository and says that every version goes, also what you removed later. It warns of files that were added by hand and of a key that is written in a version, as the window does. A yes is for the versions that were there when the agent asked. If the app has a newer one by then, nothing is sent, and the agent has to ask again. You sign in to GitHub yourself, and only you can choose another repository later.
+
+An agent never sees or sets the value of a secret or a provider's key. You type those in the studio, where you also delete a project, add connectors, connect Resend for emails, Stripe for payments and a domain, and see the Security checks. An app's emails and prices are part of its code, so an agent can write them.
 
 This holds for an agent that has only these tools. An agent that can also run commands on your computer can do whatever you can, with or without Lovablood.
 

@@ -4,6 +4,7 @@
 //   node tests/shop.mjs [FOLDER FOR SCREENSHOTS]
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
+import { createHmac } from 'node:crypto'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
@@ -20,13 +21,13 @@ if (shots) mkdirSync(shots, { recursive: true })
 const home = mkdtempSync(join(tmpdir(), 'lovablood-shop-'))
 const bin = join(home, 'bin')
 mkdirSync(bin)
-const TRIAL = 'sk_' + 'test_stand_in_for_a_key', LIVE = 'rk_' + 'live_stand_in_for_a_key', MAIL = 're_stand_in_for_a_key'
+const TRIAL = 'sk_' + 'test_stand_in_for_a_key', LIVE = 'rk_' + 'live_stand_in_for_a_key', MAIL = 're_stand_in_for_a_key', HOOK = 'whsec_' + 'stand_in_for_a_secret'
 const port = await freePort(), live = await freePort()
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 const bucket = await fakeBucket()
 
 const letters = [], sessions = new Map(), looks = []
-let mailDown = false, noCharges = false, stripeDown = false
+let mailDown = false, noCharges = false, stripeDown = false, hold = null
 const others = createServer(async (req, res) => {
   let raw = ''
   for await (const c of req) raw += c
@@ -54,10 +55,12 @@ const others = createServer(async (req, res) => {
   if (stripeDown) return say(503, {})
   if (charge && wants.includes('payment_intent.latest_charge')) {
     if (noCharges) return say(403, { error: { message: 'The provided key does not have the required permissions for this endpoint' } })
-    shown.payment_intent = { id: 'pi_1', latest_charge: { id: 'ch_1', ...charge } }
-  } else if (charge) shown.payment_intent = 'pi_1'
-  if (shown.subscription && !wants.includes('subscription')) shown.subscription = 'sub_1'
-  say(200, shown)
+    shown.payment_intent = { id: 'pi_' + s.id, latest_charge: { id: 'ch_' + s.id, ...charge } }
+  } else if (charge) shown.payment_intent = 'pi_' + s.id
+  if (shown.subscription) shown.subscription = wants.includes('subscription') ? { id: 'sub_' + s.id, ...shown.subscription } : 'sub_' + s.id
+  const answer = JSON.parse(JSON.stringify(shown))
+  if (hold) await hold()
+  say(200, answer)
 })
 await new Promise(r => others.listen(0, '127.0.0.1', r))
 const other = `http://127.0.0.1:${others.address().port}`
@@ -187,11 +190,11 @@ try {
     await open('payments')
     await page.getByText('$90.00 a month').waitFor()
     await page.getByRole('button', { name: 'Connect' }).click()
-    await page.getByLabel(/^Starts with sk_test/).fill(LIVE)
+    await page.getByLabel(/starts with sk_test/).fill(LIVE)
     await page.getByRole('button', { name: 'Save' }).click()
     await page.getByText(/test key starts with/).waitFor()
-    await page.getByLabel(/^Starts with sk_test/).fill(TRIAL)
-    await page.getByLabel(/^Starts with sk_live/).fill(LIVE)
+    await page.getByLabel(/starts with sk_test/).fill(TRIAL)
+    await page.getByLabel(/starts with sk_live/).fill(LIVE)
     await page.getByRole('button', { name: 'Save' }).click()
     await page.getByText('Connected', { exact: true }).waitFor()
     await back()
@@ -479,6 +482,150 @@ try {
     await page.locator('[data-key=table-lessons]').click()
     await page.getByText('Only for people who paid for Membership, and admins.').waitFor()
     await open('payments')
+  })
+
+  // Stripe's side of an event, as https://docs.stripe.com/webhooks#verify-manually describes it.
+  const sign = (body, { secret = HOOK, t = Math.floor(Date.now() / 1000) } = {}) => `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`
+  const send = (body, header) => fetch(`${site}/_stripe`, { method: 'POST', headers: { 'content-type': 'application/json', ...(header && { 'stripe-signature': header }) }, body })
+  const event = (type, object) => JSON.stringify({ id: 'evt_1', object: 'event', type, data: { object } }, null, 2)
+  const tell = async (type, object) => { const body = event(type, object); return (await send(body, sign(body))).status }
+  const ended = x => event('customer.subscription.deleted', { id: 'sub_' + x.id, object: 'subscription', status: 'canceled' })
+
+  await step('without a signing secret there is no address for events, and the screen says how to get one', async () => {
+    assert.equal(await tell('checkout.session.completed', { id: 'cs_1' }), 404)
+    await page.getByText('Optional. Stripe tells the published app at once', { exact: false }).waitFor()
+    await page.locator('[data-key=change-hook]').click()
+    await page.getByText('https://yoga.example.run.app/_stripe').waitFor()
+    if (shots) await page.screenshot({ path: join(shots, 'events.png') })
+    await page.getByLabel(/^Starts with whsec_/).fill(LIVE)
+    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByText("Stripe's signing secret starts with whsec_.").waitFor()
+    await page.getByLabel(/^Starts with whsec_/).fill(HOOK)
+    await page.getByRole('button', { name: 'Save' }).click()
+    await page.getByText("The published app doesn't have the signing secret yet. Publish again.").waitFor()
+    // It stays when a key of the account changes, and never comes back to the studio or into the project.
+    await data('setup', { op: 'pay', name: LIVE })
+    const setup = await data('setup', { op: 'look' })
+    assert.ok(setup.hook && !JSON.stringify(setup).includes(HOOK))
+    assert.throws(() => execFileSync('grep', ['-rlF', HOOK, join(home, 'projects')]), { status: 1 })
+    // The published app gets it the next time it is published.
+    process.kill(Number(readFileSync(join(home, 'live.pid'), 'utf8')))
+    await until(async () => !(await fetch(site).catch(() => null)), 'the old server ends')
+    await back()
+    await page.getByRole('button', { name: 'Publish', exact: true }).click()
+    await page.locator('[data-key=publish-now]').click()
+    // It builds the app again, which takes as long as the machine is busy.
+    await until(async () => (await project(id)).running, 'the publishing starts')
+    await finished(id)
+    assert.ok((await fetch(site)).ok)
+    assert.ok(!readFileSync(calls, 'utf8').includes(HOOK))
+    assert.deepEqual(await data('live', { op: 'events' }), { on: true, ever: false, ago: 0 })
+  })
+
+  await step('an event without a good and recent signature is refused, and asks nothing', async () => {
+    const before = looks.length, logs = () => [...bucket.blobs.keys()].filter(n => n.startsWith('log/')).length, wrote = logs()
+    const body = event('checkout.session.completed', { id: [...sessions.keys()].at(-1) }), now = Math.floor(Date.now() / 1000)
+    const wrong = [undefined, '', 'nonsense', sign(body, { secret: 'whsec_another' }), sign(body, { t: now - 400 }), sign(body, { t: now + 400 }), sign(body + ' '), sign(body).replace('v1=', 'v0=')]
+    for (const h of wrong) assert.equal((await send(body, h)).status, 400, h)
+    const long = JSON.stringify('x'.repeat(64_001))
+    assert.equal((await send(long, sign(long))).status, 413)
+    // A flood of them leaves the app answering.
+    const flood = await Promise.all(Array.from({ length: 300 }, () => send(body, sign(body, { secret: 'whsec_another' })).then(r => r.status)))
+    assert.ok(flood.every(s => s === 400 || s === 503) && flood.includes(400), [...new Set(flood)].join())
+    assert.ok((await fetch(site)).ok)
+    assert.equal(looks.length, before)
+    assert.equal(logs(), wrote)
+    assert.equal((await data('live', { op: 'events' })).ever, false)
+  })
+
+  await step('an event only makes the app ask Stripe, whose answer counts', async () => {
+    const buyClass = async () => {
+      await visitor.goto(site)
+      await visitor.getByRole('button', { name: 'Buy a class' }).click()
+      await visitor.getByText('Pay here').waitFor()
+      const s = [...sessions.values()].at(-1), order = s.form.client_reference_id
+      return { s, state: async () => { const o = (await orders()).find(o => o.id === order); return [o.state, o.refunded] }, asks: () => looks.filter(l => l.id === s.id).length }
+    }
+    // The event claims a payment that Stripe knows nothing of.
+    const a = await buyClass()
+    assert.equal(await tell('checkout.session.completed', { id: a.s.id, payment_status: 'paid', status: 'complete' }), 200)
+    assert.equal(a.asks(), 1)
+    assert.equal((await a.state())[0], 'open')
+    // Paid, and the buyer never came back.
+    Object.assign(a.s, { status: 'complete', payment_status: 'paid', charge: { refunded: false, amount_refunded: 0 } })
+    const body = event('checkout.session.completed', { id: a.s.id })
+    // Two signatures, as while a secret is replaced, and the parts that are only for debugging.
+    assert.equal((await send(body, sign(body, { secret: 'whsec_the_next_one' }) + ',' + sign(body).split(',')[1] + ',secret=whsec_****,destination=we_1,payload=a25aefc6')).status, 200)
+    assert.equal((await a.state())[0], 'paid')
+    // A refund names the payment, not the checkout.
+    a.s.charge = { refunded: true, amount_refunded: 3600 }
+    const refund = { id: 'ch_' + a.s.id, object: 'charge', payment_intent: 'pi_' + a.s.id, refunded: true }
+    assert.equal(await tell('charge.refunded', refund), 200)
+    assert.deepEqual(await a.state(), ['refunded', 3600])
+    // The first event comes again, after the refund.
+    assert.equal((await send(body, sign(body))).status, 200)
+    assert.deepEqual(await a.state(), ['refunded', 3600])
+
+    // Nobody's order here: nothing to ask.
+    const before = looks.length
+    for (const o of [{ id: 'cs_of_another_shop' }, { id: 'ch_9', payment_intent: 'pi_9' }, { id: 'cus_1' }]) assert.equal(await tell('some.event', o), 200)
+    assert.equal(looks.length, before)
+
+    // Stripe doesn't answer: the event has to come again, and the order stays.
+    stripeDown = true
+    assert.equal(await tell('charge.refunded', refund), 503)
+    stripeDown = false
+    assert.deepEqual(await a.state(), ['refunded', 3600])
+
+    // An older answer that arrives last doesn't replace the newer one.
+    const b = await buyClass()
+    Object.assign(b.s, { status: 'complete', payment_status: 'paid', charge: { refunded: false, amount_refunded: 0 } })
+    assert.equal(await tell('checkout.session.completed', { id: b.s.id }), 200)
+    let release, first = true
+    const gate = new Promise(r => { release = r })
+    hold = () => { if (first) { first = false; return gate } }
+    const old = tell('refund.updated', { id: 're_1', payment_intent: 'pi_' + b.s.id })
+    await until(async () => !first, 'the first question is asked')
+    b.s.charge = { refunded: true, amount_refunded: 3600 }
+    assert.equal(await tell('charge.refunded', { id: 'ch_1', payment_intent: 'pi_' + b.s.id }), 200)
+    release()
+    assert.equal(await old, 200)
+    hold = null
+    assert.deepEqual(await b.state(), ['refunded', 3600])
+
+    // Many real ones at once: two questions at a time, and six a minute about one order.
+    const c = await buyClass()
+    let now = 0, most = 0
+    hold = async () => { most = Math.max(most, ++now); await sleep(100); now-- }
+    const all = await Promise.all(Array.from({ length: 40 }, () => tell('checkout.session.completed', { id: c.s.id })))
+    hold = null
+    assert.ok(all.includes(200) && all.every(s => s === 200 || s === 503), all.join())
+    assert.ok(most <= 2 && c.asks() <= 6, `${most} at once, ${c.asks()} in all`)
+  })
+
+  await step('a cancelled subscription closes the table at once, and the screen shows that events arrive', async () => {
+    const list = () => visitor.evaluate(async () => (await fetch('/_data/list', { method: 'POST', headers: { 'x-lovablood': '1' }, body: '{"table":"lessons"}' })).status)
+    await visitor.goto(site)
+    await visitor.getByRole('button', { name: 'Become a member' }).click()
+    await visitor.getByText('Pay here').waitFor()
+    const s = Object.assign([...sessions.values()].at(-1), { status: 'complete', payment_status: 'paid', subscription: { status: 'active' } })
+    // One about the subscription comes first, when nothing here knows its number yet.
+    const early = ended(s)
+    assert.equal((await send(early, sign(early))).status, 200)
+    assert.equal(await tell('checkout.session.completed', { id: s.id, subscription: 'sub_' + s.id }), 200)
+    await visitor.goto(site)
+    assert.equal(await list(), 200)
+    // The event says that it ended, and Stripe says that it didn't.
+    assert.equal((await send(early, sign(early))).status, 200)
+    assert.equal(await list(), 200)
+    s.subscription = { status: 'canceled' }
+    assert.equal((await send(early, sign(early))).status, 200)
+    assert.equal(await list(), 402)
+    assert.equal((await data('live', { op: 'events' })).ever, true)
+    await page.getByRole('button', { name: 'More', exact: true }).click()
+    await open('payments')
+    await page.getByText(/^Events arrive\. Newest on record: /).waitFor()
+    if (shots) await page.screenshot({ path: join(shots, 'events-arrive.png') })
   })
 
   await step('a domain is connected once Google knows whose it is', async () => {

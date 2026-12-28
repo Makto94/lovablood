@@ -6,11 +6,15 @@
 /// installation, pushes or installs. Starting a copy to try it is in `cli/trial.blood`.
 namespace lovablood
 
-/// `base` is the version that the copy began with, and `commit` where that source came from.
+/// `base` is Lovablood's source without the change, as git's number for a version or a tree, and `commit`
+/// where that source came from. `lab.json` has the ones that the copy began with.
 @derive(std.Json)
 pub struct LabInfo { base: str, commit: str = "" }
 
-pub fn lab_info(dir: str) -> LabInfo needs { std.sys.Fs } {
+/// What the latest version was made from. A move changes that (cli/move.blood).
+pub fn lab_info(dir: str) -> LabInfo needs { std.sys.Fs, std.sys.Process } { source_at(dir, "HEAD") }
+
+pub fn lab_began(dir: str) -> LabInfo needs { std.sys.Fs } {
     std.json.decode<LabInfo>(read_or(own(dir, "lab.json"), "")) catch { _ => LabInfo { base: "" } }
 }
 
@@ -20,10 +24,17 @@ priv fn source_file() -> str needs { std.sys.Env, std.sys.Process } { std.path.j
 priv fn packages_dir() -> str needs { std.sys.Env, std.sys.Process } { std.path.join(share_dir(), "pkgs") }
 
 /// The commit that the running program was built from, when that is known.
-priv fn running_commit() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+pub fn running_commit() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
     let c = read_or(std.path.join(share_dir(), "COMMIT"), "").trim()
     for b in std.bytes.of_str(c) { if !(std.text.is_ascii_alnum(b) || b == '-') { return "" } }
     c
+}
+
+/// Whether Lovablood was updated since the source of the latest version.
+pub fn lab_old(dir: str) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let now = running_commit()
+    let from = lab_info(dir).commit
+    now.len() > 0 && from.len() > 0 && now != from
 }
 
 /// Why there is no Lab here, or an empty text.
@@ -53,11 +64,24 @@ pub fn open_lab() -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.s
     id
 }
 
+/// Puts the source of the running program into the empty folder `at`.
+pub fn unpack_source(at: str) -> bool needs { std.sys.Process, std.sys.Env } {
+    // The source has no links. One that got in some other way must not lead out of the copy.
+    run(["tar", "-xzf", source_file(), "-C", at.clone()], "", 60).ok && run(["find", at.clone(), "-type", "l", "-delete"], "", 30).ok
+}
+
+/// Adds the packages that the installed source needs. Those of the source before stay, so that going back
+/// to it works. A folder gets its name last, so one that was cut off is never taken for a whole one.
+pub fn add_packages(dir: str) -> bool needs { std.sys.Process, std.sys.Env } {
+    let script = r#"set -eu; cd "$1"; rm -rf "$2"/.adding; for f in * .[!.]*; do
+  [ -e "$f" ] || continue; [ ! -e "$2/$f" ] || [ "$f" = package.lock ] || continue
+  cp -R "$f" "$2/.adding"; mv -f "$2/.adding" "$2/$f"; done"#
+    run(["sh", "-c", script, "sh", packages_dir(), own(dir, "pkgs")], "", 60).ok
+}
+
 /// Puts the source into `dir` and records it. Returns that version, or an empty text.
 priv fn unpack(dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    if !run(["tar", "-xzf", source_file(), "-C", dir.clone()], "", 60).ok { return "" }
-    // The source has no links. One that got in some other way must not lead out of the copy.
-    let _ = run(["find", dir.clone(), "-type", "l", "-delete"], "", 30)
+    if !unpack_source(dir) { return "" }
     for d in ["db", "work", "trial"] { std.sys.Fs.make_dir_all(own(dir, d)) catch { _ => return "" } }
     // Blood takes packages only from a folder that belongs to whoever runs it. In Docker the installation doesn't.
     if !run(["cp", "-R", packages_dir(), own(dir, "pkgs")], "", 60).ok { return "" }
@@ -140,9 +164,9 @@ pub fn lab_tool(dir: str, c: Call, writes: bool) -> Option<(str, bool)> needs { 
 
 // What the model reads
 
-/// It comes from the version that the copy began with, so that it stays the same for a whole conversation.
+/// It comes from the source without the change, so that it stays the same for a whole conversation, up to a move.
 pub fn lab_prompt(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
-    let base = lab_info(dir).base
+    let base = if moving(dir) is .Some(m) { m.tree.clone() } else { lab_info(dir).base }
     let out = read_or(std.path.join(share_dir(), "lab.md"), "")
     for f in ["AGENTS.md", "docs/architecture.md"] { out.push("\n\n<file path=\"$f\">\n${git(dir, ["show", "$base:$f"]).out}\n</file>") }
     out.push("\n\n# The files\n\n${git(dir, ["ls-tree", "-r", "--name-only", base.clone()]).out}")
@@ -153,8 +177,9 @@ pub fn lab_prompt(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Proc
 /// What a request says about the state of the copy. The model reads the files that it needs.
 pub fn lab_state(dir: str) -> str needs { std.sys.Fs, std.sys.Process } {
     let list = touched(dir)
-    if list.len() == 0 { return "\n\nThe source is as it was in the beginning." }
-    let out = "\n\nAlready changed since the beginning (read a file again before you edit it):"
+    let moved = if lab_info(dir).base == lab_began(dir).base { "" } else { "\n\nThis copy was moved to a newer source of Lovablood on the way. A file that you read before that can be different now." }
+    if list.len() == 0 { return "$moved\n\nThe source is as it was in the beginning." }
+    let out = "$moved\n\nAlready changed since the beginning (read a file again before you edit it):"
     for t in list { out.push("\n${t.path}") }
     out
 }
@@ -171,7 +196,9 @@ for f in web smoke_tests; do sed 's/app\./studio./g' "starter/web/$f.blood" > "s
 exec "$@""#
 
 /// Its own build, without the network: the packages are there, and the first blank app isn't compiled.
-pub const LAB_BUILD: str = r#"set -eu; rm -rf dist; mkdir -p dist/share/seed-db; ln -s /pkgs dist/share/pkgs
+/// `/pkgs` can hold the packages of two sources, so the list of them comes from this one.
+pub const LAB_BUILD: str = r#"set -eu; rm -rf dist; mkdir -p dist/share/seed-db/db dist/share/pkgs; ln -s /pkgs/* dist/share/pkgs/
+rm -f dist/share/pkgs/package.lock; cp package.lock dist/share/pkgs/
 sh scripts/build.sh
 [ -x dist/lovablood ] && [ -s dist/share/studio/app.wasm ] || { echo "scripts/build.sh ended without dist/lovablood and dist/share/studio/app.wasm" >&2; exit 1; }"#
 
@@ -259,9 +286,9 @@ pub fn lab_patch(dir: str) -> http.Response needs { std.sys.Fs, std.sys.Process 
     let diff = std.sys.Fs.read(to) catch { _ => return http.Response.text(409, "The patch could not be made.") }
     let info = lab_info(dir)
     let head = "A change to Lovablood, made in its Lab. Read it before you use it.\n\n"
-    head.push("Made for: ${lab_origin(info.commit)}\nTo use it, in a clean checkout of that: git apply lovablood.patch\n")
+    head.push("Made for: ${lab_origin(info.commit)}\nThat source is git's tree ${git(dir, ["rev-parse", "${info.base}^{tree}"]).out.trim()}. This shows the tree of a checkout: git rev-parse HEAD^{tree}\nTo use it, in a clean checkout of that: git apply lovablood.patch\n")
     head.push("Passed in the sandbox: types and ownership, the Blood tests, the build\nDid not run: $NOT_RUN\n\nVersions, newest first:\n")
-    for v in versions(dir) { if v.sha != info.base { head.push("* ${v.title}\n") } }
+    for v in versions(dir) { if v.sha != info.base && v.sha != lab_began(dir).base && v.title != NEW_SOURCE { head.push("* ${v.title}\n") } }
     head.push("\n")
     let all: std.bytes.Bytes = std.bytes.Bytes.new()
     all.push_str(head)
@@ -273,8 +300,8 @@ pub fn lab_patch(dir: str) -> http.Response needs { std.sys.Fs, std.sys.Process 
 pub fn lab_view(dir: str) -> studio.Lab needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     if kind_at(dir) != .Lab { return studio.Lab {} }
     let info = lab_info(dir)
-    let now = running_commit()
-    let l = studio.Lab { on: true, origin: lab_origin(info.commit), old: now.len() > 0 && info.commit.len() > 0 && now != info.commit, not_run: NOT_RUN, changed: touched(dir), ready: is_built(dir) }
+    let l = studio.Lab { on: true, origin: lab_origin(info.commit), not_run: NOT_RUN, changed: touched(dir), ready: is_built(dir) }
     show_trial(dir, mut l)
+    show_move(dir, mut l)
     l
 }

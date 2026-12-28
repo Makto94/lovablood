@@ -108,9 +108,7 @@ pub fn take_pictures(dir: str, changes: Vec<FileChange>) -> Vec<DraftPicture>
             out.push(DraftPicture { path, from: "" })
             continue
         }
-        // Programs that print base64 break its lines.
-        let letters = c.base64.replace("\n", "").replace("\r", "")
-        let b = std.enc.base64_decode_vec(std.bytes.of_str(letters), .Standard) catch { _ => fail ProviderError { message: "$path: that isn't valid base64. Send the bytes of the file itself: a path, an address or a data: link is never followed." } }
+        let b = bytes_sent(path, c.base64)?
         let why = picture_refusal(dir, path, b.view_of(), now)
         if why.len() > 0 { fail ProviderError { message: "$path: $why" } }
         // The app's code has to spell the address the same way on every computer.

@@ -8,7 +8,7 @@ pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64, pub paid: Ve
 /// `listed` is how many pages of rows the sitemap has, and `fixed` how many others. An older server says neither,
 /// and a preview's server doesn't know `fixed`.
 @derive(std.Json)
-pub struct Overview { pub accounts: str = "Off", pub tables: Vec<TableInfo> = [], pub users: u64 = 0, pub files: u64 = 0, pub bytes: u64 = 0, pub max_bytes: u64 = 0, pub visits: bool = false, pub hidden: bool = false, pub csv: bool = false, pub listed: Option<u64> = .None, pub fixed: Option<u64> = .None }
+pub struct Overview { pub accounts: str = "Off", pub tables: Vec<TableInfo> = [], pub users: u64 = 0, pub files: u64 = 0, pub bytes: u64 = 0, pub max_bytes: u64 = 0, pub visits: bool = false, pub hidden: bool = false, pub csv: bool = false, pub backup: bool = false, pub listed: Option<u64> = .None, pub fixed: Option<u64> = .None }
 
 @derive(std.Json)
 pub struct UserInfo { pub id: str, pub email: str, pub admin: bool, pub at: u64, pub unconfirmed: bool = false }
@@ -67,6 +67,9 @@ pub struct Vault {
     pub letters: Vec<Letter> = []
     pub jobs: Vec<JobInfo> = []
     pub orders: Vec<vein.Order> = []
+    /// What the published app says about Stripe's events. `.None` when it doesn't know them, or didn't answer.
+    pub heard: Option<Heard> = .None
+    pub heard_asked: bool = false
     pub domains: Vec<Domain> = []
     /// The row in the form, as it is being typed; an empty id is a new row.
     pub form: Option<Row> = .None
@@ -83,6 +86,10 @@ pub struct Vault {
     /// The CSV file that is about to go in, and what the screen waits for.
     pub csv: Option<CsvLook> = .None
     pub csv_busy: str = ""
+    /// The backup that someone looks at, those that Lovablood made by itself, and what the screen waits for.
+    pub backup: Option<BackupLook> = .None
+    pub kept: Vec<KeptBackup> = []
+    pub backup_busy: str = ""
 }
 
 @derive(Eq)
@@ -115,6 +122,7 @@ pub enum DataMsg {
     AddDomain
     DropDomain(str)
     Csv(CsvMsg)
+    Backup(BackupMsg)
     /// An answer to a change. The flag says that a new password comes with it.
     Changed(bool, u64)
 }
@@ -129,6 +137,8 @@ priv fn tell(m: Model, place: str, a: DataAsk, move then: DataMsg, mut cmds: vei
 priv fn change(mut m: Model, a: DataAsk, mut cmds: vein.Cmds<Msg>) {
     m.vault.note = ""
     m.vault.sure = ""
+    // The button that said yes to deleting something is gone at once.
+    cmds.focus_if_lost("h")
     let secret = m.section == "secrets"
     let own = m.section == "emails" || m.section == "payments"
     tell(m, if own { "setup" } else if secret { "secrets" } else if m.vault.live { "live" } else { "preview" }, a, .Changed(a.op == "add-user" || a.op == "new-password", m.asking()), mut cmds)
@@ -143,6 +153,8 @@ priv fn look(mut m: Model, mut cmds: vein.Cmds<Msg>) {
         let what = if m.section == "emails" { "mail" } else { "orders" }
         tell(m, "setup", DataAsk { op: "look" }, .Loaded("setup", m.asking()), mut cmds)
         tell(m, if m.vault.live { "live" } else { "preview" }, DataAsk { op: what.clone() }, .Loaded(what, m.asking()), mut cmds)
+        // Stripe's events reach only the published app, whichever of the two is shown.
+        if m.section == "payments" && m.at.live.len() > 0 { tell(m, "live", DataAsk { op: "events" }, .Loaded("heard", m.asking()), mut cmds) }
         return
     }
     if m.section == "jobs" { tell(m, if m.vault.live { "live" } else { "preview" }, DataAsk { op: "jobs" }, .Loaded("jobs", m.asking()), mut cmds); return }
@@ -152,11 +164,12 @@ priv fn look(mut m: Model, mut cmds: vein.Cmds<Msg>) {
         if m.section == "analytics" && m.at.live.len() > 0 { tell(m, "live", DataAsk { op: "visits" }, .Loaded("days", m.asking()), mut cmds) }
         return
     }
-    if m.section != "database" && m.section != "users" && m.section != "storage" { return }
+    if m.section != "database" && m.section != "users" && m.section != "storage" && m.section != "backups" { return }
     let place = if m.vault.live { "live" } else { "preview" }
     tell(m, place, DataAsk { op: "overview" }, .Loaded("overview", m.asking()), mut cmds)
     if m.section == "users" { tell(m, place, DataAsk { op: "users" }, .Loaded("users", m.asking()), mut cmds) }
     if m.section == "storage" { tell(m, place, DataAsk { op: "files" }, .Loaded("files", m.asking()), mut cmds) }
+    if m.section == "backups" { tell(m, place, DataAsk { op: "backup-list" }, .Loaded("backups", m.asking()), mut cmds) }
     if m.section == "database" && m.vault.table.len() > 0 { look_rows(m, mut cmds) }
 }
 
@@ -208,16 +221,25 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
     match msg {
         .Look => look(mut m, mut cmds)
         .Csv(x) => on_csv(mut m, move x, mut cmds)
-        .Live(live) => { drop_csv(mut m, mut cmds); m.vault = Vault { live, table: m.vault.table.clone() }; look(mut m, mut cmds) }
+        .Backup(x) => on_backup(mut m, move x, mut cmds)
+        // A backup that is on its way in goes where the screen says.
+        .Live(live) => if m.vault.backup is .None || m.vault.backup_busy.len() == 0 { drop_csv(mut m, mut cmds); on_backup(mut m, .Drop, mut cmds); m.vault = Vault { live, table: m.vault.table.clone() }; look(mut m, mut cmds) }
         .Loaded(what, visit) => {
             if visit != m.asking() { return }
+            // Some of what was pressed goes away only with the new list.
+            cmds.focus_if_lost("h")
             if what == "published" {
                 m.vault.published_asked = true
                 m.vault.published = if cmds.reply.ok() { (try std.json.decode<Overview>(cmds.reply.body)).ok() } else { .None }
                 return
             }
+            if what == "heard" {
+                m.vault.heard_asked = true
+                m.vault.heard = if cmds.reply.ok() { (try std.json.decode<Heard>(cmds.reply.body)).ok() } else { .None }
+                return
+            }
             // The list of orders or emails can come before the screen knows what it is about.
-            if what != "mail" && what != "orders" { m.vault.loaded = true }
+            if what != "mail" && what != "orders" && what != "backups" { m.vault.loaded = true }
             if !cmds.reply.ok() {
                 // An older published app, or one without data, doesn't know this request yet.
                 m.vault.note = if what == "days" && (cmds.reply.status == 404 || cmds.reply.status == 409) { "The published version doesn't count visits yet. Publish again to start." } else if (what == "mail" || what == "orders" || what == "jobs") && (cmds.reply.status == 404 || cmds.reply.status == 409) { "The published version doesn't have this yet. Publish again to start." } else { why(cmds.reply) }
@@ -236,6 +258,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             }
             else if what == "users" { m.vault.users = std.json.decode<Vec<UserInfo>>(body) ?? [] }
             else if what == "files" { m.vault.files = std.json.decode<Vec<FileInfo>>(body) ?? [] }
+            else if what == "backups" { m.vault.kept = std.json.decode<Vec<KeptBackup>>(body) ?? [] }
             else if what == "days" { m.vault.days = std.json.decode<Vec<Day>>(body) ?? [] }
             else if what == "security" { m.vault.findings = std.json.decode<Vec<Finding>>(body) ?? [] }
             else if what == "setup" { m.vault.setup = std.json.decode<Setup>(body) ?? Setup {} }
@@ -261,6 +284,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             if id.len() == 0 && m.vault.rows.len() > 0 {
                 for c in m.vault.rows[0].cells { r.cells.push(Cell { key: c.key.clone(), text: "", words: c.words }) }
             }
+            cmds.focus_if_lost(if r.cells.len() > 0 { "f-${r.cells[0].key}" } else { "save-row" })
             m.vault.form = .Some(r)
         }
         .Cell(i, text) => {
@@ -268,12 +292,12 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             if i < r.cells.len() { r.cells[i].text = text }
             m.vault.form = .Some(r)
         }
-        .Close => { m.vault.form = .None; m.vault.secret = ""; m.vault.secret_text = ""; m.vault.second = ""; m.vault.password = ""; m.vault.sure = "" }
+        .Close => { m.vault.form = .None; m.vault.secret = ""; m.vault.secret_text = ""; m.vault.second = ""; m.vault.password = ""; m.vault.sure = ""; cmds.focus_if_lost("h") }
         .SaveRow => {
             let .Some(r) = m.vault.form.clone() else { return }
             change(mut m, DataAsk { op: if r.id.len() == 0 { "insert" } else { "update" }, table: m.vault.table.clone(), id: r.id.clone(), row: row_json(r) }, mut cmds)
         }
-        .Sure(what) => m.vault.sure = what
+        .Sure(what) => { m.vault.sure = what; cmds.focus_if_lost("delete-now") }
         .DeleteRow(id) => change(mut m, DataAsk { op: "delete", table: m.vault.table.clone(), id }, mut cmds)
         .Email(text) => m.vault.email = text
         .AddUser => if m.vault.email.trim().len() > 0 {
@@ -286,6 +310,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
         .DeleteFile(id) => change(mut m, DataAsk { op: "delete-file", id }, mut cmds)
         .Secret(name) => {
             if name == "mail" { m.vault.second = m.vault.setup.from.clone(); m.vault.email = m.vault.setup.owner.clone() }
+            cmds.focus_if_lost(if name == "mail" { "mail-key" } else if name == "pay" { "pay-trial" } else { "secret-text" })
             m.vault.secret = name
             m.vault.secret_text = ""
         }
@@ -298,7 +323,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
         }
         .ClearSecret(name) => {
             // Leaving out an account's keys is a request of its own.
-            let own = name == "no-mail" || name == "no-pay"
+            let own = name == "no-mail" || name == "no-pay" || name == "no-hook"
             change(mut m, if own { DataAsk { op: name.clone() } } else { DataAsk { op: "delete", name } }, mut cmds)
         }
         .Second(text) => m.vault.second = text
@@ -322,6 +347,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             m.vault.form = .None
             m.vault.secret = ""
             m.vault.second = ""
+            cmds.focus_if_lost("h")
             look(mut m, mut cmds)
         }
     }

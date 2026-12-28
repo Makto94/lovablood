@@ -88,6 +88,7 @@ pub fn on_csv(mut m: Model, move msg: CsvMsg, mut cmds: vein.Cmds<Msg>) {
             m.vault.form = .None
             m.vault.sure = ""
             m.vault.csv = .Some(l)
+            cmds.focus_if_lost("h")
         }
         .Goes(i, to) => {
             let .Some(l) = m.vault.csv.clone() else { return }
@@ -109,12 +110,13 @@ pub fn on_csv(mut m: Model, move msg: CsvMsg, mut cmds: vein.Cmds<Msg>) {
             let l = std.json.decode<CsvLook>(cmds.reply.body) catch { _ => return }
             m.vault.csv = .Some(l)
         }
-        .Ask => m.vault.sure = "csv"
+        .Ask => { m.vault.sure = "csv"; cmds.focus_if_lost("csv-yes") }
         .In => {
             let .Some(l) = m.vault.csv.clone() else { return }
             if l.wrong > 0 || m.vault.csv_busy.len() > 0 { return }
             m.vault.note = ""
             m.vault.csv_busy = "Adding the rows..."
+            cmds.focus_if_lost("h")
             send_csv(m, CsvAsk { op: "csv-in", id: l.id.clone(), columns: l.columns.clone() }, .Added(m.asking()), mut cmds)
         }
         .Added(visit) => {
@@ -128,7 +130,7 @@ pub fn on_csv(mut m: Model, move msg: CsvMsg, mut cmds: vein.Cmds<Msg>) {
             m.vault.note = cmds.reply.body.clone()
             look(mut m, mut cmds)
         }
-        .Drop => { m.vault.note = ""; m.vault.sure = ""; drop_csv(mut m, mut cmds) }
+        .Drop => { m.vault.note = ""; m.vault.sure = ""; drop_csv(mut m, mut cmds); cmds.focus_if_lost("h") }
         .Dropped => ()
     }
 }

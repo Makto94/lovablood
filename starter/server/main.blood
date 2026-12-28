@@ -198,6 +198,8 @@ layer Desk(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: heart.Kept, p
     needs { heart.Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
 {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        // First, because strangers can send anything there, and as often as they like.
+        if req.route_id == heart.EVENT { return .Reply(heart.response(heart.hear(db, heart.Rules { data: vein.Data {}, pay: kept.pay.clone(), public: true }, req.header("stripe-signature") ?? "", req.body_bytes().to_vec()))) }
         let site = "${if public { "https" } else { "http" }}://${req.header("host") ?? "localhost"}"
         let fixed: Vec<str> = []
         for p in paths() { fixed.push(p.0.clone()) }
@@ -209,13 +211,13 @@ layer Desk(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: heart.Kept, p
         let seen = (req.header("x-forwarded-for") ?? "").split(",")
         // The last address is the one that the platform's own front door added.
         let from = if public { seen[seen.len() - 1].trim() } else { "this computer" }
+        let key = req.header("x-manage-key") ?? ""
+        let owner = kept.key.len() >= 32 && std.crypto.ct_eq(std.bytes.of_str(key), std.bytes.of_str(kept.key))
         let r = match heart.want_of(req, 0, cookie(req.header("cookie") ?? ""), from) {
             .Data(a) => heart.answer(db, rules, a, [])
             .Upload(a) => heart.answer(db, rules, a, req.body_bytes().to_vec())
-            .Manage(text) => {
-                let key = req.header("x-manage-key") ?? ""
-                if kept.key.len() < 32 || !std.crypto.ct_eq(std.bytes.of_str(key), std.bytes.of_str(kept.key)) { heart.refuse(403, "That key isn't valid.") } else { heart.manage(db, rules, text) }
-            }
+            .Manage(text) => if owner { heart.manage(db, rules, text) } else { heart.refuse(403, "That key isn't valid.") }
+            .Piece(name) => if owner { heart.keep_piece(name, req.body_bytes().to_vec()) } else { heart.refuse(403, "That key isn't valid.") }
             .Preflight | .Wrong => heart.refuse(403, "forbidden")
         }
         let out = heart.response(r)

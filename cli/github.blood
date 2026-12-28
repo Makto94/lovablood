@@ -1,7 +1,7 @@
 /// Sending a project to the person's own GitHub, through the `gh` on this computer and its sign-in.
 /// `cli/github_signin.blood` makes that sign-in from the window.
-/// Only a press in the studio starts it: models have no tool that leads here, and neither do
-/// outside agents.
+/// Only a press in the studio starts it: models have no tool that leads here, and an outside agent
+/// can only ask (`cli/approvals.blood`).
 ///
 /// Git reads a repository's own settings and runs its hooks, and a project is no trusted place for
 /// either. So nothing is sent from the project itself. An empty repository, made for one use, borrows
@@ -16,6 +16,7 @@ pub struct Sent { repo: str = "", sha: str = "" }
 pub const OWN_COMMITS: str = "The repository on GitHub has commits of its own, so nothing was sent and nothing there was changed. Lovablood never overwrites them. Send the project to a new repository instead, or bring the two together with git."
 /// What the record says when there is no sign-in. The window offers one instead of these words.
 const GITHUB_SIGNED_OUT: str = "gh isn't signed in to GitHub, or its sign-in has ended. Open Send to GitHub and sign in there."
+const BAD_REPO_NAME: str = "Name the repository with letters, digits, dashes, dots and underscores."
 const UNREADABLE: str = "The project's versions could not be read, so nothing was sent."
 const HOLDS_PRIVATE: str = "A version of this project holds its private folder .lovablood, with the conversation and attached files. So the project can't be sent."
 
@@ -195,11 +196,27 @@ pub fn github_send(dir: str, text: str) -> str needs { std.sys.Fs, std.sys.Proce
     if running(dir) is .Some(_) { return "Lovablood is still working on the last request." }
     let before = sent_of(dir)
     if a.repo != before.repo { return "This project belongs to another repository now. Look at it again before you send it." }
-    if before.repo.len() == 0 && !valid_repo_name(a.name) { return "Name the repository with letters, digits, dashes, dots and underscores." }
+    if before.repo.len() == 0 && !valid_repo_name(a.name) { return BAD_REPO_NAME }
     if !valid_repo_name(a.account) || !is_sha(a.sha) { return "That request isn't valid." }
     if git(dir, ["rev-parse", "HEAD"]).out.trim() != a.sha { return "There is a newer version since you opened this. Look at it again before you send it." }
     log(dir, "user", if before.repo.len() > 0 { "Send the latest version to GitHub" } else { "Send this project to GitHub as ${a.account}/${a.name}" }, true)
     if start(dir, studio.Ask { mode: "github", new: a.name.clone(), pick: a.account.clone(), old: a.sha.clone() }) { "" } else { "The worker could not start." }
+}
+
+/// What the person is asked when an agent wants to send the project: the question, what a yes takes
+/// along, and what the button would send.
+pub fn github_question(g: studio.GithubLook, by: str) -> (str, str, str) {
+    let place = if g.repo.len() > 0 { "your repository ${g.repo} on GitHub" } else { "a new private repository ${g.account}/${g.name} on GitHub" }
+    let about = github_words(g)
+    let a = studio.GithubSend { account: g.account.clone(), repo: g.repo.clone(), name: g.name.clone(), sha: g.sha.clone() }
+    ("$by wants to send this app with all its versions to $place. Allow it?", about, std.json.encode(a))
+}
+
+priv fn github_words(g: studio.GithubLook) -> str {
+    let out: Vec<str> = []
+    // The warnings come first.
+    for s in [studio.github_key(g), studio.github_by_hand(g), studio.github_goes(g)] { if s.len() > 0 { out.push(if s.ends_with(".") { s.clone() } else { "$s." }) } }
+    std.text.join(out, " ")
 }
 
 /// Forgets the repository, so that the project can go to a new one. Nothing on GitHub changes.

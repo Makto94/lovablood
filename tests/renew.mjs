@@ -59,8 +59,10 @@ const before = path => readFileSync(path.startsWith('vein/') ? join(old, path) :
 function state(dir, skip = () => false) {
   const all = {}
   for (const f of readdirSync(dir, { recursive: true })) {
+    // Not even looked at: the compiler's cache has links that lead somewhere only inside the sandbox.
+    if (skip(f)) continue
     const s = statSync(join(dir, f))
-    if (s.isFile() && !skip(f)) all[f] = createHash('sha256').update(readFileSync(join(dir, f))).digest('hex') + (s.mode & 0o100)
+    if (s.isFile()) all[f] = createHash('sha256').update(readFileSync(join(dir, f))).digest('hex') + (s.mode & 0o100)
   }
   return all
 }

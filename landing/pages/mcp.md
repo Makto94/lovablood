@@ -32,7 +32,7 @@ Claude Code is tested. Cursor, Codex and Claude Desktop use the same protocol, b
 
 ## What an agent can't do alone
 
-Publishing, taking an app offline, changing a published app's data and adding an automation wait for your yes in the studio. An agent with only these tools never sees a key or a secret. [More about that](/docs/agents#what-waits-for-you).
+Publishing, taking an app offline, sending it to GitHub, changing a published app's data and adding an automation wait for your yes in the studio. An agent with only these tools never sees a key or a secret. [More about that](/docs/agents#what-waits-for-you).
 
 ## A plugin and skills
 

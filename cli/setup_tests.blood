@@ -2,6 +2,7 @@ namespace lovablood
 
 test "a written key is found, and words that only look like one are not" {
     assert key_in("let k = \"sk_live_${"a1".repeat(12)}\"") == "Stripe"
+    assert key_in("whsec_${"a1".repeat(16)}") == "Stripe"
     assert key_in("AIza${"b".repeat(35)}") == "Google"
     assert key_in("sk_live_short") == ""
     assert key_in("more_${"x".repeat(40)}") == ""
