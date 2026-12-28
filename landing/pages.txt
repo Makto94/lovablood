@@ -4,7 +4,7 @@ docs/index|landing/pages/docs.md|Overview|Lovablood documentation and API refere
 docs/agents|docs/agents.md|For AI agents|Lovablood for AI agents|Connect Claude Code, Cursor or Codex to Lovablood, all its MCP tools, and what waits for the person.
 docs/guide|prompts/guide.md|Write an app|How to write a Lovablood app|The structure of an app, its view and data functions, access rules, and Blood in one minute.
 docs/reference|docs/reference.md|API reference|Lovablood API reference: every function an app can call|Signatures of every view and data function that a Lovablood app can call, and what comes back.
-docs/examples|examples/README.md|Example apps|Lovablood example apps|Complete small apps: accounts, a contact form, uploads, an AI chat, payments, and Blood by example.
+docs/examples|examples/README.md|Example apps|Lovablood example apps|Complete small apps: accounts, a contact form, uploads, an AI chat, payments, the date, and Blood by example.
 docs/mistakes|docs/mistakes.md|Common mistakes|Mistakes that AI models make in Blood|What the Blood compiler refuses, what goes wrong silently, and what a Lovablood app can't do.
 docs/studio|docs/studio.md|The studio|The Lovablood studio|The studio's screens, the commands, and what to do when something is wrong.
 docs/project|docs/project.md|Inside a project|What a Lovablood project contains|Folders and versions of a project, and how to build it without Lovablood.
