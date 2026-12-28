@@ -26,6 +26,10 @@ const beach = '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500">
 /// What to do in each app before its picture is taken.
 const scenes = {
   'tip-splitter': async p => { await fill(p, 'Bill, like 84.50', '84.50'); await p.getByText('$50.70').waitFor() },
+  habits: async p => {
+    for (const habit of ['Walk', 'Read', 'Stretch']) { await fill(p, 'A new habit', habit); await press(p, 'Add') }
+    await press(p, 'Read')
+  },
   notes: async p => {
     await press(p, 'Create an account')
     await fill(p, 'Email', 'ana@example.com')
@@ -74,6 +78,8 @@ try {
     assert.equal(app.versions.length, 2, JSON.stringify(app.events.slice(-2)))
     // Narrow, because the picture is shown small.
     const p = await (await browser.newContext({ viewport: { width: 720, height: 450 }, deviceScaleFactor: 1.25 })).newPage()
+    // One day for every picture, so that making them again changes nothing.
+    await p.clock.install({ time: new Date('2026-12-28T09:00:00Z') })
     await p.goto(`${at}/app/${id}`)
     await p.locator('h1').waitFor()
     await scene(p, id)

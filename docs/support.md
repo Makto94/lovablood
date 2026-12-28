@@ -29,6 +29,7 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | `lob` and `lob stop` where Lovablood runs without Docker | By hand on Linux |
 | "Set up lovablood.dev for me" | By hand on Linux, once: an agent that knew nothing about Lovablood got only that sentence and a copy of the site. It installed Lovablood and built a working app with accounts, in 5 minutes. Not tried on a Mac |
 | The example apps: each opened from the studio's first page without a model, then used in the browser, and one of them changed by a model. The pages that `blood_guide` serves | `tests/examples.mjs`, in Chromium with a scripted model, and `tests/mcp.mjs`. Resend, Stripe and the AI service are not called |
+| The visitor's date in their own time zone, and random numbers from the browser's secure source, in an app | `tests/examples.mjs`, in Chromium, with a clock and a time zone that the test sets. `tests/routes.mjs` compares the page that an exported server draws with the first one in the browser |
 | Apps with several pages: the page menu, links, Back, reload, and each address drawn by the exported server | `tests/routes.mjs` |
 | Analytics: visits counted by the published app, without bots, cookies or addresses | `tests/data.mjs`, with a stand-in for the bucket |
 | SEO: descriptions, shared-link previews, `sitemap.xml`, `robots.txt`, `llms.txt`, and the screen that reads every page | `tests/routes.mjs`. No search engine has been asked |
@@ -69,7 +70,8 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 
 ## Known limits
 
-- Web apps only. Apps have no server code of their own. On a schedule they can email a summary, remind people and delete old rows, and nothing else. They can't read the clock or make random numbers of their own.
+- Web apps only. Apps have no server code of their own. On a schedule they can email a summary, remind people and delete old rows, and nothing else.
+- The date, the time and random numbers in an app come from the visitor's browser. Whoever uses it can set their clock or change what their browser does, so neither can decide a prize or a deadline. A project made before this was there gets it when you bring it up to date.
 - Only projects made with Lovablood can be opened, from a file or a git address. Other code can't be imported yet.
 - A git address must be public, start with `https://` and lead to the open internet: not to a private network, and not through a proxy. Redirects aren't followed, so a renamed repository needs its new address. `app/` has to be at the top of it, and you get the newest version without its history. It needs git 2.37 or newer.
 - An app holds up to 30 pictures, 8 MB together: PNG, JPEG, GIF or WebP. SVG files stay out, because they can hold scripts.

@@ -8,18 +8,21 @@ pub fn data() -> vein.Data { vein.Data {} }
 const RECIPES: Vec<str> = ["Lentil soup", "Flatbread"]
 
 @derive(Eq)
-pub enum Msg { Moved, Surprise }
+pub enum Msg { Moved, Now, Surprise, Drawn }
 
-pub struct Model { pub page: str = "/", pub lost: bool = false }
+pub struct Model { pub page: str = "/", pub lost: bool = false, pub weekday: str = "" }
 
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
     cmds.pages([("/", "Home"), ("/recipes", "Recipes"), ("/recipes/*", "Recipe")], .Moved)
+    cmds.now(.Now)
 }
 
 pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
     match msg {
         .Moved => { m.page = cmds.reply.body.clone(); m.lost = cmds.reply.status == 404 }
-        .Surprise => cmds.go("/recipes/1")
+        .Now => m.weekday = (std.json.decode<vein.Moment>(cmds.reply.body) ?? vein.Moment {}).weekday
+        .Surprise => cmds.random(1, 1, .Drawn)
+        .Drawn => cmds.go("/recipes/${cmds.reply.body}")
     }
 }
 
@@ -34,6 +37,7 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
             v.describe("Pick tonight's dinner from recipes with <five> ingredients or fewer.")
             v.share_picture("/table.png")
             v.text("h1", "title", "", "What's for dinner?")
+            if m.weekday.len() > 0 { v.text("p", "day", "", "It is ${m.weekday}.") }
             v.button("surprise", "primary", "Surprise me", .Surprise)
         } else if m.page == "/recipes" {
             v.text("h1", "title", "", "Every recipe")

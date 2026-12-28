@@ -137,6 +137,26 @@ root.addEventListener('click', e => {
   if (to && /^\/(?![\/_])/.test(to)) { e.preventDefault(); go(to) }
 })
 
+// The device's clock, as `vein.Moment` in app.blood.
+function moment() {
+  const d = new Date(), two = n => String(n).padStart(2, '0')
+  const year = d.getFullYear(), month = d.getMonth() + 1, day = d.getDate()
+  return {
+    date: `${String(year).padStart(4, '0')}-${two(month)}-${two(day)}`, year, month, day,
+    weekday: ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][d.getDay()],
+    hour: d.getHours(), minute: d.getMinutes(), ms: d.getTime(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone ?? '',
+  }
+}
+// A whole number from `low` to `high`. Values past the last full round are drawn again, or small numbers
+// would come more often.
+function random(low, high) {
+  const all = 2n ** 64n, count = high - low + 1n
+  for (;;) {
+    const [n] = crypto.getRandomValues(new BigUint64Array(1))
+    if (n < all - all % count) return low + n % count
+  }
+}
+
 const byKey = key => root.querySelector(`[data-key="${CSS.escape(key)}"]`)
 
 async function run(c) {
@@ -168,6 +188,8 @@ async function run(c) {
     try { value = localStorage.getItem('vein:' + c.a) } catch { value = memory.get(c.a) }
     queueMicrotask(() => answer(200, value ?? ''))
   } else if (c.op === 'zone') queueMicrotask(() => answer(200, Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''))
+  else if (c.op === 'now') queueMicrotask(() => answer(200, JSON.stringify(moment())))
+  else if (c.op === 'random') queueMicrotask(() => answer(200, String(random(BigInt(c.a), BigInt(c.b)))))
   else if (c.op === 'post') root.querySelector(`iframe[data-key="${CSS.escape(c.a)}"]`)?.contentWindow?.postMessage(c.b, '*')
   else if (c.op === 'copy') {
     try { await navigator.clipboard.writeText(c.a); answer(200, '') } catch { answer(0, '') }

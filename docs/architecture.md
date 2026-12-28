@@ -86,6 +86,8 @@ A CSV that is brought in is one such change with many rows (`bring_in` in `manag
 
 **The app counts its own visits.** Another company's script would need cookies, consent and an account. A visitor leaves one mark in a HyperLogLog, a sketch of 1024 letters that can only be counted, and each day starts a new one with a different hash. No address, browser name or full referrer is kept. Counts are written at most once a minute, which keeps the number of objects in the bucket low.
 
+**The time and chance are answers.** `update` stays a plain function: an app asks with `cmds.now` or `cmds.random`, and the browser's answer arrives as a message. So a test sets both, and the server's page and the browser's first one are drawn from the same model, before any answer. The check that presses every control answers with two fixed moments and the lowest and highest number, so it finds the same thing every day.
+
 **A process per request.** A trap in a Blood HTTP handler ends the server, so risky work happens elsewhere.
 
 **Claude Code gets our tools only.** `claude -p` runs with its built-in tools, settings, memory and connectors off, in an empty folder, and with API keys removed from its environment so that your own plan is used.

@@ -88,8 +88,9 @@ try {
   await Promise.all([0, 1].map(async () => { while (left.length) await prove(left.shift()) }))
   console.log(`ok  ${names.length} examples open from the first page and pass their checks, tests and build`)
 
-  const open = async name => {
-    const page = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage()
+  const open = async (name, more = {}, before = () => {}) => {
+    const page = await (await browser.newContext({ viewport: { width: 390, height: 800 }, ...more })).newPage()
+    await before(page)
     page.on('pageerror', e => { throw e })
     await page.goto(preview[name])
     return page
@@ -102,6 +103,33 @@ try {
   await label(p, 'Bill, like 84.50').fill('84.50')
   await sees(p, '$50.70')
   console.log('ok  tip-splitter')
+
+  // 11:30 in the evening of December 31 in London is already the next year in Auckland.
+  const night = page => page.clock.install({ time: new Date('2026-12-31T23:30:00Z') })
+  p = await open('habits', { timezoneId: 'Pacific/Auckland' }, night)
+  await sees(p, 'Friday, January 1')
+  p = await open('habits', { timezoneId: 'Europe/London' }, night)
+  await sees(p, 'Thursday, December 31')
+  for (const name of ['Walk', 'Read', 'Stretch']) { await label(p, 'A new habit').fill(name); await press(p, 'Add') }
+  await press(p, 'Read')
+  const chosen = new Set()
+  for (let i = 0; i < 60; i++) { await press(p, 'Pick one for me'); chosen.add(await p.locator('[data-key=choice]').textContent()) }
+  assert.deepEqual([...chosen].sort(), ['Stretch', 'Walk'], 'it chose one that is done, or always the same one')
+  assert.equal(await p.locator('[aria-pressed=true]').count(), 1)
+  await p.clock.runFor('31:00')
+  await sees(p, 'Friday, January 1')
+  assert.equal(await p.locator('[aria-pressed=true]').count(), 0, 'the list did not start over')
+  console.log("ok  habits: the visitor's own date, a random choice, and a new day at midnight")
+
+  // A mistake that shows only on some days, or with some numbers, is found on every day.
+  const crash = async (what, code) => {
+    const r = await use('change_app', { app: project.habits, summary: what, files: [{ path: 'app/app.blood', content: code }] })
+    assert.ok(!r.ok && r.text.includes('the first screen') && r.text.includes('blood trap'), `${what}: ${r.text}`)
+  }
+  const habits = file('habits/app.blood')
+  await crash('a leap day', habits.replace('m.date = now.date.clone(); ', '$&let _ = 28 - now.day; '))
+  await crash('the highest number', habits.replace('cmds.now(.Now)\n}', 'cmds.now(.Now)\n    cmds.random(0, 3, .Chosen)\n}').replace('let n = std.num.parse_u64(cmds.reply.body) ?? return\n', '$&            let _ = 2 - n\n'))
+  console.log('ok  the build finds a crash on a leap day, and one with the highest number')
 
   p = await open('notes')
   await press(p, 'Create an account')

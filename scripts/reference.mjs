@@ -57,7 +57,7 @@ ${show(pick(x => ['Data', 'Accounts', 'Table', 'Rule', 'Who', 'Service', 'Email'
 
 Decode these from \`cmds.reply.body\`, or from the text that \`send\` got: \`std.json.decode<vein.User>(cmds.reply.body)\`.
 
-${show(pick(x => ['User', 'File', 'Order', 'Upload', 'Speech'].includes(x.name)))}`.replace(/\n{3,}/g, '\n\n').trimEnd() + '\n'
+${show(pick(x => ['Moment', 'User', 'File', 'Order', 'Upload', 'Speech'].includes(x.name)))}`.replace(/\n{3,}/g, '\n\n').trimEnd() + '\n'
 
 const shown = new Set([...page.matchAll(/`(?:v|cmds)\.(\w+)\(|vein\.(\w+)/g)].map(m => m[1] ?? m[2]))
 const lost = all.filter(x => !shown.has(x.name.split('.').at(-1)) && !x.name.startsWith('Reply') && x.name !== 'safe_url')

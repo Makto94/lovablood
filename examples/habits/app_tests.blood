@@ -1,0 +1,42 @@
+namespace app
+
+/// Plays the browser: puts an answer in `c.reply`, then hands over the message that waits for it. So a
+/// test chooses the day and the number, and gets the same result every time.
+priv fn answer(mut m: Model, mut c: vein.Cmds<Msg>, body: str, move then: Msg) {
+    c.reply = vein.Reply { status: 200, body: body.clone() }
+    on(mut m, move then, mut c)
+}
+
+priv fn on_day(date: str) -> str { std.json.encode(vein.Moment { date: date.clone() }) }
+
+test "a tick lasts until the next day" {
+    let m = Model { habits: [Habit { name: "Walk" }] }
+    let c = vein.Cmds.new<Msg>()
+    answer(mut m, mut c, on_day("2026-12-31"), .Now)
+    on(mut m, .Tick(0), mut c)
+    assert open_on(m.habits, m.date).len() == 0
+    answer(mut m, mut c, on_day("2027-01-01"), .Now)
+    assert open_on(m.habits, m.date).len() == 1
+}
+
+test "the choice is one that is still open" {
+    let m = Model { date: "2026-12-27", habits: [Habit { name: "Walk" }, Habit { name: "Read", done: "2026-12-27" }, Habit { name: "Stretch", done: "2026-12-26" }] }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Choose, mut c)
+    assert c.wire[0].op == "random" && c.wire[0].a == "0" && c.wire[0].b == "1"
+    answer(mut m, mut c, "0", .Chosen)
+    assert m.choice == "Walk"
+    answer(mut m, mut c, "1", .Chosen)
+    assert m.choice == "Stretch"
+    answer(mut m, mut c, "2", .Chosen)
+    assert m.choice == "Stretch"
+}
+
+test "the first page shows no date before the browser answers" {
+    let v = vein.View.new<Msg>()
+    draw(Model {}, mut v)
+    assert v.out.contains("Looking at the calendar")
+    let w = vein.View.new<Msg>()
+    draw(Model { date: "2026-12-27" }, mut w)
+    assert w.out.contains("Sunday, December 27")
+}
