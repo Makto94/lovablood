@@ -5,7 +5,7 @@ namespace lovablood
 /// How a key of a known company starts, and how much has to follow for it to be a real one.
 const KEYS: Vec<(str, u64, str)> = [
     ("sk-ant-", 20, "Anthropic"), ("sk-proj-", 20, "OpenAI"), ("sk_live_", 16, "Stripe"), ("rk_live_", 16, "Stripe")
-    ("sk_test_", 16, "Stripe"), ("rk_test_", 16, "Stripe"), ("re_", 28, "Resend"), ("ghp_", 30, "GitHub")
+    ("sk_test_", 16, "Stripe"), ("rk_test_", 16, "Stripe"), ("whsec_", 24, "Stripe"), ("re_", 28, "Resend"), ("ghp_", 30, "GitHub")
     ("github_pat_", 30, "GitHub"), ("AIza", 30, "Google"), ("AKIA", 16, "AWS"), ("xoxb-", 20, "Slack")
 ]
 
@@ -79,7 +79,7 @@ pub fn data_findings(d: vein.Data) -> Vec<studio.Finding> {
     let locked: Vec<str> = []
     for t in d.tables { if t.paid.len() > 0 { locked.push(t.name.clone()) } }
     if locked.len() > 0 {
-        out.push(found("info", "Only people who paid can read ${std.text.join(locked, " and ")}", "Access ends when a subscription ends or a payment is refunded in full. That can take an hour to notice, or a day for a payment older than 30 days. ${if d.files == .Rows { "The files in those rows close at the same time." } else { "Files that people uploaded stay open to whoever has their address." }}", ""))
+        out.push(found("info", "Only people who paid can read ${std.text.join(locked, " and ")}", "Access ends when a subscription ends or a payment is refunded in full. That can take an hour to notice, or a day for a payment older than 30 days, unless Stripe's events are set up under Payments. ${if d.files == .Rows { "The files in those rows close at the same time." } else { "Files that people uploaded stay open to whoever has their address." }}", ""))
     } else if d.prices.len() > 0 { out.push(found("info", "Paying doesn't lock any data in this app", "No table asks for a payment, so the tables' rules alone decide who can read a row.", "")) }
     out
 }

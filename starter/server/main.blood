@@ -198,6 +198,8 @@ layer Desk(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: heart.Kept, p
     needs { heart.Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
 {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        // First, because strangers can send anything there, and as often as they like.
+        if req.route_id == heart.EVENT { return .Reply(heart.response(heart.hear(db, heart.Rules { data: vein.Data {}, pay: kept.pay.clone(), public: true }, req.header("stripe-signature") ?? "", req.body_bytes().to_vec()))) }
         let site = "${if public { "https" } else { "http" }}://${req.header("host") ?? "localhost"}"
         let fixed: Vec<str> = []
         for p in paths() { fixed.push(p.0.clone()) }

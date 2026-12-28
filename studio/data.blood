@@ -67,6 +67,9 @@ pub struct Vault {
     pub letters: Vec<Letter> = []
     pub jobs: Vec<JobInfo> = []
     pub orders: Vec<vein.Order> = []
+    /// What the published app says about Stripe's events. `.None` when it doesn't know them, or didn't answer.
+    pub heard: Option<Heard> = .None
+    pub heard_asked: bool = false
     pub domains: Vec<Domain> = []
     /// The row in the form, as it is being typed; an empty id is a new row.
     pub form: Option<Row> = .None
@@ -143,6 +146,8 @@ priv fn look(mut m: Model, mut cmds: vein.Cmds<Msg>) {
         let what = if m.section == "emails" { "mail" } else { "orders" }
         tell(m, "setup", DataAsk { op: "look" }, .Loaded("setup", m.asking()), mut cmds)
         tell(m, if m.vault.live { "live" } else { "preview" }, DataAsk { op: what.clone() }, .Loaded(what, m.asking()), mut cmds)
+        // Stripe's events reach only the published app, whichever of the two is shown.
+        if m.section == "payments" && m.at.live.len() > 0 { tell(m, "live", DataAsk { op: "events" }, .Loaded("heard", m.asking()), mut cmds) }
         return
     }
     if m.section == "jobs" { tell(m, if m.vault.live { "live" } else { "preview" }, DataAsk { op: "jobs" }, .Loaded("jobs", m.asking()), mut cmds); return }
@@ -214,6 +219,11 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             if what == "published" {
                 m.vault.published_asked = true
                 m.vault.published = if cmds.reply.ok() { (try std.json.decode<Overview>(cmds.reply.body)).ok() } else { .None }
+                return
+            }
+            if what == "heard" {
+                m.vault.heard_asked = true
+                m.vault.heard = if cmds.reply.ok() { (try std.json.decode<Heard>(cmds.reply.body)).ok() } else { .None }
                 return
             }
             // The list of orders or emails can come before the screen knows what it is about.
@@ -298,7 +308,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
         }
         .ClearSecret(name) => {
             // Leaving out an account's keys is a request of its own.
-            let own = name == "no-mail" || name == "no-pay"
+            let own = name == "no-mail" || name == "no-pay" || name == "no-hook"
             change(mut m, if own { DataAsk { op: name.clone() } } else { DataAsk { op: "delete", name } }, mut cmds)
         }
         .Second(text) => m.vault.second = text

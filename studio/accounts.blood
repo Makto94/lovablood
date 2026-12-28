@@ -160,6 +160,46 @@ pub fn jobs(m: Model, mut v: vein.View<Msg>) {
     if d.jobs.any({ x => x.job.does == .Cleanup }) { v.text("p", "wipes", "hint", "Rows that a cleanup deleted can't be brought back from here. A published app begins with a cleanup a day after it first has it.") }
 }
 
+/// What Stripe has to send: how a checkout ended, a refund, and a change of a subscription.
+pub const EVENTS: Vec<str> = ["checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed", "checkout.session.expired", "charge.refunded", "refund.failed", "customer.subscription.updated", "customer.subscription.deleted"]
+
+/// Setting up Stripe's events, and whether any ever arrived.
+priv fn events(m: Model, mut v: vein.View<Msg>) {
+    let d = m.vault
+    let open = d.secret == "hook"
+    v.el("ul", "events", "file-list") { mut v =>
+        setup_row("hook", "Events from Stripe", if d.setup.hook { "Stripe tells the published app at once about a refund or an ended subscription." } else { "Optional. Stripe tells the published app at once about a refund or an ended subscription. Without this, it can take an hour to notice, or a day for a payment older than 30 days." }, d.setup.hook, open, "no-hook", m, mut v)
+    }
+    if open && !d.setup.hears { v.text("p", "old-server", "note", "This project's server is from before there were events. Bring the project up to date first."); v.button("cancel", "quiet", "Cancel", .Data(.Close)) }
+    else if open && m.at.live.len() == 0 { v.text("p", "not-live", "note", "Publish the app first. Stripe needs its address."); v.button("cancel", "quiet", "Cancel", .Data(.Close)) }
+    else if open {
+        v.form("hook-form", "row-form", .Data(.SaveSetup)) { mut v =>
+            v.el("ol", "steps", "steps") { mut v =>
+                v.el("li", "one", "") { mut v => v.text("span", "t", "", "Open "); v.link("webhooks", "", "https://dashboard.stripe.com/webhooks", "dashboard.stripe.com/webhooks"); v.text("span", "u", "", if d.setup.real { " in live mode" } else { " in the sandbox that your test key is from" }); v.text("span", "w", "", ", and create an event destination for your account. Choose Snapshot as the format.") }
+                v.el("li", "two", "") { mut v =>
+                    v.text("span", "t", "", "Choose these events:")
+                    v.el("span", "names", "hint block") { mut v => v.text("span", "all", "", std.text.join(EVENTS, ", ")) }
+                }
+                v.el("li", "three", "") { mut v => v.text("span", "t", "", "Choose Webhook endpoint, with this address: "); v.text("code", "address", "", "${m.at.live}/_stripe") }
+                v.text("li", "four", "", "Reveal the signing secret there, paste it here, and publish the app again.")
+            }
+            v.text("span", "l-hook", "label", "Signing secret")
+            v.field("hook-secret", "", "password", "Starts with whsec_", d.secret_text, { move s => .Data(.SecretText(s)) })
+            v.el("div", "form-end", "row") { mut v => v.button("cancel", "quiet", "Cancel", .Data(.Close)); v.button("save-setup", "pill dark", "Save", .Data(.SaveSetup)) }
+        }
+    }
+    if d.setup.hook { v.text("p", "heard", "hint", heard_words(m)) }
+}
+
+pub fn heard_words(m: Model) -> str {
+    if m.at.live.len() == 0 { return "Publish the app, so that Stripe's events can reach it." }
+    if !m.vault.heard_asked { return "Asking the published app about events..." }
+    let h = m.vault.heard ?? return "The published app didn't say whether it takes events. If it is from before you set this up, publish again."
+    if !h.on { return "The published app doesn't have the signing secret yet. Publish again." }
+    if !h.ever { return "No event has arrived yet." }
+    "Events arrive. Newest on record: ${ago_words(h.ago).lower()}."
+}
+
 pub fn payments(m: Model, mut v: vein.View<Msg>) {
     head(m, "Payments", mut v)
     let d = m.vault
@@ -184,7 +224,8 @@ pub fn payments(m: Model, mut v: vein.View<Msg>) {
             v.el("div", "form-end", "row") { mut v => v.button("cancel", "quiet", "Cancel", .Data(.Close)); v.button("save-setup", "pill dark", "Save", .Data(.SaveSetup)) }
         }
     }
-    v.text("p", "how", "hint", "Card numbers go only to Stripe. Refund a payment or cancel a subscription in your Stripe dashboard. It shows here later, when Stripe is asked again.${again(m)}")
+    if d.setup.trial || d.setup.real { events(m, mut v) }
+    v.text("p", "how", "hint", "Card numbers go only to Stripe. Refund a payment or cancel a subscription in your Stripe dashboard. It shows here ${if d.setup.hook { "once Stripe's event arrives, or later" } else { "later" }}, when Stripe is asked again.${again(m)}")
     v.text("h3", "log-title", "", "Orders")
     if d.orders.len() == 0 { v.text("p", "none", "hint", "Nobody has paid yet.") }
     if d.orders.any({ o => o.blind }) { v.text("p", "blind", "hint", "Your Stripe key may not look for refunds, so a refunded order can still say Paid. Let the key read PaymentIntents and Charges.") }

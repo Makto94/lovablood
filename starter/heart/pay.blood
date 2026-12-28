@@ -2,12 +2,14 @@
 /// prices are the app's declaration, so a browser can't change one. No card number comes near here.
 ///
 /// Stripe is asked what became of a payment when someone comes back from its page or looks at the
-/// orders, so there is no webhook to set up. Refunds are found the same way.
+/// orders. Refunds are found the same way. If the owner sets that up, Stripe also says at once when
+/// there is something to ask about: see `events.blood`.
 namespace heart
 
-/// Two keys of the owner's Stripe account. A preview uses only the test key.
+/// Two keys of the owner's Stripe account. A preview uses only the test key. `hook` is the secret that
+/// Stripe signs its events with, or empty.
 @derive(std.Json)
-pub struct Pay { pub trial: str = "", pub live: str = "" }
+pub struct Pay { pub trial: str = "", pub live: str = "", pub hook: str = "" }
 
 @derive(std.Json)
 struct Order {
@@ -30,7 +32,10 @@ struct Order {
     email: str = ""
     trial: bool
     session: str
+    /// Stripe's number of the payment or the subscription, once its answer named one.
+    behind: str = ""
     back: str = "/"
+    /// When Stripe was asked for the answer that is kept here.
     checked: u64
 }
 
@@ -98,6 +103,12 @@ priv fn every_word(e: vein.Every) -> str { match e { .Once => "once", .Month => 
 priv fn word(v: std.json.Value, field: str) -> str {
     let x = v.get(field) ?? return ""
     x.as_str() ?? ""
+}
+
+/// The number of something that Stripe's answer names, or holds when it was asked for.
+priv fn id_of(v: std.json.Value, field: str) -> str {
+    let x = v.get(field) ?? return ""
+    x.as_str() ?? word(x, "id")
 }
 
 priv fn stripe(key: str, method: str, path: str, body: Option<Vec<u8>>, once: str, seconds: u64) -> Answer needs { std.sys.Process, std.sys.Fs, std.sys.Random } {
@@ -184,35 +195,62 @@ priv fn turns(paid: Vec<Row>, others: Vec<Row>, now: u64) -> Vec<Row> {
     out
 }
 
-/// Asks Stripe about one order and saves what changed. Without an answer the order stays as it was.
-priv fn settle(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, r: Row, seconds: u64) needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
-    let .Some(o) = order_in(r) else { return }
+/// The order with Stripe's answer about its checkout, which was asked for at `began`. `.None` when an
+/// answer to a later question is there already: two questions can overlap, and the older answer
+/// must not come out on top.
+priv fn with_answer(o: Order, v: std.json.Value, began: u64) -> Option<Order> {
+    if o.checked > began { return .None }
+    let next = o.clone()
+    next.state = state_in(v)
+    next.over = over_in(v)
+    next.refunded = refunded_in(v)
+    next.blind = false
+    let email = word(v.get("customer_details") ?? std.json.Value.Null, "email")
+    if email.len() > 0 { next.email = email }
+    let behind = id_of(v, if o.every == "once" { "payment_intent" } else { "subscription" })
+    if behind.len() > 0 { next.behind = behind }
+    next.checked = began
+    .Some(next)
+}
+
+/// The same for a refusal. That is an answer too: asking again at once would only take another
+/// order's turn.
+priv fn with_refusal(o: Order, blind: bool, began: u64) -> Option<Order> {
+    if o.checked > began { return .None }
+    let next = o.clone()
+    next.blind = blind
+    next.checked = began
+    .Some(next)
+}
+
+/// Asks Stripe about one order and saves what changed. Without an answer the order stays as it was,
+/// and this says `false`: asking again later can help.
+priv fn settle(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, r: Row, seconds: u64) -> bool needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
+    let .Some(o) = order_in(r) else { return true }
     let key = if o.trial { rules.pay.trial.clone() } else { rules.pay.live.clone() }
-    if key.len() == 0 { return }
+    if key.len() == 0 { return true }
     // Refunds are asked for only once it is paid: a key that may not read them can still see that.
     let refunds = o.every == "once" && (still_bought(o) || o.state == "refunded")
+    let began = now_ms()
     let a = stripe(key, "GET", "/${o.session}?expand%5B%5D=${if refunds { "payment_intent.latest_charge" } else { "subscription" }}", .None, "", seconds)
-    if a.status == 200 {
-        let v = std.json.decode<std.json.Value>(std.text.from_utf8_lossy(a.body)) catch { _ => return }
-        o.state = state_in(v)
-        o.over = over_in(v)
-        o.refunded = refunded_in(v)
-        o.blind = false
-        let email = word(v.get("customer_details") ?? std.json.Value.Null, "email")
-        if email.len() > 0 { o.email = email }
-    } else if a.status >= 400 && a.status < 500 {
-        // A refusal is an answer too: asking again at once would only take another order's turn.
-        o.blind = refunds && a.status == 403
-    } else { return }
-    o.checked = now_ms()
-    let row = Row { id: r.id.clone(), owner: r.owner.clone(), at: r.at, body: std.json.encode(o) }
-    let _ = change(db, { _s => Plan { changes: [Change { table: "_orders", row: row.clone() }], reply: answer_json("{}") } })?
+    let refused = a.status >= 400 && a.status < 500
+    if a.status != 200 && !refused { return false }
+    let v = if refused { std.json.Value.Null } else { std.json.decode<std.json.Value>(std.text.from_utf8_lossy(a.body)) catch { _ => return false } }
+    let _ = change(db, { s =>
+        let done = Plan { reply: answer_json("{}") }
+        let .Some(now) = s.row("_orders", r.id) else { return done }
+        let .Some(old) = order_in(now) else { return done }
+        let .Some(next) = (if refused { with_refusal(old, refunds && a.status == 403, began) } else { with_answer(old, v, began) }) else { return done }
+        Plan { changes: [Change { table: "_orders", row: Row { id: now.id.clone(), owner: now.owner.clone(), at: now.at, body: std.json.encode(next) } }], reply: answer_json("{}") }
+    })?
+    // Stripe says 429 when it was asked too much.
+    a.status != 429
 }
 
 /// Asks about an order if its state is old, at most once a minute and for a few seconds, because
 /// someone is waiting for rows. Says whether what was bought counts now.
 priv fn confirmed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, r: Row) -> bool needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
-    if due([r.clone()], now_ms()).len() > 0 && allow(db, "confirm ${r.id}", 1, 60) { settle(db, rules, r, 5)? }
+    if due([r.clone()], now_ms()).len() > 0 && allow(db, "confirm ${r.id}", 1, 60) { let _ = settle(db, rules, r, 5)? }
     let .Some(now) = look(db, { s => s.row("_orders", r.id) })? else { return false }
     let .Some(o) = order_in(now) else { return false }
     still_bought(o)
@@ -250,7 +288,7 @@ priv fn orders_of(s: State, mine: str) -> Vec<Row> {
 priv fn orders(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, mine: str) -> Vec<Row> needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
     let all = look(db, { s => orders_of(s, mine) })?
     let asked = due(all, now_ms())
-    for r in asked { settle(db, rules, r, 20)? }
+    for r in asked { let _ = settle(db, rules, r, 20)? }
     if asked.len() == 0 { all } else { look(db, { s => orders_of(s, mine) })? }
 }
 
@@ -272,7 +310,7 @@ priv fn orders_json(rows: Vec<Row>, owner: bool) -> str {
 priv fn came_back(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
     let first = look(db, { s => s.row("_orders", a.text) })?
     let .Some(r) = first else { return Reply { status: 303, go: "/" } }
-    if allow(db, "paid ${a.text}", 10, 600) { settle(db, rules, r, 20)? }
+    if allow(db, "paid ${a.text}", 10, 600) { let _ = settle(db, rules, r, 20)? }
     let now = look(db, { s => s.row("_orders", a.text) })? ?? r
     let .Some(o) = order_in(now) else { return Reply { status: 303, go: "/" } }
     Reply { status: 303, go: if o.state == "paid" || o.state == "waiting" { o.back.clone() } else { "/" } }

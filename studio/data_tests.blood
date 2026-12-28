@@ -137,3 +137,34 @@ test "a file with a mistake can't go in, and the published app takes a second pr
     on(mut m, .Data(.Csv(.In)), mut c)
     assert c.wire.len() == 1 && c.wire[0].c.contains("csv-in")
 }
+
+test "the Payments screen says how Stripe's events are set up, and whether one ever arrived" {
+    let m = Model { section: "payments", pane: .More }
+    m.at.id = "x"
+    m.at.live = "https://a.example"
+    m.vault.loaded = true
+    m.vault.setup.prices = [vein.Price { name: "book", label: "The book", cents: 1800 }]
+    // Without Stripe there is nothing to hear.
+    assert !drawn(m).contains("Events from Stripe")
+    m.vault.setup.real = true
+    assert drawn(m).contains("Events from Stripe") && drawn(m).contains("Optional.") && !drawn(m).contains("No event has arrived")
+    m.vault.secret = "hook"
+    assert drawn(m).contains("Bring the project up to date first") && !drawn(m).contains("whsec_")
+    m.vault.setup.hears = true
+    let form = drawn(m)
+    assert form.contains("https://a.example/_stripe") && form.contains("Starts with whsec_") && form.contains("Snapshot")
+    for e in EVENTS { assert form.contains(e) }
+    m.vault.secret = ""
+    m.vault.setup.hook = true
+    m.vault.heard_asked = true
+    assert drawn(m).contains("If it is from before you set this up, publish again.")
+    m.vault.heard = .Some(Heard {})
+    assert drawn(m).contains("have the signing secret yet. Publish again.")
+    m.vault.heard = .Some(Heard { on: true })
+    assert drawn(m).contains("No event has arrived yet.")
+    m.vault.heard = .Some(Heard { on: true, ever: true, ago: 7_200_000 })
+    assert drawn(m).contains("Events arrive. Newest on record: 2 hours ago.")
+    m.at.live = ""
+    m.vault.secret = "hook"
+    assert drawn(m).contains("Publish the app first. Stripe needs its address.")
+}

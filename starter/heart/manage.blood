@@ -89,6 +89,7 @@ priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: Man
         })?
         "visits" => visits(db)?
         "orders" => answer_json(orders_json(orders(db, rules, "")?, true))
+        "events" => heard_so_far(db, rules)?
         "mail" => look(db, { s => answer_json(listed(s.rows("_mail"), PAGE)) })?
         "jobs" => jobs_info(db, rules)?
         "try-job" => try_job(db, rules, q.id)?

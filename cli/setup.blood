@@ -27,7 +27,7 @@ priv fn setup(dir: str, home: str, text: str) -> heart.Reply needs { std.sys.Fs,
     match q.op {
         "look" => {
             let d = plan_of(dir)
-            let s = studio.Setup { resets: d.resets, confirms: d.confirms, accounts: d.accounts != .Off, mail: kept.mail.key.len() > 0, from: kept.mail.from.clone(), owner: kept.mail.owner.clone(), trial: kept.pay.trial.len() > 0, real: kept.pay.live.len() > 0, emails: d.emails.clone(), prices: d.prices.clone(), jobs: d.jobs.clone() }
+            let s = studio.Setup { resets: d.resets, confirms: d.confirms, accounts: d.accounts != .Off, mail: kept.mail.key.len() > 0, from: kept.mail.from.clone(), owner: kept.mail.owner.clone(), trial: kept.pay.trial.len() > 0, real: kept.pay.live.len() > 0, hook: kept.pay.hook.len() > 0, hears: std.sys.Fs.exists(std.path.join(dir, "heart/events.blood")) ?? false, emails: d.emails.clone(), prices: d.prices.clone(), jobs: d.jobs.clone() }
             return heart.answer_json(std.json.encode(s))
         }
         "mail" => {
@@ -41,8 +41,13 @@ priv fn setup(dir: str, home: str, text: str) -> heart.Reply needs { std.sys.Fs,
             if value.len() > 0 && !starts(value, "sk_test_", "rk_test_") { return heart.refuse(400, "A Stripe test key starts with sk_test_ or rk_test_.") }
             if name.len() > 0 && !starts(name, "sk_live_", "rk_live_") { return heart.refuse(400, "A Stripe live key starts with sk_live_ or rk_live_.") }
             if value.len() + name.len() == 0 { return heart.refuse(400, "Paste a key.") }
-            kept.pay = heart.Pay { trial: if value.len() > 0 { value } else { kept.pay.trial.clone() }, live: if name.len() > 0 { name } else { kept.pay.live.clone() } }
+            kept.pay = heart.Pay { trial: if value.len() > 0 { value } else { kept.pay.trial.clone() }, live: if name.len() > 0 { name } else { kept.pay.live.clone() }, hook: kept.pay.hook.clone() }
         }
+        "hook" => {
+            if !starts(value, "whsec_", "whsec_") { return heart.refuse(400, "Stripe's signing secret starts with whsec_.") }
+            kept.pay.hook = value
+        }
+        "no-hook" => kept.pay.hook = ""
         "no-mail" => kept.mail = heart.Mail {}
         "no-pay" => kept.pay = heart.Pay {}
         _ => return heart.refuse(404, "There is no such request.")

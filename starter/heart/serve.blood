@@ -11,6 +11,7 @@ const PREFLIGHT: u32 = 9005
 const PREFLIGHT_UPLOAD: u32 = 9006
 const PAID: u32 = 9007
 const JOBS_DUE: u32 = 9008
+pub const EVENT: u32 = 9013
 
 /// What a server does beside answering requests. It must come back quickly when there is nothing to do.
 pub shareable service Chores { fn look_round() }
@@ -33,11 +34,13 @@ pub fn add_routes(mut b: http.RouterBuilder, base: str) fails { http.RouteConfli
     b.add_with_plan(.Options, "$base/_files", PREFLIGHT_UPLOAD, .Worker {})?
 }
 
-/// The provided `http.App` together with those addresses.
+/// The provided `http.App` together with those addresses, and the one for Stripe's events, which a
+/// preview doesn't have.
 pub layer WithData: http.Exchange needs { http.App } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         http.App.routes(mut b)?
         add_routes(mut b, "")?
+        b.add_with_plan(.Post, "/_stripe", EVENT, .Worker { max_bytes: .Some(MAX_EVENT) })?
     }
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome { .Reply(http.App.handle(mut req)) }
 }
