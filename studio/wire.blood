@@ -97,7 +97,8 @@ pub struct Ask {
     pub text: str = ""
     pub provider: str = ""
     pub model: str = ""
-    /// The element someone pointed at, as its keys from the outside in; or a file's path.
+    /// The element someone pointed at, as its keys from the outside in; a file's path; or, with the
+    /// provider `demo`, the example to open, where nothing means Duel.
     pub pick: str = ""
     pub old: str = ""
     pub new: str = ""

@@ -225,6 +225,8 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             let name = req.param(0) ?? ""
             // Where Stripe sends someone who tried a payment in a preview.
             if name == "paid" { return http.Response.text(200, "That was a test payment, so no money moved. Close this tab and go back to Lovablood.") }
+            // The pictures of the examples. Duel's is one of the interface's own files.
+            if name != "duel.png" && studio.example(name.strip_suffix(".png") ?? "") is .Some(e) { return file(example_file(e, "picture.png")) }
             if name != "app.wasm" && name != "host.js" && name != "style.css" && name != "hanken-grotesk.woff2" && name != "duel.png" { return http.Response.text(404, "Not found.") }
             let dir = if name == "host.js" { "vein" } else { "studio" }
             return file(std.path.join(share_dir(), "$dir/$name"))
@@ -249,7 +251,8 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             let why = problem()
             if why.len() == 0 { why = files_problem("", a.files) }
             if why.len() > 0 { return refuse(why) }
-            let id = create(if a.provider == "demo" { a.text.clone() } else { name_from(a.text) }, a.provider != "demo") catch { _ => return refuse("The project could not be created in ${projects_dir()}.") }
+            let name = if a.provider != "demo" { name_from(a.text) } else if example_asked(a) is .Some(e) { e.name } else { return http.Response.text(400, "There is no such example.") }
+            let id = create(name, a.provider != "demo") catch { _ => return refuse("The project could not be created in ${projects_dir()}.") }
             let r = accept(dir_of(id), a)
             return if r.status == 200 { http.Response.text(200, id) } else { r }
         }

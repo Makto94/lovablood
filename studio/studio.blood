@@ -38,8 +38,10 @@ pub enum Msg {
     /// The answer to an opening, with the visit that asked for it.
     GitOpened(u64)
     Send
-    Example(str)
-    TryDemo
+    /// Sends the words of an idea to the model.
+    Idea(str)
+    /// Opens a copy of a finished app, by its id in `EXAMPLES`.
+    TryExample(str)
     Mode(str)
     BuildPlan
     Stop
@@ -136,6 +138,8 @@ pub struct Model {
     pub git_address: str = ""
     /// A project is on its way from a git address.
     pub getting: bool = false
+    /// The example that is on its way, by its id.
+    pub opening: str = ""
     pub renaming: bool = false
     pub new_name: str = ""
     pub delete_open: bool = false
@@ -471,6 +475,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .Created => {
             m.busy = false
+            m.opening = ""
             if cmds.reply.ok() { let id = cmds.reply.body.clone(); open_project(mut m, id, mut cmds); cmds.fetch("GET", "/api/home", "", .HomeLoaded) } else { m.note = why(cmds.reply) }
         }
         .Asked => {
@@ -555,11 +560,14 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .Send => send_draft(mut m, mut cmds)
         .SendNow => { m.signin_open = false; send_draft(mut m, mut cmds) }
-        .Example(text) => { m.draft = text; send_draft(mut m, mut cmds) }
-        .TryDemo => {
+        .Idea(text) => { m.draft = text; send_draft(mut m, mut cmds) }
+        .TryExample(id) => {
             if m.busy { return }
+            let e = example(id) ?? return
             m.busy = true
-            cmds.fetch("POST", "/api/projects", std.json.encode(Ask { text: "Duel", provider: "demo" }), .Created)
+            m.opening = id
+            m.note = ""
+            cmds.fetch("POST", "/api/projects", std.json.encode(Ask { text: e.name.clone(), provider: "demo", pick: e.id.clone() }), .Created)
         }
         .Mode(mode) => { m.mode = mode; m.menu = "" }
         .BuildPlan => {

@@ -28,7 +28,7 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | The server in `landing/server`, which lovablood.dev doesn't run yet | `tests/site_server.mjs`, and once by hand in Cloudflare's local runtime |
 | `lob` and `lob stop` where Lovablood runs without Docker | By hand on Linux |
 | "Set up lovablood.dev for me" | By hand on Linux, once: an agent that knew nothing about Lovablood got only that sentence and a copy of the site. It installed Lovablood and built a working app with accounts, in 5 minutes. Not tried on a Mac |
-| The example apps, in the browser, and the pages that `blood_guide` serves | `tests/examples.mjs` and `tests/mcp.mjs`. Resend, Stripe and the AI service are not called |
+| The example apps: each opened from the studio's first page without a model, then used in the browser, and one of them changed by a model. The pages that `blood_guide` serves | `tests/examples.mjs`, in Chromium with a scripted model, and `tests/mcp.mjs`. Resend, Stripe and the AI service are not called |
 | Apps with several pages: the page menu, links, Back, reload, and each address drawn by the exported server | `tests/routes.mjs` |
 | Analytics: visits counted by the published app, without bots, cookies or addresses | `tests/data.mjs`, with a stand-in for the bucket |
 | SEO: descriptions, shared-link previews, `sitemap.xml`, `robots.txt`, `llms.txt`, and the screen that reads every page | `tests/routes.mjs`. No search engine has been asked |

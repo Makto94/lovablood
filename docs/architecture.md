@@ -16,6 +16,7 @@ lovablood ── starts one worker per request ── ┤
 | `cli/` | The program: server, projects, sandbox, providers and the build loop |
 | `starter/` | What a new project contains |
 | `demo/` | The bundled Duel example |
+| `examples/` | The other example apps, each with the picture that the first page shows. `studio/examples.blood` is the list of what can be opened there |
 | `landing/` | The page at lovablood.dev: a Vein app like any other, built into static files by `scripts/landing.sh` |
 | `prompts/guide.md` | What a model is told about writing apps |
 

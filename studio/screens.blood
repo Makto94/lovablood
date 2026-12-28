@@ -5,8 +5,7 @@ const DROP_PATH: str = "M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.20
 const DROP: str = "<svg viewBox=\"0 0 32 32\" aria-hidden=\"true\"><path d=\"M16 30C8.6 30 3 24.9 3 18.3 3 12 8.6 8.4 11 2c2.300 2.200 4 4.600 5 7.200C17 6.600 18.700 4.200 21 2c2.400 6.400 8 10 8 16.300C29 24.900 23.400 30 16 30Z\"/></svg>"
 const ARROW: str = "<svg viewBox=\"0 0 20 20\" aria-hidden=\"true\"><path d=\"M10 16V4M5 9l5-5 5 5\"/></svg>"
 
-const EXAMPLES: Vec<(str, str)> = [
-    ("Tip splitter", "A tip splitter for a dinner with friends: the bill, a tip choice, and uneven shares per person. Show what each person owes in big numbers.")
+const IDEAS: Vec<(str, str)> = [
     ("Pour-over timer", "A pour-over coffee timer. I choose the grams of coffee, and it walks me through each pour with a countdown and the target weight.")
     ("Reading log", "A reading log for one person: add books, mark progress by page, and see a calm shelf of what I finished this year.")
     ("Client invoice", "An invoice maker for freelancers: my details, the client, line items with hours and rates, tax, and a clean page I can print.")
@@ -144,7 +143,7 @@ priv fn home(m: Model, mut v: vein.View<Msg>) {
                     note(m.note, mut v)
                     note(m.home.problem, mut v)
                     v.el("div", "chips", "chips") { mut v =>
-                        v.button("demo", "chip i i-play", if m.busy && !m.getting { "Starting..." } else { "Try the Duel example, no AI needed" }, .TryDemo)
+                        v.button("demo", "chip i i-play", if m.busy && !m.getting { "Starting..." } else { "Try the Duel example, no AI needed" }, .TryExample("duel"))
                         v.files("open-file", "chip attach i i-out", "Open a project file", "/api/open", ".gz,.tgz", { move s => .Opened(s) })
                         v.toggle("open-git", "chip i i-code", "Open a git address", m.git_open, .ShowGit(!m.git_open))
                     }
@@ -158,11 +157,12 @@ priv fn home(m: Model, mut v: vein.View<Msg>) {
                     v.el("div", "panel-tabs", "seg") { mut v =>
                         v.field("find", "find", "search", "Search", m.find, { move s => .Find(s) })
                         v.toggle("tab-mine", "", "My projects", mine, .Tab("mine"))
-                        v.toggle("tab-ideas", "", "Ideas", !mine, .Tab("ideas"))
+                        v.toggle("tab-examples", "", "Examples", !mine, .Tab("examples"))
                     }
                     if m.browse { v.button("close-browse", "quiet", "Close", .Browse(false)) } else { v.button("browse", "quiet more-arrow", "Browse all", .Browse(true)) }
                 }
-                v.el("div", "cards", "cards") { mut v => if mine { my_cards(m, mut v) } else { idea_cards(m, mut v) } }
+                if m.browse { note(m.note, mut v) }
+                v.el("div", "cards", "cards") { mut v => if mine { my_cards(m, mut v) } else { example_cards(m, mut v) } }
             }
         }
     }
@@ -196,22 +196,6 @@ priv fn my_cards(m: Model, mut v: vein.View<Msg>) {
         }
     }
     if shown == 0 { v.text("p", "none", "hint", "No project has that name.") }
-}
-
-priv fn idea_cards(m: Model, mut v: vein.View<Msg>) {
-    if matches(m, "Duel") {
-        v.el("article", "card-duel", "card") { mut v =>
-            v.el("div", "thumb", "thumb") { mut v => v.image("shot", "", "/duel.png", "") }
-            v.button("open-card", "card-name", "Duel: settle any choice", .TryDemo)
-        }
-    }
-    for e in EXAMPLES {
-        if !matches(m, "${e.0} ${e.1}") { continue }
-        v.el("article", "card-${e.0}", "card") { mut v =>
-            v.el("div", "thumb", "thumb words") { mut v => v.text("p", "ask", "", e.1) }
-            v.button("open-card", "card-name", e.0, .Example(e.1.clone()))
-        }
-    }
 }
 
 priv fn workspace(m: Model, mut v: vein.View<Msg>) {

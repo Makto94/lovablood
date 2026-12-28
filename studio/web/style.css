@@ -166,6 +166,9 @@ svg { display: block; }
 .card-name { display: block; width: 100%; padding: 9px 3px 0; text-align: left; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-name::after { content: ""; position: absolute; inset: 0; border-radius: 14px; }
 .card:hover .thumb { border-color: var(--off); }
+.card-about, .card-needs { padding: 0 3px; color: var(--soft); font-size: 14px; }
+.card-needs { display: flex; gap: 6px; margin-top: 3px; color: var(--ink); } .card-needs::before { width: 15px; height: 15px; margin-top: 3px; }
+.cards-title { grid-column: 1 / -1; } .cards-title:not(:first-child) { margin-top: 16px; } .cards-title h2 { font-size: 17px; font-weight: 600; }
 
 /* Workspace */
 .space { --talk: clamp(330px, 27vw, 520px); flex: 1; min-height: 0; display: grid; grid-template: "who bar" 48px "side stage" minmax(0, 1fr) / var(--talk) minmax(0, 1fr); }

@@ -1,6 +1,6 @@
 # Example apps
 
-Small complete apps, each showing one thing that apps often need. `tests/examples.mjs` puts every one through the same checks, tests and build as any app, and uses it in a browser. Copy from them.
+Small complete apps, each showing one thing that apps often need. `tests/examples.mjs` puts every one through the same checks, tests and build as any app, and uses it in a browser. Copy from them, or open one as a project of your own under **Examples** on the studio's first page.
 
 | Example | What it shows |
 |---|---|
