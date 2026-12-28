@@ -402,7 +402,7 @@ pub fn mcp_reply(line: str, mut by: str) -> Option<str> needs { std.sys.Fs, std.
     let client = if modern { part(meta, "io.modelcontextprotocol/clientInfo") } else { part(params, "clientInfo") }
     let called = if at_str(client, "title").len() > 0 { at_str(client, "title") } else { at_str(client, "name") }
     if called.len() > 0 { by = agent_name(called) }
-    let me = "{\"name\":\"lovablood\",\"title\":\"Lovablood\",\"version\":\"0.1.0\"}"
+    let me = "{\"name\":\"lovablood\",\"title\":\"Lovablood\",\"version\":\"$VERSION\"}"
     let stamp = if modern { "\"resultType\":\"complete\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":$me}," } else { "" }
     let fresh = if modern { "\"ttlMs\":3600000,\"cacheScope\":\"public\"," } else { "" }
     let result = match method {

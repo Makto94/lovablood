@@ -6,7 +6,7 @@ To change something yourself:
 
 1. Set up as in the [README](README.md), and run `scripts/check.sh`.
 2. Change one thing. The table shows where.
-3. Run `scripts/check.sh` again and open a pull request. [Its template](.github/pull_request_template.md) asks what a person will notice, and which checks ran.
+3. Run `scripts/check.sh` again and open a pull request. [Its template](.github/pull_request_template.md) asks what a person will notice, and which checks ran. If people who use Lovablood will notice it, say so in [CHANGELOG.md](CHANGELOG.md) under the version that comes next.
 
 | You want to | Start at |
 |---|---|
@@ -22,3 +22,17 @@ To change something yourself:
 The browser and harness tests need Node 22 and Playwright. They use a scripted stand-in for a model, so they cost nothing and need no key.
 
 `scripts/measure.mjs` is different: it builds ten apps with a real model and [measures how often that works](docs/measure.md). It uses your tokens, so no check runs it.
+
+## Making a release
+
+For maintainers. The installer and `lob update` take the newest release from the moment it is on GitHub.
+
+1. On a branch, run `scripts/version.sh 0.2.0` with the new number. It changes `cli/version.blood`, where the number lives, and the copies that npm and the agent plugin need.
+2. In [CHANGELOG.md](CHANGELOG.md), put the version and the date above what it brings, such as `## 0.2.0, 2027-01-31`. For the first release, also delete the sentence there that says the installer takes the newest code.
+3. Run `scripts/check.sh`, and merge.
+4. On GitHub, [draft a release](https://github.com/adirbenyossef/lovablood/releases/new) from that commit of `main`. The tag is `v` and the number, `v0.2.0`: the installer ignores any other form. Paste the version's part of the changelog, and publish it as the latest release, not as a pre-release.
+5. If `install.sh` changed since the site was last published, run `scripts/landing.sh` and publish `dist/landing` to `gh-pages`. Everyone installs with the copy there.
+6. Install it with the line from the README, and see that `lob version` names the release.
+7. The npm package is separate: `npm publish` in `npm/`.
+
+To take a release back, delete it or make an older one the latest. The next `lob update` then goes back to that one, and says so.

@@ -258,7 +258,7 @@ pub fn renew(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.s
     let p = prove(dir)
     let mark = "Starter: ${t.old}"
     if p.ok {
-        if commit(dir, "$RENEWED\n\nBuilt-with: Lovablood 0.1.0\nModel: none, Lovablood's own files\nBlood: $BLOOD_VERSION\n$mark") { log(dir, "version", RENEWED, true); return }
+        if commit(dir, "$RENEWED\n\nBuilt-with: Lovablood $VERSION\nModel: none, Lovablood's own files\nBlood: $BLOOD_VERSION\n$mark") { log(dir, "version", RENEWED, true); return }
         reset(dir)
         log(dir, "fail", "The update could not be recorded, so nothing changed.", false)
     } else if t.provider.len() > 0 {

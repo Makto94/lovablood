@@ -136,7 +136,7 @@ priv fn mcp_post(c: Connector, headers: Vec<str>, body: str) -> Back needs { std
 
 /// A request in the protocol's current form, where each one stands alone.
 priv fn call_new(c: Connector, method: str, name: str, params: str) -> Back needs { std.sys.Process, std.sys.Fs, std.sys.Random } {
-    let meta = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"$MCP_NEW\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"lovablood\",\"version\":\"0.1.0\"},\"io.modelcontextprotocol/clientCapabilities\":{}}"
+    let meta = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"$MCP_NEW\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"lovablood\",\"version\":\"$VERSION\"},\"io.modelcontextprotocol/clientCapabilities\":{}}"
     let headers: Vec<str> = ["mcp-protocol-version: $MCP_NEW", "mcp-method: $method"]
     if name.len() > 0 { headers.push("mcp-name: $name") }
     mcp_post(c, headers, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":${std.json.encode(method)},\"params\":{${if params.len() > 0 { "$params," } else { "" }}$meta}}")
@@ -144,7 +144,7 @@ priv fn call_new(c: Connector, method: str, name: str, params: str) -> Back need
 
 /// The same request to a server that still wants a handshake first.
 priv fn call_old(c: Connector, method: str, params: str) -> Back needs { std.sys.Process, std.sys.Fs, std.sys.Random } {
-    let hello = mcp_post(c, [], "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"$MCP_OLD\",\"capabilities\":{},\"clientInfo\":{\"name\":\"lovablood\",\"version\":\"0.1.0\"}}}")
+    let hello = mcp_post(c, [], "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"$MCP_OLD\",\"capabilities\":{},\"clientInfo\":{\"name\":\"lovablood\",\"version\":\"$VERSION\"}}}")
     let .Some(v) = rpc_in(hello.body) else { return hello }
     let version = at_str(v.get("result") ?? return hello, "protocolVersion")
     let headers: Vec<str> = ["mcp-protocol-version: $version"]

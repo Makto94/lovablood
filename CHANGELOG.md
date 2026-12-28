@@ -1,0 +1,39 @@
+# What's new
+
+What each release of Lovablood brings, for people who use it. `lob version` says which one you have, and `lob update` gets the newest.
+
+What was tested, and what nobody has tried yet, is in [What works](docs/support.md).
+
+## 0.1.0, not released yet
+
+Until this is released, the installer and `lob update` take the newest code.
+
+**Make an app**
+
+- Describe an app and get one that works. Every change passes the compiler, the app's own tests and a build before you see it. If it can't, you keep the last version that worked.
+- Use Claude Code with your own sign-in, an API key, or a model on your own computer.
+- Attach pictures, PDFs and text files. A picture can become part of the app.
+- Ask a question while it works, stop it, or send a failed request again.
+- Start from a finished example. They need no AI.
+- Point at something in the preview to change it, edit a text in place, or work in the Code view, which can search inside files.
+
+**What an app can have**
+
+- Several pages, accounts, tables with rules for who sees what, uploads, secrets, and emails through Resend.
+- Payments and subscriptions through Stripe, refunds, and tables only for people who paid.
+- Jobs: a daily summary by email, reminders, and deleting old rows.
+- Screens for its data, people, files, visits, search engines and security. Tables go out as CSV and come in from one.
+
+**Keep it, move it, publish it**
+
+- Every version is kept. Go back to any of them.
+- Export a project, share it as a file, open one from a git address, or send it to a private GitHub repository. It builds without Lovablood.
+- Publish to your own Google Cloud, connect a domain, take the app offline, and delete what publishing left. This has not been tried on the real Google Cloud yet.
+- Duplicate or delete a project, and bring an older one up to date.
+
+**Around it**
+
+- Connectors to MCP servers, and automations at a time you choose.
+- Claude Code, Cursor and other agents can build apps with Lovablood over MCP.
+- Change Lovablood itself, and try the change in a second copy.
+- One line installs it on Linux, and on a Mac with Docker. `lob doctor` finds what is wrong.

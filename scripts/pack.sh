@@ -21,6 +21,6 @@ elif [ -e .git ]; then git describe --always --dirty --abbrev=40 --match='' >dis
 else : >dist/share/COMMIT; fi
 set --
 for f in .dockerignore .github .gitignore *; do
-  [ ! -e "$f" ] || [ "$f" = dist ] || [ "$f" = COMMIT ] || set -- "$@" "$f"
+  [ ! -e "$f" ] || [ "$f" = dist ] || [ "$f" = COMMIT ] || [ "$f" = RELEASE ] || set -- "$@" "$f"
 done
 tar -czf dist/share/source.tar.gz --exclude=.db "$@"

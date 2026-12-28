@@ -11,7 +11,7 @@ The studio is what the person sees at <http://localhost:4600>. An agent can't pr
 | `lob doctor` | Says what is wrong and how to fix it. Start here when anything fails |
 | `lob claude` | Signs in to Claude Code, for building with the person's own Claude plan |
 | `lob gcloud` | Signs in to Google Cloud, for publishing |
-| `lob stop`, `lob update`, `lob version`, `lob uninstall` | What they say. Projects are kept, and so are the preview's data |
+| `lob stop`, `lob update`, `lob version`, `lob uninstall` | What they say. Projects are kept, and so are the preview's data. `lob update` takes the newest release, or the newest code while there is none |
 
 `lovablood` does the same as `lob`, and is the only name when the computer already had another `lob`.
 

@@ -51,6 +51,7 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | The published container | Built from its `Dockerfile` and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once. With the time zones that jobs need, built again and run on Linux x86-64 with a read-only disk, a writable `/tmp` and 256 MB of memory: the page opened, and `/_jobs` answered |
 | Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
 | Lovablood builds on a clean Ubuntu 24.04 | By hand, in a container |
+| Installing and updating from a release: before the first one, the newest one, a copy newer than it, a chosen branch, tag or commit, and GitHub not answering or limiting requests | `tests/lob.sh`, which downloads from a stand-in for GitHub with a git repository behind it. There is no real release yet, so GitHub's own answers about one have not been seen |
 | `lob` and `lob doctor` | `tests/lob.sh`, with stand-ins for Docker and the network, and by hand on Linux |
 | `install.sh`: install, update, uninstall, and what it says when something is missing | By hand: on a clean Ubuntu 24.04 container, and through Docker on Linux with stand-ins for a Mac's `uname` and `open` |
 

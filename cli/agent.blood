@@ -206,7 +206,7 @@ pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.
 pub fn settle(dir: str, title: str, p: Proof, by: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     if p.ok {
         follow_title(dir, std.path.file_name(dir) ?? "")
-        if commit(dir, "${headline(title)}\n\nBuilt-with: Lovablood 0.1.0\nModel: $by\nBlood: $BLOOD_VERSION") { log(dir, "version", headline(title), true) }
+        if commit(dir, "${headline(title)}\n\nBuilt-with: Lovablood $VERSION\nModel: $by\nBlood: $BLOOD_VERSION") { log(dir, "version", headline(title), true) }
         return
     }
     std.sys.write_text(own(dir, "last-failure.txt"), p.report) ?? ()

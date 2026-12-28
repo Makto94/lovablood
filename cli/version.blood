@@ -1,0 +1,5 @@
+/// The one place of Lovablood's version number. `scripts/version.sh` changes it, together with the
+/// copies that npm and the agent plugin have to carry in files of their own.
+namespace lovablood
+
+pub const VERSION: str = "0.1.0"

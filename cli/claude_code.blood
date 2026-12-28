@@ -164,7 +164,7 @@ pub fn mcp_answer(dir: str, writes: bool, line: str) -> Option<str> needs { std.
     let params = v.get("params") ?? std.json.Value.Null
     let result = if method == "initialize" {
         let version = at_str(params, "protocolVersion")
-        "{\"protocolVersion\":${std.json.encode(version)},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"lovablood\",\"version\":\"0.1.0\"}}"
+        "{\"protocolVersion\":${std.json.encode(version)},\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"lovablood\",\"version\":\"$VERSION\"}}"
     } else if method == "tools/list" {
         let list: Vec<str> = []
         let all = kind_at(dir).tools()

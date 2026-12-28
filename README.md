@@ -42,10 +42,10 @@ Rather not touch a terminal? Tell your coding agent *"Set up lovablood.dev for m
     lob gcloud       # sign in to Google Cloud, only if you want Publish
     lob doctor       # find what is wrong, and how to fix it
     lob version
-    lob update       # get the newest version
+    lob update       # get the newest release
     lob uninstall    # remove it and keep your projects
 
-`lob` is short for `lovablood`, which works too.
+`lob` is short for `lovablood`, which works too. While there is no release yet, `lob update` gets the newest code.
 
 </details>
 
@@ -149,6 +149,6 @@ Blood is pre-alpha, and so is Lovablood. It makes web apps, and there are rough 
 
 That also makes it a good time to join. Build something small and [tell us what broke](https://github.com/adirbenyossef/lovablood/issues/new/choose), bring an idea, or pick a place to start in [Contributing](CONTRIBUTING.md).
 
-**Read more:** [How it works](docs/architecture.md) · [The studio](docs/studio.md) · [Every function](docs/reference.md) · [What a project contains](docs/project.md) · [What's next](docs/plan.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+**Read more:** [How it works](docs/architecture.md) · [The studio](docs/studio.md) · [Every function](docs/reference.md) · [What a project contains](docs/project.md) · [What's new](CHANGELOG.md) · [What's next](docs/plan.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
 
 <sub>Lovablood is an independent project. It is not affiliated with Lovable, Blood or Anthropic.</sub>
