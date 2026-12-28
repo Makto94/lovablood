@@ -51,6 +51,8 @@ args=()
 for a in "$@"; do a="\${a/https:\\/\\/club.example.run.app/http://127.0.0.1:${live}}"; args+=("\${a/=https/=http}"); done
 case " $* " in *" -K - "*) ;; *) exec ${real} "\${args[@]}" ;; esac
 config="$(cat)"
+# What goes out and comes back must be in a folder that nobody else can open.
+for ((i = 1; i <= $#; i++)); do [ "\${!i}" = -o ] && { j=$((i + 1)); d="$(dirname "\${!j}")"; echo "$(stat -c %a "$d") $d" >> ${home}/folders; }; done
 case "$config" in *weather.example.com*) for ((i = 1; i <= $#; i++)); do [ "\${!i}" = -o ] && { j=$((i + 1)); out="\${!j}"; }; done
   case "$config" in *"https://weather.example.com/v1/today"*"Bearer ${SECRET}"*) printf Sunny > "$out"; printf '200 text/plain' ;; *) printf 'Wrong key' > "$out"; printf '401 text/plain' ;; esac; exit ;; esac
 # A server from before there was CSV or a backup: it doesn't say that it has them, and knows none of their requests.
@@ -420,6 +422,15 @@ try {
     await page.getByRole('button', { name: 'Take it offline' }).click()
     await page.getByText(/Its data is still in your bucket/).waitFor()
     assert.ok(!/(buckets|secrets|service-accounts) delete/.test(readFileSync(calls, 'utf8')))
+  })
+  await step('what a request holds is closed to others on this computer, and gone after it', async () => {
+    const folders = readFileSync(join(home, 'folders'), 'utf8').trim().split('\n').map(l => l.split(' '))
+    assert.ok(folders.length > 20)
+    assert.deepEqual(folders.filter(([mode]) => mode !== '700'), [])
+    // Each of the four servers that were killed above can have left one, closed as it is.
+    await new Promise(r => setTimeout(r, 1000))
+    const left = folders.map(([, d]) => d).slice(0, -5).filter(d => existsSync(d))
+    assert.ok(left.length <= 4, left.join(' '))
   })
   console.log('all passed')
 } catch (error) {
