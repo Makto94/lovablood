@@ -47,28 +47,52 @@ priv fn notify(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who: ve
     }
 }
 
+/// What became of an email. `Refused` is one that would be refused again, and `Failed` one that can go out later.
+enum Sent { Yes, Preview, NotSetUp, HeldBack, Refused(str), Failed(str) }
+
+priv fn said_of(s: Sent) -> str {
+    match s { .Yes => "sent", .Preview => "preview", .NotSetUp => "not set up", .HeldBack => "held back: too many in an hour", .Refused(why) | .Failed(why) => "failed: $why" }
+}
+
+/// Hands one email to Resend. For a day, Resend sends only one of all that have the same `key`.
+priv fn deliver(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, to: str, line: str, text: str, key: str) -> Sent
+    needs { std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
+{
+    if !rules.public { return .Preview }
+    if rules.mail.key.len() == 0 || rules.mail.from.len() == 0 || to.len() == 0 { return .NotSetUp }
+    if !allow(db, "mail to $to", 20, 3600) || !allow(db, "mail", 300, 3600) { return .HeldBack }
+    let body = "{\"from\":${std.json.encode(rules.mail.from)},\"to\":[${std.json.encode(to)}],\"subject\":${std.json.encode(line)},\"text\":${std.json.encode(text)}}"
+    let r = curl("POST", "https://api.resend.com/emails", ["authorization: Bearer ${rules.mail.key}", "content-type: application/json", "idempotency-key: $key"], .Some(std.bytes.of_str(body)), 20)
+    // The same key with other words: an earlier try went out, and its row was edited since.
+    if r.status == 200 || r.status == 201 || (r.status == 409 && told(r, "name") == "invalid_idempotent_request") { return .Yes }
+    if r.status == 0 { return .Failed("Resend didn't answer") }
+    let why = one_line(told(r, "message"))
+    if r.status == 400 || r.status == 422 { .Refused(why) } else { .Failed(why) }
+}
+
+/// Puts an email into the record, together with what else has to be written once it went out.
+priv fn record(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, name: str, to: str, line: str, text: str, state: str, also: Vec<Change>)
+    needs { Bucket, std.sys.Clock, std.sys.Random } fails { Down }
+{
+    let letter = Letter { name: name.clone(), to: to.clone(), subject: line.clone(), text: if rules.public { "" } else { text.clone() }, state: state.clone() }
+    let row = Row { id: random_hex(12)?, owner: "", at: now_ms(), body: std.json.encode(letter) }
+    let _ = change(db, { s =>
+        let out: Vec<Change> = [Change { table: "_mail", row: row.clone() }]
+        for c in also { out.push(c.clone()) }
+        let old = s.rows("_mail")
+        for i in 0..old.len() { if i + LETTERS <= old.len() { out.push(Change { table: "_mail", gone: true, row: old[i].clone() }) } }
+        Plan { changes: move out, reply: answer_json("{}") }
+    })?
+}
+
 /// Whether the email went out, or would have from a published app.
 priv fn send(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, name: str, to: str, subject: str, text: str) -> bool
     needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down }
 {
     let line = one_line(subject)
-    let state = if !rules.public { "preview" }
-        else if rules.mail.key.len() == 0 || rules.mail.from.len() == 0 || to.len() == 0 { "not set up" }
-        else if !allow(db, "mail to $to", 20, 3600) || !allow(db, "mail", 300, 3600) { "held back: too many in an hour" }
-        else {
-            let body = "{\"from\":${std.json.encode(rules.mail.from)},\"to\":[${std.json.encode(to)}],\"subject\":${std.json.encode(line)},\"text\":${std.json.encode(text)}}"
-            let r = curl("POST", "https://api.resend.com/emails", ["authorization: Bearer ${rules.mail.key}", "content-type: application/json", "idempotency-key: ${random_hex(16)?}"], .Some(std.bytes.of_str(body)), 20)
-            if r.status == 200 || r.status == 201 { "sent" } else if r.status == 0 { "failed: Resend didn't answer" } else { "failed: ${one_line(told(r, "message"))}" }
-        }
-    let letter = Letter { name: name.clone(), to: to.clone(), subject: line, text: if rules.public { "" } else { text.clone() }, state: state.clone() }
-    let row = Row { id: random_hex(12)?, owner: "", at: now_ms(), body: std.json.encode(letter) }
-    let _ = change(db, { s =>
-        let out: Vec<Change> = [Change { table: "_mail", row: row.clone() }]
-        let old = s.rows("_mail")
-        for i in 0..old.len() { if i + LETTERS <= old.len() { out.push(Change { table: "_mail", gone: true, row: old[i].clone() }) } }
-        Plan { changes: move out, reply: answer_json("{}") }
-    })?
-    state == "sent" || state == "preview"
+    let sent = deliver(db, rules, to, line, text, random_hex(16)?)
+    record(db, rules, name, to, line, text, said_of(sent), [])?
+    sent is .Yes | .Preview
 }
 
 /// What another company's answer says went wrong.

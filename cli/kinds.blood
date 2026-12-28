@@ -50,7 +50,8 @@ pub fn Kind.run_stage(k: Kind, dir: str, args: Vec<str>) -> Ran needs { std.sys.
 /// What a project that passed leaves behind for its preview or its trial. Returns what is wrong, or nothing.
 pub fn Kind.finish(k: Kind, dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     if k == .Lab { return lab_built(dir) }
-    if !save_plan(dir) { return "app.data() could not be read." }
+    let wrong = save_plan(dir)
+    if wrong.len() > 0 { return wrong }
     let _ = run(["cp", std.path.join(dir, "app/style.css"), own(dir, "out/style.css")], "", 10)
     // The preview reloads when this changes.
     std.sys.write_text(own(dir, "out/stamp"), "${now_ms()}") ?? ()

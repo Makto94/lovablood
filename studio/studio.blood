@@ -723,6 +723,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if open {
                 cmds.fetch("GET", "/api/cloud", "", .CloudLoaded)
                 cmds.fetch("POST", "/api/p/${m.at.id}/data/security", "{}", .Data(.Loaded("security", m.asking())))
+                // The window says what the app does by itself.
+                cmds.fetch("POST", "/api/p/${m.at.id}/data/setup", "{}", .Data(.Loaded("setup", m.asking())))
             }
         }
         .CloudLoaded => {

@@ -67,6 +67,6 @@ Say so when someone asks for it, and don't imitate it.
 - **Read the date or the clock.** A row's `at` says when it was saved, in milliseconds since 1970, and a field of kind `date` gives what the person picked, such as `2026-12-27`. To measure time, count ticks of `cmds.after`. A list that starts over each day needs a button that starts it over.
 - **Make random numbers by itself.** `std.rand.seeded(seed)` always gives the same numbers for the same seed. For a game, count quick ticks and use the count at the moment someone presses. Never use that for a prize, a password or anything someone could profit from guessing.
 - **Run JavaScript or load a library.** That rules out maps, charts and editors made by others. A chart can be bars whose class says the size, such as `w-40`, or SVG that your own function makes from numbers only, given to `v.trusted`. The Security screen points at the second kind so that a person looks at it. Never put text into it.
-- **Do something while nobody has it open,** except the emails in `app.data()`.
+- **Run code of its own on a schedule.** `jobs` in `app.data()` can email a summary, remind people and delete old rows. A published app sleeps when nobody uses it, and then a job runs when someone next opens the app.
 - **Write email to an address that a visitor typed,** take payments without Stripe, or sign people in with Google.
 - **Be a phone or desktop app.** It is a web page.

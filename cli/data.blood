@@ -5,15 +5,33 @@
 /// and no build can read them.
 namespace lovablood
 
-/// Keeps what `app.data()` answers. It runs in the sandbox, because it is project code.
-pub fn save_plan(dir: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+/// Keeps what `app.data()` answers, and says what is wrong with it, or nothing. It runs in the sandbox, because
+/// it is project code. A cleanup that is new here is put into the record, where the person reads what changed.
+pub fn save_plan(dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     // Projects from before there was data have nothing to ask.
-    if !(std.sys.Fs.exists(std.path.join(dir, "web/data.blood")) ?? false) { return true }
+    if !(std.sys.Fs.exists(std.path.join(dir, "web/data.blood")) ?? false) { return "" }
     let r = blood_in(dir, false, ["run", "web.main"])
-    let plan = std.json.decode<vein.Data>(r.out.trim()) catch { _ => return false }
+    let plan = std.json.decode<vein.Data>(r.out.trim()) catch { _ => return "app.data() could not be read." }
+    if !r.ok { return "app.data() could not be read." }
+    for j in plan.jobs {
+        if j.zone.len() > 0 && !heart.knows_zone(j.zone) { return "The job ${j.name} is in the time zone ${j.zone}, which this computer doesn't know.${if heart.newer_zone(j.zone) != j.zone { " Its name is now ${heart.newer_zone(j.zone)}." } else { " Use a name such as Europe/Oslo." }}" }
+    }
+    let old = plan_of(dir)
     std.sys.write_text(own(dir, "plan.json"), std.json.encode(plan)) ?? ()
-    r.ok
+    for j in new_cleanups(old, plan) { log(dir, "say", "This version deletes data by itself. ${cleanup_words(j)} ${CLEANUP_NOTE}", true) }
+    ""
 }
+
+/// The cleanups of `next` that `old` doesn't have, or that delete younger rows now.
+pub fn new_cleanups(old: vein.Data, next: vein.Data) -> Vec<vein.Job> {
+    let out: Vec<vein.Job> = []
+    for j in next.jobs { if j.does == .Cleanup && !old.jobs.any({ x => x.does == .Cleanup && x.table == j.table && x.days <= j.days }) { out.push(j.clone()) } }
+    out
+}
+
+pub fn cleanup_words(j: vein.Job) -> str { "Every ${studio.job_rhythm(j)} it deletes the rows of ${j.table} that were added more than ${if j.days == 1 { "a day" } else { "${j.days} days" }} ago." }
+
+const CLEANUP_NOTE: str = "Nobody can bring them back from the app. A published app begins a day after it first has the cleanup, so there is time to take it out and publish again."
 
 pub fn plan_of(dir: str) -> vein.Data needs { std.sys.Fs } {
     std.json.decode<vein.Data>(read_or(own(dir, "plan.json"), "")) ?? vein.Data {}
@@ -320,5 +338,5 @@ pub fn serve_studio(gate: Gate, addr: u32) -> bool
     needs { http.App, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock, std.sys.Net, std.sys.Poll, std.tasks.Tasks }
 {
     let port = gate.port.to_u16()
-    provide { Front, Backend(gate, projects_dir(), secrets_home(), std.sys.Env.snapshot()) } { heart.serve(port, addr) }
+    provide { Front, Backend(gate, projects_dir(), secrets_home(), std.sys.Env.snapshot()), heart.NoChores } { heart.serve(port, addr) }
 }

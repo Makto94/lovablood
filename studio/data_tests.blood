@@ -10,3 +10,35 @@ test "a row keeps its kinds of values through an edit" {
     r.cells[1].text = "a lot"
     assert row_json(r) == "{\"name\":\"13\",\"score\":\"a lot\",\"done\":true}"
 }
+
+test "the Jobs screen tries a job in the preview only, and says when it runs in the published app" {
+    let m = Model { section: "jobs", pane: .More }
+    m.at.id = "x"
+    m.at.live = "https://a.example"
+    m.vault.loaded = true
+    let job = vein.Job { name: "daily", does: .Summary, table: "bookings", at: "08:00", zone: "Europe/Oslo", subject: "{count} new", text: "{name}" }
+    m.vault.jobs = [JobInfo { job, runs: [JobRun { state: "done", note: "Nothing new, so no email." }], ago: [7_200_000] }]
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains("Email you what was added to bookings") && v.out.contains("Every day at 8:00 AM (Europe/Oslo)") && v.out.contains("2 hours ago: Nothing new")
+    assert v.out.contains(">Try it<") && !v.out.contains(", next ")
+    m.vault.live = true
+    m.vault.jobs[0].next = 5
+    m.vault.jobs[0].wait = 10_800_000
+    let live = vein.View.new<Msg>()
+    draw(m, mut live)
+    assert !live.out.contains(">Try it<") && live.out.contains(", next in 3 hours") && live.out.contains("runs once, when someone next opens the app")
+}
+
+test "the publish window says that a version deletes data" {
+    let m = Model { publish_open: true, cloud_loaded: true }
+    m.at.id = "x"
+    m.vault.setup.jobs = [vein.Job { name: "old", does: .Cleanup, table: "visits", every: .Hour, days: 1 }]
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains("Delete rows of visits added more than a day ago.") && v.out.contains("begins a day after")
+    m.vault.setup.jobs = []
+    let plain = vein.View.new<Msg>()
+    draw(m, mut plain)
+    assert !plain.out.contains("deletes data")
+}

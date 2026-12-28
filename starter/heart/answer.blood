@@ -149,6 +149,8 @@ priv fn route(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask, 
 {
     if a.op == "sign-up" || a.op == "sign-in" || a.op == "password" || a.op == "sign-out" || a.op == "forgot" || a.op == "reset" { return account(db, rules, a)? }
     if a.op == "visit" { return visit(db, rules, a)? }
+    // It says nothing about what was due: anyone may ask.
+    if a.op == "jobs" { do_due(db, rules, true)?; return answer_json("{}") }
     let who = person_of(db, rules, a.session)?
     // Every other request waits for the address, so a new one is refused until someone lists it here.
     if who.unconfirmed && !(a.op == "me" || a.op == "list" || a.op == "file" || a.op == "orders" || a.op == "paid" || a.op == "confirm" || a.op == "new-code") { return refuse(403, unconfirmed_words(rules, who)) }

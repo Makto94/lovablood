@@ -118,6 +118,11 @@ function count(source = '') {
   if (!real || document.documentElement.dataset.visits === undefined) return
   server('_data/visit', { method: 'POST', keepalive: true, body: JSON.stringify({ path: location.pathname, source }) }).catch(() => {})
 }
+// Asks the app's own server to do the jobs that are due, so that it catches up while the page is open.
+// The server alone decides what is due. Nothing waits for the answer.
+function askForJobs() {
+  if (real && document.documentElement.dataset.jobs !== undefined) server('_jobs', { method: 'POST' }).catch(() => {})
+}
 function cameFrom() {
   // Reloading a page isn't coming to it again.
   if (performance.getEntriesByType('navigation')[0]?.type === 'reload') return ''
@@ -317,4 +322,5 @@ function audit() {
 
 step()
 count(cameFrom())
+askForJobs()
 if (parent !== window) parent.postMessage(JSON.stringify({ vein: 'ready' }), '*')

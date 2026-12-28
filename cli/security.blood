@@ -59,6 +59,7 @@ pub fn data_findings(d: vein.Data) -> Vec<studio.Finding> {
         if s.who == .Everyone { out.push(found("warning", "Anyone can use ${s.name} on your account without signing in", "There is a limit for each visitor, but many visitors together can still run up a bill at ${s.host()}.", "Let only people who signed in use the service ${s.name}.")) }
     }
     if d.uploads != .Nobody { out.push(found("info", "Whoever has a file's address can open the file", "Addresses can't be guessed, but people can pass them on.", "")) }
+    for j in d.jobs { if j.does == .Cleanup { out.push(found("info", "Old rows of ${j.table} are deleted by themselves", "${cleanup_words(j)} ${CLEANUP_NOTE} Files that people uploaded stay.", "")) } }
     let locked: Vec<str> = []
     for t in d.tables { if t.paid.len() > 0 { locked.push(t.name.clone()) } }
     if locked.len() > 0 {
