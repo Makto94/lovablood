@@ -1,7 +1,7 @@
 {
   "$schema": "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
   "skills": [
-    { "name": "build-app-with-lovablood", "type": "skill-md", "description": "Builds, changes and publishes small web apps with Lovablood on the person's own computer, with accounts, saved data, uploads, email or payments if the app needs them. Use when someone wants an app made with Lovablood or in the Blood language, wants to change one of their Lovablood apps, or asks for a working web app and Lovablood is installed.", "url": "/.well-known/agent-skills/build-app-with-lovablood/SKILL.md", "digest": "sha256:8fe922596384a36bcfd9cfa5830391aaad4328c25123129c274d2d6c180ccac4" },
+    { "name": "build-app-with-lovablood", "type": "skill-md", "description": "Builds, changes and publishes small web apps with Lovablood on the person's own computer, with accounts, saved data, uploads, email or payments if the app needs them. Use when someone wants an app made with Lovablood or in the Blood language, wants to change one of their Lovablood apps, or asks for a working web app and Lovablood is installed.", "url": "/.well-known/agent-skills/build-app-with-lovablood/SKILL.md", "digest": "sha256:f9061d37f73672ca5084506f060bcc2570b8fc78dcf0cbd39a7ba2d4216df8e7" },
     { "name": "set-up-lovablood", "type": "skill-md", "description": "Installs Lovablood, the open-source AI app builder that runs on the person's own computer, connects this agent to its MCP server, and fixes an installation that doesn't start. Use when someone asks to set up, install, connect, update or repair Lovablood or lovablood.dev.", "url": "/.well-known/agent-skills/set-up-lovablood/SKILL.md", "digest": "sha256:ab14776e2be7c7e756a9c3db3d09d095408863763bd738049ea192ec1a9db01e" }
   ]
 }

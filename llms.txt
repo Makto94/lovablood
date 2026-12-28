@@ -44,13 +44,15 @@ At the end, say in a few lines: what you installed, the app's preview link, that
 4. Try the app if you have a browser. It is the person's own preview, so remove what you typed: `app_data` with the ops `rows`, `delete`, `users` and `delete-user`.
 5. Give the person the preview link from the answer.
 
+To begin from something that is there: `copy_app`, or `open_git` with a public `https://` address of a Lovablood project, which starts after the person allows it on the start screen. `ask_lovablood` hands work to Lovablood's own AI, and takes PDFs and text files along.
+
 Without MCP, put long JSON in a file and send it on standard input:
 
     ~/.local/bin/lovablood use change_app - < change.json
 
 where `change.json` is `{"app":"tip-splitter","summary":"Split a bill","files":[{"path":"app/app.blood","content":"..."}]}`.
 
-Apps are web apps only. Publishing goes to the person's own Google Cloud and starts only after they allow it in the studio. Never ask for a key or a password in your conversation: they type those in the studio. An API key or a sign-in to Claude Code there is needed only if they want Lovablood's own AI to write apps too.
+Apps are web apps only. Publishing goes to the person's own Google Cloud, and `send_to_github` to a private repository in their account. Both start only after they allow it in the studio. Never ask for a key or a password in your conversation: they type those in the studio. An API key or a sign-in to Claude Code there is needed only if they want Lovablood's own AI to write apps too.
 
 ## Docs
 

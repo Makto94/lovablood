@@ -12,11 +12,11 @@ It isn't for native or mobile apps, for code in other languages, or for apps wit
 
 1. Call `blood_guide` once, and again with `{"topic":"mistakes"}`. Blood is a new language that you probably don't know. Look names up with `blood_lookup` instead of guessing.
 2. Call `blood_guide` with `{"topic":"examples"}` and read the example closest to the request, such as `notes` for accounts and private rows.
-3. For a new app, `create_app` with `{"name":"Tip splitter"}`. For one that exists, `list_apps` and `read_app`.
+3. For a new app, `create_app` with `{"name":"Tip splitter"}`. For one that exists, `list_apps` and `read_app`. `copy_app` makes a second one, and `open_git` asks the person to open a Lovablood project from a public git address.
 4. Send all your files to `change_app` in one call. It checks, tests, builds and records them. If it answers with errors, send only the fix. The last working version stays until a change passes.
 5. Give the person the preview link from the answer. If you tried the app yourself, remove what you typed with `app_data`.
 
-What waits for the person: publishing, taking an app offline, changing a published app's data, and automations. `publish_app` and the others only ask. Tell the person to answer in the studio at http://localhost:4600.
+What waits for the person: publishing, taking an app offline, sending it to GitHub, changing a published app's data, and automations. `publish_app` and the others only ask. Tell the person to answer in the studio at http://localhost:4600.
 
 Never ask for a key or a password in the conversation. An app names its secrets, and the person types them in the studio under More, Secrets.
 

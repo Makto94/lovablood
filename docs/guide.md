@@ -56,6 +56,9 @@ Every element takes a `key` that is unique among its siblings, then a CSS class 
 - `v.button(key, class, label, msg)`, `v.toggle(key, class, label, is_on, msg)`, `v.press(key, class, spoken_label, msg) { mut v => ... }` for a button with other content.
 - `v.field(key, class, kind, label, value, { move s => .Typed(s) })`, where `kind` is an HTML input type. `v.area(key, class, label, value, send)`. `v.select(key, class, label, value, [("a", "A")], send)`.
 - `v.form(key, class, msg) { mut v => ... }`: Enter sends `msg`.
+- `v.dialog(key, class, title, close_msg) { mut v => ... }` is a window over the page, and `v.popup(key, class, label, close_msg) { mut v => ... }` a menu under its button. Draw it only while it is open. The host moves the focus into it, keeps Tab inside, sends `close_msg` on Escape and gives the focus back. Draw the title and a button that closes it yourself, and a full-page `v.el` around a dialog as its backdrop.
+- `v.status(key, class, text)` holds words that a screen reader says when they change, such as "Saved". Draw it always, also with `""`.
+- `v.aria("expanded", "true")` adds an `aria-` attribute to the next element. Give `v.aria("label", "Main")` before a `nav`.
 - `v.link(key, class, url, label)`, `v.image(key, class, url, alt)`, and `v.trusted(svg)` for constant markup only.
 
 A picture that the person attached can be part of the app. `use_picture` copies it in, for example as `logo.png`. If you have `change_app` instead, send the picture's bytes with it as `app/pictures/logo.png`. Its address is then `"pictures/logo.png"` on every page: `v.image("logo", "", "pictures/logo.png", "Corner bakery")`, `v.share_picture("pictures/logo.png")`, or `url("pictures/logo.png")` in `style.css`. Always write the address without a slash in front, or the preview won't find it. PNG, JPEG, GIF and WebP work, up to 30 pictures of 8 MB together. Use the picture itself when it is a logo, a product or a photo; a sketch or a screenshot only shows what to build. Never invent an address: a picture that nobody attached isn't there, so draw simple shapes as inline SVG or CSS.
@@ -72,6 +75,8 @@ There is no JavaScript and there are no event handlers. State lives in `Model`; 
 - `cmds.random(1, 6, .Rolled)` asks the browser for a whole number, both ends included: `std.num.parse_u64(cmds.reply.body) ?? 1`. To pick from a list, ask for `0` to `xs.len() - 1` when it isn't empty, and compare the answer with `xs.len()` before you use it. To shuffle, ask for `0` to `1_000_000_000` and use the answer as the start of `std.rand.seeded(n)`.
 - The first page is drawn before either answer is there, also on the server. Draw something that is true without it, such as the list without a date, never a made-up day. In a test, set the answer: `c.reply = vein.Reply { status: 200, body: "4" }`, or `std.json.encode(vein.Moment { date: "2026-12-27" })`, and call `on` with your message.
 - If `cmds.now` isn't among this project's functions, the project is older: say that pressing "See what changes" in Lovablood brings it up to date.
+- `cmds.focus(key)` moves the keyboard's focus, for example to the field that needs an answer. `cmds.focus_if_lost(key)` does it only when the button that was pressed went away, such as after a row was deleted.
+- If `v.dialog`, `v.status` or `cmds.focus` isn't among this project's functions, the project is older, as with `cmds.now`.
 - `cmds.fetch(method, url, body, .Answered)` calls a public HTTP API that allows cross-origin requests. Look at `cmds.reply.status`; it is 0 when there was no answer. Never put a secret in an app; use a service, below.
 
 ## Pages

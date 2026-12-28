@@ -240,7 +240,7 @@ install_linux() {
   say "Building Lovablood. This takes a minute or two"
   quietly "$WORK/code/scripts/build.sh"
   # The build ends by building a blank app the way Lovablood will. Without its cache, that failed.
-  [ -d "$WORK/code/dist/share/seed-db" ] || { cat "$WORK/log" >&2; die "It was built, but it could not build an app on this computer."; }
+  [ -d "$WORK/code/dist/share/seed-db/db" ] || { cat "$WORK/log" >&2; die "It was built, but it could not build an app on this computer."; }
   put_in_place
   write_command
   add_to_path

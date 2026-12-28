@@ -41,7 +41,9 @@ function send(kind, index, status = 0, text = '') {
 }
 
 function step() {
+  const had = root.contains(document.activeElement) && document.activeElement !== root ? document.activeElement : null
   morph(root, signed(read((p, n) => wasm.vein_html(session, p, n))))
+  settle(had)
   for (const c of JSON.parse(read((p, n) => wasm.vein_cmds(session, p, n)))) run(c)
 }
 
@@ -52,6 +54,44 @@ function signed(html) {
   return held ? html.replace(/ (src|href)="(_files\/\w+)"/g, ` $1="$2?session=${held}"`) : html
 }
 
+// The windows and menus that are open, drawn by `dialog` and `popup`, and what had the focus before each.
+// Whatever opens takes the focus, and gives it back when it is gone.
+const over = []
+let lost = false
+function settle(had) {
+  let back = had
+  for (const w of over.splice(0).reverse()) {
+    if (w.node.isConnected) over.unshift(w)
+    else if (!back?.isConnected) back = w.from
+  }
+  const fresh = [...root.querySelectorAll('[data-close]')].filter(n => !over.some(w => w.node === n))
+  for (const node of fresh) over.push({ node, from: back })
+  if (fresh.length) back = fresh.at(-1)
+  // An element that only moved lost the focus too.
+  if (back?.isConnected && document.activeElement !== back) back.focus()
+  lost = !!had && !back?.isConnected
+}
+const reachable = 'a[href], button, input, select, textarea, summary, iframe, [tabindex]:not([tabindex="-1"])'
+addEventListener('keydown', e => {
+  // Holding Enter must not press what gets the focus next.
+  if (e.key === 'Enter' && e.repeat && e.target.closest?.('button, a')) { e.preventDefault(); return }
+  const top = over.at(-1)?.node
+  if (!top || picking || e.isComposing) return
+  if (e.key === 'Escape') { e.preventDefault(); send(0, top.dataset.close) }
+  if (e.key !== 'Tab') return
+  const stops = [...top.querySelectorAll(reachable)].filter(n => !n.disabled && (n.checkVisibility?.() ?? true)), now = document.activeElement
+  const end = e.shiftKey ? stops[0] : stops.at(-1)
+  if (top.contains(now) && now !== end && !(e.shiftKey && now === top)) return
+  e.preventDefault()
+  ;(e.shiftKey ? stops.at(-1) : stops[0])?.focus()
+})
+function focusOn(n) {
+  if (n?.dataset.files) n = n.querySelector('input')
+  // A heading or a part of the page takes the focus only from here, not with Tab.
+  if (n && n.tabIndex < 0 && !n.hasAttribute('tabindex')) n.tabIndex = -1
+  n?.focus()
+}
+
 // Updates the page in place so that focus, selection, scrolling and frames survive a redraw.
 function morph(target, html) {
   const next = document.createElement(target.tagName)
@@ -59,6 +99,9 @@ function morph(target, html) {
   children(target, next)
 }
 function children(from, to) {
+  // What is gone goes first, so that nothing behind it has to move: a frame that moves starts again.
+  const id = n => n.dataset?.key && n.tagName + n.dataset.key, wanted = new Set([...to.childNodes].map(id))
+  for (const n of [...from.childNodes]) if (id(n) && !wanted.has(id(n))) n.remove()
   const keyed = new Map()
   for (const n of from.childNodes) if (n.dataset?.key) keyed.set(n.tagName + n.dataset.key, n)
   let at = from.firstChild
@@ -74,8 +117,9 @@ function children(from, to) {
 }
 function patch(have, want) {
   if (have.nodeType !== 1) { if (have.data !== want.data) have.data = want.data; return }
-  // Whether a <details> is open is up to the reader, so a redraw leaves it alone.
-  for (const a of [...have.attributes]) if (!want.hasAttribute(a.name) && !(a.name === 'open' && have.localName === 'details')) have.removeAttribute(a.name)
+  // Whether a <details> is open is up to the reader, so a redraw leaves it alone. Without its tabindex a heading would lose the focus.
+  const stays = a => a.name === 'open' && have.localName === 'details' || a.name === 'tabindex' && have === document.activeElement
+  for (const a of [...have.attributes]) if (!want.hasAttribute(a.name) && !stays(a)) have.removeAttribute(a.name)
   for (const a of want.attributes) if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value)
   if (have.tagName === 'TEXTAREA') { if (have.value !== want.value) have.value = want.value; return }
   if (have.tagName === 'INPUT') { if (have.value !== want.value) have.value = want.value; return }
@@ -204,6 +248,7 @@ async function run(c) {
   else if (c.op === 'open') location.assign(new URL(c.a, location.href))
   else if (c.op === 'pages') { routes = JSON.parse(c.a); arrive(here, true) }
   else if (c.op === 'go') go(c.a)
+  else if (c.op === 'focus') { if (!c.b || lost) { lost = false; focusOn(byKey(c.a)) } }
   else if (c.op === 'scroll') { const n = byKey(c.a); if (n) n.scrollTop = n.scrollHeight }
 }
 
@@ -295,6 +340,8 @@ const chain = node => {
   for (let n = node.closest('[data-key]'); n && root.contains(n); n = n.parentElement?.closest('[data-key]')) keys.unshift(n.dataset.key)
   return keys
 }
+// Tells the parent page where the arrow keys are, because the outline can only be seen.
+const say = node => parent.postMessage(JSON.stringify({ vein: 'mark', keys: chain(node), tag: node.tagName.toLowerCase(), text: node.textContent.trim().slice(0, 80) }), '*')
 function pick(node) {
   const text = node.children.length ? '' : node.textContent, s = getComputedStyle(node)
   const same = node.classList.length ? root.querySelectorAll([...node.classList].map(c => '.' + CSS.escape(c)).join('')).length : 0
@@ -339,14 +386,16 @@ addEventListener('click', e => {
   if (node) pick(node)
 }, true)
 addEventListener('keydown', e => {
-  if (!picking || !['ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) return
+  if (!picking || !['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(e.key)) return
   e.preventDefault()
   e.stopPropagation()
+  if (e.key === 'Escape') { parent.postMessage(JSON.stringify({ vein: 'unpick' }), '*'); return }
   if (e.key === 'Enter') { if (marked) pick(marked); return }
   const all = [...root.querySelectorAll('[data-key]')].filter(n => n.getClientRects().length)
   const next = all[Math.max(0, Math.min(all.length - 1, all.indexOf(marked) + (e.key === 'ArrowDown' ? 1 : -1)))]
   next?.scrollIntoView({ block: 'nearest' })
   mark(next)
+  if (next) say(next)
 }, true)
 
 // What a search engine would read on each page, for Lovablood's SEO screen. Each page is drawn once in

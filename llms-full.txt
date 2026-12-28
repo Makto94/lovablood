@@ -44,13 +44,15 @@ At the end, say in a few lines: what you installed, the app's preview link, that
 4. Try the app if you have a browser. It is the person's own preview, so remove what you typed: `app_data` with the ops `rows`, `delete`, `users` and `delete-user`.
 5. Give the person the preview link from the answer.
 
+To begin from something that is there: `copy_app`, or `open_git` with a public `https://` address of a Lovablood project, which starts after the person allows it on the start screen. `ask_lovablood` hands work to Lovablood's own AI, and takes PDFs and text files along.
+
 Without MCP, put long JSON in a file and send it on standard input:
 
     ~/.local/bin/lovablood use change_app - < change.json
 
 where `change.json` is `{"app":"tip-splitter","summary":"Split a bill","files":[{"path":"app/app.blood","content":"..."}]}`.
 
-Apps are web apps only. Publishing goes to the person's own Google Cloud and starts only after they allow it in the studio. Never ask for a key or a password in your conversation: they type those in the studio. An API key or a sign-in to Claude Code there is needed only if they want Lovablood's own AI to write apps too.
+Apps are web apps only. Publishing goes to the person's own Google Cloud, and `send_to_github` to a private repository in their account. Both start only after they allow it in the studio. Never ask for a key or a password in your conversation: they type those in the studio. An API key or a sign-in to Claude Code there is needed only if they want Lovablood's own AI to write apps too.
 
 ## Who is Ash?
 
@@ -62,7 +64,7 @@ Source: docs/agents.md
 
 # Lovablood for AI agents
 
-Your agent can do almost everything a person does in Lovablood: make an app, change it, see it proven, work with its data, export it and ask to publish it. It talks to Lovablood over [MCP](https://modelcontextprotocol.io), on your computer. No account, no key.
+Your agent can do almost everything a person does in Lovablood: make an app, open or copy one, change it, see it proven, work with its data, export it, and ask to publish it or to send it to GitHub. It talks to Lovablood over [MCP](https://modelcontextprotocol.io), on your computer. No account, no key.
 
 ## Connect
 
@@ -126,6 +128,20 @@ The app then shows it at `pictures/logo.png`. It is part of the version, so goin
 
 A site can have several pages with their own addresses, and descriptions for search engines and shared links. `blood_guide` shows how, under "Pages" and "Being found, and counting visits". The sitemap, `robots.txt` and the app's own `llms.txt` come by themselves. `row_pages` in `app.data()` adds a page for each row of a table that everyone may read.
 
+### Files for Lovablood's own AI
+
+`ask_lovablood` can take files that show what is wanted, as when you attach them in the studio:
+
+```json
+{ "app": "club", "text": "Use these opening hours", "files": [{ "name": "hours.txt", "text": "Open from seven" }] }
+```
+
+A PDF or a picture goes as `base64` instead of `text`. The limits are those of the studio: 5 files for a request, 3.7 MB each, and only PDFs, text and PNG, JPEG, GIF or WebP pictures, by what is in them. PDFs work with Claude Code and Anthropic. A path or a web address is never followed.
+
+### An app that is already there
+
+`open_git` takes a public `https://` address and refuses what the studio refuses: an address with a sign-in in it, one that moved, one inside a private network, a project over 50 MB, and one that isn't a Lovablood project. Only the code and pictures in `app/` come along. It waits for you: the question is on Lovablood's start screen and shows the whole address. An agent that was misled could write something of yours into an address, so allow only a project you know. Until you do, nothing is asked of that address, not even where its host is. A yes counts once and for that address. `list_apps` tells the agent what became of it, under `addresses`.
+
 ## What an agent can read
 
 `blood_guide` has more than the guide, by topic:
@@ -154,14 +170,17 @@ The same steps wait for you. The exit code is 0 when it worked.
 | `blood_lookup` | Real signatures and docs from the installed compiler |
 | `list_apps` | All apps, the AI providers that are ready, and what this computer still needs |
 | `create_app` | A new blank app that already builds |
+| `open_git` | Asks you to open a Lovablood project from a public git address as a new app |
+| `copy_app` | A second app from the latest version of one, with its older versions, and without its conversation, data, keys and address |
 | `read_app` | All files in `app/`, one file, or what a version changed |
 | `change_app` | Write files and pictures, check, test, build and record, in one call |
 | `app_status` | Waits for work to end, then: preview link, versions, latest events, what waits for you |
-| `ask_lovablood` | Hands the work to Lovablood's own AI, on your provider and at your cost |
+| `ask_lovablood` | Hands the work to Lovablood's own AI, on your provider and at your cost. PDFs, text files and pictures can go along |
 | `stop_work` | Stops it and returns to the latest version |
 | `restore_version` | Makes an old version the latest one |
 | `export_app` | A `tar.gz` that builds without Lovablood |
-| `app_data` | Tables, people and files of the preview or the published app, its daily visits, and names of secrets |
+| `send_to_github` | Asks you to send every version to a private repository in your GitHub account |
+| `app_data` | Tables, people and files of the preview or the published app, its daily visits, and names of secrets. Backups are only for the person |
 | `publish_app` | Asks you to put the app online in your own Google Cloud |
 | `unpublish_app` | Asks you to take it offline |
 | `automations` | Requests that go to Lovablood's AI on a schedule: every hour, day or week, and also at a time such as every Monday at 9:00 in your time zone |
@@ -173,12 +192,15 @@ A call answers within about 45 seconds. When work takes longer, it says so, and 
 These steps cost money, reach other people or can't be undone, so an agent can only ask for them:
 
 - publishing, and taking an app offline
+- sending an app to GitHub
 - changing a published app's data
 - adding an automation
 
 The request appears as a question in that app in the studio, at <http://localhost:4600>. "Don't allow it" is already picked. One yes starts that one step once, exactly as it was asked, and an unanswered request expires after a day.
 
-An agent never sees or sets the value of a secret or a provider's key. You type those in the studio, where you also send a project to GitHub, for which agents have no tool, add connectors, connect Resend for emails, Stripe for payments and a domain, and see the Security checks. An app's emails and prices are part of its code, so an agent can write them.
+The question about GitHub names the repository and says that every version goes, also what you removed later. It warns of files that were added by hand and of a key that is written in a version, as the window does. A yes is for the versions that were there when the agent asked. If the app has a newer one by then, nothing is sent, and the agent has to ask again. You sign in to GitHub yourself, and only you can choose another repository later.
+
+An agent never sees or sets the value of a secret or a provider's key. You type those in the studio, where you also delete a project, add connectors, connect Resend for emails, Stripe for payments and a domain, and see the Security checks. An app's emails and prices are part of its code, so an agent can write them.
 
 This holds for an agent that has only these tools. An agent that can also run commands on your computer can do whatever you can, with or without Lovablood.
 
@@ -252,6 +274,9 @@ Every element takes a `key` that is unique among its siblings, then a CSS class 
 - `v.button(key, class, label, msg)`, `v.toggle(key, class, label, is_on, msg)`, `v.press(key, class, spoken_label, msg) { mut v => ... }` for a button with other content.
 - `v.field(key, class, kind, label, value, { move s => .Typed(s) })`, where `kind` is an HTML input type. `v.area(key, class, label, value, send)`. `v.select(key, class, label, value, [("a", "A")], send)`.
 - `v.form(key, class, msg) { mut v => ... }`: Enter sends `msg`.
+- `v.dialog(key, class, title, close_msg) { mut v => ... }` is a window over the page, and `v.popup(key, class, label, close_msg) { mut v => ... }` a menu under its button. Draw it only while it is open. The host moves the focus into it, keeps Tab inside, sends `close_msg` on Escape and gives the focus back. Draw the title and a button that closes it yourself, and a full-page `v.el` around a dialog as its backdrop.
+- `v.status(key, class, text)` holds words that a screen reader says when they change, such as "Saved". Draw it always, also with `""`.
+- `v.aria("expanded", "true")` adds an `aria-` attribute to the next element. Give `v.aria("label", "Main")` before a `nav`.
 - `v.link(key, class, url, label)`, `v.image(key, class, url, alt)`, and `v.trusted(svg)` for constant markup only.
 
 A picture that the person attached can be part of the app. `use_picture` copies it in, for example as `logo.png`. If you have `change_app` instead, send the picture's bytes with it as `app/pictures/logo.png`. Its address is then `"pictures/logo.png"` on every page: `v.image("logo", "", "pictures/logo.png", "Corner bakery")`, `v.share_picture("pictures/logo.png")`, or `url("pictures/logo.png")` in `style.css`. Always write the address without a slash in front, or the preview won't find it. PNG, JPEG, GIF and WebP work, up to 30 pictures of 8 MB together. Use the picture itself when it is a logo, a product or a photo; a sketch or a screenshot only shows what to build. Never invent an address: a picture that nobody attached isn't there, so draw simple shapes as inline SVG or CSS.
@@ -268,6 +293,8 @@ There is no JavaScript and there are no event handlers. State lives in `Model`; 
 - `cmds.random(1, 6, .Rolled)` asks the browser for a whole number, both ends included: `std.num.parse_u64(cmds.reply.body) ?? 1`. To pick from a list, ask for `0` to `xs.len() - 1` when it isn't empty, and compare the answer with `xs.len()` before you use it. To shuffle, ask for `0` to `1_000_000_000` and use the answer as the start of `std.rand.seeded(n)`.
 - The first page is drawn before either answer is there, also on the server. Draw something that is true without it, such as the list without a date, never a made-up day. In a test, set the answer: `c.reply = vein.Reply { status: 200, body: "4" }`, or `std.json.encode(vein.Moment { date: "2026-12-27" })`, and call `on` with your message.
 - If `cmds.now` isn't among this project's functions, the project is older: say that pressing "See what changes" in Lovablood brings it up to date.
+- `cmds.focus(key)` moves the keyboard's focus, for example to the field that needs an answer. `cmds.focus_if_lost(key)` does it only when the button that was pressed went away, such as after a row was deleted.
+- If `v.dialog`, `v.status` or `cmds.focus` isn't among this project's functions, the project is older, as with `cmds.now`.
 - `cmds.fetch(method, url, body, .Answered)` calls a public HTTP API that allows cross-origin requests. Look at `cmds.reply.status`; it is 0 when there was no answer. Never put a secret in an app; use a service, below.
 
 # Pages
@@ -502,6 +529,12 @@ Says in one or two sentences what this page is, for search results and shared li
 
 The picture that a shared link to this page shows.
 
+`v.aria(name: str, value: str)`
+
+Tells assistive technology more about the next element, in an attribute whose name begins with `aria-`:
+`v.aria("expanded", "true")` before the button that opened something, `v.aria("label", "Main")` before
+a `nav`. Use it where the words on the screen don't say it.
+
 `v.el(tag: str, key: str, class: str, body: (mut View<Msg>) -> ())`
 
 A container: `v.el("section", "hero", "hero wide") { mut v => ... }`.
@@ -557,6 +590,22 @@ service. `send` gets a `Speech` as JSON. Browsers that can't do it get `no-voice
 `v.form(key: str, class: str, move msg: Msg, body: (mut View<Msg>) -> ())`
 
 Groups fields so that Enter sends `msg`. In a text area, Enter sends and Shift+Enter adds a line.
+
+`v.dialog(key: str, class: str, title: str, move close: Msg, body: (mut View<Msg>) -> ())`
+
+A window over the page, such as a question before something is deleted. Draw it while it is open. It
+takes the keyboard's focus and keeps it, Escape sends `close`, and the focus goes back afterwards.
+`title` is its spoken name: show it too. Style `class`, and a container around it that covers the page.
+
+`v.popup(key: str, class: str, label: str, move close: Msg, body: (mut View<Msg>) -> ())`
+
+A small menu beside the button that opened it, with the same keys as `dialog`. Put
+`v.aria("expanded", "true")` or `"false"` before that button.
+
+`v.status(key: str, class: str, s: str)`
+
+Words that screen readers say when they change, such as "Saved". Draw it always, also with an empty
+text, because what appears together with its words often stays unsaid.
 
 `v.frame(key: str, class: str, src: str, title: str, send: (move str) -> Msg)`
 
@@ -642,6 +691,16 @@ Puts `text` on the clipboard and says how it went: `then` arrives with status 20
 `cmds.scroll_end(key: str)`
 
 Scrolls the element drawn with `key` to its end.
+
+`cmds.focus(key: str)`
+
+Moves the keyboard's focus to the element drawn with `key`: a field that needs an answer, or the heading
+of what just opened. Only do this after the person did something.
+
+`cmds.focus_if_lost(key: str)`
+
+The same, but only when the element that had the focus went away with this message, such as the button
+that was pressed. Elsewhere the person is left alone.
 
 `cmds.list(table: str, move then: Msg)`
 
@@ -944,6 +1003,7 @@ The **More** button above the preview opens a list of screens:
 | Database | Reads and changes rows, in the preview or in the published app. "Download CSV" takes a whole table out, and "Add from CSV" brings a list in, after showing what is wrong with it |
 | Users | Adds people, makes someone an admin |
 | Storage | Sees and deletes uploaded files. Pictures show only when the app's files are open to whoever has their address |
+| Backups | "Download a backup" gives one file with the app's tables, accounts, orders and uploaded files. It holds people's data and isn't encrypted. "Put a backup back" shows its date and what is in it, asks, and first makes a backup of how it is now. In the preview you can open one to try a change on it, and no email goes out from there |
 | Secrets | Types the values of the secrets that the app declares |
 | Analytics | Reads the visits of the published app, if it counts them |
 | SEO | Sees what search engines and shared links will show, and how many pages the sitemap lists |
@@ -960,7 +1020,7 @@ The start page has New, Projects, Connectors, Automations and Models. **Change L
 
 ## What only the person can do
 
-**Allow a step.** `publish_app`, `unpublish_app`, `automations` and changes to published data show a question in that app. They pick "Allow it once". Without an answer it expires after a day.
+**Allow a step.** `publish_app`, `unpublish_app`, `send_to_github`, `automations` and changes to published data show a question in that app. They pick "Allow it once". Without an answer it expires after a day. For `open_git` the question is on the start screen, because there is no app yet.
 
 **Add a secret.** Open the app, More, Secrets. Each secret that `app.data()` names in `{BRACES}` has a line. The preview and the published app use it. For the published app, publish again after a change.
 
@@ -968,13 +1028,13 @@ The start page has New, Projects, Connectors, Automations and Models. **Change L
 
 **Try a job.** Summaries, reminders and cleanups that the app declares are under Jobs. In the preview nothing runs by itself: they press "Try it", and read the email under Emails. That is something else than Automations on the start page, which sends requests to Lovablood's AI. A published app sleeps when nobody uses it, so publishing sets up a timer in their Google Cloud that wakes it once an hour. A job then runs within the hour after its time. The Jobs screen says whether the timer is there; without it, a job runs when someone next opens the app.
 
-**Take payments.** They copy keys from <https://dashboard.stripe.com/apikeys> into Payments. The test key works in the preview, and the live key takes real money in the published app. Refunds are made at Stripe.
+**Take payments.** They copy keys from <https://dashboard.stripe.com/apikeys> into Payments. The test key works in the preview, and the live key takes real money in the published app. Refunds are made at Stripe. To let the published app hear of a refund or an ended subscription at once, they press Connect beside "Events from Stripe" in Payments and follow the steps there: an event destination in their Stripe dashboard, its signing secret, and publishing again. The screen says whether an event ever arrived. Without this everything works, only later.
 
 **Publish.** They need a Google Cloud project with billing, and `lob gcloud` once. Google may charge for building and traffic. The first time takes several minutes. An app with jobs also gets one Cloud Scheduler timer. [Three are free for each billing account, and each further one costs $0.10 a month](https://cloud.google.com/scheduler/pricing). Each time it wakes the app is a request to Cloud Run as well. If the timer can't be set up, the app is online all the same, and publishing again tries once more. A version without jobs, or taking the app offline, deletes the timer. If Google refuses that, the publish window offers "Delete the timer".
 
 **Delete what publishing left.** After the app is offline, they press Publish again. Under "Left in your Google Cloud" the window lists what is still there by name. "Delete these" takes the secret and the service account. The data is separate: they type the app's name, and "Delete the data for good" appears. It can't be undone. The window before a project is deleted offers the same. An app that an earlier Lovablood published only gets the names, to delete in Google's console. You have no tool for this.
 
-**Send it to GitHub.** They press the app's name at the top, then "Send to GitHub". It uses GitHub's program `gh`, which Docker's image has. Without a sign-in the window offers one: they copy a code and enter it on GitHub's page. It makes a private repository and sends every version. The same place sends newer versions later. You have no tool for this.
+**Send it to GitHub.** They press the app's name at the top, then "Send to GitHub". It uses GitHub's program `gh`, which Docker's image has. Without a sign-in the window offers one: they copy a code and enter it on GitHub's page. It makes a private repository and sends every version. The same place sends newer versions later. With `send_to_github` you can ask for both, and they answer in the studio. The sign-in and the choice of another repository stay with them.
 
 **Connect a domain.** The app has to be published first. They verify the domain once in Google Search Console with the same Google account, type it under Domains, and add the records it shows where they bought the domain. The certificate usually takes about 15 minutes, and up to a day. It works in these regions: asia-east1, asia-northeast1, asia-southeast1, europe-north1, europe-west1, europe-west4, us-central1, us-east1, us-east4 and us-west1.
 
@@ -1042,7 +1102,7 @@ An update to the current server and view layer also has a line `Starter:`. Lovab
 
 ## Lovablood's own folder
 
-`.lovablood/` is ignored by git and never exported. It holds the conversation (`events.jsonl`), the last build (`out/`), the preview's data (`data/`), attachments (`files/`), which GitHub repository it was sent to (`github.json`), a change that doesn't pass yet (`draft.json`) and the compiler's cache (`db/`). These are not a stable format. Secrets are not in it: they are in `~/.config/lovablood/apps`.
+`.lovablood/` is ignored by git and never exported. It holds the conversation (`events.jsonl`), the last build (`out/`), the preview's data (`data/`), attachments (`files/`), which GitHub repository it was sent to (`github.json`), a change that doesn't pass yet (`draft.json`) and the compiler's cache (`db/`), which can be freed at any time while nothing runs. These are not a stable format. Secrets are not in it: they are in `~/.config/lovablood/apps`.
 
 ## Build it without Lovablood
 
@@ -1070,6 +1130,7 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | Measuring how often a request ends in a working app: the table, repairs, tokens, the question before it starts, and stopping | `tests/measure.mjs`, with a scripted model, and through the real Claude Code against a stand-in API. No real model has been [measured](measure.md) yet |
 | The interface, the preview, selecting, phone width | `tests/browser.mjs`, in Chromium |
 | Changing the color, size, spacing and corners of an element, or of every one with its class: tried in the preview, dropped, saved as a version, also with the keyboard alone, and still there after a scripted model changed the app. Values and properties that aren't allowed | `tests/look.mjs`, in Chromium |
+| The studio with the keyboard alone: from an idea to the finished app, selecting and changing an element, restoring a version, every screen, and windows and menus that take the focus, keep it, close with Escape and give it back. The start, the end and a failure of the work are announced once. Names of controls, a visible focus at each stop, and the contrast of texts, icons and the edges of fields, in light and dark, measured in what the browser painted | `tests/access.mjs`, in Chromium with a scripted model, on a computer screen and, for two screens, at phone width. It reads the accessibility tree and the text of the live region. No screen reader has read them aloud. Not looked at there: the windows for signing in to Claude Code and for updating a project, which are made the same way, the publishing window with a Google Cloud sign-in, and the screens of a published app and of Lovablood's own source |
 | Questions that don't stop the work, and the timeline | `tests/question.mjs`, with a scripted model |
 | Sending a failed or stopped request again, with its files and the model chosen now | `tests/files.mjs`, with a scripted model |
 | Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. |
@@ -1080,9 +1141,10 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | Opening a project from a git address, and refusing one that moved, asks for a sign-in, is over 50 MB or isn't a Lovablood project | `tests/git.mjs`, in Chromium, against a git server on the same computer without HTTPS. By hand over HTTPS with GitHub: a public repository was fetched and refused, because it holds no app |
 | Database, Users, Storage and Secrets screens | `tests/panels.mjs` on a preview; the server behind them in `tests/data.mjs`, with stand-ins for `gcloud` and the bucket |
 | A table out as CSV and a CSV in: more rows than one page, quotes, line breaks, other alphabets and formulas on the way out and back, wrong files and wrong rows, and, in a published app, the yes, a bucket that can't be reached, a server that is stopped right after it saved, and an older server | `tests/panels.mjs` and `tests/data.mjs`, in Chromium, with stand-ins for `gcloud`, the bucket and the older server. Two servers that write at once are in `starter/heart/heart_tests.blood`. Excel, Numbers and Google Sheets have not opened a download yet |
+| A backup out and back in: rows, accounts and files as they were, damaged, too large and foreign files, a present state that can't be written to the disk, the yes, and the state from before the change put back in its turn. In a published app also a bucket that can't be reached, a server that is stopped right after it saved, a file deleted halfway, more than 20 MB of rows, and an older server | `tests/panels.mjs` and `tests/data.mjs`, in Chromium, with stand-ins for `gcloud`, the bucket and the older server. Someone who writes at the same moment, passwords, orders and reminders are in `starter/heart/backup_tests.blood`, and changed files in `cli/backup_tests.blood`. By hand, 198 MB with 21 files went through a preview, and 58 MB of rows through a published server, which took up to 450 MB of memory. Not tried on the real Google Cloud |
 | Connectors and Automations, also at a chosen weekday and time | `tests/pages.mjs`, with stand-ins for the model and for MCP servers in both forms of the protocol. `cli/automations_tests.blood` covers the end of a week and both daylight saving changes, on Linux. The list of tools was also read from three real servers: DeepWiki, Microsoft Learn and Cloudflare docs |
 | Signing in to a connector through the browser: a wrong and a used `state`, an answer from another server, a token renewed while two workers need it, and a sign-in that ended for good. Being known there by an app that the person registered, by the client ID metadata document, or by registering, in this order | `tests/oauth.mjs`, in Chromium, with stand-ins on this computer for the MCP server and its authorization server. The stand-in reads the document from this repository, not from lovablood.dev. `tests/site.mjs` compares its address with the one in the code |
-| Agents over MCP: building, a failed change and its fix, pictures up to 3.6 MB in one message, data, and steps that wait for the person | `tests/mcp.mjs`, with stand-ins for `gcloud` and the published app. By hand, with the official MCP SDK 1.32.3, also through `scripts/docker.sh mcp` on Linux, and with Claude Code against a scripted model |
+| Agents over MCP: building, a failed change and its fix, pictures up to 3.6 MB in one message, PDFs and text files for Lovablood's own AI, opening a git address, copying an app, data, and steps that wait for the person, with sending to GitHub | `tests/mcp.mjs`, with stand-ins for the model, `gcloud`, `gh` and the published app, and a git server on the same computer without HTTPS. By hand, with the official MCP SDK 1.32.3, also through `scripts/docker.sh mcp` on Linux, and with Claude Code against a scripted model |
 | The npm package in `npm/`, not published yet | `tests/npm.mjs`, packed and installed in an empty folder on Linux |
 | The server in `landing/server`, which lovablood.dev doesn't run yet | `tests/site_server.mjs`, and once by hand in Cloudflare's local runtime |
 | `lob` and `lob stop` where Lovablood runs without Docker | By hand on Linux |
@@ -1096,7 +1158,7 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | A page in the sitemap for each row of a table that everyone may read, with the date of its last change, and private rows left out | `tests/routes.mjs`, in Chromium, on an exported server. `starter/heart/sitemap_tests.blood` has every rule, tables that ask for a payment, hidden apps, odd texts and a list of more than one file. The number on the SEO screen is in `tests/routes.mjs` for a preview, and in `tests/data.mjs` for a published app, with stand-ins for `gcloud` and the bucket |
 | The website: every link, the Markdown copies, the catalogs for agents, and the docs API and the WebMCP tools | `tests/site.mjs`, in Chromium, with a stand-in for WebMCP. No browser that has WebMCP has been tried |
 | Lovablood in Docker, without extra privileges | By hand on Linux: started, and built the Duel example |
-| Emails, password codes, codes that confirm a new person's address, Stripe checkout for one payment or a subscription, refunds in full and in part, a table that opens only to people who paid, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
+| Emails, password codes, codes that confirm a new person's address, Stripe checkout for one payment or a subscription, refunds in full and in part, Stripe's events, a table that opens only to people who paid, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
 | Jobs of an app: a daily summary, a reminder and a cleanup, tried in the preview, on an exported server without any visitor, and in a published app that slept through them. A run that was missed, came twice or stopped halfway, an email that failed, and a browser that tries to start or change a job | `tests/jobs.mjs`, in Chromium, with stand-ins for Resend, `gcloud` and the bucket. `starter/heart/jobs_tests.blood` has the times, the limits of an hour and a change to daylight saving time, on a clock that the test sets |
 | An exported project builds and runs without Lovablood | `tests/harness.mjs` |
 | Sending a project to a private GitHub repository, newer versions later, and refusing when the repository has commits of its own, isn't private any more or belongs to another account | `tests/github.mjs`, in Chromium, with a stand-in for `gh` and a git server on this computer that asks for a sign-in |
@@ -1105,8 +1167,10 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | The timer that wakes a published app for its jobs: made once, updated, deleted with the jobs or the app, refused by Google, and left behind | `tests/publish.mjs`, with a stand-in for `gcloud`. By hand, the real `gcloud` sent the right requests to a stand-in for Google's server on the same computer, and its errors read as expected. No timer has been made in the real Google Cloud yet |
 | Deleting what publishing left: the list by name, the data only after the app's name, a refusal, another project with the same bucket, a project published before there was a list, and the same before a project is deleted | `tests/publish.mjs`, with a stand-in for `gcloud`. The commands follow `gcloud`'s own help, and the answers for something that is missing follow its source, version 594.0.0. Nothing was deleted on the real Google Cloud yet |
 | Duplicating a project, and deleting one: what a copy has, what goes, what stays, and when it is refused | `tests/remove.mjs`, in Chromium. The published app is only its record there |
+| The compiler's cache: what each project has of its own, a compiler that tries to change what all share, a project with a cache from before, one from before an update, and a cache that nobody used for a month | `tests/disk.mjs`. By hand on Linux x86-64 with ext4: ten opened examples took 1.1 GB instead of 3.0 GB, and their builds took no longer. Also by hand in Docker on Linux: the image, three apps, a restart, and a cache whose links lead nowhere. Not tried in Docker on a Mac. What macOS does without Docker is written and not tried |
 | Bringing an older project up to date: what the window says, the checks, the version, restoring it away and back, files changed by hand, an app that doesn't fit, and a model that adapts it | `tests/renew.mjs`, in Chromium, with a scripted model and an earlier starter that the test makes from the present one. The published app is only its record there. By hand on Linux, the Duel example made with real starters from this repository's history: with four, the first of them the first that kept data, it went through, and one of those exports then built with its server. With the very first starter it stopped at an app without `data()`, and nothing changed |
 | Changing Lovablood itself: a change that passes, its patch applied to a clean checkout with new and deleted files, a change that fails, paths that may not be written, and a second copy without keys or network that ends with Lovablood | `tests/lab.mjs`, in Chromium, with a scripted model. No real model has changed Lovablood this way yet |
+| Moving that change to a newer source: one that fits, one that git or the checks refuse, a model that fits the two or leaves marks, going back with the older packages, a stop halfway, and a computer that goes off halfway | `tests/lab_move.mjs`, in Chromium, with a small source in place of Lovablood's own and a scripted model, and `tests/lab.mjs` for one move of the real source. No real model has fitted a change yet |
 | The same in a container, as an ordinary user, where the second copy also built the Duel example, and `scripts/docker.sh` when port 4601 is taken | By hand on Linux, in a container with this computer's own tools. The image from the `Dockerfile` has been built since, and made the Duel example, but not that second copy |
 | Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
 | Files that open only to people who may read their row: a stranger, another person, someone who paid, someone whose subscription ended, a file in no row, a deleted row, another person's file, a browser's old copy, parts of a file, a picture in the preview and on the app's own server | `tests/private_files.mjs`, in Chromium, and `starter/heart/files_tests.blood`. The server runs on this computer with a folder for its data, and the test writes there what Stripe said. No cache of a real cloud was in between |
@@ -1128,6 +1192,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. On 2026-12-27 it started and built one app inside Docker Desktop on an Intel Mac; the other tests of the image ran on Linux x86-64. Apple silicon hasn't been tried.
 - **Signing in to a real connector.** It follows the MCP authorization specification of 2026-07-28, but no real server has been signed in to yet, and it has not been tried in Docker. No real server has read the client ID metadata document either.
 - **The home screen on a real phone.** Neither Android nor an iPhone has been tried. The icon and the manifest follow the documentation of [Chrome](https://web.dev/articles/install-criteria) and [WebKit](https://webkit.org/blog/12445/new-webkit-features-in-safari-15-4/), and only Chromium on Linux has checked them.
+- **A real screen reader.** Nobody has used the studio with NVDA, JAWS, VoiceOver, TalkBack or Orca yet. The tests check what the browser tells such a program, not what it says. Reports from people who use one are welcome in [issue 58](https://github.com/adirbenyossef/lovablood/issues/58).
 - **`install.sh` from start to end on a real Mac.** On an Intel Mac with Docker Desktop it built Lovablood, then failed to start it because an old container still had the name. That is fixed, and tested on Linux only.
 - **macOS without Docker.** The code is there, including a `sandbox-exec` sandbox, but nobody has run it on a Mac.
 - Cursor, Codex and Claude Desktop have not been connected yet. They use the same protocol as the clients above.
@@ -1151,9 +1216,9 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - A look that you choose for one element belongs to its place on the page, by its keys. In a list whose keys are numbers it stays at that position when the order changes. If a model moves or renames the element and forgets the rule, the look is gone from the page and the rule stays in `app/style.css` without effect.
 - A look counts more than the app's own rules. So a chosen color or size is the same in light and dark, at every width, and while the pointer is over the element. The fields show solid colors and pixels: where an element has neither, a field is empty.
 - Connector tools that need their input copied into headers are left out.
-- Outside agents reach Lovablood on the same computer only. They can send pictures for an app, but no PDFs or text files to read, and they can't open a project file or a git address, copy or delete an app, send one to GitHub, or manage connectors, keys and secrets.
+- Outside agents reach Lovablood on the same computer only. They can't open a project file, delete an app, sign in to GitHub, or manage connectors, keys and secrets. A git address from an agent is asked about on the start screen only, not inside an app, and five can wait at once.
 - Changing Lovablood itself needs Linux or Docker. On a Mac without Docker it isn't offered, because `sandbox-exec` can't give a second copy a network of its own.
-- For a change to Lovablood only the types, the Blood tests and the build are checked. The suites in `tests/*.mjs`, `tests/lob.sh`, the website and the reference are not, because the sandbox has no Node, browser or network. New packages can't be added. A new file isn't executable.
+- For a change to Lovablood only the types, the Blood tests and the build are checked. The suites in `tests/*.mjs`, `tests/lob.sh`, the website and the reference are not, because the sandbox has no Node, browser or network. Moving the change to a newer source runs the same three. New packages can't be added. A new file isn't executable.
 - The copy stays at the source it began with. After an update of Lovablood, download the patch, delete the project and open the source again. The copy uses about 500 MB, and its first build takes a minute or two.
 - A second copy has no internet, so no AI answers in it, only the Duel example and what needs no network. If Lovablood runs as root, the second copy can't build apps, and says so. In Docker it needs port 4601.
 - Outside agents can't work on Lovablood's own source.
@@ -1173,10 +1238,20 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - The kinds of the fields, such as a number, are taken from the newest 100 rows. A table without rows has nothing to compare with, so there the names and kinds in the file have to be the ones that the app uses.
 - In a download, a text that a spreadsheet could take for a formula gets an apostrophe in front, also one like `+47 900` or `- milk`. "Add from CSV" takes it off again. A field that a row doesn't have and an empty text look the same in a CSV. Uploaded files aren't in it, only their addresses.
 - A published app with an older server can't do either, and the screen says what to do.
+- **A backup isn't encrypted.** Whoever has the file can read every row, email address and uploaded file in it. Passwords are in it as hashes, from which weak ones can be guessed.
+- A backup goes back only into the project it was made in. It is sealed with a number that only this project has, so a changed one is refused, and so is one of a copy or of another app. When the project is deleted, or its folder `.lovablood` is lost, Lovablood takes its backups no more.
+- A backup can be 200 MB at most. An app with more data can't be backed up here, and no backup can be put back into it, because the present state has to be kept first.
+- Putting a backup back is one change: all of it or nothing. If somebody saves something meanwhile, Lovablood makes the backup of the present state anew, and gives up after five tries. The newest three of these backups for the preview, and three for the published app, stay in `.lovablood/backups` on this computer until you delete them. With close to 64 MB of rows a published app comes near the 512 MB of memory that its server has. A backup that is on its way out or in waits in a folder that only your user can open, for a day at most.
+- What a backup leaves alone: keys under Secrets, visits, and the lists of sent emails and of jobs. They stay as they are now.
+- After a backup is put back everyone has to sign in again, and codes that were sent by email no longer work. Someone who has an account now keeps today's password and rights. Someone whose account was deleted gets it back with the password and the rights from then, and the screen names the admins among them. Accounts made since then go, except those of people who bought something.
+- No order is removed or set back, because people paid for them. An order that is only in the backup comes back.
+- Putting a backup back sends no email. A reminder whose time has passed doesn't go out for a row that comes back, and one whose time is still to come does. A summary doesn't list a day again. A cleanup deletes old rows that came back at its next run, and the screen says so.
+- Uploaded files that aren't in the backup can't be opened any more after it is put back, but stay in the bucket or folder. A file that you deleted is still in the backups made before.
 - What someone deletes disappears from the app, but stays in the history in its bucket or folder. Delete the bucket to erase it. An uploaded file is really deleted.
 - Emails go to you or to the signed-in person who caused them, and a person's address is only checked when the app asks for that with `confirms`. Until someone who signs up enters the code from the email, they can read what signed-in people may read, but not add, change, upload, buy or use a service. Without Resend a published app can send no code, so nobody new gets further there. Whoever signs up first holds an address, also unconfirmed: its real owner gets it with a password code, if the app has `resets`, or after you delete the account under Users. The app sends at most 300 an hour, and 20 to one address.
-- Payments use Stripe's own page. There is no webhook: Lovablood asks Stripe when the buyer comes back, and when you or the buyer look at the orders. So a refund or a cancelled subscription shows late: an order is asked about at most once an hour, or once a day when a single payment is older than 30 days, and one look asks about five orders at most. A full refund makes a single payment `refunded`. A refund of a part shows only to you, and the purchase stays `paid`. Refunding a subscription's payment doesn't show: the order stays `paid` until the subscription ends. A subscription that Stripe calls `unpaid` shows as `ended`, but Lovablood keeps asking about it, at most once an hour, and it is `paid` again after a late payment. One that was cancelled, or whose first payment never came, is final. An order that an older version saved as `ended` is asked about once more to find out which it is. A restricted Stripe key needs to read PaymentIntents and Charges for this.
-- A table can be only for people who paid. Whether they still have it is asked at the same pace, an hour or a day, and only when they use the table. So after a late payment it can take an hour until the table opens again, and one request asks about five orders at most. While Stripe doesn't answer, or its key is missing or wrong, whoever was known to have paid stays in. The payment has to be made while signed in: one made without an account opens nothing. Test payments open nothing in a published app. Uploaded files close with the table only when the app has `files: .Rows`.
+- Payments use Stripe's own page. Lovablood asks Stripe when the buyer comes back, and when you or the buyer look at the orders. Without Stripe's events, which are optional, a refund or a cancelled subscription shows late: an order is asked about at most once an hour, or once a day when a single payment is older than 30 days, and one look asks about five orders at most. A full refund makes a single payment `refunded`. A refund of a part shows only to you, and the purchase stays `paid`. Refunding a subscription's payment doesn't show: the order stays `paid` until the subscription ends. A subscription that Stripe calls `unpaid` shows as `ended`, but Lovablood keeps asking about it, at most once an hour, and it is `paid` again after a late payment. One that was cancelled, or whose first payment never came, is final. An order that an older version saved as `ended` is asked about once more to find out which it is. A restricted Stripe key needs to read PaymentIntents and Charges for this.
+- Stripe's events are set up by hand under Payments, for the published app only. They have to be in the format Snapshot, and there is one signing secret, so events come from live mode or from a sandbox, not from both. An event about a refund or a subscription finds its order by a number that the app keeps since there are events, so an order from before that is found only after Stripe was asked about it again. When many events come at once, such as on the day when subscriptions renew, some are refused and Stripe sends them again later. The time that the screen shows for the newest event can be ten minutes too old. No real Stripe has sent one yet: `tests/shop.mjs` signs them as Stripe's documentation says.
+- A table can be only for people who paid. Without Stripe's events, whether they still have it is asked at the same pace, an hour or a day, and only when they use the table. So after a late payment it can take an hour until the table opens again, and one request asks about five orders at most. While Stripe doesn't answer, or its key is missing or wrong, whoever was known to have paid stays in. The payment has to be made while signed in: one made without an account opens nothing. Test payments open nothing in a published app. Uploaded files close with the table only when the app has `files: .Rows`.
 - Connecting a domain uses Cloud Run's domain mapping, which Google calls a preview, offers in ten regions, and doesn't advise for busy sites.
 - The Security screen runs fixed checks. It can't prove that an app is safe.
 - Whoever has the address of an uploaded file can open it, unless the app's code says `files: .Rows`. The address can't be guessed. Apps from before there was this choice keep their files open, and the Security screen warns when they also have tables that not everyone may read.
@@ -1193,7 +1268,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - Lovablood deletes only what it wrote down when Google said that it made it. An app that an earlier Lovablood published has no such list. Then the window shows the names it knows, and you delete them in Google's console yourself. The same goes for something whose making got no clear answer from Google. When another project on this computer has the same app or bucket on record, it stays.
 - After the data is deleted, Google usually keeps deleted files for seven more days and may charge for them. Lovablood can't bring them back.
 - Google also keeps what it built an app from, in the Artifact Registry repository `cloud-run-source-deploy` and in a bucket whose name begins with `run-sources-`. Other apps in the same Google Cloud project may share both, so Lovablood names them and leaves them alone.
-- Each project uses about 200 MB for the compiler's cache, a copy too. Deleting the project frees it.
+- Each project uses about 110 MB for the compiler's cache, a copy too, and all of them share another 100 MB. A project from an older version takes about 300 MB until its next build. A cache that nobody used for 30 days is freed while Lovablood runs, and the next build makes a new one. Deleting the project frees it too. The copy of Lovablood's own source keeps its cache.
 - Sending to GitHub needs its program `gh`, signed in to github.com, and makes the repository in your own account. The window can make that sign-in, except when `GH_TOKEN` or `GITHUB_TOKEN` is set, because `gh` prefers those. `gh` asks GitHub for access to all your repositories. In Docker its token is in the volume `lovablood`, in a file that only Lovablood's user can read, not encrypted. All versions go, with what you removed later. The window names files that were added by hand, and finds keys of the companies that the Security checks know, not every key. Nothing comes back from GitHub: when the repository has commits of its own, Lovablood stops, and you bring the two together with git.
 - Deleting a project can't be undone, and leaves in your Google Cloud what you didn't delete there first, which the window offers, and on GitHub what you sent. Lovablood keeps no record of it afterwards.
 
@@ -1252,7 +1327,7 @@ Plan and Chat use the same conversation, and writing is refused by the tool, not
 `lovablood mcp` serves the product to an MCP client on standard input and output (`cli/mcp.blood`). It works on the same project folders as the studio, with the same worker for each request.
 
 - **An agent's own code goes through the same proof.** `change_app` keeps the files in `.lovablood/draft.json`, and a worker puts them into the app, proves them, and commits or takes them out again. So the app is always at a working version, and a fix is only the fix. A picture arrives as base64 in the same call. It is kept as an attachment, like a person's upload, and the draft only names it.
-- **Only a person starts what can't be taken back.** `cli/approvals.blood` keeps the exact step on this computer and puts a question in the studio. The answer names the step, and never describes it. Publishing, the published app's data and schedules go this way. Deleting what publishing left in the cloud can't even be asked for.
+- **Only a person starts what can't be taken back.** `cli/approvals.blood` keeps the exact step on this computer and puts a question in the studio. The answer names the step, and never describes it. Publishing, sending to GitHub, the published app's data and schedules go this way. So does an agent's git address, on the start screen (`cli/opening.blood`), because an address can carry something out. Deleting what publishing left in the cloud can't even be asked for.
 
 ## A project
 
@@ -1269,7 +1344,8 @@ An older project gets the current server and view layer only when a person press
 - **The source** is `dist/share/source.tar.gz`, which `scripts/pack.sh`, the second half of `scripts/build.sh`, packs from the files it builds, next to the packages they need. So the copy is exactly what the running program was made from, also in Docker, and nothing is downloaded. `COMMIT` beside it says which commit that is, when the build knows. An installation without these files says that it has no Lab.
 - **The copy** is a project in your projects folder with a git history of its own and no remote. The model can write to any path in it that git would record, except hidden ones on any level, such as `.git` and `.github`, and never through a link.
 - **The proof** is `blood check`, `blood test` and `scripts/build.sh`, in the sandbox: no network, no home folder, the copy and the packages read-only. The build works on a second copy inside, in `.lovablood/work`. Only code in the sandbox writes there, and only code in a sandbox reads it, because a link left there could lead anywhere.
-- **The patch** is the difference between the first version and the latest one, for `git apply` on a clean checkout. Its first lines say which commit it is for and which checks did not run.
+- **The patch** is the difference between the first version and the latest one, for `git apply` on a clean checkout. Its first lines say which commit and which of git's trees it is for, and which checks did not run.
+- **The move to a newer source** (`cli/move.blood`) comes after an update of Lovablood, when a person presses for it. Git puts the change on the new source in the project's folder, the usual proof decides, and one step of git then adds two versions: the new source, and the change on it. Before that step the latest version is the old one, so a move that fails or is stopped only has to be reset. `moving.json` is there while it goes on, and a worker that finds it left over resets the folder before it does anything else. The new source's version has a line `Source:` with its tree and commit. It says what later versions are compared with, and going back to an older version writes that one's line. The packages of both sources stay, so an older version still builds. A model that fits the two together goes through the ordinary loop, and the proof fails while git's marks are in a file.
 - **The second copy** (`cli/trial.blood`) runs the build in a sandbox with a projects folder of its own and no network. A few lines of Perl on both sides of the wall carry connections from one port on this computer to it, through a socket that the sandbox can't open by name. It ends when you stop it, delete the project or end Lovablood. In Docker the port is 4601.
 
 ## An app's data
@@ -1277,6 +1353,8 @@ An older project gets the current server and view layer only when a person press
 `app.data()` declares tables with a rule each, accounts, uploads and outside services (`vein/data.blood`). `starter/heart` enforces it. The same code answers for the preview, for an exported app and for a published one; only the place underneath differs, behind the four functions of `Bucket`.
 
 Emails and prices are part of the same declaration, so a browser can choose neither an email's words nor a price. `mail.blood` sends through Resend and `pay.blood` opens Stripe's checkout, each with the owner's key from the app's secret. An order becomes paid only when Stripe's answer says so. A table with `paid` opens only to someone with such an order; the answer is kept, so reading rows rarely waits for Stripe. With `confirms`, someone who signed up gets a code by email, and `route()` in `answer.blood` refuses every request that isn't reading until they enter it. `cli/security.blood` reads the declaration and the code for known mistakes, and `cli/setup.blood` keeps the two accounts and connects domains.
+
+Stripe's events come in at `/_stripe` of a published app, once its owner has set up a signing secret (`starter/heart/events.blood`). A preview has no such address. Anyone can send something there, so a request is held up to 64 KB, and its signature and time are checked before anything in it is read. That follows [Stripe's description](https://docs.stripe.com/webhooks#verify-manually), with HMAC from Blood's own library. An event only names an order: the app asks Stripe about it, and the answer counts, so an event that comes twice, late or in the wrong order does no harm. If two questions overlap, the answer to the later one stays. The app asks before it answers the event, because Cloud Run may stop a server that has no request to answer. Two events at most wait for Stripe, five seconds each, with 60 a minute in all and six about one order. The rest get a 503, and Stripe sends them again later.
 
 Uploaded files are open to whoever has their address, unless the app declares `files: .Rows`. Then `starter/heart/files.blood` looks at every request for the rows that hold the file's id, and asks the rules that also decide who may list them. There is no second list of who may open what: a deleted row or an ended subscription closes the file by itself, and a file in no row is closed. An id must not become a key in the hands of someone who writes it into a row of their own. So every change from a browser that brings a file into a row is refused, unless that person uploaded the file, or is an admin who can open it. The answer may stay in that one browser, which has to ask each time before it shows it again. A picture on a real site brings the session's cookie. In a preview it can bring nothing, so there `vein/host.js` writes the session into the picture's address, which only a preview reads.
 
@@ -1292,6 +1370,8 @@ Every change is one new numbered object, `log/00000000000000000042`, which can b
 
 A CSV that is brought in is one such change with many rows (`bring_in` in `manage.blood`), so all of them are there or none is. The rows' ids begin with a mark that belongs to the file, and that is how a second try after a lost answer finds them. `cli/csv.blood` reads and writes the files. One that is about to go in waits in `.lovablood/import.json`, and a download is deleted as the browser gets it.
 
+A backup (`cli/backup.blood`) is one file: a line that names its form, a line of JSON about it, the rows as JSON, the uploaded files, and an HMAC with the project's own number as its key. Everything in it is still checked as a stranger's (`read_shelves` in `starter/heart/backup.blood`): names, ids, sizes, fields, and that every file belongs to a row. To put one back, Lovablood reads the present state at change N and writes it to the disk. Then it sends the uploaded files and the rows, which nothing in the app refers to yet. The last request says "make it so, if the data is still at change N". The server works out which rows differ and writes one change. If N has passed, nothing happens and the present state is backed up again. The change holds the mark of this try, so a second try after a lost answer finds it done. An older server can read such a change too. Only the browser of the person can ask for any of this, and `app_data` refuses it to outside agents.
+
 - **Preview.** Its data is in `.lovablood/data`, which git ignores. Requests run on worker threads of the studio's server. The frame has no origin and so no cookies: the session travels in a header and stays in the frame's name.
 - **Published.** A private bucket, one secret in Secret Manager, and a service account that reaches those two and nothing else, all in your own project. The studio's panels reach the data through the app's `/_manage`, with a key that only your computer and the secret hold.
 - **Secrets.** They are in `~/.config/lovablood/apps`, outside the project, so they are in no export, prompt or version. Each belongs to one host, and the server fills it in only for requests to that host.
@@ -1301,6 +1381,8 @@ A CSV that is brought in is one such change with many rows (`bring_in` in `manag
 **Our own view layer instead of Blood's `ui`.** Blood's official UI draws on a canvas in the browser. In our first experiment its demo was 307 KB of compressed WebAssembly against 14.5 KB for a small HTML app. Those were different apps, so read it as an order of magnitude. HTML also gives accessibility, search engines and real elements to point at. Blood's `ui` stays the plan for native apps.
 
 **An element's key is its address.** Each element has a `key`, and the keys from the outside in tell the model exactly what someone pointed at. Text can be edited without a model when its literal appears once in the code.
+
+**The host moves the focus, the app says where.** `v.dialog` and `v.popup` write which message closes them, and `vein/host.js` does the rest for every app: the focus goes in, stays, and comes back to what had it. A window itself takes the focus, not its first button, so that a key held down presses nothing. When a pressed button goes away with its message, `cmds.focus_if_lost` names the next place. Screen readers hear about the work through one line that is always in the page (`studio/aloud.blood`), because the conversation as a live region would read every step.
 
 **A look that someone chose is a CSS rule at the end of `app/style.css`.** The browser sends an element's keys and classes, and values for six properties. The server checks them and writes the rule (`studio/look.blood`, `cli/look.blood`). For every element of a kind the rule names the class. For a single one it names the keys from the page's root down, because they lead to one element and need no change to the code. A new text, order or class leaves such a rule alone. When a model renames, moves or wraps the element, the rule finds nothing. So a comment above the rules and the guide ask it to change them along. The preview tries the same rule through one message, which `vein/host.js` takes only in a preview.
 
@@ -1314,11 +1396,13 @@ A CSV that is brought in is one such change with many rows (`bring_in` in `manag
 
 **A process per request.** A trap in a Blood HTTP handler ends the server, so risky work happens elsewhere.
 
+**A project's cache has links to what all share.** Two thirds of a compiler cache is what Blood knows about its own library, four times over, and no app changes it. So those folders are once in `dist/share/seed-db/files`. A sandbox sees them read-only as `/seed`, and a project's cache has links there (`scripts/seed.sh`, `cli/cache.blood`). Blood's tests make a copy of such a folder, and the sandbox puts the link back before it ends. This needs nothing from the disk, so it works the same on ext4 and in Docker's volume. A copy that shares blocks needs APFS, Btrfs or XFS, and is what macOS uses without Docker. A layered mount for each project needs a newer bubblewrap than Ubuntu 24.04 has. Hard links could be written through, and Blood replaces them with copies. When an update brings other shared files, or a cache was freed, the next build begins with a new copy of the first cache.
+
 **Claude Code gets our tools only.** `claude -p` runs with its built-in tools, settings, memory and connectors off, in an empty folder, and with API keys removed from its environment so that your own plan is used.
 
 **Publishing uses your own `gcloud`.** Lovablood holds no cloud credentials. Nothing is sent before Publish is pressed, and no model has a tool that leads there: an outside agent can only ask, and the person answers in the studio. Each app gets a service name of its own, so it can't replace another service. The app counts as live only after it has answered at its address.
 
-**GitHub gets the project's own history, through your own `gh`.** Lovablood keeps no token. Signing in from the window runs `gh auth login`, which gives a code for GitHub's page and keeps the token itself: in Docker in the volume `lovablood` (`cli/github_signin.blood`). No model or outside agent has a tool that leads there. The window says what the versions hold before the press, and exactly the version it showed goes. The repository's visibility is asked before every push. A push is never forced.
+**GitHub gets the project's own history, through your own `gh`.** Lovablood keeps no token. Signing in from the window runs `gh auth login`, which gives a code for GitHub's page and keeps the token itself: in Docker in the volume `lovablood` (`cli/github_signin.blood`). No model has a tool that leads there, and an outside agent can only ask. The window says what the versions hold before the press, and so does the question. Exactly the version it was about goes: after a newer one, a yes sends nothing. The repository's visibility is asked before every push. A push is never forced.
 
 **Objects instead of a database server.** A managed PostgreSQL costs money every month while nobody visits, and SQLite on Cloud Run loses its file with the container. An append-only log in a bucket costs next to nothing when idle, works the same in a folder, and needs only "create if absent", which other clouds offer too. The price is the size limit in [support.md](support.md#known-limits).
 
@@ -1345,9 +1429,10 @@ A CSV that is brought in is one such change with many rows (`bring_in` in `manag
 - An app's code can't reach its own `/_manage`, or the data of another app. Rows someone may not read are never sent, and neither are their files when the app declares `files: .Rows`.
 - The server listens on 127.0.0.1, checks the `Host` header, and requires a header on every write that other sites can't send.
 - App code is compiled and tested without network, home folder or keys, with a limit on time, and on Linux on memory and file size too.
+- That code can write to its project's compiler cache, so no other project reads it. What all caches share was made from our own blank app, and every sandbox sees it read-only.
 - The preview runs in a frame without an origin, so it can't read Lovablood's page or API. It can reach the internet, as any web page can.
-- A project from a git address is somebody else's. Git gets one HTTPS connection to an address that was checked to be public and then pinned, an environment without your settings, sign-ins or keys, and limits on time and size. No file is checked out, so no hook, filter, link or submodule counts. Then the same function as for a project file takes the app's source, by name (`cli/clone.blood`, `open_parts` in `cli/files.blood`). `LOVABLOOD_TEST_GIT` lets `tests/git.mjs` use its own server at `http://127.0.0.1`. Nothing else should set it.
-- A project's own git settings and hooks don't take part when it is sent to GitHub. Git runs in an empty repository made for that one push, which only borrows the project's objects. It gets an environment without your settings, one address to connect to, and `gh` as its only source of a sign-in. A project whose private folder is in any version isn't sent (`cli/github.blood`). `LOVABLOOD_TEST_GITHUB` lets `tests/github.mjs` use its own server at `http://127.0.0.1`. Nothing else should set it.
+- A project from a git address is somebody else's. Git gets one HTTPS connection to an address that was checked to be public and then pinned, an environment without your settings, sign-ins or keys, and limits on time and size. No file is checked out, so no hook, filter, link or submodule counts. Then the same function as for a project file takes the app's source, by name (`cli/clone.blood`, `open_parts` in `cli/files.blood`). `LOVABLOOD_TEST_GIT` lets `tests/git.mjs` and `tests/mcp.mjs` use their own server at `http://127.0.0.1`. Nothing else should set it.
+- A project's own git settings and hooks don't take part when it is sent to GitHub. Git runs in an empty repository made for that one push, which only borrows the project's objects. It gets an environment without your settings, one address to connect to, and `gh` as its only source of a sign-in. A project whose private folder is in any version isn't sent (`cli/github.blood`). `LOVABLOOD_TEST_GITHUB` lets `tests/github.mjs` and `tests/mcp.mjs` use their own server at `http://127.0.0.1`. Nothing else should set it.
 - A change to Lovablood itself is code that a model wrote. It runs only in the sandbox, also when you try it. Reading the patch before you use it is up to you: the checks can't tell whether a change is a good idea. The page of a second copy is an ordinary web page from another port. It can't use Lovablood's API, which wants a header that other origins can't send. No page can show the studio in a frame either.
 - Keys saved in the app are in `~/.config/lovablood/keys`, readable only by you. They are not encrypted. Use environment variables if you prefer.
 - A connector's sign-in comes back to `/connectors/back`, the one address where another site may lead the browser to change something. It needs the `state` of a sign-in that Lovablood began, which works once and for 15 minutes. The code, the tokens and the client's secret, also one that you entered, reach curl on standard input, and are kept in `connectors.json`, readable only by you. Every address that a server names is checked like a connector's own, and one on the internet can't lead to this computer over plain HTTP. An app that you registered belongs to the authorization server of its first sign-in, and is never used at another (`cli/oauth.blood`).
