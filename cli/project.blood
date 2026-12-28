@@ -307,8 +307,13 @@ pub fn running(dir: str) -> Option<u64> needs { std.sys.Fs, std.sys.Process } {
 pub fn worker_in(file: str, dir: str) -> Option<u64> needs { std.sys.Fs, std.sys.Process } {
     let pid = std.num.parse_u64(read_or(file, "").trim()) ?? return .None
     try { std.sys.Process.kill(pid, 0)? } catch { std.os.Errno { .. } => return .None }
-    let args = run(["ps", "-ww", "-o", "args=", "-p", "$pid"], "", 5).out.trim()
-    if args.ends_with(dir) || args.contains("$dir ") { .Some(pid) } else { .None }
+    for _try in 0..20u64 {
+        let args = run(["ps", "-ww", "-o", "args=", "-p", "$pid"], "", 5).out.trim()
+        if args.ends_with(dir) || args.contains("$dir ") { return .Some(pid) }
+        // While a program takes the place of another, it has only a name in brackets for a moment.
+        if !(args.starts_with("[") && args.ends_with("]")) { return .None }
+    }
+    .None
 }
 
 /// Starts a turn in its own process, so a crash or a cancelled build never takes the server down.

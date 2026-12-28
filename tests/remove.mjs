@@ -19,7 +19,7 @@ const port = await freePort()
 const at = `http://localhost:${port}`
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, LOVABLOOD_HOME: projects, XDG_CONFIG_HOME: home }, stdio: ['ignore', 'ignore', 'inherit'] })
 // Stands in for a worker that is busy.
-const busy = spawn('sleep', ['600'], { stdio: 'ignore' })
+const busy = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600000)', join(home, 'projects/duel')], { stdio: 'ignore' })
 const post = (path, body = '', headers = { 'x-lovablood': '1' }) => fetch(at + path, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) })
 const project = async id => (await fetch(`${at}/api/p/${id}`)).json()
 const until = async (what, test) => { for (let i = 0; i < 600; i++) { if (await test()) return; await new Promise(r => setTimeout(r, 100)) } assert.fail('waited too long: ' + what) }
