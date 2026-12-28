@@ -115,6 +115,12 @@ try {
     assert.equal(readFileSync(join(home, 'projects', id, 'app/app.blood'), 'utf8'), counter)
   })
 
+  await step('a number that another process has now is not taken for the work', async () => {
+    writeFileSync(join(home, 'projects', id, '.lovablood/run'), String(process.pid))
+    assert.equal((await project(id)).running, false)
+    await post(`/api/p/${id}/stop`)
+  })
+
   await step('a text edit needs no model, and a bad file is taken back', async () => {
     await post(`/api/p/${id}/ask`, { mode: 'text', old: 'Wake it up', new: 'Say "hi" for $5' })
     let p = await finished(id)

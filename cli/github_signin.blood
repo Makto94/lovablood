@@ -33,8 +33,7 @@ pub fn read_github_signin(out: str, working: bool) -> studio.GithubSignIn {
 /// The sign-in that is under way. After a restart its number can belong to another program, so the
 /// program has to name our folder.
 priv fn github_signin_pid(dir: str) -> Option<u64> needs { std.sys.Fs, std.sys.Process } {
-    let pid = std.num.parse_u64(read_or(std.path.join(dir, "run"), "").trim()) ?? return .None
-    if run(["ps", "-ww", "-o", "args=", "-p", "$pid"], "", 5).out.contains(dir) { .Some(pid) } else { .None }
+    worker_in(std.path.join(dir, "run"), dir)
 }
 
 pub fn github_signin() -> studio.GithubSignIn needs { std.sys.Env, std.sys.Fs, std.sys.Process } {

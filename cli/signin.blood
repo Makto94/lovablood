@@ -34,8 +34,7 @@ pub fn read_signin(out: str) -> (str, str) {
 }
 
 priv fn signin_pid() -> Option<u64> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let pid = std.num.parse_u64(read_or(std.path.join(signin_dir(), "run"), "").trim()) ?? return .None
-    try { std.sys.Process.kill(pid, 0)?; .Some(pid) } catch { std.os.Errno { .. } => .None }
+    worker_in(std.path.join(signin_dir(), "run"), signin_dir())
 }
 
 /// Where the sign-in stands.
