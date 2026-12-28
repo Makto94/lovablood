@@ -9,6 +9,10 @@ Describe an app and get one that works, built on your own computer with the AI y
 - **Your code.** Every app is an ordinary git repository. It builds and runs without Lovablood.
 - **All Blood.** Lovablood is written in the Blood language. So are the apps it makes, and so is this page.
 
+## The film
+
+The launch film is 24 seconds long, with sound: [in 4K](https://lovablood.dev/film/lovablood-4k.mp4) or [in 1080p](https://lovablood.dev/film/lovablood-1080p.mp4).
+
 ## Install it with one line
 
     curl -fsSL https://lovablood.dev/install.sh | bash

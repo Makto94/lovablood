@@ -123,6 +123,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
 pub fn draw(m: Model, mut v: vein.View<Msg>) {
     top(mut v)
     v.el("main", "main", "") { mut v =>
+        film(mut v)
         v.el("section", "hero", "hero") { mut v =>
             v.el("h1", "title", "") { mut v =>
                 v.text("span", "words", "", "Vibe coding, with a little blood")
@@ -246,6 +247,13 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
         if !m.extended { v.button("extend", "chip", more, .Extend) }
         if !m.dark { v.button("darken", "chip", "Give it a dark look", .Darken) }
         v.text("p", "note", "note", "We prepared this conversation. The app is real, so try it.")
+    }
+}
+
+/// film.js plays it. A screen that has the pixels for 4K gets 4K, and others get the smaller file.
+priv fn film(mut v: vein.View<Msg>) {
+    v.el("section", "film", "film") { mut v =>
+        v.trusted("<video controls playsinline preload=\"none\" poster=\"/film/poster.jpg\" width=\"3840\" height=\"2160\" aria-label=\"Lovablood launch film: Lovable and Blood merge into Lovablood, open source. It ends with: ask your agent, set up lovablood.dev for me.\"><source src=\"/film/lovablood-4k.mp4\" type=\"video/mp4\" media=\"(min-width: 1281px) and (min-resolution: 1.5dppx), (min-width: 1921px)\"><source src=\"/film/lovablood-1080p.mp4\" type=\"video/mp4\"></video><button class=\"sound\" type=\"button\"><span>Turn the sound on</span></button>")
     }
 }
 
