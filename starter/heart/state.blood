@@ -11,9 +11,10 @@ pub const SNAP_EVERY: u64 = 50
 /// The most text all rows may hold together. It has to fit in the server's memory.
 pub const MAX_BYTES: u64 = 64_000_000
 
-/// `body` is the row's fields as a JSON object.
+/// `body` is the row's fields as a JSON object. `changed` is when they were last saved, or 0 for a row from
+/// before that was written down.
 @derive(std.Json, Eq)
-pub struct Row { pub id: str, pub owner: str, pub at: u64, pub body: str }
+pub struct Row { pub id: str, pub owner: str, pub at: u64, pub body: str, pub changed: u64 = 0 }
 
 @derive(std.Json)
 pub struct Change { pub table: str, pub gone: bool = false, pub row: Row }
@@ -41,6 +42,10 @@ pub struct State {
     pub jobs_at: u64 = 0
     pub jobs_busy: bool = false
     pub jobs_waited: bool = false
+    /// The pages that rows fill, as they were at `found_seq`. `found_ns` is when they were looked up, 0 for never.
+    pub found: Vec<Found> = []
+    pub found_seq: u64 = 0
+    pub found_ns: u64 = 0
 }
 
 @derive(std.Json)

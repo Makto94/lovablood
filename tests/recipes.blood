@@ -1,9 +1,15 @@
-/// The app that tests/routes.mjs builds: three kinds of page.
+/// The app that tests/routes.mjs builds: three kinds of page, and a fourth that the rows of a table fill.
 namespace app
 
 pub const TITLE: str = "Cookbook"
 
-pub fn data() -> vein.Data { vein.Data {} }
+pub fn data() -> vein.Data {
+    vein.Data {
+        accounts: .Open
+        tables: [vein.Table { name: "meals", rule: .Site }, vein.Table { name: "diary", rule: .Private }]
+        row_pages: [vein.RowPages { path: "/meals/*", table: "meals", field: "slug" }]
+    }
+}
 
 const RECIPES: Vec<str> = ["Lentil soup", "Flatbread"]
 
@@ -13,7 +19,7 @@ pub enum Msg { Moved, Now, Surprise, Drawn }
 pub struct Model { pub page: str = "/", pub lost: bool = false, pub weekday: str = "" }
 
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
-    cmds.pages([("/", "Home"), ("/recipes", "Recipes"), ("/recipes/*", "Recipe")], .Moved)
+    cmds.pages([("/", "Home"), ("/recipes", "Recipes"), ("/recipes/*", "Recipe"), ("/meals/*", "Meal")], .Moved)
     cmds.now(.Now)
 }
 
@@ -42,6 +48,10 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
         } else if m.page == "/recipes" {
             v.text("h1", "title", "", "Every recipe")
             for i in 0..RECIPES.len() { v.link("recipe-$i", "", "/recipes/$i", RECIPES[i]) }
+        } else if m.page.starts_with("/meals/") {
+            let slug = vein.from_part(m.page["/meals/".len()..m.page.len()])
+            v.text("h1", "title", "", "Meal: $slug")
+            v.link("same", "", "/meals/${vein.to_part(slug)}", "Link to this meal")
         } else {
             let ix = if m.page.starts_with("/recipes/") { std.num.parse_u64(m.page["/recipes/".len()..m.page.len()]) ?? 99 } else { 99 }
             v.text("h1", "title", "", if ix < RECIPES.len() { RECIPES[ix].clone() } else { "That recipe is gone" })

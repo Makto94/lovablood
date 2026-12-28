@@ -227,6 +227,18 @@ order, such as the id of a booking. After paying, the browser comes back to the 
 
 What the signed-in person bought, newest first, as a JSON list of `vein.Order`.
 
+## A row's text in an address
+
+`vein.to_part(text: str) -> str`
+
+`text` as one part of an address, such as a recipe's name below `/recipes/`: `v.link("open", "", "/recipes/${vein.to_part(r.slug)}", r.name)`.
+Everything but ASCII letters, digits and `-._~` is encoded, so a question mark in it starts nothing new.
+The app's server opens no address with an encoded slash, so keep slashes out of a text that names a page.
+
+`vein.from_part(part: str) -> str`
+
+The text that `to_part` encoded, from a page's address: `vein.from_part(m.page["/recipes/".len()..m.page.len()])`.
+
 ## What the app declares: `app.data()`
 
 ```blood
@@ -321,6 +333,14 @@ repeated for each row, and `{count}` in `subject` is how many there are. A remin
 field of kind `date` or `datetime-local` gives.
 
 ```blood
+struct vein.RowPages { path: str, table: str, field: str = "id" }
+```
+
+The pages that the rows of `table` fill. `path` is a page's address as in `cmds.pages`, such as `/recipes/*`.
+The text of a row's `field`, encoded by `vein.to_part`, stands in place of the star: its `id`, or a field such as `slug`.
+Everyone must be able to read the table.
+
+```blood
 struct vein.Data {
     accounts: Accounts = .Off
     tables: Vec<Table> = []
@@ -341,6 +361,8 @@ struct vein.Data {
     prices: Vec<Price> = []
     /// What the server does by itself: summaries, reminders and cleanups.
     jobs: Vec<Job> = []
+    /// Which tables fill the pages below an address with a star, so that the sitemap lists a page for each row.
+    row_pages: Vec<RowPages> = []
 }
 ```
 

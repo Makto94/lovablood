@@ -51,6 +51,8 @@ pub struct Rules {
     pub title: str = ""
     /// The app's address without a slash at its end.
     pub site: str = ""
+    /// The app's pages with one address each. A preview's server doesn't know them.
+    pub pages: Vec<str> = []
 }
 
 const MAX_ROW: u64 = 64_000
@@ -220,7 +222,8 @@ priv fn change_row(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who
     }
     if a.op == "insert" {
         if who.id.len() == 0 && !allow(db, "insert ${a.from}", 30, 60) { return refuse(429, "That was a lot at once. Wait a minute.") }
-        let r = Row { id: random_hex(12)?, owner: who.id.clone(), at: now_ms(), body }
+        let now = now_ms()
+        let r = Row { id: random_hex(12)?, owner: who.id.clone(), at: now, body, changed: now }
         let done = change(db, { s =>
             if strange_file(s, rules, who, "", r.body) { return Plan { reply: refuse(403, STRANGE_FILE) } }
             Plan { changes: [Change { table: q.table.clone(), row: r.clone() }], reply: answer_json(shown(r)) }
@@ -228,6 +231,7 @@ priv fn change_row(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who
         if done.status == 200 { notify(db, rules, who, q.table, r) }
         return done
     }
+    let now = now_ms()
     change(db, { s =>
         let .Some(old) = s.row(q.table, q.id) else { return Plan { reply: refuse(404, "That row doesn't exist.") } }
         if !may_change(rule, who, old) {
@@ -235,7 +239,7 @@ priv fn change_row(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who
             return Plan { reply: if may_read(rule, who, old) { no.clone() } else { refuse(404, "That row doesn't exist.") } }
         }
         if strange_file(s, rules, who, old.body, body) { return Plan { reply: refuse(403, STRANGE_FILE) } }
-        let next = Row { id: old.id.clone(), owner: old.owner.clone(), at: old.at, body: body.clone() }
+        let next = Row { id: old.id.clone(), owner: old.owner.clone(), at: old.at, body: body.clone(), changed: now }
         let gone = a.op == "delete"
         Plan { changes: [Change { table: q.table.clone(), gone, row: next.clone() }], reply: answer_json(if gone { "{}" } else { shown(next) }) }
     })?

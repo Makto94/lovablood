@@ -33,3 +33,37 @@ test "both screens draw" {
         assert v.out.contains(if name == "seo" { "No description yet" } else { "Show as a table" })
     }
 }
+
+priv fn shows(m: Model, words: str) -> bool {
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    v.out.contains(words)
+}
+
+test "the SEO screen counts the listed pages only where the number is known" {
+    let m = Model { section: "seo", pane: .More }
+    m.at.id = "x"
+    m.at.preview = "/preview/x"
+    m.at.live = "https://a.example"
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status: 200, body: "{\"accounts\":\"Off\",\"listed\":3}" }
+    on_data(mut m, .Loaded("overview", m.asking()), mut c)
+    assert !shows(m, "sitemap lists")
+    m.audit = [PageLook {}, PageLook { path: "/recipes" }]
+    assert shows(m, "The preview&#39;s sitemap lists 5 pages, 3 of them from rows of its data.")
+    assert !shows(m, "The published")
+    // A server from before there was a number, then a current one, a hidden app, and no answer.
+    c.reply.body = "{\"accounts\":\"Off\"}"
+    on_data(mut m, .Loaded("published", m.asking()), mut c)
+    assert shows(m, "The published version doesn&#39;t say")
+    c.reply.body = "{\"accounts\":\"Off\",\"listed\":0,\"fixed\":1}"
+    on_data(mut m, .Loaded("published", m.asking()), mut c)
+    assert shows(m, "The published app&#39;s sitemap lists 1 page.")
+    c.reply.body = "{\"accounts\":\"Off\",\"listed\":0,\"fixed\":0,\"hidden\":true}"
+    on_data(mut m, .Loaded("published", m.asking()), mut c)
+    assert shows(m, "The published app&#39;s sitemap lists nothing")
+    c.reply = vein.Reply { status: 409, body: "The published app has no data yet." }
+    on_data(mut m, .Loaded("published", m.asking()), mut c)
+    assert shows(m, "can&#39;t read here how many pages")
+    assert m.vault.note == ""
+}

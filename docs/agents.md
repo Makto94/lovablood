@@ -62,7 +62,7 @@ The app then shows it at `pictures/logo.png`. It is part of the version, so goin
 - The limit is 3.7 MB for one picture, and 30 pictures of 8 MB together for an app. In practice an agent writes every character of the base64 itself, which is slow and costs tokens. Make a picture smaller first, and aim for less than 20 KB. For a large photo, attach it in the studio.
 - A PNG carries checksums, so one that was copied with a mistake is refused. JPEG, GIF and WebP don't, so look at the preview.
 
-A site can have several pages with their own addresses, and descriptions for search engines and shared links. `blood_guide` shows how, under "Pages" and "Being found, and counting visits". The sitemap, `robots.txt` and the app's own `llms.txt` come by themselves.
+A site can have several pages with their own addresses, and descriptions for search engines and shared links. `blood_guide` shows how, under "Pages" and "Being found, and counting visits". The sitemap, `robots.txt` and the app's own `llms.txt` come by themselves. `row_pages` in `app.data()` adds a page for each row of a table that everyone may read.
 
 ## What an agent can read
 

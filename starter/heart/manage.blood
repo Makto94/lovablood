@@ -20,8 +20,9 @@ pub struct ManageAsk {
 @derive(std.Json)
 pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64, pub paid: Vec<str> = [] }
 
+/// `listed` is how many pages of rows the sitemap has, and `fixed` how many others, where that is known.
 @derive(std.Json)
-pub struct Overview { pub accounts: str, pub tables: Vec<TableInfo>, pub users: u64, pub files: u64, pub bytes: u64, pub max_bytes: u64, pub visits: bool, pub hidden: bool, pub csv: bool }
+pub struct Overview { pub accounts: str, pub tables: Vec<TableInfo>, pub users: u64, pub files: u64, pub bytes: u64, pub max_bytes: u64, pub visits: bool, pub hidden: bool, pub csv: bool, pub listed: u64, pub fixed: Option<u64> }
 
 /// A part of a table, oldest first, and whether there is more after it.
 @derive(std.Json)
@@ -53,15 +54,15 @@ pub fn manage(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, text: st
 priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: ManageAsk) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
     if q.table.len() > 0 && !known(rules, q.table) { return refuse(404, "The app has no table ${q.table}.") }
     match q.op {
-        "overview" => look(db, { s =>
+        "overview" => { let now = std.sys.Clock.now(); look(db, { mut s =>
             let tables: Vec<TableInfo> = []
             for t in rules.data.tables {
                 let paid: Vec<str> = []
                 for p in rules.data.prices { if t.paid.contains(p.name) { paid.push(p.label.clone()) } }
                 tables.push(TableInfo { name: t.name.clone(), rule: "${t.rule}".replace("vein.", "").replace("Rule.", ""), rows: s.count(t.name), paid })
             }
-            answer_json(std.json.encode(Overview { accounts: "${rules.data.accounts}".replace("vein.", "").replace("Accounts.", ""), tables, users: s.count("_users"), files: s.count("_files"), bytes: s.bytes, max_bytes: MAX_BYTES, visits: rules.data.visits, hidden: rules.data.hidden, csv: true }))
-        })?
+            answer_json(std.json.encode(Overview { accounts: "${rules.data.accounts}".replace("vein.", "").replace("Accounts.", ""), tables, users: s.count("_users"), files: s.count("_files"), bytes: s.bytes, max_bytes: MAX_BYTES, visits: rules.data.visits, hidden: rules.data.hidden, csv: true, listed: s.count_pages(rules, now), fixed: if rules.pages.len() == 0 { .None } else if rules.data.hidden { .Some(0) } else { .Some(rules.pages.len()) } }))
+        })? }
         "rows" => look(db, { s =>
             let all = s.rows(q.table)
             let end = if q.skip < all.len() { all.len() - q.skip } else { 0 }
@@ -72,11 +73,12 @@ priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: Man
         "import" => bring_in(db, q)?
         "insert" | "update" => {
             let .Some(body) = fields(q.row) else { return refuse(400, "A row must be a JSON object of at most 64 KB.") }
-            let fresh = Row { id: random_hex(12)?, owner: "", at: now_ms(), body: body.clone() }
+            let now = now_ms()
+            let fresh = Row { id: random_hex(12)?, owner: "", at: now, body: body.clone(), changed: now }
             change(db, { s =>
                 let r = if q.op == "insert" { fresh.clone() } else {
                     let .Some(old) = s.row(q.table, q.id) else { return Plan { reply: refuse(404, "That row doesn't exist.") } }
-                    Row { id: old.id.clone(), owner: old.owner.clone(), at: old.at, body: body.clone() }
+                    Row { id: old.id.clone(), owner: old.owner.clone(), at: old.at, body: body.clone(), changed: now }
                 }
                 Plan { changes: [Change { table: q.table.clone(), row: r.clone() }], reply: answer_json(shown(r)) }
             })?
@@ -173,7 +175,7 @@ priv fn bring_in(db: std.sync.Shared<std.sync.Mutex<State>>, q: ManageAsk) -> Re
     for i in 0..q.rows.len() {
         let body = fields_in(q.rows[i]) ?? return refuse(400, "Row ${i + 1} isn't a JSON object of at most 64 KB. Nothing was added.")
         size += body.len()
-        new.push(Change { table: q.table.clone(), row: Row { id: "${q.id}${100_000 + i}", owner: "", at: now, body } })
+        new.push(Change { table: q.table.clone(), row: Row { id: "${q.id}${100_000 + i}", owner: "", at: now, body, changed: now } })
     }
     if size > MOST_TEXT { return refuse(413, "One import can hold ${MOST_TEXT / 1_000_000} MB at most. Nothing was added.") }
     let said = answer_json("{\"added\":${new.len()}}")

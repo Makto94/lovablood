@@ -23,6 +23,7 @@ pub const NEWS: Vec<(str, str, str)> = [
     ("vein/data.blood", "pub jobs", "Do jobs on time: email summaries and reminders, and delete old rows")
     ("vein/app.blood", "pub fn Cmds.now", "Read the date and the time, and make random choices")
     ("vein/data.blood", "pub files", "Open uploaded files only to people who may read their row")
+    ("vein/data.blood", "pub row_pages", "List a page for each row of a table in its sitemap")
 ]
 
 /// A file and git's number for its content, which is empty when there is no such file.

@@ -140,6 +140,25 @@ pub fn page_issues(p: PageLook) -> Vec<str> {
     out
 }
 
+/// How many pages a sitemap lists, in words.
+pub fn sitemap_words(whose: str, hidden: bool, fixed: u64, rows: u64) -> str {
+    if hidden { return "$whose sitemap lists nothing, because the app stays out of search." }
+    "$whose sitemap lists ${plural(fixed + rows, "page")}${if rows > 0 { ", $rows of them from rows of its data" } else { "" }}."
+}
+
+/// Says a number only where it is known: the preview's pages were read, or the published app answered.
+priv fn listed(m: Model, mut v: vein.View<Msg>) {
+    let here = m.vault.overview
+    if here.listed is .Some(rows) { if m.audit.len() > 0 { v.text("p", "listed", "hint", sitemap_words("The preview's", here.hidden, m.audit.len(), rows)) } }
+    if m.at.live.len() == 0 || !m.vault.published_asked { return }
+    let words = "Lovablood can't read here how many pages the published app's sitemap lists."
+    if m.vault.published is .Some(o) {
+        words = "The published version doesn't say how many pages its sitemap lists. Publish again to see it here."
+        if o.listed is .Some(rows) { if o.fixed is .Some(fixed) { words = sitemap_words("The published app's", o.hidden, fixed, rows) } }
+    }
+    v.text("p", "listed-live", "hint", words)
+}
+
 pub fn seo(m: Model, mut v: vein.View<Msg>) {
     v.text("h2", "h", "", "SEO and AI search")
     note(m.vault.note, mut v)
@@ -149,6 +168,7 @@ pub fn seo(m: Model, mut v: vein.View<Msg>) {
     let hidden = m.vault.overview.hidden
     v.text("p", "about", "hint", if hidden { "This app asks search engines and AI assistants to leave it out. Anyone with the address can still open it." } else { "Every page arrives as finished HTML, and the published app has a sitemap, a robots.txt and an llms.txt. A new site can take days or weeks to appear in results." })
     if m.audit.len() == 0 { v.text("p", "loading", "hint", "Reading the pages...") }
+    listed(m, mut v)
     let site = if m.at.live.len() > 0 { m.at.live.clone() } else { "https://your-app" }
     let asks = ""
     for p in m.audit {

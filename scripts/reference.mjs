@@ -6,7 +6,7 @@ const source = f => readFileSync(`${root}vein/${f}.blood`, 'utf8')
 
 // Used by the project around the app, never by the app.
 const INSIDE = ['View', 'View.new', 'View.asking', 'escape_into', 'Cmds', 'Cmds.new', 'Cmds.queue', 'Cmds.visit', 'Cmds.answer', 'Wire', 'Page', 'page_at', 'plain_path',
-  'Data.is_empty', 'Data.problem', 'Data.opens', 'plain_name', 'minutes_of', 'valid_zone', 'Service.secrets', 'Service.host', 'RowAsk', 'PersonAsk', 'CallAsk', 'BuyAsk', 'Session']
+  'Data.is_empty', 'Data.problem', 'Data.opens', 'Table.is_open', 'plain_name', 'minutes_of', 'valid_zone', 'Service.secrets', 'Service.host', 'RowAsk', 'PersonAsk', 'CallAsk', 'BuyAsk', 'Session']
 
 function items(text) {
   const out = []
@@ -27,7 +27,7 @@ function items(text) {
 }
 // `pub fn View.text<Msg>(mut v: View<Msg>, tag: str)` is called as `v.text(tag: str)`.
 const call = x => x.code.replace(/^pub fn /, '').replace(/ \{.*$/, '').replace(/^View\.(\w+)<[^(]*>\(mut v: View<Msg>(, )?/, 'v.$1(')
-  .replace(/^Cmds\.(\w+)<[^(]*>\(mut c: Cmds<Msg>(, )?/, 'cmds.$1(').replace(/^Reply\.ok\(r: Reply\)/, 'cmds.reply.ok()')
+  .replace(/^Cmds\.(\w+)<[^(]*>\(mut c: Cmds<Msg>(, )?/, 'cmds.$1(').replace(/^Reply\.ok\(r: Reply\)/, 'cmds.reply.ok()').replace(/^(\w+_part)\(/, 'vein.$1(')
 const plain = s => s.replace(/\[\[(\w+)\]\]/g, '`vein.$1`')
 const type = x => x.code.replace(/^(\s*)pub (?!fn)/gm, '$1').replace(/([{,(] ?)pub /g, '$1').replace(/^(struct|enum) /, '$1 vein.')
 const show = list => list.map(x => x.kind === 'fn' ? `\`${call(x)}\`\n\n${plain(x.about)}\n` : `\`\`\`blood\n${type(x)}\n\`\`\`\n\n${plain(x.about)}\n`).join('\n')
@@ -50,9 +50,12 @@ ${show(pick(x => x.name.startsWith('View.')))}
 A command returns at once. Its answer comes later, with the message you gave as \`then\`. When that message arrives, \`cmds.reply\` holds the answer.
 
 ${show(pick(x => x.name.startsWith('Cmds.') || x.name.startsWith('Reply')))}
+## A row's text in an address
+
+${show(pick(x => ['to_part', 'from_part'].includes(x.name)))}
 ## What the app declares: \`app.data()\`
 
-${show(pick(x => ['Data', 'Accounts', 'Table', 'Rule', 'Who', 'Files', 'Service', 'Email', 'To', 'Price', 'Every', 'Job', 'Does', 'Often'].includes(x.name)))}
+${show(pick(x => ['Data', 'Accounts', 'Table', 'Rule', 'Who', 'Files', 'Service', 'Email', 'To', 'Price', 'Every', 'Job', 'Does', 'Often', 'RowPages'].includes(x.name)))}
 ## What comes back as JSON
 
 Decode these from \`cmds.reply.body\`, or from the text that \`send\` got: \`std.json.decode<vein.User>(cmds.reply.body)\`.

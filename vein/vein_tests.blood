@@ -39,6 +39,34 @@ test "an address finds its page" {
     assert page_at(c.routes, "/recipes/12") == .Some("Recipe")
 }
 
+test "a text becomes one part of an address, and comes back" {
+    assert to_part("a/b?c#d&<e>\"'") == "a%2Fb%3Fc%23d%26%3Ce%3E%22%27"
+    assert to_part("Crème brûlée 50%") == "Cr%C3%A8me%20br%C3%BBl%C3%A9e%2050%25"
+    for x in ["a/b?c#d&<e>\"'", "Crème brûlée 50%", "%2F", "a+b"] { assert from_part(to_part(x)) == x }
+    // An address that names no text at all does no harm.
+    assert from_part("%") == "%"
+}
+
+test "only a table that a stranger can read may fill the sitemap" {
+    let d = Data { accounts: .Open, prices: [Price { name: "book", label: "The book", cents: 1800 }], tables: [Table { name: "rows", rule: .Site }], row_pages: [RowPages { path: "/rows/*", table: "rows", field: "slug" }] }
+    for x in [(Rule.Private, false), (Rule.Team, false), (Rule.Inbox, false), (Rule.Posts, true), (Rule.Wall, true), (Rule.Site, true)] {
+        d.tables[0].rule = x.0.clone()
+        assert d.problem().contains("not everyone may read") != x.1
+        assert (d.problem() == "") == x.1
+    }
+    d.tables[0].paid = ["book"]
+    assert d.problem().contains("not everyone may read")
+    d.tables[0].paid = []
+    for path in ["/rows", "rows/*", "/a*/*", "/a b/*", "/<b>/*", "/_data/*", "//x/*", "/a?b/*", ""] { d.row_pages[0].path = path.clone(); assert d.problem().contains("must be a page's address") }
+    d.row_pages[0].path = "/a/rows/*"
+    assert d.problem() == ""
+    for field in ["", "owner", "at"] { d.row_pages[0].field = field.clone(); assert d.problem().contains("need field") }
+    d.row_pages = [RowPages { path: "/rows/*", table: "rows" }, RowPages { path: "/rows/*", table: "rows" }]
+    assert d.problem().contains("Two tables fill")
+    d.row_pages = [RowPages { path: "/rows/*", table: "_users" }]
+    assert d.problem().contains("isn't declared")
+}
+
 test "a command is answered once" {
     let c = Cmds.new<TMsg>()
     c.load("x", .Loaded)

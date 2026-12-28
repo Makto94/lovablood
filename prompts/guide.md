@@ -89,6 +89,9 @@ pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
 # Being found, and counting visits
 
 - For a site that people should find, call `v.describe("What this page is, in under 160 letters")` in `draw`, different for each page, and `v.share_picture(url)` when there is a fitting picture. The sitemap, `robots.txt`, `llms.txt` and titles come by themselves.
+- The sitemap knows the pages with a fixed address. For pages such as `/recipes/*`, say in `app.data()` which table fills them: `row_pages: [vein.RowPages { path: "/recipes/*", table: "recipes" }]`. It then lists `/recipes/` and the row's `id` for each row. For words in the address, add `field: "slug"`, a text field that no two rows share, such as `lentil-soup`. A row without it, or with a slash in it, isn't listed.
+- `path` must be one of `cmds.pages`. The table must be one that everyone may read: `.Site`, `.Posts` or `.Wall`, without `paid`. Anything else is refused, because an address alone can give a private row away. Whoever can add a row adds an address, so `.Site` fits best.
+- Encode a row's text in a link, and decode it before you look for the row: `"/recipes/${vein.to_part(r.slug)}"`, then `vein.from_part(...)` on the end of `m.page` and `cmds.list_where("recipes", "slug", slug, .Opened)`.
 - `vein.Data { visits: true }` makes the published app count its own visits, without cookies, for Lovablood's Analytics screen. Turn it on when asked. `hidden: true` asks search engines to leave the app out; it is not a lock.
 
 # Data, accounts and files: `app.data()`

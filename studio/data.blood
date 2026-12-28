@@ -5,8 +5,10 @@ namespace studio
 @derive(std.Json)
 pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64, pub paid: Vec<str> = [] }
 
+/// `listed` is how many pages of rows the sitemap has, and `fixed` how many others. An older server says neither,
+/// and a preview's server doesn't know `fixed`.
 @derive(std.Json)
-pub struct Overview { pub accounts: str = "Off", pub tables: Vec<TableInfo> = [], pub users: u64 = 0, pub files: u64 = 0, pub bytes: u64 = 0, pub max_bytes: u64 = 0, pub visits: bool = false, pub hidden: bool = false, pub csv: bool = false }
+pub struct Overview { pub accounts: str = "Off", pub tables: Vec<TableInfo> = [], pub users: u64 = 0, pub files: u64 = 0, pub bytes: u64 = 0, pub max_bytes: u64 = 0, pub visits: bool = false, pub hidden: bool = false, pub csv: bool = false, pub listed: Option<u64> = .None, pub fixed: Option<u64> = .None }
 
 @derive(std.Json)
 pub struct UserInfo { pub id: str, pub email: str, pub admin: bool, pub at: u64, pub unconfirmed: bool = false }
@@ -50,6 +52,9 @@ pub struct Vault {
     pub loaded: bool = false
     pub note: str = ""
     pub overview: Overview = Overview {}
+    /// The published app's, for the SEO screen, and whether its answer is there.
+    pub published: Option<Overview> = .None
+    pub published_asked: bool = false
     pub table: str = ""
     pub rows: Vec<Row> = []
     pub skip: u64 = 0
@@ -143,6 +148,7 @@ priv fn look(mut m: Model, mut cmds: vein.Cmds<Msg>) {
     if m.section == "jobs" { tell(m, if m.vault.live { "live" } else { "preview" }, DataAsk { op: "jobs" }, .Loaded("jobs", m.asking()), mut cmds); return }
     if m.section == "analytics" || m.section == "seo" {
         tell(m, "preview", DataAsk { op: "overview" }, .Loaded("overview", m.asking()), mut cmds)
+        if m.section == "seo" && m.at.live.len() > 0 { tell(m, "live", DataAsk { op: "overview" }, .Loaded("published", m.asking()), mut cmds) }
         if m.section == "analytics" && m.at.live.len() > 0 { tell(m, "live", DataAsk { op: "visits" }, .Loaded("days", m.asking()), mut cmds) }
         return
     }
@@ -205,6 +211,11 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
         .Live(live) => { drop_csv(mut m, mut cmds); m.vault = Vault { live, table: m.vault.table.clone() }; look(mut m, mut cmds) }
         .Loaded(what, visit) => {
             if visit != m.asking() { return }
+            if what == "published" {
+                m.vault.published_asked = true
+                m.vault.published = if cmds.reply.ok() { (try std.json.decode<Overview>(cmds.reply.body)).ok() } else { .None }
+                return
+            }
             // The list of orders or emails can come before the screen knows what it is about.
             if what != "mail" && what != "orders" { m.vault.loaded = true }
             if !cmds.reply.ok() {

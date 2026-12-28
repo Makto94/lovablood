@@ -27,7 +27,7 @@ The **More** button above the preview opens a list of screens:
 | Storage | Sees and deletes uploaded files. Pictures show only when the app's files are open to whoever has their address |
 | Secrets | Types the values of the secrets that the app declares |
 | Analytics | Reads the visits of the published app, if it counts them |
-| SEO | Sees what search engines and shared links will show |
+| SEO | Sees what search engines and shared links will show, and how many pages the sitemap lists |
 | Emails | Connects Resend, and reads what was or would be sent |
 | Jobs | Sees what the app does by itself, with its last and next runs, and tries a job in the preview |
 | Payments | Connects Stripe, and sees the orders |

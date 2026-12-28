@@ -26,7 +26,7 @@ priv fn drawn(path: str) -> Option<Drawn> {
     .Some(Drawn { title, body: v.out.clone(), about: v.about.clone(), picture: v.picture.clone() })
 }
 
-/// The pages with one address each. Search engines find the others through links.
+/// The pages with one address each.
 priv fn paths() -> Vec<(str, str)> {
     let m = app.Model {}
     let c = vein.Cmds.new<app.Msg>()
@@ -63,10 +63,20 @@ priv fn robots(site: str) -> str {
     if app.data().hidden { "User-agent: *\nDisallow: /\n" } else { "User-agent: *\nAllow: /\nDisallow: /_\nSitemap: $site/sitemap.xml\n" }
 }
 
-priv fn sitemap(site: str) -> str {
-    let out = "<?xml version=\"1.0\" encoding=\"UTF-8\"?><urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">"
-    for p in paths() { out.push("<url><loc>${safe("$site${p.0}")}</loc></url>") }
-    "$out</urlset>"
+/// Which file of the sitemap a query such as `part=2` asks for. One that isn't a number is part 0, which there never is.
+priv fn part_in(query: str) -> Option<u64> {
+    for x in query.split("&") { if x.starts_with("part=") { return .Some(std.num.parse_u64(x[5..x.len()]) ?? 0) } }
+    .None
+}
+
+/// What the app declared. A page for each row needs an address that is one of the app's pages.
+priv fn declared() -> vein.Data {
+    let m = app.Model {}
+    let c = vein.Cmds.new<app.Msg>()
+    app.start(mut m, mut c)
+    let data = app.data()
+    data.row_pages.retain({ x => c.routes.any({ p => p.0 == x.path }) })
+    data
 }
 
 /// The same in plain words, for AI assistants that look for it: llmstxt.org.
@@ -114,6 +124,9 @@ priv fn page_or_nothing(req: http.Request, site: str) -> http.Response {
     }
 }
 
+/// It can need the data, so a worker answers it.
+const SITEMAP: u32 = 5
+
 layer Site(public: bool): http.App needs { std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
@@ -121,7 +134,7 @@ layer Site(public: bool): http.App needs { std.sys.Fs } {
         b.add(.Get, "/host.js", 2)?
         b.add(.Get, "/style.css", 3)?
         b.add(.Get, "/robots.txt", 4)?
-        b.add(.Get, "/sitemap.xml", 5)?
+        b.add_with_plan(.Get, "/sitemap.xml", SITEMAP, .Worker {})?
         b.add(.Get, "/llms.txt", 6)?
         b.add(.Get, "/pictures/{file}", 7)?
     }
@@ -138,7 +151,6 @@ layer Site(public: bool): http.App needs { std.sys.Fs } {
             1 => asset("app.wasm", "application/wasm")
             2 => asset("host.js", "text/javascript")
             4 => http.Response.text(200, robots(site))
-            5 => http.Response.text(200, sitemap(site)).with_content_type("application/xml")
             6 => if app.data().hidden { http.Response.text(404, "") } else { http.Response.text(200, for_assistants(site)) }
             7 => picture(req.param(0) ?? "") ?? page_or_nothing(req, site)
             _ => asset("style.css", "text/css")
@@ -146,13 +158,19 @@ layer Site(public: bool): http.App needs { std.sys.Fs } {
     }
 }
 
-/// Answers for the data. The session is in a cookie that scripts can't read and other sites can't use.
+/// Answers for the data and the sitemap. The session is in a cookie that scripts can't read and other sites can't use.
 layer Desk(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: heart.Kept, public: bool): http.WorkerHandler
     needs { heart.Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
 {
     fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
         let site = "${if public { "https" } else { "http" }}://${req.header("host") ?? "localhost"}"
-        let rules = heart.Rules { data: app.data(), secrets: kept.secrets.clone(), salt: kept.key.clone(), mail: kept.mail.clone(), pay: kept.pay.clone(), public: true, title: app.TITLE.clone(), site }
+        let fixed: Vec<str> = []
+        for p in paths() { fixed.push(p.0.clone()) }
+        let rules = heart.Rules { data: declared(), secrets: kept.secrets.clone(), salt: kept.key.clone(), mail: kept.mail.clone(), pay: kept.pay.clone(), public: true, title: app.TITLE.clone(), site, pages: fixed }
+        if req.route_id == SITEMAP {
+            let r = heart.sitemap(db, rules, part_in(std.text.from_utf8_lossy(req.query())))
+            return .Reply(http.Response.bytes(r.status.to_u16(), r.body.clone()).with_content_type(r.kind))
+        }
         let seen = (req.header("x-forwarded-for") ?? "").split(",")
         // The last address is the one that the platform's own front door added.
         let from = if public { seen[seen.len() - 1].trim() } else { "this computer" }
