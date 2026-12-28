@@ -12,7 +12,7 @@ The [installer](/developers) puts one command on your computer, `lob`. `lovabloo
 | `lob use` | The same tools as commands, one at a time |
 | `lob doctor` | Finds what is wrong, and says how to fix it |
 | `lob version` | Says which version this is |
-| `lob update` | Gets the newest version |
+| `lob update` | Gets the newest release, or the newest code while there is none |
 | `lob uninstall` | Removes it and keeps your projects |
 
 ## Tools from a shell
@@ -28,5 +28,11 @@ The exit code is 0 when it worked. [What each tool does](/docs/agents#tools).
 ## Install
 
     curl -fsSL https://lovablood.dev/install.sh | bash
+
+For a branch, a tag or a commit instead of the newest release, name it in `LOVABLOOD_REF`:
+
+    LOVABLOOD_REF=main lob update
+
+A copy that is newer than the newest release isn't moved back to it. `lob update` says so, builds the same copy again, and shows how to take the release.
 
 It isn't on npm, PyPI or Homebrew yet.

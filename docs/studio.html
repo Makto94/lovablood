@@ -8,7 +8,7 @@
 <tr><td><code>lob doctor</code></td><td>Says what is wrong and how to fix it. Start here when anything fails</td></tr>
 <tr><td><code>lob claude</code></td><td>Signs in to Claude Code, for building with the person&#39;s own Claude plan</td></tr>
 <tr><td><code>lob gcloud</code></td><td>Signs in to Google Cloud, for publishing</td></tr>
-<tr><td><code>lob stop</code>, <code>lob update</code>, <code>lob version</code>, <code>lob uninstall</code></td><td>What they say. Projects are kept, and so are the preview&#39;s data</td></tr>
+<tr><td><code>lob stop</code>, <code>lob update</code>, <code>lob version</code>, <code>lob uninstall</code></td><td>What they say. Projects are kept, and so are the preview&#39;s data. <code>lob update</code> takes the newest release, or the newest code while there is none</td></tr>
 </table></div>
 <p><code>lovablood</code> does the same as <code>lob</code>, and is the only name when the computer already had another <code>lob</code>.</p>
 <h2 id="around-an-app">Around an app</h2>
@@ -18,15 +18,15 @@
 <tr><td>Versions</td><td>Sees what changed, and goes back</td></tr>
 <tr><td>Database</td><td>Reads and changes rows, in the preview or in the published app. &quot;Download CSV&quot; takes a whole table out, and &quot;Add from CSV&quot; brings a list in, after showing what is wrong with it</td></tr>
 <tr><td>Users</td><td>Adds people, makes someone an admin</td></tr>
-<tr><td>Storage</td><td>Sees and deletes uploaded files</td></tr>
+<tr><td>Storage</td><td>Sees and deletes uploaded files. Pictures show only when the app&#39;s files are open to whoever has their address</td></tr>
 <tr><td>Secrets</td><td>Types the values of the secrets that the app declares</td></tr>
 <tr><td>Analytics</td><td>Reads the visits of the published app, if it counts them</td></tr>
-<tr><td>SEO</td><td>Sees what search engines and shared links will show</td></tr>
+<tr><td>SEO</td><td>Sees what search engines and shared links will show, and how many pages the sitemap lists</td></tr>
 <tr><td>Emails</td><td>Connects Resend, and reads what was or would be sent</td></tr>
 <tr><td>Jobs</td><td>Sees what the app does by itself, with its last and next runs, and tries a job in the preview</td></tr>
 <tr><td>Payments</td><td>Connects Stripe, and sees the orders</td></tr>
 <tr><td>Domains</td><td>Connects a domain to the published app</td></tr>
-<tr><td>Security</td><td>Reads fixed checks of the app&#39;s rules and code</td></tr>
+<tr><td>Security</td><td>Reads fixed checks of the app&#39;s rules and code, and says who may open uploaded files</td></tr>
 <tr><td>Files</td><td>Keeps what was attached to requests</td></tr>
 <tr><td>Publishing</td><td>Puts the app online, or takes it offline</td></tr>
 <tr><td>AI, Usage</td><td>Chooses the model, and sees the tokens it used</td></tr>
@@ -40,9 +40,10 @@
 <p><strong>Take payments.</strong> They copy keys from <a href="https://dashboard.stripe.com/apikeys">https://dashboard.stripe.com/apikeys</a> into Payments. The test key works in the preview, and the live key takes real money in the published app. Refunds are made at Stripe.</p>
 <p><strong>Publish.</strong> They need a Google Cloud project with billing, and <code>lob gcloud</code> once. Google may charge for building and traffic. The first time takes several minutes. An app with jobs also gets one Cloud Scheduler timer. <a href="https://cloud.google.com/scheduler/pricing">Three are free for each billing account, and each further one costs $0.10 a month</a>. Each time it wakes the app is a request to Cloud Run as well. If the timer can&#39;t be set up, the app is online all the same, and publishing again tries once more. A version without jobs, or taking the app offline, deletes the timer. If Google refuses that, the publish window offers &quot;Delete the timer&quot;.</p>
 <p><strong>Delete what publishing left.</strong> After the app is offline, they press Publish again. Under &quot;Left in your Google Cloud&quot; the window lists what is still there by name. &quot;Delete these&quot; takes the secret and the service account. The data is separate: they type the app&#39;s name, and &quot;Delete the data for good&quot; appears. It can&#39;t be undone. The window before a project is deleted offers the same. An app that an earlier Lovablood published only gets the names, to delete in Google&#39;s console. You have no tool for this.</p>
-<p><strong>Send it to GitHub.</strong> They press the app&#39;s name at the top, then &quot;Send to GitHub&quot;. It needs GitHub&#39;s program <code>gh</code>, signed in with <code>gh auth login</code>, and doesn&#39;t work in Docker yet. It makes a private repository and sends every version. The same place sends newer versions later. You have no tool for this.</p>
+<p><strong>Send it to GitHub.</strong> They press the app&#39;s name at the top, then &quot;Send to GitHub&quot;. It uses GitHub&#39;s program <code>gh</code>, which Docker&#39;s image has. Without a sign-in the window offers one: they copy a code and enter it on GitHub&#39;s page. It makes a private repository and sends every version. The same place sends newer versions later. You have no tool for this.</p>
 <p><strong>Connect a domain.</strong> The app has to be published first. They verify the domain once in Google Search Console with the same Google account, type it under Domains, and add the records it shows where they bought the domain. The certificate usually takes about 15 minutes, and up to a day. It works in these regions: asia-east1, asia-northeast1, asia-southeast1, europe-north1, europe-west1, europe-west4, us-central1, us-east1, us-east4 and us-west1.</p>
 <p><strong>Become an admin.</strong> Tables with <code>.Inbox</code> or <code>.Site</code> need one. They sign up in the app, then open Users and make themselves an admin. The preview and the published app have separate people and data.</p>
+<p><strong>Put the app on a phone.</strong> The published app has a name, an icon and colors for a home screen. On an iPhone they open its address in Safari, press Share and then &quot;Add to Home Screen&quot;. On Android they open Chrome&#39;s menu and press &quot;Add to Home screen&quot; or &quot;Install app&quot;. It should then open without the browser&#39;s bars, but <a href="/docs/support#not-verified">no real phone has been tried yet</a>. The icon is the first letter of the title on the app&#39;s main color. For their own, they attach a square PNG of at least 192 by 192 pixels and ask for it as the app&#39;s icon. An app from before this has to be brought up to date and published again first.</p>
 <p><strong>Bring an older app up to date.</strong> An app keeps the server it began with, so an older one can&#39;t have newer features, such as pictures. When there is a newer one, the conversation offers &quot;See what changes&quot;. The same is under the app&#39;s name at the top, as &quot;Bring it up to date&quot;. It becomes a version, and if the app is published, publish it again afterwards. You have no tool for this.</p>
 <h2 id="when-something-is-wrong">When something is wrong</h2>
 <div class="table"><table>

@@ -105,6 +105,11 @@
 <p>Opens Stripe&#39;s checkout for <code>quantity</code> of a price declared in <code>app.data()</code>. <code>note</code> is kept with the order, such as the id of a booking. After paying, the browser comes back to the page <code>back</code>. <code>then</code> arrives only to say why it did not open, or just before the browser leaves.</p>
 <p><code>cmds.orders(move then: Msg)</code></p>
 <p>What the signed-in person bought, newest first, as a JSON list of <code>vein.Order</code>.</p>
+<h2 id="a-rows-text-in-an-address">A row&#39;s text in an address</h2>
+<p><code>vein.to_part(text: str) -&gt; str</code></p>
+<p><code>text</code> as one part of an address, such as a recipe&#39;s name below <code>/recipes/</code>: <code>v.link(&quot;open&quot;, &quot;&quot;, &quot;/recipes/${vein.to_part(r.slug)}&quot;, r.name)</code>. Everything but ASCII letters, digits and <code>-._~</code> is encoded, so a question mark in it starts nothing new. The app&#39;s server opens no address with an encoded slash, so keep slashes out of a text that names a page.</p>
+<p><code>vein.from_part(part: str) -&gt; str</code></p>
+<p>The text that <code>to_part</code> encoded, from a page&#39;s address: <code>vein.from_part(m.page[&quot;/recipes/&quot;.len()..m.page.len()])</code>.</p>
 <h2 id="what-the-app-declares-appdata">What the app declares: <code>app.data()</code></h2>
 <pre tabindex="0"><code>enum vein.Rule { Private, Team, Posts, Wall, Inbox, Site }
 </code></pre>
@@ -123,6 +128,9 @@
 <p><code>Open</code>: anyone can sign up. <code>Closed</code>: people are added in Lovablood. <code>Off</code>: nobody signs in.</p>
 <pre tabindex="0"><code>enum vein.Who { Nobody, Members, Admins, Everyone }
 </code></pre>
+<pre tabindex="0"><code>enum vein.Files { Open, Rows }
+</code></pre>
+<p>Who may open an uploaded file. <code>Open</code>: whoever has its address, which can&#39;t be guessed but can be passed on. <code>Rows</code>: whoever may read a row that holds the file&#39;s <code>url</code> or <code>id</code>, by that table&#39;s <code>rule</code> and <code>paid</code>. Nobody can open one that no row holds, and only the person who uploaded a file can put it in a row.</p>
 <pre tabindex="0"><code>struct vein.Table { name: str, rule: Rule, paid: Vec&lt;str&gt; = [] }
 </code></pre>
 <p><code>paid</code> names prices. Then only someone who paid for one of them, and still has it, may use the table, as far as <code>rule</code> lets them. Admins needn&#39;t pay.</p>
@@ -148,10 +156,15 @@
 <pre tabindex="0"><code>struct vein.Job { name: str, does: Does, table: str, every: Often = .Day, at: str = &quot;&quot;, day: str = &quot;&quot;, zone: str = &quot;&quot;, subject: str = &quot;&quot;, text: str = &quot;&quot;, field: str = &quot;&quot;, days: u64 = 0 }
 </code></pre>
 <p>Something the app&#39;s server does by itself, on time. <code>at</code> is a time on the clock such as <code>08:00</code>, and <code>day</code> a weekday such as <code>monday</code>, for a job of every week. Both are in <code>zone</code>, a time zone&#39;s name such as <code>Europe/Oslo</code>. <code>subject</code> and <code>text</code> are the email&#39;s words, where <code>{field}</code> stands for the row&#39;s field. In a summary <code>text</code> is repeated for each row, and <code>{count}</code> in <code>subject</code> is how many there are. A reminder&#39;s <code>field</code> holds what a field of kind <code>date</code> or <code>datetime-local</code> gives.</p>
+<pre tabindex="0"><code>struct vein.RowPages { path: str, table: str, field: str = &quot;id&quot; }
+</code></pre>
+<p>The pages that the rows of <code>table</code> fill. <code>path</code> is a page&#39;s address as in <code>cmds.pages</code>, such as <code>/recipes/*</code>. The text of a row&#39;s <code>field</code>, encoded by <code>vein.to_part</code>, stands in place of the star: its <code>id</code>, or a field such as <code>slug</code>. Everyone must be able to read the table.</p>
 <pre tabindex="0"><code>struct vein.Data {
     accounts: Accounts = .Off
     tables: Vec&lt;Table&gt; = []
     uploads: Who = .Nobody
+    /// Who may open what was uploaded. Without it every file is `Open`.
+    files: Files = .Open
     services: Vec&lt;Service&gt; = []
     /// Whether the published app counts its visits, for Lovablood&#39;s Analytics screen.
     visits: bool = false
@@ -166,6 +179,8 @@
     prices: Vec&lt;Price&gt; = []
     /// What the server does by itself: summaries, reminders and cleanups.
     jobs: Vec&lt;Job&gt; = []
+    /// Which tables fill the pages below an address with a star, so that the sitemap lists a page for each row.
+    row_pages: Vec&lt;RowPages&gt; = []
 }
 </code></pre>
 <h2 id="what-comes-back-as-json">What comes back as JSON</h2>

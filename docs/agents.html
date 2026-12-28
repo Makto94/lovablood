@@ -35,14 +35,14 @@ args = [&quot;mcp&quot;]
 <p>A logo or a photo goes into the same call as the code that shows it:</p>
 <pre tabindex="0"><code>{ &quot;path&quot;: &quot;app/pictures/logo.png&quot;, &quot;base64&quot;: &quot;iVBORw0KGgo...&quot; }
 </code></pre>
-<p>The app then shows it at <code>pictures/logo.png</code>. It is part of the version, so going back brings the old picture back. If the change doesn&#39;t pass, the picture is kept with the other files, and the fix doesn&#39;t send it again. <code>{&quot;path&quot;: &quot;app/pictures/logo.png&quot;, &quot;remove&quot;: true}</code> takes it out.</p>
+<p>The app then shows it at <code>pictures/logo.png</code>. It is part of the version, so going back brings the old picture back. If the change doesn&#39;t pass, the picture is kept with the other files, and the fix doesn&#39;t send it again. <code>{&quot;path&quot;: &quot;app/pictures/logo.png&quot;, &quot;remove&quot;: true}</code> takes it out. A square PNG of at least 192 by 192 pixels with the name <code>icon.png</code> is the app&#39;s icon on a phone&#39;s home screen.</p>
 <ul>
 <li>PNG, JPEG, GIF and WebP. The first bytes decide what a file is, as for an upload in the studio, and the name has to fit. SVG files stay out, because they can hold scripts: draw inline SVG in the code instead.</li>
 <li>Only the bytes themselves. A path or a web address is never followed, so an agent can&#39;t use Lovablood to read your other files.</li>
 <li>The limit is 3.7 MB for one picture, and 30 pictures of 8 MB together for an app. In practice an agent writes every character of the base64 itself, which is slow and costs tokens. Make a picture smaller first, and aim for less than 20 KB. For a large photo, attach it in the studio.</li>
 <li>A PNG carries checksums, so one that was copied with a mistake is refused. JPEG, GIF and WebP don&#39;t, so look at the preview.</li>
 </ul>
-<p>A site can have several pages with their own addresses, and descriptions for search engines and shared links. <code>blood_guide</code> shows how, under &quot;Pages&quot; and &quot;Being found, and counting visits&quot;. The sitemap, <code>robots.txt</code> and the app&#39;s own <code>llms.txt</code> come by themselves.</p>
+<p>A site can have several pages with their own addresses, and descriptions for search engines and shared links. <code>blood_guide</code> shows how, under &quot;Pages&quot; and &quot;Being found, and counting visits&quot;. The sitemap, <code>robots.txt</code> and the app&#39;s own <code>llms.txt</code> come by themselves. <code>row_pages</code> in <code>app.data()</code> adds a page for each row of a table that everyone may read.</p>
 <h2 id="what-an-agent-can-read">What an agent can read</h2>
 <p><code>blood_guide</code> has more than the guide, by topic:</p>
 <ul>

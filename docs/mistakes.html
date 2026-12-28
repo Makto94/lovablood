@@ -50,7 +50,10 @@
 <li><strong>Reading the answer too early.</strong> <code>cmds.list(...)</code> returns at once and <code>cmds.reply</code> is still the old one. Use the reply only in the message that you gave the command.</li>
 <li><strong>Not looking at <code>cmds.reply.ok()</code>.</strong> When it is false, <code>cmds.reply.body</code> is a sentence for the person, not JSON.</li>
 <li><strong>Hiding a button instead of choosing a rule.</strong> Anyone can ask the server directly. The table&#39;s rule in <code>app.data()</code> is what protects a row.</li>
+<li><strong>Putting a private table in <code>row_pages</code>.</strong> The sitemap is for everyone, so the checks refuse a table that not everyone may read. Write a row&#39;s text into an address with <code>vein.to_part</code>, and read it with <code>vein.from_part</code>.</li>
 <li><strong><code>.Team</code> with <code>.Open</code> accounts.</strong> Anyone who signs up then reads and changes everything. A team needs <code>.Closed</code>.</li>
+<li><strong>Leaving files open beside closed rows.</strong> Without <code>files: .Rows</code> whoever has a file&#39;s address can open it, also when its table is <code>.Private</code> or has to be paid for.</li>
+<li><strong>Drawing an upload before its row is saved.</strong> With <code>files: .Rows</code> a file that no row holds opens for nobody. Show its name, insert the row, and draw the picture from the list.</li>
 <li><strong>Using <code>cmds.save</code> for real data.</strong> It stays in one browser. Rows belong in a table.</li>
 <li><strong>One key for all items.</strong> Build it from the item, <code>&quot;note-${n.id}&quot;</code>, or fields lose what was typed when the list changes.</li>
 <li><strong>Changing half a row.</strong> <code>cmds.update</code> replaces all of it, so send every field.</li>
