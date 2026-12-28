@@ -57,6 +57,8 @@
 <li><strong>Using <code>cmds.save</code> for real data.</strong> It stays in one browser. Rows belong in a table.</li>
 <li><strong>One key for all items.</strong> Build it from the item, <code>&quot;note-${n.id}&quot;</code>, or fields lose what was typed when the list changes.</li>
 <li><strong>Changing half a row.</strong> <code>cmds.update</code> replaces all of it, so send every field.</li>
+<li><strong>Listing again every few seconds with <code>cmds.after</code>.</strong> <code>cmds.watch(&quot;tasks&quot;, .Changed)</code> in <code>start</code> says when there is something new, and asks far less.</li>
+<li><strong>Typing into the list itself.</strong> When a list arrives, it replaces the rows, and with them what someone was typing there. Keep the text that is being edited in <code>m.draft</code>, beside the list.</li>
 <li><strong>Starting a second clock.</strong> Each <code>cmds.after</code> in <code>.Tick</code> asks for the next tick. Give ticks a number, <code>.Tick(m.run)</code>, and ignore old ones.</li>
 <li><strong>Showing a date before there is one.</strong> <code>cmds.now</code> and <code>cmds.random</code> answer with a message, after the first page was drawn. Until then the model has no date, and a default such as <code>1970-01-01</code> is wrong. Draw the page without it.</li>
 <li><strong>Keeping the first answer of <code>cmds.now</code> for ever.</strong> It doesn&#39;t move on. A page that stays open past midnight asks again, from <code>cmds.after(60_000, .Clock)</code>.</li>
@@ -70,6 +72,7 @@
 <li><strong>Run JavaScript or load a library.</strong> That rules out maps, charts and editors made by others. A chart can be bars whose class says the size, such as <code>w-40</code>, or SVG that your own function makes from numbers only, given to <code>v.trusted</code>. The Security screen points at the second kind so that a person looks at it. Never put text into it.</li>
 <li><strong>Run code of its own on a schedule.</strong> <code>jobs</code> in <code>app.data()</code> can email a summary, remind people and delete old rows. A published app sleeps when nobody uses it. A timer wakes it once an hour, so a job runs within the hour after its time.</li>
 <li><strong>Write email to an address that a visitor typed,</strong> take payments without Stripe, or sign people in with Google.</li>
+<li><strong>Show changes at once, as in a game or while someone types.</strong> <code>cmds.watch</code> needs some seconds.</li>
 <li><strong>Be a phone or desktop app.</strong> It is a web page.</li>
 </ul>
 </main></div><footer data-key="foot" class="foot"><p data-key="legal">An open-source AI app builder, MIT licensed. Not affiliated with Lovable, Blood or Anthropic.</p><nav data-key="links" class="links"><a data-key="developers" href="/developers">Developers</a><a data-key="mcp" href="/mcp">MCP server</a><a data-key="cli" href="/cli">CLI</a><a data-key="pricing" href="/pricing">Pricing</a><a data-key="about" href="/about">About</a><a data-key="privacy" href="/privacy">Privacy</a><a data-key="source" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">Read the source</a><a data-key="maker" href="https://abagraph.com/contact" target="_blank" rel="noopener noreferrer">Made by Ash</a></nav></footer><script type="module" src="/tools.js"></script></body></html>

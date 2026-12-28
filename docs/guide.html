@@ -90,7 +90,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds&lt;Msg&gt;) {
 <li><code>vein.Data { visits: true }</code> makes the published app count its own visits, without cookies, for Lovablood&#39;s Analytics screen. Turn it on when asked. <code>hidden: true</code> asks search engines to leave the app out; it is not a lock.</li>
 </ul>
 <h2 id="data-accounts-and-files-appdata">Data, accounts and files: <code>app.data()</code></h2>
-<p>The app declares what its server keeps and who may see it. The server enforces that, locally and when published, so nobody can go around it from a browser. There is no SQL and no server code to write.</p>
+<p>The app declares what its server keeps and who may see it. The server enforces that, locally and when published, so nobody can go around it from a browser. There is no SQL, and no server code to write except a check that can refuse a row (see <code>check</code> below).</p>
 <pre tabindex="0"><code>pub fn data() -&gt; vein.Data {
     vein.Data {
         accounts: .Open      // .Off: nobody signs in. .Open: anyone can sign up. .Closed: the owner adds people in Lovablood
@@ -119,8 +119,55 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds&lt;Msg&gt;) {
 <li><code>v.files(key, class, label, &quot;_files&quot;, &quot;image/*&quot;, { move s =&gt; .Photo(s) })</code> uploads files of 10 MB at most. The text is a <code>vein.Upload { id, name, status, body, done }</code>. When <code>done</code> and <code>status == 200</code>, <code>body</code> is a <code>vein.File { id, name, kind, size, url }</code>; keep its <code>url</code> in a row and draw it with <code>v.image</code> or <code>v.link</code>. The element is a label around a file input: hide the input in CSS, style the label as a button, and show <code>:focus-within</code>. See &quot;Who may open a file&quot; below.</li>
 <li><code>cmds.call(&quot;weather&quot;, &quot;today?city=Oslo&quot;, &quot;&quot;, .Answered)</code> asks a service: GET when the body is empty, else POST with JSON. <code>{NAME}</code> stands for a secret that the owner types into Lovablood&#39;s Secrets panel. Never ask for its value; say in your last message which secret to add there.</li>
 <li>Always look at <code>cmds.reply.ok()</code>. When it is false, <code>cmds.reply.body</code> is a sentence you can show. Keep what the person typed so that they can try again.</li>
-<li>Nothing arrives by itself: for a shared screen, list again every few seconds with <code>cmds.after</code>.</li>
+<li>What other people change shows by itself when the app watches the table: see &quot;What others change&quot; below.</li>
 <li>A row&#39;s <code>at</code> says when it was saved. For things that should happen on time, see Jobs below.</li>
+</ul>
+<h3 id="what-others-change">What others change</h3>
+<p>For a shared list, bookings or a slow chat, watch the table in <code>start</code>, and list it again when the message comes:</p>
+<pre tabindex="0"><code>    cmds.list(&quot;tasks&quot;, .Listed)
+    cmds.watch(&quot;tasks&quot;, .Changed)
+// in `on`:  .Changed =&gt; cmds.list(&quot;tasks&quot;, .Listed)
+</code></pre>
+<ul>
+<li><code>.Changed</code> holds no row, only the table&#39;s name in <code>cmds.reply.body</code>. <code>rule</code> and <code>paid</code> decide who gets it: nobody hears of a row that they may not read. It also comes after someone signed in or out, so handle a 401 in <code>.Listed</code> by emptying the list. Your own changes bring it too.</li>
+<li>Call <code>cmds.watch</code> once for each table that is on the screen, never again from <code>on</code>, and use no <code>cmds.after</code> for this. An app that shows nobody else&#39;s changes needs no watching.</li>
+<li>A list that arrives must not take away what someone is typing. Keep that text in a field of its own in the model, never in the list: <code>.Edit(id)</code> copies the row&#39;s text to <code>m.draft</code> and sets <code>m.editing = id</code>, the field draws <code>m.draft</code>, and <code>.Listed</code> changes only <code>m.tasks</code>. Draw the field also when the row is gone meanwhile, and keep the draft when saving answers 404. Build keys from <code>t.id</code>, or the cursor moves to another row.</li>
+<li>Someone else&#39;s change shows after about 2 seconds, and after 8 at worst, while the page is used. After half a minute without a change or a touch the page asks less often, up to every 30 seconds. A hidden page doesn&#39;t ask, and catches up when it is shown again or back online. A busy server makes pages wait up to a minute. That is too slow for a game or for seeing someone type: say so when it is asked for.</li>
+<li>What it costs on Cloud Run, calculated from the prices of December 2026 for 1 vCPU and 512 MB, not measured, and before the free 50 hours a month: a page that asks every 3 seconds costs under $0.004 an hour, or about $2.50 if it did so all month. A connection that stays open would cost about $0.09 an hour, or $65 a month, so there is none. Tell the person when many pages will stay open all day.</li>
+<li>If <code>cmds.watch</code> isn&#39;t among this project&#39;s functions, the project is older, as with <code>cmds.now</code>.</li>
+</ul>
+<h3 id="a-rule-of-the-apps-own-check">A rule of the app&#39;s own: <code>check</code></h3>
+<p>A table&#39;s <code>rule</code> says who may write. When it also matters what they write, such as &quot;a class takes ten people at most&quot; or &quot;nobody books an hour twice&quot;, give the table a check. It is a plain function in <code>app/</code> that the server asks before it saves a new or changed row. Its answer is the reason to refuse, or <code>.None</code>. A test in <code>on</code> or <code>draw</code> doesn&#39;t do this: anyone can go around the browser.</p>
+<pre tabindex="0"><code>        tables: [
+            vein.Table { name: &quot;classes&quot;, rule: .Site }
+            vein.Table { name: &quot;signups&quot;, rule: .Posts, check: .By(may_join), sees: [&quot;classes&quot;] }
+        ]
+
+/// A class takes as many people as its row says.
+pub fn may_join(c: vein.Check) -&gt; Option&lt;str&gt; {
+    let class = c.rows(&quot;classes&quot;, &quot;id&quot;, c.text(&quot;class&quot;))
+    if class.len() == 0 { return .Some(&quot;There is no such class.&quot;) }
+    if c.rows(&quot;signups&quot;, &quot;class&quot;, c.text(&quot;class&quot;)).len() &gt;= (class[0].whole(&quot;places&quot;) ?? 0) { return .Some(&quot;This class is full.&quot;) }
+    .None
+}
+
+// in app_tests.blood
+test &quot;a full class takes nobody&quot; {
+    let c = vein.Check.new(&quot;signups&quot;, std.json.encode(Signup { class: &quot;yoga&quot; }))
+        .having(&quot;classes&quot;, &quot;[{\&quot;id\&quot;:\&quot;yoga\&quot;,\&quot;places\&quot;:1}]&quot;)
+        .having(&quot;signups&quot;, &quot;[{\&quot;id\&quot;:\&quot;1\&quot;,\&quot;class\&quot;:\&quot;yoga\&quot;}]&quot;)
+    assert data().refuses(c) == .Some(&quot;This class is full.&quot;)
+}
+</code></pre>
+<ul>
+<li><code>c.text(field)</code>, <code>c.whole(field)</code> for a whole number from 0 on and <code>c.number(field)</code> read the new row. <code>c.row</code> is that row, <code>c.old</code> the row before a change (<code>.None</code> for a new one), <code>c.who</code> the <code>vein.User</code> who asks, and <code>c.now</code> the server&#39;s time in milliseconds, which nobody&#39;s clock can change.</li>
+<li><code>c.rows(table, field, value)</code> and <code>c.all(table)</code> give the other rows, without the one that is being changed. They see the check&#39;s own table and those in <code>sees</code>, also rows that this person can&#39;t read. Any other table stops the check. Each is a <code>vein.Row</code> with <code>id</code>, <code>owner</code>, <code>at</code> and the same <code>text</code>, <code>whole</code> and <code>number</code>.</li>
+<li>Whoever writes a row chooses every field, so refuse what is missing or makes no sense: <code>let .Some(n) = c.whole(&quot;people&quot;) else { return .Some(&quot;Say how many people.&quot;) }</code>. Never use <code>?? 0</code> for a number that has to be small. <code>owner</code> and <code>c.who</code> can be trusted, a name in a field can&#39;t.</li>
+<li>It can only refuse. <code>rule</code>, <code>paid</code> and <code>confirms</code> come first. It can&#39;t change the row, work out a price, write elsewhere, call a service or read a secret, and a function with <code>needs</code> isn&#39;t accepted. If the app needs that, say that it can&#39;t be done here.</li>
+<li>Two people at once can&#39;t both get the last place. Deleting a row isn&#39;t checked, and neither is what the owner does in Lovablood&#39;s Database screen. Changing <code>classes</code> doesn&#39;t check the sign-ups that are there.</li>
+<li>A refusal has status 409 and the reason in <code>cmds.reply.body</code>: show it, and keep what the person typed. Write it as one short sentence, without anything private from other rows. A check that crashes or takes over a second refuses the row too, with status 500 and a sentence.</li>
+<li>It may see 10,000 rows and 4 MB, all its tables together. With more it refuses everything, so don&#39;t put it on a table that grows without end, or add a <code>.Cleanup</code> job.</li>
+<li>Write a test for each reason, and one that lets a good row through. If <code>check</code> isn&#39;t a field of <code>vein.Table</code>, the project is older: say that pressing &quot;See what changes&quot; in Lovablood brings it up to date.</li>
 </ul>
 <h3 id="who-may-open-a-file">Who may open a file</h3>
 <p>Write <code>files: .Rows</code> in every new app that has uploads. Without it, or with <code>files: .Open</code>, whoever has a file&#39;s address can open it, and addresses get passed on.</p>

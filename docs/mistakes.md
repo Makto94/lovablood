@@ -61,6 +61,8 @@ If a name isn't on these pages, look it up before you use it: `blood_lookup` wit
 - **Using `cmds.save` for real data.** It stays in one browser. Rows belong in a table.
 - **One key for all items.** Build it from the item, `"note-${n.id}"`, or fields lose what was typed when the list changes.
 - **Changing half a row.** `cmds.update` replaces all of it, so send every field.
+- **Listing again every few seconds with `cmds.after`.** `cmds.watch("tasks", .Changed)` in `start` says when there is something new, and asks far less.
+- **Typing into the list itself.** When a list arrives, it replaces the rows, and with them what someone was typing there. Keep the text that is being edited in `m.draft`, beside the list.
 - **Starting a second clock.** Each `cmds.after` in `.Tick` asks for the next tick. Give ticks a number, `.Tick(m.run)`, and ignore old ones.
 - **Showing a date before there is one.** `cmds.now` and `cmds.random` answer with a message, after the first page was drawn. Until then the model has no date, and a default such as `1970-01-01` is wrong. Draw the page without it.
 - **Keeping the first answer of `cmds.now` for ever.** It doesn't move on. A page that stays open past midnight asks again, from `cmds.after(60_000, .Clock)`.
@@ -75,4 +77,5 @@ Say so when someone asks for it, and don't imitate it.
 - **Run JavaScript or load a library.** That rules out maps, charts and editors made by others. A chart can be bars whose class says the size, such as `w-40`, or SVG that your own function makes from numbers only, given to `v.trusted`. The Security screen points at the second kind so that a person looks at it. Never put text into it.
 - **Run code of its own on a schedule.** `jobs` in `app.data()` can email a summary, remind people and delete old rows. A published app sleeps when nobody uses it. A timer wakes it once an hour, so a job runs within the hour after its time.
 - **Write email to an address that a visitor typed,** take payments without Stripe, or sign people in with Google.
+- **Show changes at once, as in a game or while someone types.** `cmds.watch` needs some seconds.
 - **Be a phone or desktop app.** It is a web page.

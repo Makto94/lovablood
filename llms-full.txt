@@ -323,7 +323,7 @@ pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
 
 # Data, accounts and files: `app.data()`
 
-The app declares what its server keeps and who may see it. The server enforces that, locally and when published, so nobody can go around it from a browser. There is no SQL and no server code to write.
+The app declares what its server keeps and who may see it. The server enforces that, locally and when published, so nobody can go around it from a browser. There is no SQL, and no server code to write except a check that can refuse a row (see `check` below).
 
 ```blood
 pub fn data() -> vein.Data {
@@ -355,8 +355,61 @@ Choose the narrowest rule that does the job, and declare only what the app uses.
 - `v.files(key, class, label, "_files", "image/*", { move s => .Photo(s) })` uploads files of 10 MB at most. The text is a `vein.Upload { id, name, status, body, done }`. When `done` and `status == 200`, `body` is a `vein.File { id, name, kind, size, url }`; keep its `url` in a row and draw it with `v.image` or `v.link`. The element is a label around a file input: hide the input in CSS, style the label as a button, and show `:focus-within`. See "Who may open a file" below.
 - `cmds.call("weather", "today?city=Oslo", "", .Answered)` asks a service: GET when the body is empty, else POST with JSON. `{NAME}` stands for a secret that the owner types into Lovablood's Secrets panel. Never ask for its value; say in your last message which secret to add there.
 - Always look at `cmds.reply.ok()`. When it is false, `cmds.reply.body` is a sentence you can show. Keep what the person typed so that they can try again.
-- Nothing arrives by itself: for a shared screen, list again every few seconds with `cmds.after`.
+- What other people change shows by itself when the app watches the table: see "What others change" below.
 - A row's `at` says when it was saved. For things that should happen on time, see Jobs below.
+
+## What others change
+
+For a shared list, bookings or a slow chat, watch the table in `start`, and list it again when the message comes:
+
+```blood
+    cmds.list("tasks", .Listed)
+    cmds.watch("tasks", .Changed)
+// in `on`:  .Changed => cmds.list("tasks", .Listed)
+```
+
+- `.Changed` holds no row, only the table's name in `cmds.reply.body`. `rule` and `paid` decide who gets it: nobody hears of a row that they may not read. It also comes after someone signed in or out, so handle a 401 in `.Listed` by emptying the list. Your own changes bring it too.
+- Call `cmds.watch` once for each table that is on the screen, never again from `on`, and use no `cmds.after` for this. An app that shows nobody else's changes needs no watching.
+- A list that arrives must not take away what someone is typing. Keep that text in a field of its own in the model, never in the list: `.Edit(id)` copies the row's text to `m.draft` and sets `m.editing = id`, the field draws `m.draft`, and `.Listed` changes only `m.tasks`. Draw the field also when the row is gone meanwhile, and keep the draft when saving answers 404. Build keys from `t.id`, or the cursor moves to another row.
+- Someone else's change shows after about 2 seconds, and after 8 at worst, while the page is used. After half a minute without a change or a touch the page asks less often, up to every 30 seconds. A hidden page doesn't ask, and catches up when it is shown again or back online. A busy server makes pages wait up to a minute. That is too slow for a game or for seeing someone type: say so when it is asked for.
+- What it costs on Cloud Run, calculated from the prices of December 2026 for 1 vCPU and 512 MB, not measured, and before the free 50 hours a month: a page that asks every 3 seconds costs under $0.004 an hour, or about $2.50 if it did so all month. A connection that stays open would cost about $0.09 an hour, or $65 a month, so there is none. Tell the person when many pages will stay open all day.
+- If `cmds.watch` isn't among this project's functions, the project is older, as with `cmds.now`.
+
+## A rule of the app's own: `check`
+
+A table's `rule` says who may write. When it also matters what they write, such as "a class takes ten people at most" or "nobody books an hour twice", give the table a check. It is a plain function in `app/` that the server asks before it saves a new or changed row. Its answer is the reason to refuse, or `.None`. A test in `on` or `draw` doesn't do this: anyone can go around the browser.
+
+```blood
+        tables: [
+            vein.Table { name: "classes", rule: .Site }
+            vein.Table { name: "signups", rule: .Posts, check: .By(may_join), sees: ["classes"] }
+        ]
+
+/// A class takes as many people as its row says.
+pub fn may_join(c: vein.Check) -> Option<str> {
+    let class = c.rows("classes", "id", c.text("class"))
+    if class.len() == 0 { return .Some("There is no such class.") }
+    if c.rows("signups", "class", c.text("class")).len() >= (class[0].whole("places") ?? 0) { return .Some("This class is full.") }
+    .None
+}
+
+// in app_tests.blood
+test "a full class takes nobody" {
+    let c = vein.Check.new("signups", std.json.encode(Signup { class: "yoga" }))
+        .having("classes", "[{\"id\":\"yoga\",\"places\":1}]")
+        .having("signups", "[{\"id\":\"1\",\"class\":\"yoga\"}]")
+    assert data().refuses(c) == .Some("This class is full.")
+}
+```
+
+- `c.text(field)`, `c.whole(field)` for a whole number from 0 on and `c.number(field)` read the new row. `c.row` is that row, `c.old` the row before a change (`.None` for a new one), `c.who` the `vein.User` who asks, and `c.now` the server's time in milliseconds, which nobody's clock can change.
+- `c.rows(table, field, value)` and `c.all(table)` give the other rows, without the one that is being changed. They see the check's own table and those in `sees`, also rows that this person can't read. Any other table stops the check. Each is a `vein.Row` with `id`, `owner`, `at` and the same `text`, `whole` and `number`.
+- Whoever writes a row chooses every field, so refuse what is missing or makes no sense: `let .Some(n) = c.whole("people") else { return .Some("Say how many people.") }`. Never use `?? 0` for a number that has to be small. `owner` and `c.who` can be trusted, a name in a field can't.
+- It can only refuse. `rule`, `paid` and `confirms` come first. It can't change the row, work out a price, write elsewhere, call a service or read a secret, and a function with `needs` isn't accepted. If the app needs that, say that it can't be done here.
+- Two people at once can't both get the last place. Deleting a row isn't checked, and neither is what the owner does in Lovablood's Database screen. Changing `classes` doesn't check the sign-ups that are there.
+- A refusal has status 409 and the reason in `cmds.reply.body`: show it, and keep what the person typed. Write it as one short sentence, without anything private from other rows. A check that crashes or takes over a second refuses the row too, with status 500 and a sentence.
+- It may see 10,000 rows and 4 MB, all its tables together. With more it refuses everything, so don't put it on a table that grows without end, or add a `.Cleanup` job.
+- Write a test for each reason, and one that lets a good row through. If `check` isn't a field of `vein.Table`, the project is older: say that pressing "See what changes" in Lovablood brings it up to date.
 
 ## Who may open a file
 
@@ -493,6 +546,8 @@ If a name isn't on these pages, look it up before you use it: `blood_lookup` wit
 - **Using `cmds.save` for real data.** It stays in one browser. Rows belong in a table.
 - **One key for all items.** Build it from the item, `"note-${n.id}"`, or fields lose what was typed when the list changes.
 - **Changing half a row.** `cmds.update` replaces all of it, so send every field.
+- **Listing again every few seconds with `cmds.after`.** `cmds.watch("tasks", .Changed)` in `start` says when there is something new, and asks far less.
+- **Typing into the list itself.** When a list arrives, it replaces the rows, and with them what someone was typing there. Keep the text that is being edited in `m.draft`, beside the list.
 - **Starting a second clock.** Each `cmds.after` in `.Tick` asks for the next tick. Give ticks a number, `.Tick(m.run)`, and ignore old ones.
 - **Showing a date before there is one.** `cmds.now` and `cmds.random` answer with a message, after the first page was drawn. Until then the model has no date, and a default such as `1970-01-01` is wrong. Draw the page without it.
 - **Keeping the first answer of `cmds.now` for ever.** It doesn't move on. A page that stays open past midnight asks again, from `cmds.after(60_000, .Clock)`.
@@ -507,6 +562,7 @@ Say so when someone asks for it, and don't imitate it.
 - **Run JavaScript or load a library.** That rules out maps, charts and editors made by others. A chart can be bars whose class says the size, such as `w-40`, or SVG that your own function makes from numbers only, given to `v.trusted`. The Security screen points at the second kind so that a person looks at it. Never put text into it.
 - **Run code of its own on a schedule.** `jobs` in `app.data()` can email a summary, remind people and delete old rows. A published app sleeps when nobody uses it. A timer wakes it once an hour, so a job runs within the hour after its time.
 - **Write email to an address that a visitor typed,** take payments without Stripe, or sign people in with Google.
+- **Show changes at once, as in a game or while someone types.** `cmds.watch` needs some seconds.
 - **Be a phone or desktop app.** It is a web page.
 
 ---
@@ -712,6 +768,13 @@ The status is 401 for someone who has to sign in, and 402 for someone who has to
 
 Like `list`, for the rows whose `field` is `value`.
 
+`cmds.watch(table: str, move then: Msg)`
+
+Sends `then` soon after someone changed what this person may read of `table`, whoever it was, and after they signed in
+or out. Call it once for each table, in `start`. The message carries no rows: list them again when it arrives. It has
+the table's name in `cmds.reply.body`. It comes after about 3 seconds, or up to 30 when nothing has happened on the page
+for some minutes, and not while the page is hidden, but then as soon as it is shown again.
+
 `cmds.insert(table: str, row: str, move then: Msg)`
 
 Adds a row from a JSON object. The answer is the row with its `id`.
@@ -822,11 +885,14 @@ Who may open an uploaded file. `Open`: whoever has its address, which can't be g
 open one that no row holds, and only the person who uploaded a file can put it in a row.
 
 ```blood
-struct vein.Table { name: str, rule: Rule, paid: Vec<str> = [] }
+struct vein.Table { name: str, rule: Rule, paid: Vec<str> = [], check: CheckedBy = .Nobody, sees: Vec<str> = [] }
 ```
 
 `paid` names prices. Then only someone who paid for one of them, and still has it, may use the
 table, as far as `rule` lets them. Admins needn't pay.
+
+`check: .By(function)` lets a function of the app refuse a row that is about to be added or changed: a
+`fn(vein.Check) -> Option<str>`, whose answer is the reason. `sees` names the other tables that it looks at.
 
 ```blood
 struct vein.Service { name: str, url: str, headers: Vec<str> = [], who: Who = .Members }
@@ -912,6 +978,92 @@ struct vein.Data {
     row_pages: Vec<RowPages> = []
 }
 ```
+
+## A check of the app's own: `check` in a table
+
+```blood
+enum vein.CheckedBy { Nobody, By(fn(Check) -> Option<str>), TheApp }
+```
+
+Who decides whether a row of a table may be saved. An app writes `.By(function)`. `.TheApp` is the same as
+Lovablood and other readers of the declaration see it: there is a check, and only the app has the function.
+
+```blood
+struct vein.Row { id: str = "", owner: str = "", at: u64 = 0, priv fields: std.json.Value = .Null }
+```
+
+A row as a check sees it. Whoever wrote the row chose what is in its fields, so a field can be missing or
+hold anything. `id`, `owner` and `at` come from the server.
+
+```blood
+struct vein.Check { table: str, row: Row, old: Option<Row> = .None, who: User = User {}, now: u64 = 0, priv shelves: Vec<Shelf> = [] }
+```
+
+What a check gets to decide with: the new `row`, who asks, and the rows of its own table and of those in `sees`.
+`old` is the row as it was before a change, and `.None` for a new one. `now` is the time of the request, in
+milliseconds since 1970 like a row's `at`. `who.id` is empty when nobody is signed in.
+
+`c.row.text(field: str) -> str`
+
+The text of a field. A number or `true` comes as it is written, and a missing field as `""`.
+
+`c.row.number(field: str) -> Option<f64>`
+
+The number in a field, also when it was saved as the text of an input. `.None` when it isn't a number.
+
+`c.row.whole(field: str) -> Option<u64>`
+
+The whole number from 0 on in a field, also when it was saved as text. `.None` for anything else, such as -1 or 2.5.
+
+`c.row.json() -> str`
+
+The whole row as JSON, for `std.json.decode` into a struct of the app.
+
+`c.text(field: str) -> str`
+
+The text of a field of the new row, as `row.text` gives it.
+
+`c.number(field: str) -> Option<f64>`
+
+The number in a field of the new row, or `.None` when it isn't a number.
+
+`c.whole(field: str) -> Option<u64>`
+
+The whole number from 0 on in a field of the new row, or `.None` for anything else.
+
+`c.rows(table: str, field: str, value: str) -> Vec<Row>`
+
+The other rows of `table` whose `field` is `value`, oldest first. A row that is being changed isn't among them.
+Asking for a table that `sees` doesn't name stops the check, which refuses the row.
+
+`c.all(table: str) -> Vec<Row>`
+
+All other rows of `table`, oldest first.
+
+`vein.Check.new(table: str, row: str) -> Check`
+
+For a test: the question about a new row of `table`, written as JSON such as `std.json.encode(Signup { .. })`.
+
+`c.having(table: str, rows: str) -> Check`
+
+For a test: `rows` are the rows that `table` has already, as a JSON list.
+
+`c.changing(old: str) -> Check`
+
+For a test: the row takes the place of `old`, which is JSON too.
+
+`c.from(who: User) -> Check`
+
+For a test: who asks.
+
+`c.at(now: u64) -> Check`
+
+For a test: the time of the request, in milliseconds since 1970.
+
+`data().refuses(move c: Check) -> Option<str>`
+
+Asks the check of `c.table`, with only the tables that it may see: `data().refuses(c)` in a test. The answer
+is the reason to refuse the row, or `.None`. A table without a check refuses nothing.
 
 ## What comes back as JSON
 
@@ -1173,6 +1325,8 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | Moving that change to a newer source: one that fits, one that git or the checks refuse, a model that fits the two or leaves marks, going back with the older packages, a stop halfway, and a computer that goes off halfway | `tests/lab_move.mjs`, in Chromium, with a small source in place of Lovablood's own and a scripted model, and `tests/lab.mjs` for one move of the real source. No real model has fitted a change yet |
 | The same in a container, as an ordinary user, where the second copy also built the Duel example, and `scripts/docker.sh` when port 4601 is taken | By hand on Linux, in a container with this computer's own tools. The image from the `Dockerfile` has been built since, and made the Duel example, but not that second copy |
 | Tables, accounts, files, services and secrets in the preview and in a published app, and data that survives a restart | `tests/data.mjs`, in Chromium. The published app runs on this computer, against a stand-in for the bucket |
+| Apps that show what others change: between two browsers and in the preview, a private row that leaves no trace elsewhere, text that someone is typing while lists arrive, a lost list, a lost connection, a server that starts again, a hidden page, and a busy server | `tests/live.mjs`, in Chromium. The hidden page is played by the test. `starter/heart/watch_tests.blood` has every rule, payments, sign-in and sign-out, an admin's rights that were taken away, two servers on one set of data, and a backup that is put back. The server ran on this computer, not on Cloud Run |
+| An app's own check of a new or changed row: a refusal, one free place and twelve people at once, a crash, an endless loop, too much memory, a check that reaches for a file, and what the owner sees. In the preview, on an exported server and in a published app, each of the last two with two servers on one set of data | `tests/checks.mjs`, in Chromium with a scripted model, and a stand-in for `gcloud` and the bucket |
 | Files that open only to people who may read their row: a stranger, another person, someone who paid, someone whose subscription ended, a file in no row, a deleted row, another person's file, a browser's old copy, parts of a file, a picture in the preview and on the app's own server | `tests/private_files.mjs`, in Chromium, and `starter/heart/files_tests.blood`. The server runs on this computer with a folder for its data, and the test writes there what Stripe said. No cache of a real cloud was in between |
 | The published container | Built from its `Dockerfile` and run by hand with a read-only disk, 512 MB of memory and 40 sign-ups at once. With the time zones that jobs need, built again and run on Linux x86-64 with a read-only disk, a writable `/tmp` and 256 MB of memory: the page opened, and `/_jobs` answered |
 | Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
@@ -1188,6 +1342,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - **One real build inside the studio so far.** On 2026-12-27 Claude Code (opus) built a working app, a wheel that picks who buys coffee, from one request on an Intel Mac through Docker. It used 411,035 tokens in and 34,602 out. How good apps are in general is not known yet. [How to measure it](measure.md) is ready, and nobody has recorded a run.
 - **Publishing has not reached the real Google Cloud yet**, and neither have the bucket, the secrets and the service account that an app with data gets, or the Cloud Scheduler timer that an app with jobs gets.
 - **The real GitHub.** The commands follow `gh`'s own help and source, but nobody has signed in there from the window, and no project has been sent there yet.
+- **What watching a table costs on Cloud Run.** The prices in [the guide](../prompts/guide.md) are calculated from Google's price list, and nobody has compared them with a bill. That needs a published app.
 - **Resend, Stripe and a real domain.** The requests follow their documentation, but none of the three has answered one yet.
 - **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. On 2026-12-27 it started and built one app inside Docker Desktop on an Intel Mac; the other tests of the image ran on Linux x86-64. Apple silicon hasn't been tried.
 - **Signing in to a real connector.** It follows the MCP authorization specification of 2026-07-28, but no real server has been signed in to yet, and it has not been tried in Docker. No real server has read the client ID metadata document either.
@@ -1200,7 +1355,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 
 ## Known limits
 
-- Web apps only. Apps have no server code of their own. On a schedule they can email a summary, remind people and delete old rows, and nothing else.
+- Web apps only. Apps have no server code of their own, except a check that can refuse a new or changed row. On a schedule they can email a summary, remind people and delete old rows, and nothing else.
 - The date, the time and random numbers in an app come from the visitor's browser. Whoever uses it can set their clock or change what their browser does, so neither can decide a prize or a deadline. A project made before this was there gets it when you bring it up to date.
 - Only projects made with Lovablood can be opened, from a file or a git address. Other code can't be imported yet.
 - A git address must be public, start with `https://` and lead to the open internet: not to a private network, and not through a proxy. Redirects aren't followed, so a renamed repository needs its new address. `app/` has to be at the top of it, and you get the newest version without its history. It needs git 2.37 or newer.
@@ -1233,11 +1388,17 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - When a server stops in the middle of a run, another try follows ten minutes later, or when the timer or a visitor next wakes the app. Resend remembers an email for 24 hours. If the server stopped just as an email went out and slept for longer than that, the person can get it twice.
 - A cleanup counts from when a row was added, also when it was edited since, and leaves uploaded files alone. In a published app it begins a day after the app first has it, or after its table or days change. In the preview "Try it" really deletes the preview's old rows.
 - An app's data is for small apps. All rows are held in memory, 64 MB at most, and a published app runs as one copy of its server. Each change is one new object in the bucket.
+- What others change shows after some seconds, not at once. A page asks every 3 seconds while something happens, and after half a minute without a change or a touch slowly less, down to every 30 seconds after five minutes. A page that is hidden doesn't ask. In `tests/live.mjs` a page sent 21 questions in a minute while it was used, 2 in a minute after some minutes of rest, and none while hidden. With a second copy of the server, which exists for a moment while a new version is published, a change can take 5 seconds more.
+- One question took about 1 ms on a Linux computer with 4 cores, over HTTP on the same machine, with 20,000 rows of 1 KB in the table, and 12 to 17 ms right after a change to it. A preview reads its data from the disk for each request, so there it takes longer. From about 100 questions a second on, or when answers take long, the server asks pages to wait longer, 60 seconds at most. While pages ask, the server also looks in its bucket every 5 seconds, as it does for any request.
+- A page that watches a table for people who paid hears of an ended subscription or a refund when the app learns of it: from Stripe's event, or when someone's list makes it ask.
 - A CSV can be 5 MB and 10,000 rows at most, with 200 columns, and has to be in UTF-8. The Database screen says so when a file is larger. All of its rows go in as one change, or none. If the app stops before it can answer, press the button again: the same file doesn't go in twice.
 - A CSV only adds rows. It doesn't change or replace ones that are there, and the new rows get an id and a time of their own and belong to nobody. So in a table of the kind `Private` nobody sees them in the app, and no reminder goes out for them. Adding them sends no email, but the app's next summary lists them. The screen says these things before anything is saved.
 - The kinds of the fields, such as a number, are taken from the newest 100 rows. A table without rows has nothing to compare with, so there the names and kinds in the file have to be the ones that the app uses.
 - In a download, a text that a spreadsheet could take for a formula gets an apostrophe in front, also one like `+47 900` or `- milk`. "Add from CSV" takes it off again. A field that a row doesn't have and an empty text look the same in a CSV. Uploaded files aren't in it, only their addresses.
 - A published app with an older server can't do either, and the screen says what to do.
+- An app's own check can only refuse. It can't change a row, work out a price, or write to another table. What you do in the Database screen, a CSV, a backup and deleting a row go past it.
+- A check may see 10,000 rows and 4 MB, over all tables that it looks at. With more, every new row of its table is refused, and the Database screen says why. It gets one second and 128 MB of memory, two run at a time on a server, and the rest wait.
+- Each check starts a small program. On Linux x86-64, measured with `tests/checks.mjs`, an insert on an exported server took 4 to 5 ms instead of 2 with few rows, and 20 to 30 instead of 2 with 4,900. In the preview it took 8 to 16 ms instead of 2 to 3, and 30 to 47 instead of 10 to 17. The limit on memory is the system's own, and nobody has tried it on Cloud Run or a Mac.
 - **A backup isn't encrypted.** Whoever has the file can read every row, email address and uploaded file in it. Passwords are in it as hashes, from which weak ones can be guessed.
 - A backup goes back only into the project it was made in. It is sealed with a number that only this project has, so a changed one is refused, and so is one of a copy or of another app. When the project is deleted, or its folder `.lovablood` is lost, Lovablood takes its backups no more.
 - A backup can be 200 MB at most. An app with more data can't be backed up here, and no backup can be put back into it, because the present state has to be kept first.
@@ -1352,6 +1513,10 @@ An older project gets the current server and view layer only when a person press
 
 `app.data()` declares tables with a rule each, accounts, uploads and outside services (`vein/data.blood`). `starter/heart` enforces it. The same code answers for the preview, for an exported app and for a published one; only the place underneath differs, behind the four functions of `Bucket`.
 
+A page can watch tables (`starter/heart/watch.blood`). It sends one short question for all of them, `POST /_data/changes`, and no connection stays open, because Cloud Run bills a server for as long as one is. The server answers with a mark for each table that looks different to this person: a hash of exactly the rows that `list` would show them. So another person's private row, or a table that is closed to them, can't show in the answer in any way. The marks are worked out from the rows alone, so a server that starts again or a second copy of it gives the same ones, and one that knows other rows gives others, which means "changed". They are kept in memory until `State.apply`, where every change goes through, touches a row that counts. So a question with nothing new looks at no row of the table. For a table with `paid` only the orders on record count: Stripe is asked by `list`, never by a question. `list` answers with the mark of what it lists, and `vein/host.js` compares the two. That is how it notices a list that got lost, came late, or came from a copy that is some seconds behind, and lets the app list again. The server counts the questions and the time they take, and tells pages to wait longer when there are many.
+
+A table can also have a check of the app's own, `check: .By(function)` in `vein/check.blood`: it sees the new row and the rows of the tables it names, and answers with a reason to refuse or with nothing. The function is a value in the declaration, so an app without one has nothing to leave out. Its type has no effects, and the app's package has no access to anything, so the compiler refuses one that reaches for a file, the network or a secret. In Blood a crash or an endless loop would take the whole server along. So `starter/heart/check.blood` asks in a process of its own, with a limit on time and memory and an empty environment, and anything but a clear yes refuses the row. An exported or published server starts itself with `--check`. In the preview the studio's server answers for the data and never runs an app's code, so the build makes a small program from `web/check.blood`, and each question starts it in the sandbox (`cli/checks.blood`). The question is about one numbered state of the data, and nobody waits while it is answered. The row is saved only if that state is still the latest, and a no counts only then too. Otherwise the check is asked again.
+
 Emails and prices are part of the same declaration, so a browser can choose neither an email's words nor a price. `mail.blood` sends through Resend and `pay.blood` opens Stripe's checkout, each with the owner's key from the app's secret. An order becomes paid only when Stripe's answer says so. A table with `paid` opens only to someone with such an order; the answer is kept, so reading rows rarely waits for Stripe. With `confirms`, someone who signed up gets a code by email, and `route()` in `answer.blood` refuses every request that isn't reading until they enter it. `cli/security.blood` reads the declaration and the code for known mistakes, and `cli/setup.blood` keeps the two accounts and connects domains.
 
 Stripe's events come in at `/_stripe` of a published app, once its owner has set up a signing secret (`starter/heart/events.blood`). A preview has no such address. Anyone can send something there, so a request is held up to 64 KB, and its signature and time are checked before anything in it is read. That follows [Stripe's description](https://docs.stripe.com/webhooks#verify-manually), with HMAC from Blood's own library. An event only names an order: the app asks Stripe about it, and the answer counts, so an event that comes twice, late or in the wrong order does no harm. If two questions overlap, the answer to the later one stays. The app asks before it answers the event, because Cloud Run may stop a server that has no request to answer. Two events at most wait for Stripe, five seconds each, with 60 a minute in all and six about one order. The rest get a 503, and Stripe sends them again later.
@@ -1452,7 +1617,7 @@ Small complete apps, each showing one thing that apps often need. `tests/example
 | [habits](habits/app.blood) | The visitor's date, a list that starts over each day, a random choice, and tests that set both |
 | [notes](notes/app.blood) | Accounts, a forgotten password, rows that only their owner sees: add, edit, delete |
 | [contact](contact/app.blood) | Several pages with addresses, a form that anyone can send, an email to the owner, an inbox for the admin |
-| [photos](photos/app.blood) | Uploading pictures, a list that everyone sees, refreshing by itself |
+| [photos](photos/app.blood) | Uploading pictures, a list that everyone sees, and that shows by itself what others add |
 | [assistant](assistant/app.blood) | Calling another company's API with a secret that the browser never sees: a chat with Claude |
 | [classes](classes/app.blood) | Taking a payment and showing what someone bought |
 | [by-example](by_example_tests.blood) | No app: text, numbers, lists, sorting, maps, JSON and more in Blood, as tests that run |
@@ -2230,7 +2395,7 @@ Source: examples/photos/app.blood
 
 ```blood
 /// Uploads and a shared screen: members post photos, everyone sees them, and the list refreshes by
-/// itself every five seconds.
+/// itself when someone changes it.
 namespace app
 
 pub const TITLE: str = "Trip photos"
@@ -2246,7 +2411,7 @@ pub fn data() -> vein.Data {
 pub struct Photo { pub id: str = "", pub owner: str = "", pub url: str = "", pub about: str = "" }
 
 @derive(Eq)
-pub enum Msg { Email(str), Password(str), SignIn, SignUp, Signed, File(str), About(str), Post, Posted, Remove(str), Listed, Tick }
+pub enum Msg { Email(str), Password(str), SignIn, SignUp, Signed, File(str), About(str), Post, Posted, Remove(str), Listed, Changed }
 
 pub struct Model {
     pub me: vein.User = vein.User {}, pub email: str = "", pub password: str = ""
@@ -2257,7 +2422,7 @@ pub struct Model {
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
     cmds.me(.Signed)
     cmds.list("photos", .Listed)
-    cmds.after(5000, .Tick)
+    cmds.watch("photos", .Changed)
 }
 
 pub fn draw(m: Model, mut v: vein.View<Msg>) {
@@ -2326,9 +2491,10 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.about = ""
             cmds.list("photos", .Listed)
         }
-        // A failed refresh keeps what is on the screen. The next one comes soon.
+        // A failed refresh keeps what is on the screen, and `.Changed` comes again soon.
         .Listed => if cmds.reply.ok() { m.loaded = true; m.photos = std.json.decode<Vec<Photo>>(cmds.reply.body) ?? [] }
-        .Tick => { cmds.list("photos", .Listed); cmds.after(5000, .Tick) }
+        // It holds no photos, only the word that they changed. What someone types is in `about`, not in the list.
+        .Changed => cmds.list("photos", .Listed)
     }
 }
 ```

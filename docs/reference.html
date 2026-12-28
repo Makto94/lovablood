@@ -87,6 +87,8 @@
 <p>The rows of <code>table</code> that this person may read, newest first, 1000 at most, as a JSON list. Each row has its own fields and <code>id</code>, <code>owner</code> and <code>at</code>, which is when it was made, in milliseconds. The status is 401 for someone who has to sign in, and 402 for someone who has to pay first.</p>
 <p><code>cmds.list_where(table: str, field: str, value: str, move then: Msg)</code></p>
 <p>Like <code>list</code>, for the rows whose <code>field</code> is <code>value</code>.</p>
+<p><code>cmds.watch(table: str, move then: Msg)</code></p>
+<p>Sends <code>then</code> soon after someone changed what this person may read of <code>table</code>, whoever it was, and after they signed in or out. Call it once for each table, in <code>start</code>. The message carries no rows: list them again when it arrives. It has the table&#39;s name in <code>cmds.reply.body</code>. It comes after about 3 seconds, or up to 30 when nothing has happened on the page for some minutes, and not while the page is hidden, but then as soon as it is shown again.</p>
 <p><code>cmds.insert(table: str, row: str, move then: Msg)</code></p>
 <p>Adds a row from a JSON object. The answer is the row with its <code>id</code>.</p>
 <p><code>cmds.update(table: str, id: str, row: str, move then: Msg)</code></p>
@@ -143,9 +145,10 @@
 <pre tabindex="0"><code>enum vein.Files { Open, Rows }
 </code></pre>
 <p>Who may open an uploaded file. <code>Open</code>: whoever has its address, which can&#39;t be guessed but can be passed on. <code>Rows</code>: whoever may read a row that holds the file&#39;s <code>url</code> or <code>id</code>, by that table&#39;s <code>rule</code> and <code>paid</code>. Nobody can open one that no row holds, and only the person who uploaded a file can put it in a row.</p>
-<pre tabindex="0"><code>struct vein.Table { name: str, rule: Rule, paid: Vec&lt;str&gt; = [] }
+<pre tabindex="0"><code>struct vein.Table { name: str, rule: Rule, paid: Vec&lt;str&gt; = [], check: CheckedBy = .Nobody, sees: Vec&lt;str&gt; = [] }
 </code></pre>
 <p><code>paid</code> names prices. Then only someone who paid for one of them, and still has it, may use the table, as far as <code>rule</code> lets them. Admins needn&#39;t pay.</p>
+<p><code>check: .By(function)</code> lets a function of the app refuse a row that is about to be added or changed: a <code>fn(vein.Check) -&gt; Option&lt;str&gt;</code>, whose answer is the reason. <code>sees</code> names the other tables that it looks at.</p>
 <pre tabindex="0"><code>struct vein.Service { name: str, url: str, headers: Vec&lt;str&gt; = [], who: Who = .Members }
 </code></pre>
 <p>Another company&#39;s HTTP API that the server calls for the app, with secrets the browser never sees. <code>url</code> ends with <code>/</code>. <code>{NAME}</code> in <code>url</code> or a header stands for the secret of that name.</p>
@@ -195,6 +198,46 @@
     row_pages: Vec&lt;RowPages&gt; = []
 }
 </code></pre>
+<h2 id="a-check-of-the-apps-own-check-in-a-table">A check of the app&#39;s own: <code>check</code> in a table</h2>
+<pre tabindex="0"><code>enum vein.CheckedBy { Nobody, By(fn(Check) -&gt; Option&lt;str&gt;), TheApp }
+</code></pre>
+<p>Who decides whether a row of a table may be saved. An app writes <code>.By(function)</code>. <code>.TheApp</code> is the same as Lovablood and other readers of the declaration see it: there is a check, and only the app has the function.</p>
+<pre tabindex="0"><code>struct vein.Row { id: str = &quot;&quot;, owner: str = &quot;&quot;, at: u64 = 0, priv fields: std.json.Value = .Null }
+</code></pre>
+<p>A row as a check sees it. Whoever wrote the row chose what is in its fields, so a field can be missing or hold anything. <code>id</code>, <code>owner</code> and <code>at</code> come from the server.</p>
+<pre tabindex="0"><code>struct vein.Check { table: str, row: Row, old: Option&lt;Row&gt; = .None, who: User = User {}, now: u64 = 0, priv shelves: Vec&lt;Shelf&gt; = [] }
+</code></pre>
+<p>What a check gets to decide with: the new <code>row</code>, who asks, and the rows of its own table and of those in <code>sees</code>. <code>old</code> is the row as it was before a change, and <code>.None</code> for a new one. <code>now</code> is the time of the request, in milliseconds since 1970 like a row&#39;s <code>at</code>. <code>who.id</code> is empty when nobody is signed in.</p>
+<p><code>c.row.text(field: str) -&gt; str</code></p>
+<p>The text of a field. A number or <code>true</code> comes as it is written, and a missing field as <code>&quot;&quot;</code>.</p>
+<p><code>c.row.number(field: str) -&gt; Option&lt;f64&gt;</code></p>
+<p>The number in a field, also when it was saved as the text of an input. <code>.None</code> when it isn&#39;t a number.</p>
+<p><code>c.row.whole(field: str) -&gt; Option&lt;u64&gt;</code></p>
+<p>The whole number from 0 on in a field, also when it was saved as text. <code>.None</code> for anything else, such as -1 or 2.5.</p>
+<p><code>c.row.json() -&gt; str</code></p>
+<p>The whole row as JSON, for <code>std.json.decode</code> into a struct of the app.</p>
+<p><code>c.text(field: str) -&gt; str</code></p>
+<p>The text of a field of the new row, as <code>row.text</code> gives it.</p>
+<p><code>c.number(field: str) -&gt; Option&lt;f64&gt;</code></p>
+<p>The number in a field of the new row, or <code>.None</code> when it isn&#39;t a number.</p>
+<p><code>c.whole(field: str) -&gt; Option&lt;u64&gt;</code></p>
+<p>The whole number from 0 on in a field of the new row, or <code>.None</code> for anything else.</p>
+<p><code>c.rows(table: str, field: str, value: str) -&gt; Vec&lt;Row&gt;</code></p>
+<p>The other rows of <code>table</code> whose <code>field</code> is <code>value</code>, oldest first. A row that is being changed isn&#39;t among them. Asking for a table that <code>sees</code> doesn&#39;t name stops the check, which refuses the row.</p>
+<p><code>c.all(table: str) -&gt; Vec&lt;Row&gt;</code></p>
+<p>All other rows of <code>table</code>, oldest first.</p>
+<p><code>vein.Check.new(table: str, row: str) -&gt; Check</code></p>
+<p>For a test: the question about a new row of <code>table</code>, written as JSON such as <code>std.json.encode(Signup { .. })</code>.</p>
+<p><code>c.having(table: str, rows: str) -&gt; Check</code></p>
+<p>For a test: <code>rows</code> are the rows that <code>table</code> has already, as a JSON list.</p>
+<p><code>c.changing(old: str) -&gt; Check</code></p>
+<p>For a test: the row takes the place of <code>old</code>, which is JSON too.</p>
+<p><code>c.from(who: User) -&gt; Check</code></p>
+<p>For a test: who asks.</p>
+<p><code>c.at(now: u64) -&gt; Check</code></p>
+<p>For a test: the time of the request, in milliseconds since 1970.</p>
+<p><code>data().refuses(move c: Check) -&gt; Option&lt;str&gt;</code></p>
+<p>Asks the check of <code>c.table</code>, with only the tables that it may see: <code>data().refuses(c)</code> in a test. The answer is the reason to refuse the row, or <code>.None</code>. A table without a check refuses nothing.</p>
 <h2 id="what-comes-back-as-json">What comes back as JSON</h2>
 <p>Decode these from <code>cmds.reply.body</code>, or from the text that <code>send</code> got: <code>std.json.decode&lt;vein.User&gt;(cmds.reply.body)</code>.</p>
 <pre tabindex="0"><code>struct vein.Upload { id: u64, name: str, status: u64 = 0, body: str = &quot;&quot;, done: bool = false }

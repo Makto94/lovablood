@@ -44,7 +44,10 @@ function step() {
   const had = root.contains(document.activeElement) && document.activeElement !== root ? document.activeElement : null
   morph(root, signed(read((p, n) => wasm.vein_html(session, p, n))))
   settle(had)
-  for (const c of JSON.parse(read((p, n) => wasm.vein_cmds(session, p, n)))) run(c)
+  // What is watched first, so that a list which the same message asked for counts as watched.
+  const all = JSON.parse(read((p, n) => wasm.vein_cmds(session, p, n)))
+  for (const c of all) if (c.op === 'watch') watch(c.a, Number(c.b))
+  for (const c of all) run(c)
 }
 
 // A picture or a link in a preview sends neither a cookie nor a header, so there the address of an uploaded
@@ -188,6 +191,60 @@ root.addEventListener('click', e => {
   if (to && /^\/(?![\/_])/.test(to)) { e.preventDefault(); go(to) }
 })
 
+// Watched tables. The page asks one short question for all of them, and no connection stays open, because that would
+// keep a published app's server running. `mark` is the server's word for what the page has of a table: none yet when
+// undefined, and unknown when empty, which brings a message with the next answer.
+const watched = new Map(), unmarked = new Set()
+let timer, question = null, asked = 0, touched = Date.now(), slower = 0
+function watch(name, index) {
+  if (watched.has(name)) return
+  if (!watched.size) asked = Date.now()
+  watched.set(name, { index, mark: unmarked.has(name) ? '' : undefined })
+  plan()
+}
+// Two lists with different marks, or one that got lost: the app may show something old.
+function listed(seen, mark) { seen.mark = mark && (seen.mark ?? mark) === mark ? mark : '' }
+// Every 3 seconds while something happens, and after half a minute without that slowly up to 30.
+function plan() {
+  clearTimeout(timer)
+  if (!watched.size || question || document.hidden || dead) return
+  const now = Date.now(), wait = Math.max(slower, Math.min(30, Math.max(3, (now - touched) / 10000)))
+  timer = setTimeout(ask, Math.max(0, asked + wait * 1000 - now))
+}
+async function ask() {
+  question?.abort()
+  const mine = question = new AbortController(), late = setTimeout(() => mine.abort(), 20000)
+  clearTimeout(timer)
+  asked = Date.now()
+  let news = {}
+  try {
+    const tables = [...watched].map(([name, w]) => ({ name, mark: w.mark ?? '' }))
+    const r = await server('_data/changes', { method: 'POST', body: JSON.stringify({ tables }), signal: mine.signal })
+    if (!r.ok) throw r
+    const { marks = {}, wait = 0 } = await r.json()
+    news = marks
+    slower = wait
+  } catch { slower = Math.min(30, Math.max(3, slower * 2)) }
+  clearTimeout(late)
+  // A newer question took over.
+  if (question !== mine) return
+  question = null
+  for (const name in news) {
+    const w = watched.get(name), first = w.mark === undefined
+    if (w.mark === news[name]) continue
+    w.mark = news[name]
+    if (first) continue
+    touched = Date.now()
+    send(4, w.index, 200, name)
+  }
+  plan()
+}
+for (const what of ['pointerdown', 'keydown', 'wheel']) addEventListener(what, () => { touched = Date.now(); plan() }, { capture: true, passive: true })
+// A hidden page asks nothing, and asks at once when it is back.
+const back = () => { if (document.hidden) plan(); else if (watched.size) { touched = Date.now(); ask() } }
+document.addEventListener('visibilitychange', back)
+addEventListener('online', back)
+
 // The device's clock, as `vein.Moment` in app.blood.
 function moment() {
   const d = new Date(), two = n => String(n).padStart(2, '0')
@@ -228,10 +285,13 @@ async function run(c) {
       if (r.ok && url.startsWith('https://')) { if (parent === window) location.assign(url); else parent.postMessage(JSON.stringify({ vein: 'pay', text: url }), '*') }
     } catch { answer(0, '') }
   } else if (c.op === 'data') {
+    const name = c.a === 'list' && JSON.parse(c.b).table, seen = watched.get(name)
+    if (name && !seen) unmarked.add(name)
     try {
-      const r = await server('_data/' + c.a, { method: 'POST', body: c.b })
-      answer(r.status, await r.text())
-    } catch { answer(0, '') }
+      const r = await server('_data/' + c.a + (seen ? '?marks' : ''), { method: 'POST', body: c.b }), text = await r.text()
+      if (seen) listed(seen, r.headers.get('x-mark'))
+      answer(r.status, text)
+    } catch { if (seen) listed(seen, null); answer(0, '') }
   } else if (c.op === 'save') {
     try { localStorage.setItem('vein:' + c.a, c.b) } catch { memory.set(c.a, c.b) }
   } else if (c.op === 'load') {
