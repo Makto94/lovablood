@@ -30,8 +30,11 @@ pub enum Files { Open, Rows }
 
 /// `paid` names prices. Then only someone who paid for one of them, and still has it, may use the
 /// table, as far as `rule` lets them. Admins needn't pay.
+///
+/// `check: .By(function)` lets a function of the app refuse a row that is about to be added or changed: a
+/// `fn(vein.Check) -> Option<str>`, whose answer is the reason. `sees` names the other tables that it looks at.
 @derive(std.Json)
-pub struct Table { pub name: str, pub rule: Rule, pub paid: Vec<str> = [] }
+pub struct Table { pub name: str, pub rule: Rule, pub paid: Vec<str> = [], pub check: CheckedBy = .Nobody, pub sees: Vec<str> = [] }
 
 /// Another company's HTTP API that the server calls for the app, with secrets the browser never sees.
 /// `url` ends with `/`. `{NAME}` in `url` or a header stands for the secret of that name.
@@ -261,7 +264,7 @@ pub fn Data.problem(d: Data) -> str {
         if p.currency.len() != 3 || !plain_name(p.currency) { return "The currency of ${p.name} must be three lowercase letters, such as usd." }
         if p.every != .Once && d.accounts == .Off { return "The price ${p.name} repeats, so people need accounts: set accounts to .Open or .Closed." }
     }
-    for wrong in [d.job_problem(), d.paid_problem()] { if wrong.len() > 0 { return wrong.clone() } }
+    for wrong in [d.job_problem(), d.paid_problem(), d.check_problem()] { if wrong.len() > 0 { return wrong.clone() } }
     d.row_page_problem()
 }
 

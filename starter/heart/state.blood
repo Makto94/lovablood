@@ -51,6 +51,8 @@ pub struct State {
     /// What people see of the tables that their pages watch, and how often those should ask: see `watch.blood`.
     pub marks: Map<str, str> = Map<str, str>.new()
     pub pace: Pace = Pace {}
+    /// How many of the app's own checks run right now.
+    pub checking: u64 = 0
 }
 
 @derive(std.Json)

@@ -255,7 +255,8 @@ priv fn in_preview(dir: str, home: str, port: u64, text: str) -> heart.Reply nee
 
 priv fn preview_rules(dir: str, home: str, port: u64) -> heart.Rules needs { std.sys.Fs, std.sys.Random } {
     let kept = kept_of(dir, home)
-    heart.Rules { data: plan_of(dir), secrets: kept.secrets.clone(), mail: kept.mail.clone(), pay: heart.Pay { trial: kept.pay.trial.clone() }, title: "your app's preview", site: "http://localhost:$port" }
+    let plan = plan_of(dir)
+    heart.Rules { check: check_of(dir, plan), data: plan, secrets: kept.secrets.clone(), mail: kept.mail.clone(), pay: heart.Pay { trial: kept.pay.trial.clone() }, title: "your app's preview", site: "http://localhost:$port" }
 }
 
 /// The session in a file's address. An `<img>` in the preview's frame can send neither a header nor a cookie, so

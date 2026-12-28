@@ -314,11 +314,14 @@ Who may open an uploaded file. `Open`: whoever has its address, which can't be g
 open one that no row holds, and only the person who uploaded a file can put it in a row.
 
 ```blood
-struct vein.Table { name: str, rule: Rule, paid: Vec<str> = [] }
+struct vein.Table { name: str, rule: Rule, paid: Vec<str> = [], check: CheckedBy = .Nobody, sees: Vec<str> = [] }
 ```
 
 `paid` names prices. Then only someone who paid for one of them, and still has it, may use the
 table, as far as `rule` lets them. Admins needn't pay.
+
+`check: .By(function)` lets a function of the app refuse a row that is about to be added or changed: a
+`fn(vein.Check) -> Option<str>`, whose answer is the reason. `sees` names the other tables that it looks at.
 
 ```blood
 struct vein.Service { name: str, url: str, headers: Vec<str> = [], who: Who = .Members }
@@ -404,6 +407,92 @@ struct vein.Data {
     row_pages: Vec<RowPages> = []
 }
 ```
+
+## A check of the app's own: `check` in a table
+
+```blood
+enum vein.CheckedBy { Nobody, By(fn(Check) -> Option<str>), TheApp }
+```
+
+Who decides whether a row of a table may be saved. An app writes `.By(function)`. `.TheApp` is the same as
+Lovablood and other readers of the declaration see it: there is a check, and only the app has the function.
+
+```blood
+struct vein.Row { id: str = "", owner: str = "", at: u64 = 0, priv fields: std.json.Value = .Null }
+```
+
+A row as a check sees it. Whoever wrote the row chose what is in its fields, so a field can be missing or
+hold anything. `id`, `owner` and `at` come from the server.
+
+```blood
+struct vein.Check { table: str, row: Row, old: Option<Row> = .None, who: User = User {}, now: u64 = 0, priv shelves: Vec<Shelf> = [] }
+```
+
+What a check gets to decide with: the new `row`, who asks, and the rows of its own table and of those in `sees`.
+`old` is the row as it was before a change, and `.None` for a new one. `now` is the time of the request, in
+milliseconds since 1970 like a row's `at`. `who.id` is empty when nobody is signed in.
+
+`c.row.text(field: str) -> str`
+
+The text of a field. A number or `true` comes as it is written, and a missing field as `""`.
+
+`c.row.number(field: str) -> Option<f64>`
+
+The number in a field, also when it was saved as the text of an input. `.None` when it isn't a number.
+
+`c.row.whole(field: str) -> Option<u64>`
+
+The whole number from 0 on in a field, also when it was saved as text. `.None` for anything else, such as -1 or 2.5.
+
+`c.row.json() -> str`
+
+The whole row as JSON, for `std.json.decode` into a struct of the app.
+
+`c.text(field: str) -> str`
+
+The text of a field of the new row, as `row.text` gives it.
+
+`c.number(field: str) -> Option<f64>`
+
+The number in a field of the new row, or `.None` when it isn't a number.
+
+`c.whole(field: str) -> Option<u64>`
+
+The whole number from 0 on in a field of the new row, or `.None` for anything else.
+
+`c.rows(table: str, field: str, value: str) -> Vec<Row>`
+
+The other rows of `table` whose `field` is `value`, oldest first. A row that is being changed isn't among them.
+Asking for a table that `sees` doesn't name stops the check, which refuses the row.
+
+`c.all(table: str) -> Vec<Row>`
+
+All other rows of `table`, oldest first.
+
+`vein.Check.new(table: str, row: str) -> Check`
+
+For a test: the question about a new row of `table`, written as JSON such as `std.json.encode(Signup { .. })`.
+
+`c.having(table: str, rows: str) -> Check`
+
+For a test: `rows` are the rows that `table` has already, as a JSON list.
+
+`c.changing(old: str) -> Check`
+
+For a test: the row takes the place of `old`, which is JSON too.
+
+`c.from(who: User) -> Check`
+
+For a test: who asks.
+
+`c.at(now: u64) -> Check`
+
+For a test: the time of the request, in milliseconds since 1970.
+
+`data().refuses(move c: Check) -> Option<str>`
+
+Asks the check of `c.table`, with only the tables that it may see: `data().refuses(c)` in a test. The answer
+is the reason to refuse the row, or `.None`. A table without a check refuses nothing.
 
 ## What comes back as JSON
 

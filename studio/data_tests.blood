@@ -101,6 +101,23 @@ test "what Lovablood didn't make has no button, and a live app has no list" {
     assert !live.out.contains("Left in your Google Cloud")
 }
 
+test "the Database screen says that the owner goes past an app's own check, and when it went wrong" {
+    let m = Model { section: "database", pane: .More }
+    m.at.id = "x"
+    m.vault.loaded = true
+    m.vault.table = "posts"
+    m.vault.overview = Overview { tables: [TableInfo { name: "posts", rule: "Site", rows: 1 }] }
+    let without = vein.View.new<Msg>()
+    draw(m, mut without)
+    assert !without.out.contains("checks each new or changed row")
+    m.vault.overview.tables[0].check = true
+    m.vault.overview.tables[0].broke = .Some(120_000)
+    m.vault.overview.tables[0].why = "it crashed: <b>"
+    let with = vein.View.new<Msg>()
+    draw(m, mut with)
+    assert with.out.contains("aren&#39;t checked") && with.out.contains("2 minutes ago the check itself went wrong") && with.out.contains("&lt;b&gt;")
+}
+
 test "a file with a mistake can't go in, and the published app takes a second press" {
     let m = Model { section: "database", pane: .More }
     m.at.id = "x"

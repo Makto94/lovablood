@@ -29,6 +29,7 @@ pub const NEWS: Vec<(str, str, str)> = [
     ("heart/events.blood", "", "Hear from Stripe at once about refunds and ended subscriptions")
     ("vein/data.blood", "pub fn Cmds.watch", "Show what other people change without a reload")
     ("vein/view.blood", "pub fn View.dialog", "Open windows and menus that work with the keyboard and a screen reader")
+    ("vein/check.blood", "", "Refuse a new or changed row by a rule of its own, such as when a class is full")
 ]
 
 /// A file and git's number for its content, which is empty when there is no such file.

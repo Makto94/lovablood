@@ -1,0 +1,71 @@
+/// An app whose server refuses a sign-up for a class that is full, and whose check can be made to go wrong on
+/// purpose. `tests/checks.mjs` builds and publishes it.
+namespace app
+
+pub const TITLE: str = "Studio classes"
+
+pub fn data() -> vein.Data {
+    vein.Data {
+        accounts: .Open
+        tables: [
+            vein.Table { name: "classes", rule: .Site }
+            vein.Table { name: "signups", rule: .Posts, check: .By(may_join), sees: ["classes"] }
+            vein.Table { name: "guests", rule: .Wall, check: .By(goes_wrong) }
+            vein.Table { name: "notes", rule: .Wall }
+        ]
+    }
+}
+
+@derive(std.Json)
+pub struct Signup { pub id: str = "", pub class: str = "", pub name: str = "" }
+
+/// A class takes as many people as its row says.
+pub fn may_join(c: vein.Check) -> Option<str> {
+    let class = c.rows("classes", "id", c.text("class"))
+    if class.len() == 0 { return .Some("There is no such class.") }
+    let places = class[0].whole("places") ?? 0
+    if c.rows("signups", "class", c.text("class")).len() >= places { return .Some("This class is full.") }
+    .None
+}
+
+/// Does what the row says, to see that the server stays up.
+pub fn goes_wrong(c: vein.Check) -> Option<str> {
+    let name = c.text("name")
+    if name == "crash" { let none: Vec<u64> = []; return .Some("${none[c.all("guests").len()]}") }
+    if name == "loop" { let n: u64 = 0; while n < 2 { n = (n + 1) % 2 }; return .Some("$n") }
+    if name == "memory" { let all: Vec<str> = []; while true { all.push("$name ${all.len()} ".repeat(100_000)) } }
+    if name == "deep" { return .Some("${deep(1)}") }
+    if name == "blind" { return .Some("${c.all("notes").len()}") }
+    if name == "long" { return .Some("<b>no</b>\n${"far too long ".repeat(500)}") }
+    if name == "who" { return .Some("${c.who.email} ${c.now > 0} ${c.old is .Some(_)}") }
+    .None
+}
+
+fn deep(n: u64) -> u64 { if n == 0 { 0 } else { deep(n + 1) + deep(n + 2) } }
+
+@derive(Eq)
+pub enum Msg { Class(str), Join, Joined, Listed }
+
+pub struct Model { pub class: str = "", pub said: str = "" }
+
+pub fn start(mut _m: Model, mut _cmds: vein.Cmds<Msg>) {}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "Studio classes")
+        v.form("join", "", .Join) { mut v =>
+            v.field("class", "", "text", "Class", m.class, { move s => .Class(s) })
+            v.button("join-button", "primary", "Join", .Join)
+        }
+        v.status("said", "", m.said)
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Class(s) => m.class = s
+        .Join => cmds.insert("signups", std.json.encode(Signup { class: m.class.clone() }), .Joined)
+        .Joined => m.said = if cmds.reply.ok() { "You have a place." } else { cmds.reply.body.clone() }
+        .Listed => ()
+    }
+}
