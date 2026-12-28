@@ -132,6 +132,7 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
             composer(m, mut v)
             workspace(m, mut v)
         }
+        film(mut v)
         facts(mut v)
         install(m, mut v)
         machines(mut v)
@@ -246,6 +247,14 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
         if !m.extended { v.button("extend", "chip", more, .Extend) }
         if !m.dark { v.button("darken", "chip", "Give it a dark look", .Darken) }
         v.text("p", "note", "note", "We prepared this conversation. The app is real, so try it.")
+    }
+}
+
+/// Nothing is downloaded before someone presses play. A small screen gets the smaller file.
+priv fn film(mut v: vein.View<Msg>) {
+    v.el("section", "film", "film") { mut v =>
+        v.text("h2", "film-title", "", "The film. 24 seconds, sound on.")
+        v.trusted("<video controls playsinline preload=\"none\" poster=\"/film/poster.jpg\" width=\"3840\" height=\"2160\" aria-label=\"Lovablood launch film: Lovable and Blood merge into Lovablood, open source. It ends with: ask your agent, set up lovablood.dev for me.\"><source src=\"/film/lovablood-4k.mp4\" type=\"video/mp4\" media=\"(min-width: 861px)\"><source src=\"/film/lovablood-1080p.mp4\" type=\"video/mp4\"></video>")
     }
 }
 
