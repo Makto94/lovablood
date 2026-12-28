@@ -23,4 +23,4 @@ It is written in [Blood](https://blood-lang.org) 0.0.25 and doesn't need Lovablo
 
 If the app declares `jobs` in `data()`, the server does them while it runs, by its own clock. One that was missed runs once at the next start. It needs the system's time zone files, the package `tzdata`, and for emails `"mail": {"key": "...", "from": "...", "owner": "..."}` in `HEART_SECRETS`. If something puts the server to sleep, let a timer send `POST /_jobs` every hour: it does what is due, and nothing when nothing is.
 
-A container's own disk is lost when it stops. Mount a volume at `HEART_DIR`, or use a bucket.
+A container's own disk is lost when it stops. Mount a volume at `HEART_DIR`, or use a bucket. With a read-only disk (`docker run --read-only`), add `--tmpfs /tmp`: the server needs that folder for its calls to a bucket, to Resend and to other services.
