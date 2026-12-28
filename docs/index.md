@@ -18,7 +18,7 @@ Lovablood is an open-source AI app builder that runs on your own computer. You d
 
 - [Write an app](/docs/guide): the structure, view and data functions, access rules, and Blood in one minute
 - [API reference](/docs/reference): every function an app can call, with its signature
-- [Example apps](/docs/examples): accounts, a contact form, uploads, an AI chat and payments
+- [Example apps](/docs/examples): accounts, a contact form, uploads, an AI chat, payments and the date
 - [Common mistakes](/docs/mistakes): what the compiler refuses, and what an app can't do
 
 ## Understand it

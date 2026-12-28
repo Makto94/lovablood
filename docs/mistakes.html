@@ -55,12 +55,15 @@
 <li><strong>One key for all items.</strong> Build it from the item, <code>&quot;note-${n.id}&quot;</code>, or fields lose what was typed when the list changes.</li>
 <li><strong>Changing half a row.</strong> <code>cmds.update</code> replaces all of it, so send every field.</li>
 <li><strong>Starting a second clock.</strong> Each <code>cmds.after</code> in <code>.Tick</code> asks for the next tick. Give ticks a number, <code>.Tick(m.run)</code>, and ignore old ones.</li>
+<li><strong>Showing a date before there is one.</strong> <code>cmds.now</code> and <code>cmds.random</code> answer with a message, after the first page was drawn. Until then the model has no date, and a default such as <code>1970-01-01</code> is wrong. Draw the page without it.</li>
+<li><strong>Keeping the first answer of <code>cmds.now</code> for ever.</strong> It doesn&#39;t move on. A page that stays open past midnight asks again, from <code>cmds.after(60_000, .Clock)</code>.</li>
+<li><strong>Resetting a list at midnight.</strong> The app may be closed then. Keep the date with each tick, and compare it with today&#39;s.</li>
+<li><strong><code>std.rand.seeded(1)</code> for a dice roll.</strong> The same start gives the same numbers every time. Start from an answer of <code>cmds.random</code>.</li>
 </ul>
 <h2 id="what-an-app-cant-do">What an app can&#39;t do</h2>
 <p>Say so when someone asks for it, and don&#39;t imitate it.</p>
 <ul>
-<li><strong>Read the date or the clock.</strong> A row&#39;s <code>at</code> says when it was saved, in milliseconds since 1970, and a field of kind <code>date</code> gives what the person picked, such as <code>2026-12-27</code>. To measure time, count ticks of <code>cmds.after</code>. A list that starts over each day needs a button that starts it over.</li>
-<li><strong>Make random numbers by itself.</strong> <code>std.rand.seeded(seed)</code> always gives the same numbers for the same seed. For a game, count quick ticks and use the count at the moment someone presses. Never use that for a prize, a password or anything someone could profit from guessing.</li>
+<li><strong>Prove what day it is, or that a draw was fair.</strong> <code>cmds.now</code> reads the visitor&#39;s own clock, which they can set, and <code>cmds.random</code> runs in their browser, which they control. Both are fine for a habit tracker or a dice roll. Don&#39;t let either decide a prize or a deadline that someone gains from getting around. A row&#39;s <code>at</code> comes from the server.</li>
 <li><strong>Run JavaScript or load a library.</strong> That rules out maps, charts and editors made by others. A chart can be bars whose class says the size, such as <code>w-40</code>, or SVG that your own function makes from numbers only, given to <code>v.trusted</code>. The Security screen points at the second kind so that a person looks at it. Never put text into it.</li>
 <li><strong>Run code of its own on a schedule.</strong> <code>jobs</code> in <code>app.data()</code> can email a summary, remind people and delete old rows. A published app sleeps when nobody uses it. A timer wakes it once an hour, so a job runs within the hour after its time.</li>
 <li><strong>Write email to an address that a visitor typed,</strong> take payments without Stripe, or sign people in with Google.</li>

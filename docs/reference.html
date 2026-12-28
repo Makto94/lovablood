@@ -53,6 +53,10 @@
 <p>Reads what <code>save</code> stored under <code>name</code>. <code>then</code> arrives with it in <code>cmds.reply.body</code>, which is empty when nothing was saved yet.</p>
 <p><code>cmds.zone(move then: Msg)</code></p>
 <p>Asks in which time zone this browser is. <code>then</code> arrives with a name such as <code>America/New_York</code> in <code>cmds.reply.body</code>.</p>
+<p><code>cmds.now(move then: Msg)</code></p>
+<p>Asks what time it is where the visitor is. <code>then</code> arrives with a <code>vein.Moment</code> as JSON in <code>cmds.reply.body</code>. It is the time of that answer and doesn&#39;t move on: ask again when it matters.</p>
+<p><code>cmds.random(low: u64, high: u64, move then: Msg)</code></p>
+<p>Asks for a random whole number from <code>low</code> to <code>high</code>, both included and each equally likely, from the browser&#39;s secure source. <code>then</code> arrives with it as text in <code>cmds.reply.body</code>.</p>
 <p><code>cmds.post(key: str, text: str)</code></p>
 <p>Posts <code>text</code> to the frame drawn with <code>key</code>.</p>
 <p><code>cmds.open(url: str)</code></p>
@@ -172,6 +176,19 @@
 <pre tabindex="0"><code>struct vein.Speech { on: bool = false, text: str = &quot;&quot;, problem: str = &quot;&quot; }
 </code></pre>
 <p>Whether the microphone is on, and what was just said, if anything.</p>
+<pre tabindex="0"><code>struct vein.Moment {
+    date: str = &quot;&quot;
+    year: u64 = 0
+    month: u64 = 0
+    day: u64 = 0
+    weekday: str = &quot;&quot;
+    hour: u64 = 0
+    minute: u64 = 0
+    ms: u64 = 0
+    zone: str = &quot;&quot;
+}
+</code></pre>
+<p>A moment on the clock of the visitor&#39;s own device, in the time zone it is set to. <code>date</code> is written as a field of kind <code>date</code> gives it, <code>2026-12-27</code>. <code>month</code> is 1 to 12, <code>hour</code> 0 to 23, and <code>weekday</code> a word such as <code>monday</code>. <code>ms</code> counts milliseconds since 1970, like a row&#39;s <code>at</code>. <code>zone</code> is the time zone&#39;s name, such as <code>Europe/Oslo</code>.</p>
 <pre tabindex="0"><code>struct vein.User { id: str = &quot;&quot;, email: str = &quot;&quot;, admin: bool = false, unconfirmed: bool = false }
 </code></pre>
 <p>Someone who signed in, as <code>cmds.me</code>, <code>cmds.sign_in</code> and <code>cmds.sign_up</code> answer. <code>unconfirmed</code> means that the app has <code>confirms</code> and still waits for the code it emailed them.</p>

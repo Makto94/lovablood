@@ -22,7 +22,7 @@ The **More** button above the preview opens a list of screens:
 | Screen | What the person does there |
 |---|---|
 | Versions | Sees what changed, and goes back |
-| Database | Reads and changes rows, in the preview or in the published app |
+| Database | Reads and changes rows, in the preview or in the published app. "Download CSV" takes a whole table out, and "Add from CSV" brings a list in, after showing what is wrong with it |
 | Users | Adds people, makes someone an admin |
 | Storage | Sees and deletes uploaded files |
 | Secrets | Types the values of the secrets that the app declares |
@@ -52,6 +52,8 @@ The start page has New, Projects, Connectors, Automations and Models. **Change L
 **Take payments.** They copy keys from <https://dashboard.stripe.com/apikeys> into Payments. The test key works in the preview, and the live key takes real money in the published app. Refunds are made at Stripe.
 
 **Publish.** They need a Google Cloud project with billing, and `lob gcloud` once. Google may charge for building and traffic. The first time takes several minutes. An app with jobs also gets one Cloud Scheduler timer. [Three are free for each billing account, and each further one costs $0.10 a month](https://cloud.google.com/scheduler/pricing). Each time it wakes the app is a request to Cloud Run as well. If the timer can't be set up, the app is online all the same, and publishing again tries once more. A version without jobs, or taking the app offline, deletes the timer. If Google refuses that, the publish window offers "Delete the timer".
+
+**Delete what publishing left.** After the app is offline, they press Publish again. Under "Left in your Google Cloud" the window lists what is still there by name. "Delete these" takes the secret and the service account. The data is separate: they type the app's name, and "Delete the data for good" appears. It can't be undone. The window before a project is deleted offers the same. An app that an earlier Lovablood published only gets the names, to delete in Google's console. You have no tool for this.
 
 **Send it to GitHub.** They press the app's name at the top, then "Send to GitHub". It needs GitHub's program `gh`, signed in with `gh auth login`, and doesn't work in Docker yet. It makes a private repository and sends every version. The same place sends newer versions later. You have no tool for this.
 

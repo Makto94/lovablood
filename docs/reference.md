@@ -115,6 +115,16 @@ empty when nothing was saved yet.
 Asks in which time zone this browser is. `then` arrives with a name such as `America/New_York` in
 `cmds.reply.body`.
 
+`cmds.now(move then: Msg)`
+
+Asks what time it is where the visitor is. `then` arrives with a `vein.Moment` as JSON in
+`cmds.reply.body`. It is the time of that answer and doesn't move on: ask again when it matters.
+
+`cmds.random(low: u64, high: u64, move then: Msg)`
+
+Asks for a random whole number from `low` to `high`, both included and each equally likely, from the
+browser's secure source. `then` arrives with it as text in `cmds.reply.body`.
+
 `cmds.post(key: str, text: str)`
 
 Posts `text` to the frame drawn with `key`.
@@ -340,6 +350,25 @@ struct vein.Speech { on: bool = false, text: str = "", problem: str = "" }
 ```
 
 Whether the microphone is on, and what was just said, if anything.
+
+```blood
+struct vein.Moment {
+    date: str = ""
+    year: u64 = 0
+    month: u64 = 0
+    day: u64 = 0
+    weekday: str = ""
+    hour: u64 = 0
+    minute: u64 = 0
+    ms: u64 = 0
+    zone: str = ""
+}
+```
+
+A moment on the clock of the visitor's own device, in the time zone it is set to. `date` is written
+as a field of kind `date` gives it, `2026-12-27`. `month` is 1 to 12, `hour` 0 to 23, and `weekday`
+a word such as `monday`. `ms` counts milliseconds since 1970, like a row's `at`. `zone` is the time
+zone's name, such as `Europe/Oslo`.
 
 ```blood
 struct vein.User { id: str = "", email: str = "", admin: bool = false, unconfirmed: bool = false }
