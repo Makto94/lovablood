@@ -119,6 +119,14 @@ pub struct NotText {
     pub high: u64 = 0
 }
 
+/// A line of a project's file that has the text someone searched for. A long one is cut.
+@derive(std.Json)
+pub struct Hit { pub path: str, pub line: u64, pub text: str }
+
+/// The answer to a search inside files. `more` says that there are further lines.
+@derive(std.Json)
+pub struct Found { pub hits: Vec<Hit> = [], pub more: bool = false }
+
 @derive(std.Json)
 pub struct NewKey { pub id: str, pub key: str }
 

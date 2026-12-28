@@ -1,0 +1,30 @@
+namespace lovablood
+
+test "a search answers with the file, the line and the text" {
+    let f = found_in("app/app.blood\012\0    v.text(\"Hello\")\r\nweb/a.css\03\0a: b\n", "hello")
+    assert f.hits.len() == 2 && !f.more
+    assert f.hits[0].path == "app/app.blood" && f.hits[0].line == 12 && f.hits[0].text == "v.text(\"Hello\")"
+    assert f.hits[1].text == "a: b"
+    assert found_in("", "x").hits.len() == 0 && !found_in("", "x").more
+}
+
+test "a long line is cut around the text, between whole characters" {
+    let f = found_in("a\01\0${"é".repeat(300)}Needle${"é".repeat(300)}\n", "needle")
+    let t = f.hits[0].text
+    assert t.contains("Needle") && t.starts_with("...é") && t.ends_with("é...") && t.len() < 130
+}
+
+test "a search has a limit, and says when there is more" {
+    let out = ""
+    for i in 0..100u64 { out.push("a\0${i + 1}\0x\n") }
+    assert found_in(out, "x").hits.len() == 100 && !found_in(out, "x").more
+    out.push("a\0101\0x\n")
+    assert found_in(out, "x").hits.len() == 100 && found_in(out, "x").more
+    // Cut off in the middle of a line.
+    assert found_in("a\01\0x\na\02\0x", "x").more
+}
+
+test "only one line of some length is searched for" {
+    for bad in ["", " a ", "one\ntwo", "a\0b", "x".repeat(201)] { assert search_problem(bad).len() > 0 }
+    for good in ["--help", "a.*b", "é", " two words "] { assert search_problem(good).len() == 0 }
+}

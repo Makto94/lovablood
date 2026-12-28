@@ -1,0 +1,121 @@
+/// The search inside files in the Code view, and the line that a result opens.
+namespace studio
+
+@derive(Eq)
+pub enum SearchMsg {
+    /// Typing has paused. The number says which text it was, so an answer that comes late is dropped.
+    Ask(u64)
+    Found(u64)
+    Go(str, u64)
+}
+
+pub struct Search {
+    /// Counts the texts that were searched for.
+    pub turn: u64 = 0
+    /// Whether the answer for the present text is here.
+    pub done: bool = false
+    pub found: Found = Found {}
+    pub note: str = ""
+    /// The line that a result opened, or 0.
+    pub line: u64 = 0
+}
+
+/// Changed text of files that were left without saving, as `(path, text)`.
+pub struct Drafts { list: Vec<(str, str)> = [] }
+
+/// Keeps the open file's text if it isn't saved, for when the file is opened again.
+pub fn keep_draft(mut m: Model) {
+    if m.path.len() == 0 || !m.file_known || m.not_text is .Some(_) || m.file == m.file_saved { return }
+    m.drafts.list.push((m.path.clone(), m.file.clone()))
+}
+
+/// Takes out what was kept of `path`.
+pub fn Drafts.take(mut d: Drafts, path: str) -> Option<str> {
+    let left: Vec<(str, str)> = []
+    let out: Option<str> = .None
+    for x in d.list { if x.0 == path { out = .Some(x.1.clone()) } else { left.push(x.clone()) } }
+    d.list = left
+    out
+}
+
+/// Where line `n` of `old` is in `new`, which someone has changed: the nearest line that reads the same.
+pub fn moved_line(old: str, new: str, n: u64) -> u64 {
+    let before = old.split("\n")
+    if n == 0 || n > before.len() { return n }
+    let now = new.split("\n")
+    for away in 0..now.len() + n {
+        if n > away && n - away <= now.len() && now[n - away - 1] == before[n - 1] { return n - away }
+        if n + away <= now.len() && now[n + away - 1] == before[n - 1] { return n + away }
+    }
+    n
+}
+
+priv fn long_enough(m: Model) -> bool { m.at.id.len() > 0 && m.find_file.trim().len() >= 2 }
+
+priv fn look_inside(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    cmds.fetch("POST", "/api/p/${m.at.id}/search", m.find_file, .Search(.Found(m.search.turn)))
+}
+
+/// Begins the search for a new text, once typing pauses.
+pub fn new_search(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    m.search.turn += 1
+    m.search.done = false
+    m.search.found = Found {}
+    m.search.note = ""
+    if long_enough(m) { cmds.after(200, .Search(.Ask(m.search.turn))) }
+}
+
+/// Searches for the same text once more, because the files have changed. The results stay until then.
+pub fn search_again(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    if !long_enough(m) { return }
+    m.search.turn += 1
+    look_inside(mut m, mut cmds)
+}
+
+pub fn on_search(mut m: Model, move what: SearchMsg, mut cmds: vein.Cmds<Msg>) {
+    match what {
+        .Ask(turn) => if turn == m.search.turn && long_enough(m) { look_inside(mut m, mut cmds) }
+        .Found(turn) => {
+            if turn != m.search.turn { return }
+            m.search.done = true
+            m.search.found = if cmds.reply.ok() { std.json.decode<Found>(cmds.reply.body) ?? Found {} } else { Found {} }
+            m.search.note = if cmds.reply.ok() { "" } else { why(cmds.reply) }
+        }
+        .Go(path, line) => {
+            on(mut m, .OpenFile(path), mut cmds)
+            m.search.line = line
+        }
+    }
+}
+
+/// What the search came to, in a sentence.
+priv fn search_words(m: Model) -> str {
+    let n = m.search.found.hits.len()
+    if !long_enough(m) { return "Type one more character to search inside the files too." }
+    if !m.search.done { return "Searching inside the files." }
+    if m.search.note.len() > 0 { return m.search.note.clone() }
+    if m.search.found.more { return "These are the first $n lines with this text. Type more of it to see fewer." }
+    if n == 0 { "No line in the files has this text." } else if n == 1 { "1 line has this text." } else { "$n lines have this text." }
+}
+
+pub fn search_results(m: Model, mut v: vein.View<Msg>) {
+    v.trusted("<div class=\"found-note\" role=\"status\">")
+    v.text("p", "found-note", "hint", search_words(m))
+    v.trusted("</div>")
+    for h in m.search.found.hits {
+        let on_now = h.path == m.path && h.line == m.search.line
+        v.press("hit-${h.path}-${h.line}", if on_now { "hit on" } else { "hit" }, "", .Search(.Go(h.path.clone(), h.line))) { mut v =>
+            v.text("span", "at", "", "${h.path}:${h.line}")
+            v.text("code", "line", "", h.text)
+        }
+    }
+}
+
+/// A band behind the line that a result opened. The address `#found-line` brings it into view, and
+/// the keyboard goes on from there.
+pub fn found_line(m: Model, mut v: vein.View<Msg>) {
+    let n = std.num.min(m.search.line, m.file.count("\n") + 1)
+    if n == 0 { return }
+    // HTML drops one newline right after the tag.
+    v.trusted("<pre class=\"found\" data-key=\"found\">\n${"\n".repeat(n - 1)}<i><b id=\"found-line\" tabindex=\"-1\" role=\"note\" aria-label=\"Line $n\"></b></i></pre>")
+}

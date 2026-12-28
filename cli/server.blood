@@ -203,6 +203,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/p/{id}/lab/stop", 36)?
         b.add(.Post, "/api/p/{id}/lab/build", 37)?
         b.add(.Post, "/api/p/{id}/renew", 38)?
+        b.add(.Post, "/api/p/{id}/search", 45)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -356,6 +357,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                 let wrong = renew_start(dir, std.text.from_utf8_lossy(req.body_bytes()))
                 if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
             }
+            45 => http.Response.json(200, search_files(dir, std.text.from_utf8_lossy(req.body_bytes())) catch { ProviderError { message } => return refuse(message) })
             10 => { stop(dir); http.Response.text(200, "") }
             11 => {
                 let sha = req.param(1) ?? ""

@@ -266,6 +266,9 @@ button.option:hover { background: var(--chrome); }
 .files .folder::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 4px; border: solid var(--soft); border-width: 0 1.6px 1.6px 0; rotate: -45deg; }
 .files .folder.on::before { rotate: 45deg; }
 .files button:hover, .files .on:not(.folder) { background: var(--press); }
+.files .found-note { margin: 8px; font-size: 14px; }
+.files .hit { display: block; padding: 6px 8px; } .hit span { display: block; font-size: 13px; color: var(--soft); } .files .hit::before { content: none; }
+.hit code { display: block; font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre-wrap; }
 .editor { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .open-file { display: flex; align-items: center; gap: 12px; min-height: 46px; padding: 0 14px; border-bottom: 1px solid var(--line); }
 .open-file strong { font-weight: 500; } .open-file .hint { margin-left: auto; font-size: 14px; }
@@ -276,7 +279,10 @@ button.option:hover { background: var(--chrome); }
 .sheet { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: auto minmax(max-content, 1fr); align-items: start; padding: 10px 0; }
 .sheet pre, .source { margin: 0; font: 13.5px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; white-space: pre; tab-size: 4; }
 .numbers { position: sticky; left: 0; z-index: 1; padding: 0 12px 0 16px; text-align: right; color: var(--off); background: var(--stage); user-select: none; }
-.page-text { position: relative; padding-right: 24px; }
+.page-text { position: relative; isolation: isolate; padding-right: 24px; }
+.found { position: absolute; z-index: -1; inset: 0; } .found i { display: block; height: 1.6em; background: var(--wash); box-shadow: -3px 0 var(--red); }
+/* The margins keep some lines above it in view, and bring back a sheet that was scrolled sideways. */
+#found-line { scroll-margin: 25vh 0 0 200px; outline: 0; }
 .source { position: absolute; inset: 0; width: 100%; height: 100%; padding: 0; border: 0; outline: 0; resize: none; overflow: hidden; background: none; color: transparent; caret-color: var(--ink); }
 .source::selection { background: #c8102e33; }
 .paint i { font-style: normal; } .paint .c { color: var(--soft); } .paint .k { color: var(--red); } .paint .s { color: var(--good); } .paint .t { font-weight: 600; } .paint .n { color: var(--good); }
@@ -346,7 +352,7 @@ button.option:hover { background: var(--chrome); }
   .bar .ship [data-key=export], .bar-title, .open-file .hint { display: none; }
   .stage { margin: 0 8px; } .no-talk .stage { margin-bottom: 8px; }
   .side { padding: 6px 8px 8px; }
-  .code { grid-template: 130px minmax(0, 1fr) / 1fr; } .files { border-right: 0; border-bottom: 1px solid var(--line); }
+  .code { grid-template: 130px minmax(0, 1fr) / 1fr; } .code:has(.finding) { grid-template-rows: 45% minmax(0, 1fr); } #found-line { scroll-margin-top: 44px; } .files { border-right: 0; border-bottom: 1px solid var(--line); }
   .more { grid-template-columns: 1fr; align-content: start; gap: 14px; } .sections { display: flex; overflow-x: auto; } .sections .side-item { width: auto; } .section { padding: 0 6px; }
 }
 @media (prefers-color-scheme: dark) { .home { --glow: #1b1b1b; background: radial-gradient(58% 62% at 50% 4%, var(--glow) 42%, transparent), linear-gradient(var(--glow) 25%, #3a1219 55%, #8c1024 82%, #b5152f); } .browse { background: var(--stage); } .side-item.on, .project.on { background: #ffffff1f; } .menu { box-shadow: 0 12px 40px #0009; } }

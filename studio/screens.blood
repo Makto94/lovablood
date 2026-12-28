@@ -591,7 +591,7 @@ priv fn shown_file(path: str) -> str { let p = path.split("/"); p[p.len() - 1].c
 
 priv fn code(m: Model, mut v: vein.View<Msg>) {
     v.el("div", "code", "code") { mut v =>
-        v.el("nav", "files", "files") { mut v =>
+        v.el("nav", "files", if m.find_file.trim().len() > 0 { "files finding" } else { "files" }) { mut v =>
             v.field("find-file", "", "search", "Search files", m.find_file, { move s => .FindFile(s) })
             let want = m.find_file.trim().lower()
             let folder = ""
@@ -605,7 +605,8 @@ priv fn code(m: Model, mut v: vein.View<Msg>) {
                 }
                 if !m.folded.contains(folder) { file_row(m, f, p[1], "inside", mut v) }
             }
-            if want.len() == 0 { for f in m.at.files { if !f.contains("/") { file_row(m, f, f, "", mut v) } } }
+            if want.len() > 0 { search_results(m, mut v); return }
+            for f in m.at.files { if !f.contains("/") { file_row(m, f, f, "", mut v) } }
         }
         v.el("div", "editor", "editor") { mut v =>
             if m.path.len() == 0 { v.text("p", "choose", "empty", if m.at.lab.on { "Every file of Lovablood's source is here. Choose one to read or change it." } else { "Every file of your app is here. Choose one to read or change it." }); return }
@@ -631,6 +632,7 @@ priv fn code(m: Model, mut v: vein.View<Msg>) {
                 for n in 1..m.file.count("\n") + 2 { numbers.push("$n\n") }
                 v.text("pre", "numbers", "numbers", numbers)
                 v.el("div", "page", "page-text") { mut v =>
+                    found_line(m, mut v)
                     v.trusted("<pre class=\"paint\" aria-hidden=\"true\">${paint(m.path, m.file)}\n </pre>")
                     v.area("source", "source", m.path, m.file, { move s => .FileText(s) })
                 }
