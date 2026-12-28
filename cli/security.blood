@@ -76,6 +76,9 @@ pub fn data_findings(d: vein.Data) -> Vec<studio.Finding> {
     }
     if d.uploads != .Nobody { out.push(file_finding(d)) }
     for j in d.jobs { if j.does == .Cleanup { out.push(found("info", "Old rows of ${j.table} are deleted by themselves", "${cleanup_words(j)} ${CLEANUP_NOTE} Files that people uploaded stay.", "")) } }
+    let checked: Vec<str> = []
+    for t in d.tables { if !(t.check is .Nobody) { checked.push(t.name.clone()) } }
+    if checked.len() > 0 { out.push(found("info", "The app checks each row for ${std.text.join(checked, " and ")} before it is saved", "This check is code of the app, and it can only refuse a new or changed row. The tables' rules and payments decide first, so it never opens what they close. It reaches no network, no files and no secrets. It sees all rows of the tables it looks at, so its reasons can say something about rows that a person can't read. Deleting a row, and what you change under Database, goes past it.", "")) }
     let locked: Vec<str> = []
     for t in d.tables { if t.paid.len() > 0 { locked.push(t.name.clone()) } }
     if locked.len() > 0 {

@@ -1,0 +1,26 @@
+/// An app's own check of a row, for its preview. There the studio's server answers for the data, and it never runs
+/// an app's code itself. So the build makes the check into a small program, and every question starts that in the
+/// sandbox (`check_args`). A published app's server asks itself instead: see `starter/heart/check.blood`.
+namespace lovablood
+
+const NO_CHECK_FILE: str = "A table in app.data() has a check, but this project's server is older than that. Tell the person to press \"See what changes\" in Lovablood, which brings it up to date, and leave the check out until then."
+
+pub fn has_check(d: vein.Data) -> bool { d.tables.any({ t => !(t.check is .Nobody) }) }
+
+/// Builds the program, for an app that has a check. Returns what is wrong, or nothing.
+pub fn build_check(dir: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let there = own(dir, "out/check")
+    if !has_check(plan_of(dir)) { std.sys.Fs.remove(there) ?? (); return "" }
+    if !(std.sys.Fs.exists(std.path.join(dir, "web/check.blood")) ?? false) { return NO_CHECK_FILE }
+    let r = blood_in(dir, true, ["build", "web.check.main", "-o", "/out/check-new"])
+    log(dir, "check", "The app's own check: ${if r.ok { "built" } else { "failed" }} in ${r.ms} ms", r.ok)
+    if !r.ok { return clip("The app's own check could not be built:\n${r.out}\n${r.err}", 12_000) }
+    // In one step, because somebody may be using the preview.
+    std.sys.Fs.rename(own(dir, "out/check-new"), there) catch { _ => return "The app's own check could not be put in place." }
+    ""
+}
+
+/// The command for the preview of `dir`, or nothing when no table has a check.
+pub fn check_of(dir: str, d: vein.Data) -> Vec<str> {
+    if has_check(d) { check_args(own(dir, "out/check"), std.os.target() is .MacOs) } else { [] }
+}

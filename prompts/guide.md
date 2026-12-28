@@ -103,7 +103,7 @@ pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
 
 # Data, accounts and files: `app.data()`
 
-The app declares what its server keeps and who may see it. The server enforces that, locally and when published, so nobody can go around it from a browser. There is no SQL and no server code to write.
+The app declares what its server keeps and who may see it. The server enforces that, locally and when published, so nobody can go around it from a browser. There is no SQL, and no server code to write except a check that can refuse a row (see `check` below).
 
 ```blood
 pub fn data() -> vein.Data {
@@ -135,8 +135,61 @@ Choose the narrowest rule that does the job, and declare only what the app uses.
 - `v.files(key, class, label, "_files", "image/*", { move s => .Photo(s) })` uploads files of 10 MB at most. The text is a `vein.Upload { id, name, status, body, done }`. When `done` and `status == 200`, `body` is a `vein.File { id, name, kind, size, url }`; keep its `url` in a row and draw it with `v.image` or `v.link`. The element is a label around a file input: hide the input in CSS, style the label as a button, and show `:focus-within`. See "Who may open a file" below.
 - `cmds.call("weather", "today?city=Oslo", "", .Answered)` asks a service: GET when the body is empty, else POST with JSON. `{NAME}` stands for a secret that the owner types into Lovablood's Secrets panel. Never ask for its value; say in your last message which secret to add there.
 - Always look at `cmds.reply.ok()`. When it is false, `cmds.reply.body` is a sentence you can show. Keep what the person typed so that they can try again.
-- Nothing arrives by itself: for a shared screen, list again every few seconds with `cmds.after`.
+- What other people change shows by itself when the app watches the table: see "What others change" below.
 - A row's `at` says when it was saved. For things that should happen on time, see Jobs below.
+
+## What others change
+
+For a shared list, bookings or a slow chat, watch the table in `start`, and list it again when the message comes:
+
+```blood
+    cmds.list("tasks", .Listed)
+    cmds.watch("tasks", .Changed)
+// in `on`:  .Changed => cmds.list("tasks", .Listed)
+```
+
+- `.Changed` holds no row, only the table's name in `cmds.reply.body`. `rule` and `paid` decide who gets it: nobody hears of a row that they may not read. It also comes after someone signed in or out, so handle a 401 in `.Listed` by emptying the list. Your own changes bring it too.
+- Call `cmds.watch` once for each table that is on the screen, never again from `on`, and use no `cmds.after` for this. An app that shows nobody else's changes needs no watching.
+- A list that arrives must not take away what someone is typing. Keep that text in a field of its own in the model, never in the list: `.Edit(id)` copies the row's text to `m.draft` and sets `m.editing = id`, the field draws `m.draft`, and `.Listed` changes only `m.tasks`. Draw the field also when the row is gone meanwhile, and keep the draft when saving answers 404. Build keys from `t.id`, or the cursor moves to another row.
+- Someone else's change shows after about 2 seconds, and after 8 at worst, while the page is used. After half a minute without a change or a touch the page asks less often, up to every 30 seconds. A hidden page doesn't ask, and catches up when it is shown again or back online. A busy server makes pages wait up to a minute. That is too slow for a game or for seeing someone type: say so when it is asked for.
+- What it costs on Cloud Run, calculated from the prices of December 2026 for 1 vCPU and 512 MB, not measured, and before the free 50 hours a month: a page that asks every 3 seconds costs under $0.004 an hour, or about $2.50 if it did so all month. A connection that stays open would cost about $0.09 an hour, or $65 a month, so there is none. Tell the person when many pages will stay open all day.
+- If `cmds.watch` isn't among this project's functions, the project is older, as with `cmds.now`.
+
+## A rule of the app's own: `check`
+
+A table's `rule` says who may write. When it also matters what they write, such as "a class takes ten people at most" or "nobody books an hour twice", give the table a check. It is a plain function in `app/` that the server asks before it saves a new or changed row. Its answer is the reason to refuse, or `.None`. A test in `on` or `draw` doesn't do this: anyone can go around the browser.
+
+```blood
+        tables: [
+            vein.Table { name: "classes", rule: .Site }
+            vein.Table { name: "signups", rule: .Posts, check: .By(may_join), sees: ["classes"] }
+        ]
+
+/// A class takes as many people as its row says.
+pub fn may_join(c: vein.Check) -> Option<str> {
+    let class = c.rows("classes", "id", c.text("class"))
+    if class.len() == 0 { return .Some("There is no such class.") }
+    if c.rows("signups", "class", c.text("class")).len() >= (class[0].whole("places") ?? 0) { return .Some("This class is full.") }
+    .None
+}
+
+// in app_tests.blood
+test "a full class takes nobody" {
+    let c = vein.Check.new("signups", std.json.encode(Signup { class: "yoga" }))
+        .having("classes", "[{\"id\":\"yoga\",\"places\":1}]")
+        .having("signups", "[{\"id\":\"1\",\"class\":\"yoga\"}]")
+    assert data().refuses(c) == .Some("This class is full.")
+}
+```
+
+- `c.text(field)`, `c.whole(field)` for a whole number from 0 on and `c.number(field)` read the new row. `c.row` is that row, `c.old` the row before a change (`.None` for a new one), `c.who` the `vein.User` who asks, and `c.now` the server's time in milliseconds, which nobody's clock can change.
+- `c.rows(table, field, value)` and `c.all(table)` give the other rows, without the one that is being changed. They see the check's own table and those in `sees`, also rows that this person can't read. Any other table stops the check. Each is a `vein.Row` with `id`, `owner`, `at` and the same `text`, `whole` and `number`.
+- Whoever writes a row chooses every field, so refuse what is missing or makes no sense: `let .Some(n) = c.whole("people") else { return .Some("Say how many people.") }`. Never use `?? 0` for a number that has to be small. `owner` and `c.who` can be trusted, a name in a field can't.
+- It can only refuse. `rule`, `paid` and `confirms` come first. It can't change the row, work out a price, write elsewhere, call a service or read a secret, and a function with `needs` isn't accepted. If the app needs that, say that it can't be done here.
+- Two people at once can't both get the last place. Deleting a row isn't checked, and neither is what the owner does in Lovablood's Database screen. Changing `classes` doesn't check the sign-ups that are there.
+- A refusal has status 409 and the reason in `cmds.reply.body`: show it, and keep what the person typed. Write it as one short sentence, without anything private from other rows. A check that crashes or takes over a second refuses the row too, with status 500 and a sentence.
+- It may see 10,000 rows and 4 MB, all its tables together. With more it refuses everything, so don't put it on a table that grows without end, or add a `.Cleanup` job.
+- Write a test for each reason, and one that lets a good row through. If `check` isn't a field of `vein.Table`, the project is older: say that pressing "See what changes" in Lovablood brings it up to date.
 
 ## Who may open a file
 

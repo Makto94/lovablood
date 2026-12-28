@@ -119,3 +119,13 @@ test "a window has a name and says how it closes, and a menu isn't a window" {
     v.status("said", "", "")
     assert v.out.ends_with("<div data-key=\"said\" role=\"status\"></div>")
 }
+
+test "a table is watched once, with its last message" {
+    let c = Cmds.new<TMsg>()
+    c.watch("rows", .Add)
+    c.watch("other", .Loaded)
+    c.watch("rows", .Got)
+    assert c.watched.len() == 2
+    assert c.watched[0] == ("rows", TMsg.Got) && c.watched[1] == ("other", TMsg.Loaded)
+    assert c.wire[1].op == "watch" && c.wire[1].a == "other" && c.wire[1].b == "1" && c.wire[2].b == "0"
+}

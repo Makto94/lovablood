@@ -21,9 +21,10 @@ pub struct ManageAsk {
     pub sha: str = ""
 }
 
-/// `paid` has the labels of the prices that open the table.
+/// `paid` has the labels of the prices that open the table. `check` says that the app has a check of its own for
+/// it, and `broke` how many milliseconds ago that went wrong, with the reason in `why`.
 @derive(std.Json)
-pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64, pub paid: Vec<str> = [] }
+pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64, pub paid: Vec<str> = [], pub check: bool = false, pub broke: Option<u64> = .None, pub why: str = "" }
 
 /// `listed` is how many pages of rows the sitemap has, and `fixed` how many others, where that is known.
 @derive(std.Json)
@@ -59,12 +60,13 @@ pub fn manage(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, text: st
 priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: ManageAsk) -> Reply needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
     if q.table.len() > 0 && !known(rules, q.table) { return refuse(404, "The app has no table ${q.table}.") }
     match q.op {
-        "overview" => { let now = std.sys.Clock.now(); look(db, { mut s =>
+        "overview" => { let now = std.sys.Clock.now(); let wall = now_ms(); look(db, { mut s =>
             let tables: Vec<TableInfo> = []
             for t in rules.data.tables {
                 let paid: Vec<str> = []
                 for p in rules.data.prices { if t.paid.contains(p.name) { paid.push(p.label.clone()) } }
-                tables.push(TableInfo { name: t.name.clone(), rule: "${t.rule}".replace("vein.", "").replace("Rule.", ""), rows: s.count(t.name), paid })
+                let broken = if t.check is .Nobody { Option<(u64, str)>.None } else { s.broken_check(t.name) }
+                tables.push(TableInfo { name: t.name.clone(), rule: "${t.rule}".replace("vein.", "").replace("Rule.", ""), rows: s.count(t.name), paid, check: !(t.check is .Nobody), broke: if broken is .Some(b) { .Some(wall - std.num.min(b.0, wall)) } else { .None }, why: if broken is .Some(b) { b.1.clone() } else { "" } })
             }
             answer_json(std.json.encode(Overview { accounts: "${rules.data.accounts}".replace("vein.", "").replace("Accounts.", ""), tables, users: s.count("_users"), files: s.count("_files"), bytes: s.bytes, max_bytes: MAX_BYTES, visits: rules.data.visits, hidden: rules.data.hidden, csv: true, backup: true, listed: s.count_pages(rules, now), fixed: if rules.pages.len() == 0 { .None } else if rules.data.hidden { .Some(0) } else { .Some(rules.pages.len()) } }))
         })? }
@@ -101,7 +103,7 @@ priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: Man
         "orders" => answer_json(orders_json(orders(db, rules, "")?, true))
         "events" => heard_so_far(db, rules)?
         "mail" => look(db, { s => answer_json(listed(s.rows("_mail"), PAGE)) })?
-        "jobs" => jobs_info(db, rules)?
+        "jobs" => jobs_info(db, rules.data.jobs, rules.public)?
         "try-job" => try_job(db, rules, q.id)?
         "users" => look(db, { s =>
             let out: Vec<UserInfo> = []

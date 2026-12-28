@@ -73,6 +73,16 @@ test "a failed or empty answer to a command is survived" {
     }
 }
 
+test "a watched table can change at any moment" {
+    for i in 0..Session.new().cmds.watched.len() {
+        let s = Session.new()
+        assert s.event(4, i, 200, "")
+        for text in ["", "not json", "[]"] { for j in 0..s.cmds.pending.len() { let _ = s.event(2, j, if text == "[]" { 200 } else { 500 }, text) } }
+        assert s.event(4, i, 200, "")
+        press_all(mut s, 1)
+    }
+}
+
 test "every page opens, and so does an address that isn't one" {
     let paths: Vec<str> = ["/nothing-here"]
     for p in Session.new().cmds.routes { paths.push(p.0.replace("*", "1")) }

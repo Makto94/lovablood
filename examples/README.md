@@ -8,7 +8,7 @@ Small complete apps, each showing one thing that apps often need. `tests/example
 | [habits](habits/app.blood) | The visitor's date, a list that starts over each day, a random choice, and tests that set both |
 | [notes](notes/app.blood) | Accounts, a forgotten password, rows that only their owner sees: add, edit, delete |
 | [contact](contact/app.blood) | Several pages with addresses, a form that anyone can send, an email to the owner, an inbox for the admin |
-| [photos](photos/app.blood) | Uploading pictures, a list that everyone sees, refreshing by itself |
+| [photos](photos/app.blood) | Uploading pictures, a list that everyone sees, and that shows by itself what others add |
 | [assistant](assistant/app.blood) | Calling another company's API with a secret that the browser never sees: a chat with Claude |
 | [classes](classes/app.blood) | Taking a payment and showing what someone bought |
 | [by-example](by_example_tests.blood) | No app: text, numbers, lists, sorting, maps, JSON and more in Blood, as tests that run |

@@ -3,6 +3,7 @@
 /// `./server [PORT]` listens on this computer only. `./server --public` listens on every address at
 /// `$$PORT`, for a container behind HTTPS. What the app keeps goes into a folder, `data` unless
 /// `HEART_DIR` names another, or into the Google Cloud Storage bucket named by `HEART_BUCKET`.
+/// `./server --check` answers one question for the server itself: the app's own check of a row.
 /// `HEART_SECRETS` holds the app's secrets as JSON, which is `heart.Kept`.
 namespace server
 
@@ -203,7 +204,7 @@ layer Desk(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: heart.Kept, p
         let site = "${if public { "https" } else { "http" }}://${req.header("host") ?? "localhost"}"
         let fixed: Vec<str> = []
         for p in paths() { fixed.push(p.0.clone()) }
-        let rules = heart.Rules { data: declared(), secrets: kept.secrets.clone(), salt: kept.key.clone(), mail: kept.mail.clone(), pay: kept.pay.clone(), public: true, title: app.TITLE.clone(), site, pages: fixed }
+        let rules = heart.Rules { data: declared(), secrets: kept.secrets.clone(), salt: kept.key.clone(), mail: kept.mail.clone(), pay: kept.pay.clone(), public: true, title: app.TITLE.clone(), site, pages: fixed, check: check_with(app.data()) }
         if req.route_id == SITEMAP {
             let r = heart.sitemap(db, rules, part_in(std.text.from_utf8_lossy(req.query())))
             return .Reply(http.Response.bytes(r.status.to_u16(), r.body.clone()).with_content_type(r.kind))
@@ -238,6 +239,12 @@ layer Rounds(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: heart.Kept)
     }
 }
 
+/// The command for the app's own check, which is this program. Nothing when no table has one.
+priv fn check_with(d: vein.Data) -> Vec<str> needs { std.sys.Process } {
+    if !d.tables.any({ t => !(t.check is .Nobody) }) { return [] }
+    heart.check_command(std.sys.Process.self_path() catch { _ => return [] })
+}
+
 priv fn cookie(header: str) -> str {
     for part in header.split(";") { if part.trim().starts_with("session=") { return part.trim()[8..part.trim().len()].clone() } }
     ""
@@ -260,6 +267,11 @@ pub fn main() -> u8 {
     provide { std.sys.Host, std.tasks.PoolTasks } {
         let args = std.os.args()
         let first = if args.len() > 0 { args[0].clone() } else { "" }
+        if first == "--check" {
+            let ask = std.sys.Stdio.read_all_bytes(heart.CHECK_ASK) catch { _ => return 1 }
+            std.sys.Stdio.write_out(app.data().decided(std.text.from_utf8_lossy(ask.view_of()))) catch { _ => return 1 }
+            return 0
+        }
         let public = first == "--public"
         let wanted = if public { std.sys.Env.var("PORT") ?? "8080" } else { first }
         let port = std.num.parse_u64(wanted) ?? 8080

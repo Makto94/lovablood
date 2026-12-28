@@ -122,13 +122,14 @@ priv fn account(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask
         if done.status == 200 && rules.data.confirms { let _ = send_code(db, rules, row.id, email) catch { Down { .. } => false } }
         return done
     }
+    // Not in the branch that needs it: Blood 0.0.25 then loses track of `rules`, since a check is a function in them.
+    let who = if a.op == "sign-in" { vein.User {} } else { person_of(db, rules, a.session)? }
     let found = if a.op == "sign-in" {
         // One address can't lock another out, and a password can't be guessed from many addresses either.
         let ok = allow(db, "sign-in ${a.from} $email", 10, 900) && allow(db, "sign-in ${a.from}", 50, 900) && allow(db, "sign-in to $email", 200, 3600)
         if !ok { return refuse(429, "Too many tries. Wait 15 minutes.") }
         look(db, { s => row_by_email(s, email) })?
     } else {
-        let who = person_of(db, rules, a.session)?
         if who.id.len() == 0 { return refuse(401, "Sign in first.") }
         if !allow(db, "password ${who.id}", 10, 900) { return refuse(429, "Too many tries. Wait 15 minutes.") }
         look(db, { s => s.row("_users", who.id) })?

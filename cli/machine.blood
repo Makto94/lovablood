@@ -64,22 +64,41 @@ pub fn sandbox() -> Sandbox needs { std.sys.Process } {
     else { .Missing }
 }
 
-/// What every sandbox begins with: the system and the compiler read-only, no network, no home folder,
-/// and nothing of the environment.
-pub fn box_args(toolchain: str) -> Vec<str> {
+/// What every sandbox begins with: the system read-only, no network, no home folder, and nothing of the environment.
+priv fn walls() -> Vec<str> {
     [
         "bwrap", "--unshare-all", "--die-with-parent", "--new-session", "--clearenv"
-        "--setenv", "PATH", "/toolchain:/usr/bin:/bin"
         "--setenv", "HOME", "/tmp"
-        "--setenv", "BLOOD_TOOLCHAIN", "local"
-        "--setenv", "BLOOD_OFFLINE", "1"
         "--ro-bind", "/usr", "/usr"
         "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64"
         "--ro-bind-try", "/etc/alternatives", "/etc/alternatives"
         "--ro-bind-try", "/etc/ld.so.cache", "/etc/ld.so.cache"
         "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"
-        "--ro-bind", toolchain.clone(), "/toolchain"
     ]
+}
+
+/// The same with the compiler in it, which is read-only too.
+pub fn box_args(toolchain: str) -> Vec<str> {
+    let a = walls()
+    for x in [
+        "--setenv", "PATH", "/toolchain:/usr/bin:/bin"
+        "--setenv", "BLOOD_TOOLCHAIN", "local"
+        "--setenv", "BLOOD_OFFLINE", "1"
+        "--ro-bind", toolchain.clone(), "/toolchain"
+    ] { a.push(x.clone()) }
+    a
+}
+
+/// How the preview runs an app's own check of a row (`starter/heart/check.blood`): the small program that the build
+/// made of it, alone behind the same walls as the tests. It can read itself and the system, and write nothing that stays.
+pub fn check_args(program: str, on_mac: bool) -> Vec<str> {
+    if on_mac {
+        let rules = "(version 1)(allow default)(deny network*)(deny file-write*)(deny file-read-data (subpath \"/Users\"))(allow file-read-data (literal ${std.json.encode(program)}))"
+        return ["sandbox-exec", "-p", rules, "sh", "-c", "ulimit -t 2; exec \"$$0\"", program.clone()]
+    }
+    let a = walls()
+    for x in ["--ro-bind", program.clone(), "/check", "--chdir", "/tmp", "prlimit", "--cpu=2", "--fsize=1048576", "--data=134217728", "--core=0", "/check"] { a.push(x.clone()) }
+    a
 }
 
 /// Runs its arguments, and then puts links back where the compiler made its own copy of what all caches have in

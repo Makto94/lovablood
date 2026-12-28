@@ -72,3 +72,11 @@ test "a new cleanup is said out loud, and so is one that deletes younger rows" {
     let f = data_findings(has)
     assert f.len() == 1 && f[0].title == "Old rows of visits are deleted by themselves"
 }
+
+test "the Security screen names the tables that the app checks itself" {
+    let d = vein.Data { tables: [vein.Table { name: "news", rule: .Site }, vein.Table { name: "seats", rule: .Site, check: .TheApp }] }
+    assert first_of(d).title.contains("each row for seats") && first_of(d).level == "info"
+    assert has_check(d)
+    d.tables[1].check = .Nobody
+    assert data_findings(d).len() == 0 && !has_check(d)
+}

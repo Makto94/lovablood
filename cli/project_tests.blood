@@ -31,6 +31,14 @@ test "the sandbox gets no network, home or writable source" {
     assert writable == 1
 }
 
+test "an app's own check runs alone behind the same walls as the tests" {
+    let line = std.text.join(check_args("/p/.lovablood/out/check", false), " ")
+    for x in ["--unshare-all", "--die-with-parent", "--clearenv", "--ro-bind /p/.lovablood/out/check /check", "--cpu=2", "--data=134217728"] { assert line.contains(x) }
+    assert !line.contains("--share-net") && !line.contains("--bind /p") && !line.contains("/work") && line.ends_with(" /check")
+    let mac = check_args("/Users/a/L/x\"y/.lovablood/out/check", true)
+    assert mac[2].contains("(deny network*)(deny file-write*)(deny file-read-data (subpath \"/Users\"))") && mac[2].contains("(literal \"/Users/a/L/x\\\"y/")
+}
+
 test "macOS rules quote paths and open only this project's folders" {
     let r = seatbelt_rules("/Users/a", "/Users/a/L/x\"y/.lovablood", "/Users/a/.blood/t")
     assert r.contains("(deny network*)(deny file-write*)")

@@ -2,8 +2,9 @@
 /// The server decides everything here. This only asks and shows.
 namespace studio
 
+/// `check` says that the app checks this table's rows itself, and `broke` how many milliseconds ago that went wrong, with the reason in `why`.
 @derive(std.Json)
-pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64, pub paid: Vec<str> = [] }
+pub struct TableInfo { pub name: str, pub rule: str, pub rows: u64, pub paid: Vec<str> = [], pub check: bool = false, pub broke: Option<u64> = .None, pub why: str = "" }
 
 /// `listed` is how many pages of rows the sitemap has, and `fixed` how many others. An older server says neither,
 /// and a preview's server doesn't know `fixed`.
@@ -396,6 +397,13 @@ priv fn rule_words(rule: str, paid: Vec<str>) -> str {
     }
 }
 
+/// What the owner should know about a table that the app checks itself.
+priv fn check_note(t: TableInfo, mut v: vein.View<Msg>) {
+    if !t.check { return }
+    v.text("p", "check", "hint", "The app checks each new or changed row itself and can refuse it. Rows that you add or change here, bring in as CSV or put back from a backup aren't checked.")
+    if t.broke is .Some(ago) { v.text("p", "check-broke", "note", "${ago_words(ago)} the check itself went wrong, and the row was refused: ${t.why}.") }
+}
+
 pub fn database(m: Model, mut v: vein.View<Msg>) {
     head(m, "Database", mut v)
     let d = m.vault
@@ -408,7 +416,7 @@ pub fn database(m: Model, mut v: vein.View<Msg>) {
         for t in d.overview.tables { v.toggle("table-${t.name}", "", "${t.name}  ${t.rows}", t.name == d.table, .Data(.Table(t.name.clone()))) }
     }
     let total: u64 = 0
-    for t in d.overview.tables { if t.name == d.table { total = t.rows; v.text("p", "rule", "hint", rule_words(t.rule, t.paid)) } }
+    for t in d.overview.tables { if t.name == d.table { total = t.rows; v.text("p", "rule", "hint", rule_words(t.rule, t.paid)); check_note(t, mut v) } }
     if d.csv is .Some(l) { csv_import(m, l, mut v); return }
     if d.form is .Some(r) { row_form(r, mut v) }
     else {

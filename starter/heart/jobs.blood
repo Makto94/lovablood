@@ -98,7 +98,7 @@ pub fn do_due(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, stays: b
 /// One visit to all jobs. The answer is when the next one is due.
 priv fn round(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, trial: bool) -> u64 needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
     let end = now_ms() + BUDGET
-    declare(db, rules, trial)?
+    declare(db, rules.data.jobs, trial)?
     let soon = now_ms() + DAY
     for j in rules.data.jobs {
         if now_ms() >= end { return now_ms() }
@@ -113,7 +113,7 @@ priv fn try_job(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, name: 
     if rules.public { return refuse(403, "The jobs of a published app run on their own time.") }
     let at = rules.data.jobs.find_index({ j => j.name == name }) ?? return refuse(404, "The app has no job $name.")
     let j = rules.data.jobs[at].clone()
-    declare(db, rules, true)?
+    declare(db, rules.data.jobs, true)?
     let .Some(got) = take(db, j, true)? else { return refuse(409, "That job is running already.") }
     do_run(db, rules, j, got, true, now_ms() + BUDGET / 4)?
     answer_json("{}")
@@ -121,11 +121,11 @@ priv fn try_job(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, name: 
 
 /// Brings the record in line with what the app declares. A new job looks only ahead: what was there before
 /// it isn't summed up or reminded of, and a new cleanup waits a day, so that its owner can still stop it.
-priv fn declare(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, trial: bool) needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
+priv fn declare(db: std.sync.Shared<std.sync.Mutex<State>>, jobs: Vec<vein.Job>, trial: bool) needs { Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs } fails { Down } {
     let now = now_ms()
-    if look(db, { s => is_declared(s, rules, now) })? { return }
+    if look(db, { s => is_declared(s, jobs, now) })? { return }
     let fresh: Vec<JobState> = []
-    for j in rules.data.jobs {
+    for j in jobs {
         let old = look(db, { s => job_in(s, j.name) })?
         let since = if old is .Some(st) { if stays_same(st, j, now) { st.since } else { now } } else { now }
         let first = if j.does == .Cleanup { std.num.max(now, since + DAY) } else { now }
@@ -137,7 +137,7 @@ priv fn declare(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, trial:
         let out: Vec<Change> = []
         let marks: Vec<str> = []
         for i in 0..fresh.len() {
-            let j = rules.data.jobs[i]
+            let j = jobs[i]
             let new = fresh[i].clone()
             if job_in(s, j.name) is .Some(st) {
                 if stays_same(st, j, now) {
@@ -152,7 +152,7 @@ priv fn declare(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, trial:
             out.push(job_row(j.name, new, now))
         }
         for r in s.rows(JOBS) {
-            if rules.data.jobs.any({ j => j.name == r.id }) { continue }
+            if jobs.any({ j => j.name == r.id }) { continue }
             let st = job_in(s, r.id) ?? JobState { mark: "", what: "", when: "", since: 0, told: 0, next: 0, gone: 1 }
             if st.gone == 0 || st.gone + HOUR >= now { marks.push(st.mark.clone()) }
             if st.gone == 0 { st.gone = now; out.push(job_row(r.id, st, now)) }
@@ -164,14 +164,14 @@ priv fn declare(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, trial:
 }
 
 /// Whether the record already says what the app declares.
-priv fn is_declared(s: State, rules: Rules, now: u64) -> bool {
-    for j in rules.data.jobs {
+priv fn is_declared(s: State, jobs: Vec<vein.Job>, now: u64) -> bool {
+    for j in jobs {
         let st = job_in(s, j.name) ?? return false
         if st.what != what_of(j) || st.when != when_of(j) || st.gone > 0 { return false }
     }
     // A job that is gone is marked first, and dropped at a look an hour later.
     for r in s.rows(JOBS) {
-        if rules.data.jobs.any({ j => j.name == r.id }) { continue }
+        if jobs.any({ j => j.name == r.id }) { continue }
         let st = std.json.decode<JobState>(r.body) catch { _ => return false }
         if st.gone == 0 || st.gone + HOUR < now { return false }
     }
@@ -415,14 +415,14 @@ priv fn clean(db: std.sync.Shared<std.sync.Mutex<State>>, j: vein.Job, end: u64)
 // What the person sees
 
 /// The jobs that this version of the app declares, for Lovablood's Jobs screen.
-priv fn jobs_info(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules) -> Reply needs { Bucket, std.sys.Clock, std.sys.Fs } fails { Down } {
+priv fn jobs_info(db: std.sync.Shared<std.sync.Mutex<State>>, jobs: Vec<vein.Job>, public: bool) -> Reply needs { Bucket, std.sys.Clock, std.sys.Fs } fails { Down } {
     let now = now_ms()
     let out: Vec<JobInfo> = []
-    for j in rules.data.jobs {
+    for j in jobs {
         let info = JobInfo { job: j.clone(), no_zone: j.zone.len() > 0 && !knows_zone(zone_here(j.zone)) }
         if look(db, { s => job_in(s, j.name) })? is .Some(st) {
             // Nothing in a preview runs by itself, so there it has no next time.
-            if rules.public { info.next = st.next; info.wait = if st.next > now { st.next - now } else { 0 } }
+            if public { info.next = st.next; info.wait = if st.next > now { st.next - now } else { 0 } }
             for r in st.runs { info.ago.push(now - std.num.min(r.at, now)) }
             info.runs = st.runs.clone()
         }
