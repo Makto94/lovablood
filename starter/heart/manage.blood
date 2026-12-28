@@ -75,6 +75,8 @@ priv fn managed(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, q: Man
         "visits" => visits(db)?
         "orders" => answer_json(orders_json(orders(db, rules, "")?, true))
         "mail" => look(db, { s => answer_json(listed(s.rows("_mail"), PAGE)) })?
+        "jobs" => jobs_info(db, rules)?
+        "try-job" => try_job(db, rules, q.id)?
         "users" => look(db, { s =>
             let out: Vec<UserInfo> = []
             for r in s.rows("_users") { let u = user_in(rules, r); out.push(UserInfo { id: u.id, email: u.email, admin: u.admin, at: r.at, unconfirmed: u.unconfirmed }) }

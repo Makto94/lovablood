@@ -56,7 +56,8 @@ pub fn emails(m: Model, mut v: vein.View<Msg>) {
     head(m, "Emails", mut v)
     let d = m.vault
     if !d.loaded { v.text("p", "loading", "hint", "Loading..."); return }
-    if d.setup.emails.len() == 0 && !d.setup.resets && !d.setup.confirms {
+    let writes = d.setup.jobs.any({ j => j.does != .Cleanup })
+    if d.setup.emails.len() == 0 && !writes && !d.setup.resets && !d.setup.confirms {
         if d.note.len() == 0 { suggest("This app sends no email yet. It can tell you when someone writes, thank the person who signed up for something, or help someone who forgot a password.", "Email me when someone sends the form.", mut v) }
         return
     }
@@ -64,6 +65,12 @@ pub fn emails(m: Model, mut v: vein.View<Msg>) {
         for e in d.setup.emails {
             v.el("li", "e-${e.name}", "") { mut v =>
                 v.el("span", "about", "open") { mut v => v.text("strong", "subject", "", e.subject); v.text("span", "when", "hint block", "To ${if e.to == .Owner { "you" } else { "the person who added it" }}, for each new row in ${e.table}") }
+            }
+        }
+        for j in d.setup.jobs {
+            if j.does == .Cleanup { continue }
+            v.el("li", "j-${j.name}", "") { mut v =>
+                v.el("span", "about", "open") { mut v => v.text("strong", "subject", "", j.subject); v.text("span", "when", "hint block", "${job_title(j)}. It is a job: see Jobs") }
             }
         }
         if d.setup.resets { v.el("li", "resets", "") { mut v => v.el("span", "about", "open") { mut v => v.text("strong", "subject", "", "A code for a new password"); v.text("span", "when", "hint block", "To someone who forgot theirs") } } }
@@ -100,6 +107,54 @@ pub fn emails(m: Model, mut v: vein.View<Msg>) {
             }
         }
     }
+}
+
+/// What a job does, in a few words.
+pub fn job_title(j: vein.Job) -> str {
+    match j.does {
+        .Summary => "Email you what was added to ${j.table}"
+        .Reminder => "Remind people when the time in ${j.field} of ${j.table} comes"
+        .Cleanup => "Delete rows of ${j.table} added more than ${plural_days(j.days)} ago"
+    }
+}
+
+priv fn plural_days(n: u64) -> str { if n == 1 { "a day" } else { "$n days" } }
+
+/// How long ago something was, in words.
+pub fn ago_words(ms: u64) -> str {
+    let minutes = ms / 60_000
+    if minutes == 0 { "Just now" } else if minutes == 1 { "1 minute ago" } else if minutes < 60 { "$minutes minutes ago" }
+    else if minutes < 120 { "1 hour ago" } else if minutes < 2880 { "${minutes / 60} hours ago" } else { "${minutes / 1440} days ago" }
+}
+
+/// What the app does by itself, with its next and last runs.
+pub fn jobs(m: Model, mut v: vein.View<Msg>) {
+    head(m, "Jobs", mut v)
+    let d = m.vault
+    if !d.loaded { v.text("p", "loading", "hint", "Loading..."); return }
+    if d.jobs.len() == 0 {
+        if d.note.len() == 0 { suggest(if d.live { "The published version has no jobs." } else { "This app does nothing by itself yet. It can email you what was added, remind people when a time comes, or delete old rows." }, "Email me every morning at 8:00 what was added the day before.", mut v) }
+        return
+    }
+    v.text("p", "about", "hint", if d.live { "The app does these by itself, without AI. It sleeps when nobody uses it, so a job whose time passed runs once, when someone next opens the app." } else { "The app does these by itself, without AI, once it is published or runs on a server of your own. In the preview nothing runs by itself and no email is sent. Try a job to see what it does with the preview's data. A reminder then acts as if the time had come." })
+    v.el("ul", "jobs", "file-list") { mut v =>
+        for x in d.jobs {
+            v.el("li", "job-${x.job.name}", "") { mut v =>
+                v.el("span", "about", "open") { mut v =>
+                    v.text("strong", "title", "", job_title(x.job))
+                    v.text("span", "when", "hint block", "${if x.job.does == .Reminder { "Looks every" } else { "Every" }} ${job_rhythm(x.job)}${if x.next == 0 { "" } else if x.wait == 0 { ", due now" } else { ", next ${wait_words(x.wait)}" }}")
+                    if x.no_zone { v.text("span", "zone", "unset block", "The app's server doesn't know this time zone, so it uses UTC. It needs the package tzdata.") }
+                    for i in 0..std.num.min(std.num.min(x.runs.len(), x.ago.len()), 3) {
+                        v.text("span", "run-$i", if x.runs[i].state == "failed" { "unset block" } else { "hint block" }, "${ago_words(x.ago[i])}: ${if x.runs[i].state == "running" { "Running" } else { x.runs[i].note.clone() }}")
+                    }
+                    if x.runs.len() == 0 { v.text("span", "never", "hint block", if d.live { "Hasn't run yet" } else { "Not tried yet" }) }
+                }
+                if !d.live { v.button("try", "pill", "Try it", .Data(.TryJob(x.job.name.clone()))) }
+            }
+        }
+    }
+    if d.jobs.any({ x => x.job.does != .Cleanup }) { v.text("p", "mails", "hint", "The emails are listed under Emails, where you also connect Resend.") }
+    if d.jobs.any({ x => x.job.does == .Cleanup }) { v.text("p", "wipes", "hint", "Rows that a cleanup deleted can't be brought back from here. A published app begins with a cleanup a day after it first has it.") }
 }
 
 pub fn payments(m: Model, mut v: vein.View<Msg>) {

@@ -57,8 +57,8 @@ test "a time that the clock skips runs later that day, and one that comes twice 
 }
 
 test "a time zone is only ever a name" {
-    for good in ["America/New_York", "America/Argentina/Buenos_Aires", "Etc/GMT+5", "UTC"] { assert valid_zone(good) }
-    for bad in ["", "/etc/passwd", "../passwd", "America/../../passwd", "America//New_York", "America/", "UTC;id", "$$(id)", "UTC UTC", "UTC\n", ":UTC", "-d", "A\0"] { assert !valid_zone(bad) }
+    for good in ["America/New_York", "America/Argentina/Buenos_Aires", "Etc/GMT+5", "UTC"] { assert vein.valid_zone(good) }
+    for bad in ["", "/etc/passwd", "../passwd", "America/../../passwd", "America//New_York", "America/", "UTC;id", "$$(id)", "UTC UTC", "UTC\n", ":UTC", "-d", "A\0"] { assert !vein.valid_zone(bad) }
 }
 
 test "only a time that can be kept is accepted" {
@@ -84,12 +84,12 @@ test "an automation from before there were times keeps counting from when it was
 }
 
 test "a zone's old name from a browser becomes the one that every system has" {
-    assert newer_zone("Asia/Calcutta") == "Asia/Kolkata"
-    assert newer_zone("America/Indianapolis") == "America/Indiana/Indianapolis"
-    assert newer_zone("America/New_York") == "America/New_York"
+    assert heart.newer_zone("Asia/Calcutta") == "Asia/Kolkata"
+    assert heart.newer_zone("America/Indianapolis") == "America/Indiana/Indianapolis"
+    assert heart.newer_zone("America/New_York") == "America/New_York"
     provide { std.sys.Host } {
-        for r in RENAMED {
-            assert valid_zone(r.1)
+        for r in heart.RENAMED {
+            assert vein.valid_zone(r.1)
             assert time_problem(studio.Automation { every: "day", at: "09:00", zone: r.1.clone() }) == ""
         }
     }

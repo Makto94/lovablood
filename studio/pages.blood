@@ -243,6 +243,7 @@ priv fn automations_page(m: Model, mut v: vein.View<Msg>) {
     let p = m.pages
     v.text("h1", "h", "", "Automations")
     v.text("p", "about", "hint", "Requests that go out by themselves. They run while Lovablood is open on this computer. One that was missed runs once when you open it again. Each run uses your own AI account.")
+    v.text("p", "not-jobs", "hint", "What an app does for its users, such as a reminder or a daily email, is a job of the app itself. It needs no AI and no open Lovablood. Ask for it in the app, and find it there under More, Jobs.")
     note(p.note, mut v)
     if p.automations.len() > 0 {
         v.el("ul", "scheduled", "file-list") { mut v =>
@@ -275,7 +276,7 @@ priv fn automations_page(m: Model, mut v: vein.View<Msg>) {
         if p.new.every == "week" {
             v.text("span", "l-day", "label", "On")
             let days: Vec<(str, str)> = []
-            for d in WEEKDAYS { days.push((d.clone(), "${d[0..1].upper()}${d[1..d.len()]}")) }
+            for d in vein.WEEKDAYS { days.push((d.clone(), "${d[0..1].upper()}${d[1..d.len()]}")) }
             v.select("day", "", "Weekday", p.new.day, days, { move s => .Page(.Day(s)) })
         }
         if p.new.every == "hour" { v.text("p", "from-now", "hint", "The first one goes out one hour from now.") }

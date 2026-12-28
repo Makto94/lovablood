@@ -1,0 +1,61 @@
+/// A physiotherapist's bookings, with each kind of job. The tests publish it.
+namespace app
+
+pub const TITLE: str = "Steady Steps"
+
+pub fn data() -> vein.Data {
+    vein.Data {
+        accounts: .Open
+        tables: [vein.Table { name: "bookings", rule: .Private }, vein.Table { name: "questions", rule: .Inbox }]
+        jobs: [
+            vein.Job { name: "morning", does: .Summary, table: "bookings", at: "08:00", zone: "Europe/Oslo", subject: "New bookings: {count}", text: "{name} on {day}" }
+            vein.Job { name: "today", does: .Reminder, table: "bookings", every: .Hour, zone: "Europe/Oslo", field: "day", subject: "See you soon, {name}", text: "You booked {day}." }
+            vein.Job { name: "tidy", does: .Cleanup, table: "questions", every: .Week, day: "sunday", at: "03:00", zone: "Europe/Oslo", days: 30 }
+        ]
+    }
+}
+
+@derive(std.Json)
+pub struct Booking { pub id: str = "", pub name: str = "", pub day: str = "" }
+
+@derive(Eq)
+pub enum Msg { Email(str), Password(str), Name(str), Day(str), SignUp, Book, Signed, Saved, Listed }
+
+pub struct Model { email: str = "", password: str = "", name: str = "", day: str = "", me: vein.User = vein.User {}, said: str = "", mine: Vec<Booking> = [] }
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) { cmds.me(.Signed) }
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "") { mut v =>
+        v.text("h1", "h", "", TITLE)
+        if m.me.id.len() == 0 {
+            v.field("email", "", "email", "Email", m.email, { move s => Msg.Email(s) })
+            v.field("password", "", "password", "Password", m.password, { move s => Msg.Password(s) })
+            v.button("up", "", "Sign up", .SignUp)
+        } else {
+            v.text("p", "me", "", "Signed in as ${m.me.email}")
+            v.field("name", "", "text", "Name", m.name, { move s => Msg.Name(s) })
+            v.field("day", "", "datetime-local", "When", m.day, { move s => Msg.Day(s) })
+            v.button("book", "", "Book", .Book)
+        }
+        v.text("p", "said", "", m.said)
+        for b in m.mine { v.text("p", b.id, "booking", "${b.name}: ${b.day}") }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Email(s) => m.email = s
+        .Password(s) => m.password = s
+        .Name(s) => m.name = s
+        .Day(s) => m.day = s
+        .SignUp => cmds.sign_up(m.email, m.password, .Signed)
+        .Book => cmds.insert("bookings", std.json.encode(Booking { name: m.name.clone(), day: m.day.clone() }), .Saved)
+        .Saved => { m.said = if cmds.reply.ok() { "Booked" } else { cmds.reply.body.clone() }; cmds.list("bookings", .Listed) }
+        .Signed => if cmds.reply.ok() {
+            m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}
+            cmds.list("bookings", .Listed)
+        } else if m.email.len() > 0 { m.said = cmds.reply.body.clone() }
+        .Listed => m.mine = std.json.decode<Vec<Booking>>(cmds.reply.body) ?? []
+    }
+}

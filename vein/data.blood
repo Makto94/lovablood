@@ -47,6 +47,23 @@ pub enum Every { Once, Month, Year }
 @derive(std.Json)
 pub struct Price { pub name: str, pub label: str, pub cents: u64, pub every: Every = .Once, pub currency: str = "usd" }
 
+/// `Summary` emails the owner the rows that were added to `table` since the last one, or nothing when there
+/// are none. `Reminder` emails the person who added a row, once, when the time in its `field` has come.
+/// `Cleanup` deletes the rows that were added more than `days` days ago.
+@derive(std.Json, Eq, Show)
+pub enum Does { Summary, Reminder, Cleanup }
+
+@derive(std.Json, Eq, Show)
+pub enum Often { Hour, Day, Week }
+
+/// Something the app's server does by itself, on time. `at` is a time on the clock such as `08:00`, and `day` a
+/// weekday such as `monday`, for a job of every week. Both are in `zone`, a time zone's name such as `Europe/Oslo`.
+/// `subject` and `text` are the email's words, where `{field}` stands for the row's field. In a summary `text` is
+/// repeated for each row, and `{count}` in `subject` is how many there are. A reminder's `field` holds what a
+/// field of kind `date` or `datetime-local` gives.
+@derive(std.Json)
+pub struct Job { pub name: str, pub does: Does, pub table: str, pub every: Often = .Day, pub at: str = "", pub day: str = "", pub zone: str = "", pub subject: str = "", pub text: str = "", pub field: str = "", pub days: u64 = 0 }
+
 @derive(std.Json)
 pub struct Data {
     pub accounts: Accounts = .Off
@@ -64,6 +81,8 @@ pub struct Data {
     /// can look, but not add, change, upload, buy or use a service. Nobody who had an account before is asked.
     pub confirms: bool = false
     pub prices: Vec<Price> = []
+    /// What the server does by itself: summaries, reminders and cleanups.
+    pub jobs: Vec<Job> = []
 }
 
 /// Whether the app needs a server that remembers anything or holds a secret.
@@ -116,6 +135,57 @@ priv fn Data.paid_problem(d: Data) -> str {
     ""
 }
 
+/// The names that a weekday can have, Monday first.
+pub const WEEKDAYS: Vec<str> = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+
+/// The minutes since midnight in a time such as `09:00`.
+pub fn minutes_of(at: str) -> Option<u64> {
+    let b = std.bytes.of_str(at)
+    if b.len() != 5 || b[2] != ':' { return .None }
+    for i in [0u64, 1, 3, 4] { if b[i] < '0' || b[i] > '9' { return .None } }
+    let hour = std.num.parse_u64(at[0..2]) ?? return .None
+    let minute = std.num.parse_u64(at[3..5]) ?? return .None
+    if hour < 24 && minute < 60 { .Some(hour * 60 + minute) } else { .None }
+}
+
+/// Whether `zone` can be a time zone's name. It becomes part of a path and of a process's environment.
+pub fn valid_zone(zone: str) -> bool {
+    if zone.len() > 64 { return false }
+    for part in zone.split("/") {
+        let b = std.bytes.of_str(part)
+        if b.len() == 0 || !std.text.is_ascii_alpha(b[0]) { return false }
+        for i in 0..b.len() { if !std.text.is_ascii_alnum(b[i]) && b[i] != '_' && b[i] != '-' && b[i] != '+' { return false } }
+    }
+    true
+}
+
+/// The oldest that a cleanup can let rows become, in days.
+const LONGEST: u64 = 3650
+
+priv fn Data.job_problem(d: Data) -> str {
+    let names: Vec<str> = []
+    for j in d.jobs {
+        if !plain_name(j.name) || names.contains(j.name) { return "The job name \"${j.name}\" must be unique, in lowercase letters, digits and _." }
+        names.push(j.name.clone())
+        if !d.tables.any({ t => t.name == j.table }) { return "The job ${j.name} is about the table \"${j.table}\", which isn't declared." }
+        if j.every == .Hour && (j.at.len() > 0 || j.day.len() > 0) { return "The job ${j.name} runs every hour, so it has no at and no day." }
+        if j.every != .Hour && minutes_of(j.at) is .None { return "The job ${j.name} needs at, a time such as 08:00." }
+        if j.every == .Week && !WEEKDAYS.contains(j.day) { return "The job ${j.name} runs every week, so it needs day, such as monday." }
+        if j.every == .Day && j.day.len() > 0 { return "The job ${j.name} runs every day, so it has no day." }
+        if (j.every != .Hour || j.does == .Reminder || j.zone.len() > 0) && !valid_zone(j.zone) { return "The job ${j.name} needs zone, a time zone's name such as Europe/Oslo." }
+        if (j.does == .Reminder) != (j.field.len() > 0) { return if j.does == .Reminder { "The reminder ${j.name} needs field, the row's field that holds the time." } else { "The job ${j.name} has a field, which only a reminder uses." } }
+        if j.does == .Cleanup {
+            if j.days == 0 || j.days > LONGEST { return "The cleanup ${j.name} needs days, from 1 to $LONGEST: how old a row may become." }
+            if j.subject.len() + j.text.len() > 0 { return "The cleanup ${j.name} sends no email, so it has no subject and no text." }
+            continue
+        }
+        if j.days > 0 { return "The job ${j.name} has days, which only a cleanup uses." }
+        if j.subject.trim().len() == 0 || j.text.trim().len() == 0 { return "The job ${j.name} sends an email, so it needs subject and text." }
+        if j.does == .Reminder && d.accounts == .Off { return "The reminder ${j.name} is for people who signed in, so set accounts to .Open or .Closed." }
+    }
+    ""
+}
+
 /// What is wrong with a declaration, or an empty text.
 pub fn Data.problem(d: Data) -> str {
     let names: Vec<str> = []
@@ -150,7 +220,8 @@ pub fn Data.problem(d: Data) -> str {
         if p.currency.len() != 3 || !plain_name(p.currency) { return "The currency of ${p.name} must be three lowercase letters, such as usd." }
         if p.every != .Once && d.accounts == .Off { return "The price ${p.name} repeats, so people need accounts: set accounts to .Open or .Closed." }
     }
-    d.paid_problem()
+    let wrong = d.job_problem()
+    if wrong.len() > 0 { wrong } else { d.paid_problem() }
 }
 
 /// Someone who signed in, as `cmds.me`, `cmds.sign_in` and `cmds.sign_up` answer. `unconfirmed` means that

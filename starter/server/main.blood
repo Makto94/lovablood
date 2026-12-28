@@ -55,7 +55,7 @@ priv fn page(path: str, site: str) -> Option<str> {
         head.push("<meta property=\"og:image\" content=\"${safe(url)}\"><meta name=\"twitter:card\" content=\"summary_large_image\">")
     }
     if data.hidden { head.push("<meta name=\"robots\" content=\"noindex\">") }
-    let count = if data.visits { " data-visits" } else { "" }
+    let count = "${if data.visits { " data-visits" } else { "" }}${if data.jobs.len() > 0 { " data-jobs" } else { "" }}"
     .Some("<!doctype html><html lang=\"en\" data-title=\"${safe(app.TITLE)}\"$count><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"generator\" content=\"lovablood\">$head<link rel=\"stylesheet\" href=\"/style.css\"></head><body><div id=\"app\">${d.body}</div><script type=\"module\" src=\"/host.js\"></script></body></html>")
 }
 
@@ -172,6 +172,17 @@ layer Desk(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: heart.Kept, p
     }
 }
 
+/// The server's own clock, for the jobs that the app declares.
+layer Rounds(db: std.sync.Shared<std.sync.Mutex<heart.State>>, kept: heart.Kept): heart.Chores
+    needs { heart.Bucket, std.sys.Clock, std.sys.Random, std.sys.Process, std.sys.Fs }
+{
+    fn look_round() {
+        let rules = heart.Rules { data: app.data(), mail: kept.mail.clone(), public: true, title: app.TITLE.clone() }
+        // What can't be reached now is asked for again at the next round.
+        heart.do_due(db, rules, false) catch { heart.Down { .. } => () }
+    }
+}
+
 priv fn cookie(header: str) -> str {
     for part in header.split(";") { if part.trim().starts_with("session=") { return part.trim()[8..part.trim().len()].clone() } }
     ""
@@ -185,7 +196,7 @@ priv fn run(port: u64, public: bool) -> u8
     let db = heart.new_store()
     defer std.sync.Shared.release_mutex(move db)
     std.sys.Stdio.eprintln("Running at http://localhost:$port")
-    let ended = provide { Site(public), heart.WithData, Desk(db, kept, public) } { heart.serve(port.to_u16(), if public { 0 } else { http.LOOPBACK }) }
+    let ended = provide { Site(public), heart.WithData, Desk(db, kept, public), Rounds(db, kept) } { heart.serve(port.to_u16(), if public { 0 } else { http.LOOPBACK }) }
     if !ended { std.sys.Stdio.eprintln("could not start on port $port") }
     if ended { 0 } else { 1 }
 }

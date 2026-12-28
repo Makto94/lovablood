@@ -6,7 +6,7 @@ const source = f => readFileSync(`${root}vein/${f}.blood`, 'utf8')
 
 // Used by the project around the app, never by the app.
 const INSIDE = ['View', 'View.new', 'View.asking', 'escape_into', 'Cmds', 'Cmds.new', 'Cmds.queue', 'Cmds.visit', 'Cmds.answer', 'Wire', 'Page', 'page_at', 'plain_path',
-  'Data.is_empty', 'Data.problem', 'Data.opens', 'plain_name', 'Service.secrets', 'Service.host', 'RowAsk', 'PersonAsk', 'CallAsk', 'BuyAsk', 'Session']
+  'Data.is_empty', 'Data.problem', 'Data.opens', 'plain_name', 'minutes_of', 'valid_zone', 'Service.secrets', 'Service.host', 'RowAsk', 'PersonAsk', 'CallAsk', 'BuyAsk', 'Session']
 
 function items(text) {
   const out = []
@@ -52,7 +52,7 @@ A command returns at once. Its answer comes later, with the message you gave as 
 ${show(pick(x => x.name.startsWith('Cmds.') || x.name.startsWith('Reply')))}
 ## What the app declares: \`app.data()\`
 
-${show(pick(x => ['Data', 'Accounts', 'Table', 'Rule', 'Who', 'Service', 'Email', 'To', 'Price', 'Every'].includes(x.name)))}
+${show(pick(x => ['Data', 'Accounts', 'Table', 'Rule', 'Who', 'Service', 'Email', 'To', 'Price', 'Every', 'Job', 'Does', 'Often'].includes(x.name)))}
 ## What comes back as JSON
 
 Decode these from \`cmds.reply.body\`, or from the text that \`send\` got: \`std.json.decode<vein.User>(cmds.reply.body)\`.

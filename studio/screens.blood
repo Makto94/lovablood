@@ -651,6 +651,7 @@ priv fn more(m: Model, mut v: vein.View<Msg>) {
                 side_item("s-analytics", "chart", "Analytics", m.section == "analytics", .Section("analytics"), mut v)
                 side_item("s-seo", "search", "SEO", m.section == "seo", .Section("seo"), mut v)
                 side_item("s-emails", "mail", "Emails", m.section == "emails", .Section("emails"), mut v)
+                side_item("s-jobs", "clock", "Jobs", m.section == "jobs", .Section("jobs"), mut v)
                 side_item("s-payments", "card", "Payments", m.section == "payments", .Section("payments"), mut v)
                 side_item("s-domains", "globe", "Domains", m.section == "domains", .Section("domains"), mut v)
                 side_item("s-security", "shield", "Security", m.section == "security", .Section("security"), mut v)
@@ -676,6 +677,7 @@ priv fn more(m: Model, mut v: vein.View<Msg>) {
             else if m.section == "analytics" { analytics(m, mut v) }
             else if m.section == "seo" { seo(m, mut v) }
             else if m.section == "emails" { emails(m, mut v) }
+            else if m.section == "jobs" { jobs(m, mut v) }
             else if m.section == "payments" { payments(m, mut v) }
             else if m.section == "domains" { domain_list(m, mut v) }
             else if m.section == "security" { security(m, mut v) }
@@ -912,6 +914,10 @@ priv fn publish(m: Model, mut v: vein.View<Msg>) {
                         v.button("see", "pill", "See it", .Section("security"))
                     }
                 }
+                let wipes: Vec<str> = []
+                for j in m.vault.setup.jobs { if j.does == .Cleanup { wipes.push("${job_title(j)}.") } }
+                if wipes.len() > 0 { v.text("p", "cleanups", "note", "This version deletes data by itself. ${std.text.join(wipes, " ")} In the published app that begins a day after it first has this cleanup. People may still count on those rows, so check the days.") }
+                if m.vault.setup.jobs.len() > 0 { v.text("p", "jobs-hint", "hint", "This app has jobs. A published app sleeps when nobody uses it, so a job whose time passed runs when someone next opens the app.") }
                 v.text("p", "cloud-hint", "hint", "Anyone with the link will be able to open the app. It runs in your account on Cloud Run and stops when nobody uses it. Google may charge you for building and traffic. The first time takes several minutes.")
             }
             v.el("div", "publish-row", "row") { mut v =>

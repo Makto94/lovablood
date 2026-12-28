@@ -41,3 +41,15 @@ test "domains and senders hold nothing else" {
     assert is_verified("other.com\nshop.com\n", "www.shop.com")
     assert !is_verified("shop.com\n", "myshop.com")
 }
+
+test "a new cleanup is said out loud, and so is one that deletes younger rows" {
+    let job = vein.Job { name: "old", does: .Cleanup, table: "visits", every: .Hour, days: 30 }
+    let none = vein.Data { tables: [vein.Table { name: "visits", rule: .Inbox }] }
+    let has = vein.Data { tables: none.tables.clone(), jobs: [job.clone()] }
+    assert new_cleanups(none, has).len() == 1 && new_cleanups(has, has).len() == 0 && new_cleanups(has, none).len() == 0
+    let sooner = vein.Data { tables: none.tables.clone(), jobs: [vein.Job { name: "other", does: .Cleanup, table: "visits", every: .Hour, days: 7 }] }
+    assert new_cleanups(has, sooner).len() == 1 && new_cleanups(sooner, has).len() == 0
+    assert cleanup_words(job) == "Every hour it deletes the rows of visits that were added more than 30 days ago."
+    let f = data_findings(has)
+    assert f.len() == 1 && f[0].title == "Old rows of visits are deleted by themselves"
+}

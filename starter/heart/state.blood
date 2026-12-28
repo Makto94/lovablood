@@ -37,6 +37,10 @@ pub struct State {
     pub waiting: Vec<Day> = []
     pub written_ms: u64 = 0
     pub visit_tries: Vec<Try> = []
+    /// Before this time no job is due, as far as this server knows. While it works on one, `jobs_busy` says so.
+    pub jobs_at: u64 = 0
+    pub jobs_busy: bool = false
+    pub jobs_waited: bool = false
 }
 
 @derive(std.Json)

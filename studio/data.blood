@@ -21,6 +21,14 @@ pub struct SecretInfo { pub name: str, pub service: str, pub host: str, pub is_s
 @derive(std.Json)
 pub struct Letter { pub id: str, pub to: str, pub subject: str, pub text: str = "", pub state: str }
 
+/// One time that a job ran, and what came of it.
+@derive(std.Json)
+pub struct JobRun { pub state: str = "", pub note: str = "" }
+
+/// A job of the app. `next` is 0 where nothing runs by itself, and `ago` is how long ago each run was.
+@derive(std.Json)
+pub struct JobInfo { pub job: vein.Job, pub next: u64 = 0, pub wait: u64 = 0, pub runs: Vec<JobRun> = [], pub ago: Vec<u64> = [], pub no_zone: bool = false }
+
 @derive(std.Json)
 struct Made { password: str = "" }
 
@@ -52,6 +60,7 @@ pub struct Vault {
     pub findings: Vec<Finding> = []
     pub setup: Setup = Setup {}
     pub letters: Vec<Letter> = []
+    pub jobs: Vec<JobInfo> = []
     pub orders: Vec<vein.Order> = []
     pub domains: Vec<Domain> = []
     /// The row in the form, as it is being typed; an empty id is a new row.
@@ -94,6 +103,7 @@ pub enum DataMsg {
     ClearSecret(str)
     Second(str)
     SaveSetup
+    TryJob(str)
     AddDomain
     DropDomain(str)
     /// An answer to a change. The flag says that a new password comes with it.
@@ -126,6 +136,7 @@ priv fn look(mut m: Model, mut cmds: vein.Cmds<Msg>) {
         tell(m, if m.vault.live { "live" } else { "preview" }, DataAsk { op: what.clone() }, .Loaded(what, m.asking()), mut cmds)
         return
     }
+    if m.section == "jobs" { tell(m, if m.vault.live { "live" } else { "preview" }, DataAsk { op: "jobs" }, .Loaded("jobs", m.asking()), mut cmds); return }
     if m.section == "analytics" || m.section == "seo" {
         tell(m, "preview", DataAsk { op: "overview" }, .Loaded("overview", m.asking()), mut cmds)
         if m.section == "analytics" && m.at.live.len() > 0 { tell(m, "live", DataAsk { op: "visits" }, .Loaded("days", m.asking()), mut cmds) }
@@ -193,7 +204,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             if what != "mail" && what != "orders" { m.vault.loaded = true }
             if !cmds.reply.ok() {
                 // An older published app, or one without data, doesn't know this request yet.
-                m.vault.note = if what == "days" && (cmds.reply.status == 404 || cmds.reply.status == 409) { "The published version doesn't count visits yet. Publish again to start." } else if (what == "mail" || what == "orders") && (cmds.reply.status == 404 || cmds.reply.status == 409) { "The published version doesn't have this yet. Publish again to start." } else { why(cmds.reply) }
+                m.vault.note = if what == "days" && (cmds.reply.status == 404 || cmds.reply.status == 409) { "The published version doesn't count visits yet. Publish again to start." } else if (what == "mail" || what == "orders" || what == "jobs") && (cmds.reply.status == 404 || cmds.reply.status == 409) { "The published version doesn't have this yet. Publish again to start." } else { why(cmds.reply) }
                 return
             }
             let body = cmds.reply.body.clone()
@@ -214,6 +225,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             else if what == "setup" { m.vault.setup = std.json.decode<Setup>(body) ?? Setup {} }
             else if what == "domains" { m.vault.domains = std.json.decode<Vec<Domain>>(body) ?? [] }
             else if what == "mail" { m.vault.letters = std.json.decode<Vec<Letter>>(body) ?? [] }
+            else if what == "jobs" { m.vault.jobs = std.json.decode<Vec<JobInfo>>(body) ?? [] }
             else if what == "orders" { m.vault.orders = std.json.decode<Vec<vein.Order>>(body) ?? [] }
             else if what == "secrets" { m.vault.secrets = std.json.decode<Vec<SecretInfo>>(body) ?? [] }
             else if what == "rows:${m.vault.table}" { m.vault.rows = read_rows(body) }
@@ -274,6 +286,7 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             if m.vault.secret == "pay" { m.vault.second = "" }
             change(mut m, a, mut cmds)
         }
+        .TryJob(name) => change(mut m, DataAsk { op: "try-job", id: name }, mut cmds)
         .AddDomain => {
             let name = m.vault.second.trim().lower().replace("https://", "").replace("/", "")
             if name.len() > 0 && !m.at.running { m.vault.second = ""; ask(mut m, Ask { mode: "domain", new: name }, mut cmds) }
@@ -305,7 +318,7 @@ priv fn head(m: Model, title: str, mut v: vein.View<Msg>) {
         }
     }
     note(m.vault.note, mut v)
-    if m.vault.live && m.section != "secrets" { v.text("p", "careful", "hint", if m.section == "emails" || m.section == "payments" { "This is what happened in the published app." } else { "This is the real data of the published app. Changes reach the people who use it." }) }
+    if m.vault.live && m.section != "secrets" { v.text("p", "careful", "hint", if m.section == "emails" || m.section == "payments" || m.section == "jobs" { "This is what happened in the published app." } else { "This is the real data of the published app. Changes reach the people who use it." }) }
 }
 
 /// What to say when the app has nothing of this kind, with words to send that would add it.

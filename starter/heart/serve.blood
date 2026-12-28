@@ -10,6 +10,15 @@ const MANAGE: u32 = 9004
 const PREFLIGHT: u32 = 9005
 const PREFLIGHT_UPLOAD: u32 = 9006
 const PAID: u32 = 9007
+const JOBS_DUE: u32 = 9008
+
+/// What a server does beside answering requests. It must come back quickly when there is nothing to do.
+pub shareable service Chores { fn look_round() }
+
+pub layer NoChores: Chores { fn look_round() {} }
+
+/// How often a server that is awake looks at the clock.
+const ROUNDS_S: i64 = 20
 
 /// Adds the addresses of this package below `base`.
 pub fn add_routes(mut b: http.RouterBuilder, base: str) fails { http.RouteConflict } {
@@ -17,6 +26,7 @@ pub fn add_routes(mut b: http.RouterBuilder, base: str) fails { http.RouteConfli
     b.add_with_plan(.Post, "$base/_files", UPLOAD, .Worker { max_bytes: .Some(MAX_FILE) })?
     b.add_with_plan(.Get, "$base/_files/{file}", FILE, .Worker {})?
     b.add_with_plan(.Get, "$base/_paid/{order}", PAID, .Worker {})?
+    b.add_with_plan(.Post, "$base/_jobs", JOBS_DUE, .Worker { max_bytes: .Some(1_000) })?
     b.add_with_plan(.Post, "$base/_manage", MANAGE, .Worker { max_bytes: .Some(200_000) })?
     // A preview's frame has no origin, so the browser asks before it sends a header.
     b.add_with_plan(.Options, "$base/_data/{op}", PREFLIGHT, .Worker {})?
@@ -41,6 +51,8 @@ pub fn want_of(req: http.Request, last: u64, session: str, from: str) -> Want {
     if route == PREFLIGHT || route == PREFLIGHT_UPLOAD { return .Preflight }
     if route == FILE { return .Data(Ask { op: "file", text: req.param(last) ?? "" }) }
     if route == PAID { return .Data(Ask { op: "paid", text: req.param(last) ?? "" }) }
+    // A timer of any kind may call this, so it needs no header.
+    if route == JOBS_DUE { return .Data(Ask { op: "jobs" }) }
     // Another site can't send this header without asking first.
     if req.header("x-lovablood") is .None { return .Wrong }
     if route == MANAGE { return .Manage(text) }
@@ -68,7 +80,7 @@ pub fn response(r: Reply) -> http.Response {
 }
 
 /// Serves until it is stopped, or answers `false` when the port is taken. `http.WorkerHandler` answers what [[WithData]] sends to workers.
-pub fn serve(port: u16, addr: u32) -> bool needs { http.Exchange, http.WorkerHandler, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } {
+pub fn serve(port: u16, addr: u32) -> bool needs { http.Exchange, http.WorkerHandler, Chores, std.sys.Net, std.sys.Poll, std.sys.Clock, std.tasks.Tasks } {
     // Enough threads for slow answers to overlap. More could need more memory than a small server has.
     let workers = std.num.clamp(http.WorkerPool.max_workers(), 1, 6)
     let pool = http.WorkerPool.new(http.WorkerConfig { offload: http.OffloadOptions { max_in_flight: 200 }, workers, max_response_bytes: 24_000_000 }) catch { _ => return false }
@@ -77,12 +89,15 @@ pub fn serve(port: u16, addr: u32) -> bool needs { http.Exchange, http.WorkerHan
         scope {
             let running = fork { pool.run() }
             defer pool.close()
+            // It begins with a pause: whoever woke this server gets their page first.
+            let rounds = fork { loop { std.tasks.sleep(std.time.seconds(ROUNDS_S)) catch { _ => break }; Chores.look_round() } }
             let ended = provide { http.WorkerLane.FromPool(pool) } {
                 try {
                     http.serve_exchange(port, http.ServeOptions { addr, config: http.Config { max_body: MAX_FILE } })?
                     true
                 } catch { _ => false }
             }
+            rounds.cancel()
             pool.close()
             running.join_ok()
             ended
