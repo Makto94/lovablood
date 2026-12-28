@@ -42,7 +42,7 @@ The start page has New, Projects, Connectors, Automations and Models. **Change L
 
 ## What only the person can do
 
-**Allow a step.** `publish_app`, `unpublish_app`, `send_to_github`, `automations` and changes to published data show a question in that app. They pick "Allow it once". Without an answer it expires after a day.
+**Allow a step.** `publish_app`, `unpublish_app`, `send_to_github`, `automations` and changes to published data show a question in that app. They pick "Allow it once". Without an answer it expires after a day. For `open_git` the question is on the start screen, because there is no app yet.
 
 **Add a secret.** Open the app, More, Secrets. Each secret that `app.data()` names in `{BRACES}` has a line. The preview and the published app use it. For the published app, publish again after a change.
 

@@ -12,7 +12,7 @@ It isn't for native or mobile apps, for code in other languages, or for apps wit
 
 1. Call `blood_guide` once, and again with `{"topic":"mistakes"}`. Blood is a new language that you probably don't know. Look names up with `blood_lookup` instead of guessing.
 2. Call `blood_guide` with `{"topic":"examples"}` and read the example closest to the request, such as `notes` for accounts and private rows.
-3. For a new app, `create_app` with `{"name":"Tip splitter"}`. For one that exists, `list_apps` and `read_app`. `copy_app` makes a second one, and `open_git` opens a Lovablood project from a public git address.
+3. For a new app, `create_app` with `{"name":"Tip splitter"}`. For one that exists, `list_apps` and `read_app`. `copy_app` makes a second one, and `open_git` asks the person to open a Lovablood project from a public git address.
 4. Send all your files to `change_app` in one call. It checks, tests, builds and records them. If it answers with errors, send only the fix. The last working version stays until a change passes.
 5. Give the person the preview link from the answer. If you tried the app yourself, remove what you typed with `app_data`.
 

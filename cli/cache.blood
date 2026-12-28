@@ -79,11 +79,13 @@ priv fn last_used(dir: str) -> Option<u64> needs { std.sys.Fs } {
     .None
 }
 
-/// Frees the caches of apps that nobody worked on for a while. The next build makes a new one.
+/// Frees the caches of apps that nobody worked on for a while. The next build makes a new one. Backups that
+/// nobody fetched go too.
 pub fn free_unused() needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
     let now = now_ms()
     for p in std.sys.Fs.list(projects_dir()) catch { _ => return } {
         let dir = dir_of(p.name)
+        if valid_id(p.name) { drop_passing(dir) }
         if !valid_id(p.name) || kind_at(dir) != .App || !(std.sys.Fs.exists(own(dir, "db")) ?? false) { continue }
         // A build holds this lock, and then it isn't free.
         try { std.sys.Fs.with_lock(own(dir, "cache.lock"), .ExclusiveNonBlocking, { => free_one(dir, now)? })? } catch { std.sys.IoError { .. } => () }

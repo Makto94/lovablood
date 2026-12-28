@@ -131,6 +131,15 @@ pub fn clone_problem(err: str) -> str {
     else { "That address can't be reached, or isn't a git project. Check the address and your connection." }
 }
 
+/// Reads an address without asking anyone about it. What `url` says is what will be asked for.
+pub fn read_place(text: str) -> GitPlace needs { std.sys.Env } fails { ProviderError } {
+    // Only tests set this: their server has no certificate and is on this computer.
+    let local = env_or("LOVABLOOD_TEST_GIT", "")
+    if !local.starts_with("http://127.0.0.1:") || !text.trim().starts_with("$local/") { return git_place(text)? }
+    let path = git_path(text.trim().strip_prefix(local) ?? "")?
+    GitPlace { url: "$local/$path", host: "127.0.0.1", port: 0, name: project_name(path) }
+}
+
 pub fn opened_git(text: str) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let why = problem()
     if why.len() > 0 { return http.Response.text(409, why) }
@@ -144,13 +153,8 @@ pub fn opened_git(text: str) -> http.Response needs { std.sys.Fs, std.sys.Proces
 /// A project from a git address. It takes as long as the download, so it runs on a worker thread and
 /// the studio goes on. Meanwhile the interface says what happens. The download gets `seconds` at most.
 pub fn open_git(text: str, seconds: u64) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } fails { std.sys.IoError, ProviderError } {
-    // Only tests/git.mjs sets this: its server has no certificate and is on this computer.
-    let local = env_or("LOVABLOOD_TEST_GIT", "")
-    let testing = local.starts_with("http://127.0.0.1:") && text.trim().starts_with("$local/")
-    let place = if testing {
-        let path = git_path(text.trim().strip_prefix(local) ?? "")?
-        GitPlace { url: "$local/$path", host: "127.0.0.1", port: 0, name: project_name(path) }
-    } else { git_place(text)? }
+    let place = read_place(text)?
+    let testing = place.port == 0
     let pin = ""
     if !testing {
         if !can_pin(run(["git", "--version"], "", 10).out) { fail ProviderError { message: "Opening a git address needs git 2.37 or newer on this computer." } }

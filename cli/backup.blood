@@ -102,6 +102,25 @@ priv fn when_words(ms: u64) -> str {
     "${s[0..10]} ${s[11..16]} UTC"
 }
 
+/// A backup on its way out or in, until the browser has fetched it or the person has decided. It is a folder that
+/// only this user can open: accounts and rows are in it, and others may use this computer too.
+priv fn passing(dir: str, name: str) -> str { std.path.join(own(dir, "backup-passing"), name) }
+
+const PASSING_MS: u64 = 24 * 3600 * 1000
+
+/// Deletes what nobody came back for within a day.
+pub fn drop_passing(dir: str) needs { std.sys.Fs, std.sys.Clock } {
+    let now = now_ms()
+    for e in std.sys.Fs.list(own(dir, "backup-passing")) catch { _ => return } {
+        let s = std.sys.Fs.lstat(passing(dir, e.name)) catch { _ => continue }
+        if std.num.max(s.modified.ns / 1_000_000, 0).to_u64() + PASSING_MS < now { std.sys.Fs.remove(passing(dir, e.name)) ?? () }
+    }
+}
+
+priv fn keep_passing(dir: str, name: str, bytes: Vec<u8>) -> bool needs { std.sys.Fs } {
+    try { make_private_dir(own(dir, "backup-passing"))?; std.sys.Fs.write(passing(dir, name), bytes)?; true } catch { std.sys.IoError { .. } => false }
+}
+
 // Taking one
 
 /// The data at one moment, and the number of the change it belongs to.
@@ -160,7 +179,7 @@ priv fn make_backup(dir: str, home: str, port: u64, on_air: bool) -> heart.Reply
     let files = Map<str, Vec<u8>>.new()
     let all = gather(dir, home, port, on_air, mut files)?
     let file = write_backup(number_here(dir)?, info_of(dir).name, on_air, now_ms(), all.shelves, files)?
-    std.sys.Fs.write(own(dir, "${place_word(on_air)}.backup"), file.into_vec()) catch { _ => fail ProviderError { message: "The backup could not be written on this computer." } }
+    if !keep_passing(dir, "${place_word(on_air)}.backup", file.into_vec()) { fail ProviderError { message: "The backup could not be written on this computer." } }
     let steps = dir.split("/")
     let note = if all.missing == 0 { "" } else { "The backup is complete but for ${if all.missing == 1 { "one uploaded file" } else { "${all.missing} uploaded files" }} that the app's storage doesn't have any more." }
     heart.answer_json(std.json.encode(studio.BackupMade { url: "/api/p/${steps[steps.len() - 1]}/backup/${place_word(on_air)}", note }))
@@ -213,7 +232,7 @@ priv fn drop_old_backups(dir: str, on_air: bool) needs { std.sys.Fs } {
 pub fn backup_download(dir: str, id: str, name: str) -> http.Response needs { std.sys.Fs } {
     let once = name == "live" || name == "preview"
     if !once && kept_time(name) is .None { return http.Response.empty(204) }
-    let path = if once { own(dir, "$name.backup") } else { kept_path(dir, name) }
+    let path = if once { passing(dir, "$name.backup") } else { kept_path(dir, name) }
     let bytes = std.sys.Fs.read(path) catch { _ => return http.Response.empty(204) }
     if once { std.sys.Fs.remove(path) ?? () }
     let head = read_head(bytes.view_of())
@@ -238,31 +257,32 @@ priv fn read_head(file: [u8]) -> BackupHead {
 struct HeldBackup { id: str = "", live: bool = false, path: str = "" }
 
 priv fn held_backup(dir: str, id: str) -> HeldBackup needs { std.sys.Fs } fails { ProviderError } {
-    let h = std.json.decode<HeldBackup>(read_or(own(dir, "backup-in.json"), "")) ?? HeldBackup {}
+    let h = std.json.decode<HeldBackup>(read_or(passing(dir, "in.json"), "")) ?? HeldBackup {}
     if h.id.len() == 0 || h.id != id { fail ProviderError { message: "That backup isn't open any more. Choose it again." } }
     h
 }
 
 priv fn drop_held(dir: str) needs { std.sys.Fs } {
-    std.sys.Fs.remove(own(dir, "backup-in")) ?? ()
-    std.sys.Fs.remove(own(dir, "backup-in.json")) ?? ()
+    std.sys.Fs.remove(passing(dir, "in")) ?? ()
+    std.sys.Fs.remove(passing(dir, "in.json")) ?? ()
 }
 
 /// Takes in a file that someone chose, and says what is in it. A file with anything wrong is never kept.
 pub fn backup_arrives(dir: str, home: str, port: u64, place: str, file: [u8]) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
     if place != "live" && place != "preview" { return heart.refuse(404, "There is no such data.") }
+    drop_passing(dir)
     try {
         let b = read_backup(number_here(dir)?, file)?
         let l = look_into(dir, home, port, place == "live", b, file.len())?
         drop_held(dir)
-        std.sys.Fs.write(own(dir, "backup-in"), file.to_vec()) catch { _ => fail ProviderError { message: "The backup could not be kept on this computer." } }
-        hold_backup(dir, HeldBackup { id: l.id.clone(), live: l.live, path: own(dir, "backup-in") })?
+        if !keep_passing(dir, "in", file.to_vec()) { fail ProviderError { message: "The backup could not be kept on this computer." } }
+        hold_backup(dir, HeldBackup { id: l.id.clone(), live: l.live, path: passing(dir, "in") })?
         heart.answer_json(std.json.encode(l))
     } catch { ProviderError { message } => heart.refuse(409, message) }
 }
 
 priv fn hold_backup(dir: str, h: HeldBackup) needs { std.sys.Fs } fails { ProviderError } {
-    std.sys.write_text(own(dir, "backup-in.json"), std.json.encode(h)) catch { _ => fail ProviderError { message: "The backup could not be kept on this computer." } }
+    if !keep_passing(dir, "in.json", std.bytes.of_str(std.json.encode(h))) { fail ProviderError { message: "The backup could not be kept on this computer." } }
 }
 
 /// One of those that Lovablood made by itself.
@@ -392,6 +412,8 @@ priv fn put_backup_back(dir: str, home: str, port: u64, on_air: bool, id: str) -
     let before = ask_app(dir, home, port, on_air, std.json.encode(heart.ManageAsk { op: "backup-done", id: h.id.clone() }))
     if before.status != 200 { fail ProviderError { message: words(before) } }
     if words(before) == "{\"done\":true}" { return backup_is_back(dir, home, port, on_air, b) }
+    // The preview's data can now be that of the published app.
+    if !on_air && !run(["chmod", "700", own(dir, "data")], "", 10).ok { fail ProviderError { message: "The preview's data could not be closed to other users of this computer, so nothing was changed." } }
     let now = now_ms()
     let safe = kept_path(dir, "${place_word(on_air)}-$now")
     let kept = false
@@ -446,6 +468,7 @@ priv fn backup_is_back(dir: str, home: str, port: u64, on_air: bool, b: OpenBack
 
 /// The requests of the Backups screen.
 pub fn backup_panel(dir: str, home: str, port: u64, on_air: bool, q: studio.BackupAsk) -> heart.Reply needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
+    drop_passing(dir)
     try {
         match q.op {
             "backup-list" => heart.answer_json(std.json.encode(kept_backups(dir)))

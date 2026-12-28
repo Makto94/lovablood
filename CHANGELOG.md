@@ -41,6 +41,6 @@ Until this is released, the installer and `lob update` take the newest code.
 - Use it with the keyboard alone. A screen reader hears when the work starts, ends or fails, and text and fields have more contrast in light and dark.
 - Connectors to MCP servers, and automations at a time you choose.
 - Claude Code, Cursor and other agents can build apps with Lovablood over MCP.
-- They can also open a git address, copy an app, attach PDFs and text files, and ask you to send an app to GitHub.
+- They can also copy an app, attach PDFs and text files, and ask you to open a git address or to send an app to GitHub.
 - Change Lovablood itself, and try the change in a second copy. After an update, your change moves to the new source.
 - One line installs it on Linux, and on a Mac with Docker. `lob doctor` finds what is wrong.

@@ -289,3 +289,23 @@ test "what GitHub's sign-in says and what the window says have places of their o
     github(m, mut v)
     assert v.out.contains("Refused.") && v.out.count("data-key=\"note\"") == 1
 }
+
+priv fn wish(id: str) -> Question { Question { id: "step-$id", question: "Claude Code wants to open https://a.example/$id. Allow it?", options: [Choice { label: "Don't allow it" }, Choice { label: "Allow it once" }], pick: "Don't allow it" } }
+
+test "an agent's address waits on the start screen, and no choice carries over to it" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status: 200, body: "[${std.json.encode(wish("one"))},${std.json.encode(wish("two"))}]" }
+    on(mut m, .Watched, mut c)
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains("https://a.example/one") && !v.out.contains("https://a.example/two")
+    on(mut m, .Pick("Allow it once"), mut c)
+    // The first question ran out meanwhile, and the next one takes its place.
+    c.reply = vein.Reply { status: 200, body: "[${std.json.encode(wish("two"))}]" }
+    on(mut m, .Watched, mut c)
+    on(mut m, .Answer(true), mut c)
+    let posted = c.wire.filter({ w => w.b == "/api/opening" && w.c.len() > 0 })
+    assert posted.len() == 1 && posted[0].c.contains("\"text\":\"Don't allow it\"")
+    assert m.open_question() is .None
+}

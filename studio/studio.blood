@@ -12,6 +12,11 @@ pub enum Width { Desktop, Tablet, Phone }
 @derive(Eq)
 pub enum Msg {
     HomeLoaded
+    /// Looks whether an outside agent asked for something that no app has a place for.
+    Watch
+    Watched
+    /// The answer to such a question was taken, with the visit that gave it.
+    OpeningDone(u64)
     ChoiceLoaded
     PlaceLoaded
     GoHome
@@ -211,8 +216,17 @@ pub struct Model {
     pub reloads: u64 = 0
     /// The option chosen for the open question; empty means the model's own pick.
     pub choice: str = ""
+    /// The question that `choice` is for. Another one must not find it picked already.
+    pub choice_for: str = ""
+    /// Questions on the start screen, from outside agents.
+    pub asks: Vec<Question> = []
     pub own_answer: str = ""
 }
+
+const WATCH_MS: u64 = 3000
+
+/// The option that counts for this question now.
+pub fn Model.picked(m: Model, q: Question) -> str { if m.choice.len() > 0 && m.choice_for == q.id { m.choice.clone() } else { q.pick.clone() } }
 
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
     cmds.fetch("GET", "/api/home", "", .HomeLoaded)
@@ -267,6 +281,7 @@ pub fn Model.can_delete(m: Model) -> bool { m.at.id.len() > 0 && !m.at.running &
 
 /// The oldest question that nobody has answered or skipped.
 pub fn Model.open_question(m: Model) -> Option<Question> {
+    if m.at.id.len() == 0 { return if m.asks.len() > 0 { .Some(m.asks[0].clone()) } else { .None } }
     for e in m.at.events {
         if e.kind != "ask" { continue }
         let q = std.json.decode<Question>(e.text) catch { _ => continue }
@@ -416,6 +431,7 @@ priv fn stop_picking(mut m: Model, mut cmds: vein.Cmds<Msg>) {
 pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
     match msg {
         .HomeLoaded => {
+            if !m.loaded { cmds.fetch("GET", "/api/opening", "", .Watched) }
             m.loaded = true
             if !cmds.reply.ok() { m.note = why(cmds.reply); return }
             m.home = std.json.decode<Home>(cmds.reply.body) ?? Home {}
@@ -427,6 +443,17 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 m.model = m.home.sources[0].model.clone()
             }
             if !m.signin.known { cmds.fetch("GET", "/api/claude", "", .SignInLoaded) }
+        }
+        .Watch => if m.at.id.len() == 0 { cmds.fetch("GET", "/api/opening", "", .Watched) } else { cmds.after(WATCH_MS, .Watch) }
+        .Watched => {
+            // While an answer is on its way, the question may still be on record.
+            if cmds.reply.ok() && !m.getting { m.asks = std.json.decode<Vec<Question>>(cmds.reply.body) ?? [] }
+            cmds.after(WATCH_MS, .Watch)
+        }
+        .OpeningDone(visit) => {
+            if visit != m.visit { if cmds.reply.ok() { cmds.fetch("GET", "/api/home", "", .HomeLoaded) }; return }
+            m.getting = false
+            if cmds.reply.ok() && cmds.reply.body.len() == 0 { m.busy = false } else { on(mut m, .Created, mut cmds) }
         }
         .ChoiceLoaded => {
             let p = cmds.reply.body.splitn(" ", 2)
@@ -837,12 +864,23 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Search(what) => on_search(mut m, move what, mut cmds)
         .Turn => m.width = match m.width { .Desktop => .Tablet, .Tablet => .Phone, .Phone => .Desktop }
         .Reload => { m.reloads += 1; m.crash = "" }
-        .Pick(label) => { m.choice = label; m.own_answer = "" }
+        .Pick(label) => { m.choice = label; m.choice_for = if m.open_question() is .Some(q) { q.id.clone() } else { "" }; m.own_answer = "" }
         .OwnAnswer(text) => m.own_answer = text
         .Answer(give) => if m.open_question() is .Some(q) {
             let own = m.own_answer.trim()
-            let text = if !give { "" } else if own.len() > 0 { own } else if m.choice.len() > 0 { m.choice.clone() } else { q.pick.clone() }
+            let text = if !give { "" } else if own.len() > 0 { own } else { m.picked(q) }
             let a = Answer { id: q.id.clone(), question: q.question.clone(), text, provider: m.source.clone(), model: m.model.trim() }
+            if m.at.id.len() == 0 {
+                if m.busy { return }
+                m.busy = true
+                m.getting = true
+                m.note = ""
+                m.asks = m.asks[1..m.asks.len()].to_vec()
+                m.choice = ""
+                cmds.focus_if_lost("draft")
+                cmds.fetch("POST", "/api/opening", std.json.encode(a), .OpeningDone(m.visit))
+                return
+            }
             // Shown at once; the server's record replaces it at the next refresh.
             m.at.events.push(Event { kind: "answer", text: std.json.encode(a) })
             m.choice = ""

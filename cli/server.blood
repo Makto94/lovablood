@@ -203,6 +203,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/p/{id}/github/forget", 30)?
         b.add(.Get, "/api/github", 46)?
         b.add(.Post, "/api/github", 47)?
+        b.add(.Get, "/api/opening", 52)?
         b.add(.Post, "/api/lab", 33)?
         b.add(.Get, "/api/p/{id}/lab", 34)?
         b.add(.Post, "/api/p/{id}/lab/try", 35)?
@@ -251,6 +252,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             let wrong = signin_step(a)
             return if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
         }
+        if route == 52 { return http.Response.json(200, opening_questions()) }
         if route == 46 { return http.Response.json(200, github_signin()) }
         if route == 47 {
             let a = std.json.decode<studio.SignInStep>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }

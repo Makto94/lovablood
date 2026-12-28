@@ -44,7 +44,7 @@ At the end, say in a few lines: what you installed, the app's preview link, that
 4. Try the app if you have a browser. It is the person's own preview, so remove what you typed: `app_data` with the ops `rows`, `delete`, `users` and `delete-user`.
 5. Give the person the preview link from the answer.
 
-To begin from something that is there: `open_git` with a public `https://` address of a Lovablood project, or `copy_app`. `ask_lovablood` hands work to Lovablood's own AI, and takes PDFs and text files along.
+To begin from something that is there: `copy_app`, or `open_git` with a public `https://` address of a Lovablood project, which starts after the person allows it on the start screen. `ask_lovablood` hands work to Lovablood's own AI, and takes PDFs and text files along.
 
 Without MCP, put long JSON in a file and send it on standard input:
 

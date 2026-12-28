@@ -76,7 +76,7 @@ A PDF or a picture goes as `base64` instead of `text`. The limits are those of t
 
 ### An app that is already there
 
-`open_git` takes a public `https://` address and refuses what the studio refuses: an address with a sign-in in it, one that moved, one inside a private network, a project over 50 MB, and one that isn't a Lovablood project. Only the code and pictures in `app/` come along. A download gets 40 seconds here and a minute in the studio. The site at that address sees the request, so your agent's client can ask you first: the tool is marked as one that reaches outside.
+`open_git` takes a public `https://` address and refuses what the studio refuses: an address with a sign-in in it, one that moved, one inside a private network, a project over 50 MB, and one that isn't a Lovablood project. Only the code and pictures in `app/` come along. It waits for you: the question is on Lovablood's start screen and shows the whole address. An agent that was misled could write something of yours into an address, so allow only a project you know. Until you do, nothing is asked of that address, not even where its host is. A yes counts once and for that address. `list_apps` tells the agent what became of it, under `addresses`.
 
 ## What an agent can read
 
@@ -106,7 +106,7 @@ The same steps wait for you. The exit code is 0 when it worked.
 | `blood_lookup` | Real signatures and docs from the installed compiler |
 | `list_apps` | All apps, the AI providers that are ready, and what this computer still needs |
 | `create_app` | A new blank app that already builds |
-| `open_git` | Opens a Lovablood project from a public git address as a new app |
+| `open_git` | Asks you to open a Lovablood project from a public git address as a new app |
 | `copy_app` | A second app from the latest version of one, with its older versions, and without its conversation, data, keys and address |
 | `read_app` | All files in `app/`, one file, or what a version changed |
 | `change_app` | Write files and pictures, check, test, build and record, in one call |

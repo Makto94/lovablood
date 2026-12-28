@@ -138,6 +138,8 @@ priv fn home(m: Model, mut v: vein.View<Msg>) {
     v.el("div", "front", "front") { mut v =>
         shelf(m, mut v)
         v.el("main", "home", if m.browse { "home browse" } else { "home" }) { mut v =>
+            if m.open_question() is .Some(q) { v.el("div", "home-ask", "home-ask") { mut v => question(m, q, mut v) } }
+            if m.getting && !m.git_open { v.text("p", "getting", "hint home-ask", "Getting the project. This can take up to a minute.") }
             if !m.browse {
                 v.el("div", "center", "center") { mut v =>
                     v.text("h1", "headline", "headline", "Let's build something")
@@ -453,7 +455,7 @@ priv fn question(m: Model, q: Question, mut v: vein.View<Msg>) {
     // An outside agent wants to do something that only the person may start: allow it or not.
     let approval = q.id.starts_with("step-")
     let own = m.own_answer.trim().len() > 0
-    let now = if own { "" } else if m.choice.len() > 0 { m.choice.clone() } else { q.pick.clone() }
+    let now = if own { "" } else { m.picked(q) }
     v.aria("label", "Question")
     v.el("section", "question-${q.id}", "question") { mut v =>
         v.text("h2", "ask-title", "", q.question)

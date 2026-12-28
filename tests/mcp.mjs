@@ -55,6 +55,13 @@ case "$1 $2" in
   *) exit 1 ;;
 esac
 `)
+// Where a host is, is asked through perl. The real one answers.
+const perl = execFileSync('which', ['perl'], { encoding: 'utf8' }).trim(), looked_up = join(home, 'looked-up')
+writeFileSync(looked_up, '')
+put('perl', `#!/bin/sh
+case "$*" in *getaddrinfo*) for last; do :; done; echo "$last" >> ${looked_up} ;; esac
+exec ${perl} "$@"
+`)
 const git_in = (cwd, ...a) => execFileSync('git', ['-c', 'user.name=x', '-c', 'user.email=x@example.com', ...a], { cwd, encoding: 'utf8' }).trim()
 const asked_git = []
 const gitServer = createServer((q, s) => {
@@ -287,7 +294,7 @@ try {
   assert.equal(JSON.parse((await agent.use('app_data', { app: 'club', op: 'rows', table: 'posts' })).text)[0].text, 'Hello')
   // A backup holds everyone's data, and putting one back replaces it. Both are for the person only.
   for (const where of ['preview', 'live']) for (const op of ['backup-make', 'backup-list', 'backup-in', 'backup-rows', 'backup-tidy']) assert.match((await agent.use('app_data', { app: 'club', where, op })).text, /only for the person/, op)
-  assert.ok(!existsSync(join(home, 'projects/club/.lovablood/preview.backup')))
+  assert.ok(!existsSync(join(home, 'projects/club/.lovablood/backup-passing')))
   r = await agent.use('app_data', { app: 'club', where: 'secrets' })
   assert.deepEqual(JSON.parse(r.text).map(x => [x.name, x.is_set]), [['WEATHER_KEY', false]])
   assert.match((await agent.use('export_app', { app: 'club' })).text, /export/)
@@ -386,14 +393,73 @@ try {
   for (const [address, want] of [
     ['', /starts with https:/], ['git@github.com:someone/app.git', /starts with https:/], ['file:///etc', /starts with https:/], [`http://localhost:${port}/x`, /starts with https:/],
     ['https://me:secret@example.com/app', /Leave the name, password or key out/], ['https://127.0.0.1/app', /isn't a git address/],
-    [git_at + '/none.git', /no project at that address/], [git_at + '/private/app.git', /asks for a sign-in/], [git_at + '/moved/their-club.git', /leads to another one/], [git_at + '/other.git', /isn't a Lovablood project/],
   ]) {
     r = await agent.use('open_git', { address })
     assert.ok(!r.ok && want.test(r.text), `${address}: ${r.text}`)
   }
+  // Nothing reaches a host before the yes, not even the question where it is.
+  const reached = () => [asked_git.length, readFileSync(looked_up, 'utf8')]
+  const quiet = reached()
+  const wishes = async () => (await fetch(`${at}/api/opening`, { headers: { 'x-lovablood': '1' } })).json()
+  const decide = (id, text) => fetch(`${at}/api/opening`, { method: 'POST', headers: { 'x-lovablood': '1' }, body: JSON.stringify({ id, question: 'a made-up question', text }) })
+  const became = async address => JSON.parse((await agent.use('list_apps')).text).addresses.filter(a => a.address === address)
+  const far = 'https://' + 'a'.repeat(40) + '.example/' + 'what-the-agent-knows/'.repeat(15) + 'app'
+  r = await agent.use('open_git', { address: far.replace('https://a', 'HTTPS://A') })
+  assert.ok(r.ok && /waits for the person/.test(r.text) && r.text.includes(far), r.text)
+  await agent.use('open_git', { address: far })
+  let [wish, ...more] = await wishes()
+  assert.deepEqual([more, wish.question, wish.pick], [[], `Claude Code wants to open the project at ${far} as a new app. Allow it?`, "Don't allow it"])
+  assert.equal((await became(far))[0].state, 'waits for the person')
+  assert.equal((await fetch(`${at}/api/opening`, { method: 'POST', body: JSON.stringify({ id: wish.id, text: 'Allow it once' }) })).status, 403)
+  // The start screen shows it without a reload, whole, and Submit alone doesn't allow it.
+  await page.goto(at)
+  await page.getByRole('button', { name: 'Show or hide the sidebar' }).click()
+  await page.locator('[data-key=brand]').click()
+  const heading = page.getByRole('heading', { name: far })
+  await heading.waitFor()
+  assert.ok(await heading.evaluate(h => h.scrollWidth <= h.clientWidth && h.scrollHeight <= h.clientHeight), 'the address is cut off')
+  if (shots) await page.screenshot({ path: join(shots, 'approval-address.png') })
+  await page.getByRole('button', { name: 'Submit', exact: true }).click()
+  await heading.waitFor({ state: 'detached' })
+  for (let i = 0; i < 50 && (await became(far))[0].state !== 'refused'; i++) await sleep(100)
+  assert.equal((await became(far))[0].state, 'refused')
+  assert.equal((await decide(wish.id, 'Allow it once')).status, 409, 'a refused address was opened after all')
+  // One that nobody answers, and one too many.
+  for (let i = 0; i < 5; i++) assert.ok((await agent.use('open_git', { address: `https://five.example/${i}` })).ok)
+  assert.match((await agent.use('open_git', { address: 'https://five.example/more' })).text, /wait for the person already/)
+  await sleep(500)
+  assert.deepEqual(reached(), quiet, 'an address was asked before the person allowed it')
+  for (const w of await wishes()) await decide(w.id, w.pick)
+  assert.deepEqual(reached(), quiet)
+  // A yes is for that address, and only then is its host looked up.
+  await agent.use('open_git', { address: 'https://nowhere.example/app' })
+  assert.equal((await decide((await wishes())[0].id, 'Allow it once')).status, 409)
+  assert.equal(readFileSync(looked_up, 'utf8'), quiet[1] + 'nowhere.example\n')
+  assert.match((await became('https://nowhere.example/app'))[0].why, /can't be reached/)
+  for (const [address, want] of [
+    [git_at + '/none.git', /no project at that address/], [git_at + '/private/app.git', /asks for a sign-in/], [git_at + '/moved/their-club.git', /leads to another one/], [git_at + '/other.git', /isn't a Lovablood project/],
+  ]) {
+    await agent.use('open_git', { address })
+    const answered = await decide((await wishes())[0].id, 'Allow it once'), why = await answered.text()
+    assert.ok(answered.status === 409 && want.test(why), `${address}: ${why}`)
+    assert.deepEqual((await became(address)).map(a => [a.state, a.why]), [['failed', why]])
+  }
   assert.deepEqual(folders(), ['club'], 'a refused address left an app')
   r = await agent.use('open_git', { address: git_at + '/their-club.git' })
-  assert.ok(r.ok && /"their-club"/.test(r.text), r.text)
+  assert.ok(r.ok && /waits for the person/.test(r.text), r.text)
+  await page.locator('.option', { hasText: 'Allow it once' }).click()
+  if (shots) await page.screenshot({ path: join(shots, 'approval-git.png') })
+  wish = (await wishes())[0]
+  await page.getByRole('button', { name: 'Submit', exact: true }).click()
+  for (let i = 0; i < 100 && (await became(git_at + '/their-club.git'))[0].state !== 'opened'; i++) await sleep(200)
+  assert.equal((await became(git_at + '/their-club.git'))[0].app, 'their-club')
+  await page.locator('iframe[data-key=preview]').waitFor()
+  if (!await page.locator('[data-key=brand]').isVisible()) await page.getByRole('button', { name: 'Show or hide the sidebar' }).click()
+  await page.locator('[data-key=brand]').click()
+  await page.getByText('Club', { exact: true }).first().click()
+  const requests = asked_git.length
+  assert.equal((await decide(wish.id, 'Allow it once')).status, 409)
+  assert.deepEqual([asked_git.length, folders()], [requests, ['club', 'their-club']], 'one yes opened it twice')
   s = await status('their-club')
   assert.deepEqual([s.working, s.versions[0].title], [false, 'Opened from 127.0.0.1'])
   assert.match(await (await fetch(s.preview)).text(), /host\.js/)

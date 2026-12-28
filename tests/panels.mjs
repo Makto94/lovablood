@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
@@ -144,7 +144,19 @@ try {
   const backup = readFileSync(await out.path()), duel = readFileSync(join(root, 'studio/web/duel.png'))
   assert.ok(backup.includes('sam@example.com') && backup.includes(duel))
   assert.ok(!backup.includes('"_sessions"') && !backup.includes('a-weather-key') && !backup.includes(readFileSync(own('secrets-id'), 'utf8').trim()))
-  assert.ok(!existsSync(own('preview.backup')), 'the download was left behind')
+  const passing = () => existsSync(own('backup-passing')) ? readdirSync(own('backup-passing')) : []
+  assert.deepEqual(passing(), [], 'the download was left behind')
+  assert.equal(statSync(own('backup-passing')).mode & 0o077, 0, 'others on this computer can read a download')
+  // One that the browser never fetched goes after a day.
+  await post(`/api/p/${id}/data/preview`, { op: 'backup-make' })
+  assert.deepEqual(passing(), ['preview.backup'])
+  assert.deepEqual(readdirSync(own('.')).filter(n => /backup/.test(n)), ['backup-passing'], 'a backup lies in the open')
+  await post(`/api/p/${id}/data/preview`, { op: 'backup-list' })
+  assert.deepEqual(passing(), ['preview.backup'])
+  const lately = Date.now() / 1000 - 25 * 3600
+  utimesSync(own('backup-passing/preview.backup'), lately, lately)
+  await post(`/api/p/${id}/data/preview`, { op: 'backup-list' })
+  assert.deepEqual(passing(), [], 'an old download stayed')
   const was = await state()
   // Someone deletes the wrong things.
   const [picture] = await ask({ op: 'files' })
@@ -156,7 +168,7 @@ try {
   for (const [bytes, words] of [[wrong, 'This backup is damaged'], [backup.subarray(0, backup.length - 9), 'This backup is damaged'], [duel, "This file isn't a backup that Lovablood made."]]) {
     await bringBack(bytes)
     await page.getByText(words).waitFor()
-    assert.ok(!existsSync(own('backup-in')), 'a refused file was kept')
+    assert.deepEqual(passing(), [], 'a refused file was kept')
   }
   const other = await (await post('/api/projects', { text: 'Duel', provider: 'demo' })).text()
   for (let i = 0; i < 300 && (await (await fetch(`${at}/api/p/${other}`)).json()).running; i++) await page.waitForTimeout(200)
@@ -187,7 +199,8 @@ try {
   assert.ok(Buffer.from(await (await fetch(new URL(base + '_files/' + picture.id, at))).arrayBuffer()).equals(duel), 'the picture is not back')
   assert.equal(kept().length, 1)
   assert.equal(statSync(own('backups')).mode & 0o077, 0, 'others on this computer can read the backups')
-  assert.ok(!existsSync(own('backup-in')) && !(existsSync(own('data/restore')) && readdirSync(own('data/restore')).length), 'a copy of the rows was left behind')
+  assert.equal(statSync(own('data')).mode & 0o077, 0, 'others on this computer can read what came back')
+  assert.ok(passing().length === 0 && !(existsSync(own('data/restore')) && readdirSync(own('data/restore')).length), 'a copy of the rows was left behind')
   // The state that was replaced can come back in the same way.
   await page.getByRole('button', { name: 'Look inside' }).click()
   await sheet.getByRole('button', { name: 'Open it in the preview...' }).click()
