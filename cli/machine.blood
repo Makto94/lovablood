@@ -20,6 +20,9 @@ pub fn share_dir() -> str needs { std.sys.Env, std.sys.Process } {
     std.path.join(bin, "share")
 }
 
+/// Lovablood runs in a container, which sees no sign-in of the computer around it.
+pub fn in_container() -> bool needs { std.sys.Env } { env_or("LOVABLOOD_CONTAINER", "").len() > 0 }
+
 pub fn projects_dir() -> str needs { std.sys.Env } {
     env_or("LOVABLOOD_HOME", std.path.join(env_or("HOME", "."), "Lovablood"))
 }

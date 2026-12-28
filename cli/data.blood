@@ -238,6 +238,13 @@ priv fn preview_rules(dir: str, home: str, port: u64) -> heart.Rules needs { std
     heart.Rules { data: plan_of(dir), secrets: kept.secrets.clone(), mail: kept.mail.clone(), pay: heart.Pay { trial: kept.pay.trial.clone() }, title: "your app's preview", site: "http://localhost:$port" }
 }
 
+/// The session in a file's address. An `<img>` in the preview's frame can send neither a header nor a cookie, so
+/// `vein/host.js` writes it there. A published app never reads it from an address.
+priv fn file_session(req: http.Request) -> str {
+    if !(req.method() is .Get) { return "" }
+    std.text.from_utf8_lossy(req.query()).strip_prefix("session=") ?? ""
+}
+
 /// What the app in the preview asks its server. Its frame has no origin, so the answers say that any
 /// page may read them; the token in the address is what keeps others out.
 priv fn preview_data(req: http.Request, gate: Gate, projects: str, home: str) -> http.Response
@@ -246,7 +253,7 @@ priv fn preview_data(req: http.Request, gate: Gate, projects: str, home: str) ->
     let id = req.param(1) ?? ""
     let dir = std.path.join(projects, id)
     if (req.param(0) ?? "") != gate.token || !valid_id(id) || !(std.sys.Fs.exists(own(dir, "info.json")) ?? false) { return http.Response.text(404, "Not found.") }
-    let want = heart.want_of(req, 2, req.header("x-session") ?? "", "preview")
+    let want = heart.want_of(req, 2, req.header("x-session") ?? file_session(req), "preview")
     if want is .Preflight {
         return http.Response.empty(204).with_header("access-control-allow-origin", "*")
             .with_header("access-control-allow-methods", "POST")

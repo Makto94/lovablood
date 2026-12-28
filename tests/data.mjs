@@ -227,6 +227,7 @@ try {
   await step('the panels reach the published data, and nobody else does', async () => {
     const o = await data('live', { op: 'overview' })
     assert.deepEqual([o.users, o.files, o.tables[0].rows], [1, 1, 2])
+    assert.deepEqual([o.fixed, o.listed], [1, 0])
     const ask = headers => fetch(site + '/_manage', { method: 'POST', headers: { 'x-lovablood': '1', ...headers }, body: '{"op":"overview"}' })
     assert.equal((await ask({})).status, 403)
     assert.equal((await ask({ 'x-manage-key': 'x'.repeat(64) })).status, 403)
@@ -253,6 +254,10 @@ try {
     await page.locator('.chart g').last().hover()
     await page.getByText('3 views, 2 visitors').waitFor()
     if (shots) await page.screenshot({ path: join(shots, 'analytics.png') })
+    await page.getByRole('button', { name: 'SEO', exact: true }).click()
+    await page.getByText("The published app's sitemap lists 1 page.").waitFor()
+    await page.getByText("The preview's sitemap lists 1 page.").waitFor()
+    if (shots) await page.screenshot({ path: join(shots, 'seo.png') })
     await page.getByRole('button', { name: 'Back to the preview' }).click()
   })
 

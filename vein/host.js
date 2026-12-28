@@ -41,8 +41,15 @@ function send(kind, index, status = 0, text = '') {
 }
 
 function step() {
-  morph(root, read((p, n) => wasm.vein_html(session, p, n)))
+  morph(root, signed(read((p, n) => wasm.vein_html(session, p, n))))
   for (const c of JSON.parse(read((p, n) => wasm.vein_cmds(session, p, n)))) run(c)
+}
+
+// A picture or a link in a preview sends neither a cookie nor a header, so there the address of an uploaded
+// file says who is signed in. A real site never does this: its cookie is enough.
+function signed(html) {
+  const [, held] = self.origin === 'null' && window.name.match(/^vein:(\w+)$/) || []
+  return held ? html.replace(/ (src|href)="(_files\/\w+)"/g, ` $1="$2?session=${held}"`) : html
 }
 
 // Updates the page in place so that focus, selection, scrolling and frames survive a redraw.
@@ -282,13 +289,21 @@ root.addEventListener('keydown', e => {
 })
 
 // Lovablood's preview toolbar: report which element someone points at. Only the parent page can turn it on.
-let picking = false, outline
+let picking = false, outline, marked, look
 const chain = node => {
   const keys = []
   for (let n = node.closest('[data-key]'); n && root.contains(n); n = n.parentElement?.closest('[data-key]')) keys.unshift(n.dataset.key)
   return keys
 }
+function pick(node) {
+  const text = node.children.length ? '' : node.textContent, s = getComputedStyle(node)
+  const same = node.classList.length ? root.querySelectorAll([...node.classList].map(c => '.' + CSS.escape(c)).join('')).length : 0
+  // In the order of LOOKS in studio/look.blood.
+  const has = [s.color, s.backgroundColor, s.fontSize, s.paddingTop, s.paddingLeft, s.borderTopLeftRadius]
+  parent.postMessage(JSON.stringify({ vein: 'pick', keys: chain(node), tag: node.tagName.toLowerCase(), text, class: [...node.classList].join(' '), same, look: has }), '*')
+}
 function mark(node) {
+  marked = node
   if (!outline) {
     outline = document.createElement('div')
     outline.style.cssText = 'position:fixed;pointer-events:none;z-index:2147483647;border:2px solid #c8102e;border-radius:4px;transition:all .08s'
@@ -301,7 +316,12 @@ function mark(node) {
 }
 addEventListener('message', e => {
   if (e.source === parent && parent !== window) {
-    if (e.data === 'pick:on') picking = true
+    if (e.data === 'pick:on') { picking = true; focus() }
+    // CSS that Lovablood tries before it is saved. Only a preview takes it, never an app on a site of its own.
+    if (!real && typeof e.data === 'string' && e.data.startsWith('look:')) {
+      look ??= document.head.appendChild(document.createElement('style'))
+      look.textContent = e.data.slice(5)
+    }
     if (typeof e.data === 'string' && e.data.startsWith('go:')) go(e.data.slice(3))
     if (e.data === 'audit') parent.postMessage(JSON.stringify({ vein: 'audit', audit: audit() }), '*')
     if (e.data === 'pick:off') { picking = false; mark(null) }
@@ -316,9 +336,17 @@ addEventListener('click', e => {
   e.preventDefault()
   e.stopPropagation()
   const node = e.target.closest?.('[data-key]')
-  if (!node) return
-  const text = node.children.length ? '' : node.textContent
-  parent.postMessage(JSON.stringify({ vein: 'pick', keys: chain(node), tag: node.tagName.toLowerCase(), text }), '*')
+  if (node) pick(node)
+}, true)
+addEventListener('keydown', e => {
+  if (!picking || !['ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) return
+  e.preventDefault()
+  e.stopPropagation()
+  if (e.key === 'Enter') { if (marked) pick(marked); return }
+  const all = [...root.querySelectorAll('[data-key]')].filter(n => n.getClientRects().length)
+  const next = all[Math.max(0, Math.min(all.length - 1, all.indexOf(marked) + (e.key === 'ArrowDown' ? 1 : -1)))]
+  next?.scrollIntoView({ block: 'nearest' })
+  mark(next)
 }, true)
 
 // What a search engine would read on each page, for Lovablood's SEO screen. Each page is drawn once in

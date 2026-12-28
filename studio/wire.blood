@@ -90,7 +90,7 @@ pub struct SignInStep { pub op: str, pub code: str = "" }
 /// One request to a project.
 @derive(std.Json)
 pub struct Ask {
-    /// `build`, `plan`, `chat`, `text` (edit one text), `file` (save one file), `publish` (to the
+    /// `build`, `plan`, `chat`, `text` (edit one text), `look` (change how one element looks), `file` (save one file), `publish` (to the
     /// cloud project in `new` and the region in `pick`), `unpublish`, or `domain` and `undomain` with
     /// the domain in `new`. `again` repeats the last request.
     pub mode: str = "build"
@@ -104,6 +104,7 @@ pub struct Ask {
     pub new: str = ""
     /// Attachments, by the names that the upload answered with.
     pub files: Vec<str> = []
+    pub look: Look = Look {}
 }
 
 /// An attachment's name without the number that keeps it unique.
@@ -142,9 +143,10 @@ pub struct Found { pub hits: Vec<Hit> = [], pub more: bool = false }
 @derive(std.Json)
 pub struct NewKey { pub id: str, pub key: str }
 
-/// What the preview posts when someone picks an element, the app crashes, or another page opens.
+/// What the preview posts when someone picks an element, the app crashes, or another page opens. `same`
+/// counts the elements with the same `class`, and `look` is what the browser draws, in the order of `LOOKS`.
 @derive(std.Json)
-pub struct Note { pub vein: str = "", pub keys: Vec<str> = [], pub tag: str = "", pub text: str = "", pub pages: Vec<vein.Page> = [], pub at: str = "", pub first: bool = false, pub audit: Vec<PageLook> = [] }
+pub struct Note { pub vein: str = "", pub keys: Vec<str> = [], pub tag: str = "", pub text: str = "", pub class: str = "", pub same: u64 = 0, pub look: Vec<str> = [], pub pages: Vec<vein.Page> = [], pub at: str = "", pub first: bool = false, pub audit: Vec<PageLook> = [] }
 
 /// A question from the model, which goes on with `pick` until someone answers.
 @derive(std.Json)

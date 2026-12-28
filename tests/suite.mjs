@@ -73,5 +73,5 @@ export async function endAll(home, started) {
 export async function cleanUp(home, started, ...open) {
   const tidy = async run => { try { await run() } catch (e) { console.error('The cleanup failed:', e); process.exitCode = 1 } }
   for (const o of open) if (o) await tidy(() => { o.closeAllConnections?.(); return o.close() })
-  await tidy(async () => { await endAll(home, started); rmSync(home, { recursive: true, force: true }) })
+  await tidy(async () => { await endAll(home, started); rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) })
 }

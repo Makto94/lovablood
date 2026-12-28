@@ -30,7 +30,7 @@ console.log('ok  says how to install')
 
 mkdirSync(join(home, '.local/share'), { recursive: true })
 symlinkSync(root, join(home, '.local/share/lovablood'))
-assert.match(cli('version').stdout, /^Lovablood \d/)
+assert.ok(cli('version').stdout.startsWith(`Lovablood ${pack.version}`))
 assert.match(program(`console.log(await tools())`).stdout, /create_app/)
 r = program(`await use('create_app', { name: 'x' }).catch((e) => console.log(e.message))`)
 assert.match(r.stdout, /isn't running/)

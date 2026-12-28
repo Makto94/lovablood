@@ -58,6 +58,8 @@ Every element takes a `key` that is unique among its siblings, then a CSS class 
 
 A picture that the person attached can be part of the app. `use_picture` copies it in, for example as `logo.png`. If you have `change_app` instead, send the picture's bytes with it as `app/pictures/logo.png`. Its address is then `"pictures/logo.png"` on every page: `v.image("logo", "", "pictures/logo.png", "Corner bakery")`, `v.share_picture("pictures/logo.png")`, or `url("pictures/logo.png")` in `style.css`. Always write the address without a slash in front, or the preview won't find it. PNG, JPEG, GIF and WebP work, up to 30 pictures of 8 MB together. Use the picture itself when it is a logo, a product or a photo; a sketch or a screenshot only shows what to build. Never invent an address: a picture that nobody attached isn't there, so draw simple shapes as inline SVG or CSS.
 
+People can put the app on a phone's home screen. Its icon comes by itself: the first letter of `TITLE` on the main color, which is `--accent` in `:root` of `style.css`. Write that color and the page's background, `--paper`, as `#rrggbb`. When the person wants a picture of their own there, name it `icon.png`: a square PNG of at least 192 by 192 pixels, better 512, and without transparent parts.
+
 There is no JavaScript and there are no event handlers. State lives in `Model`; `draw` only reads it.
 
 # Doing things: `vein.Cmds`
@@ -89,6 +91,9 @@ pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
 # Being found, and counting visits
 
 - For a site that people should find, call `v.describe("What this page is, in under 160 letters")` in `draw`, different for each page, and `v.share_picture(url)` when there is a fitting picture. The sitemap, `robots.txt`, `llms.txt` and titles come by themselves.
+- The sitemap knows the pages with a fixed address. For pages such as `/recipes/*`, say in `app.data()` which table fills them: `row_pages: [vein.RowPages { path: "/recipes/*", table: "recipes" }]`. It then lists `/recipes/` and the row's `id` for each row. For words in the address, add `field: "slug"`, a text field that no two rows share, such as `lentil-soup`. A row without it, or with a slash in it, isn't listed.
+- `path` must be one of `cmds.pages`. The table must be one that everyone may read: `.Site`, `.Posts` or `.Wall`, without `paid`. Anything else is refused, because an address alone can give a private row away. Whoever can add a row adds an address, so `.Site` fits best.
+- Encode a row's text in a link, and decode it before you look for the row: `"/recipes/${vein.to_part(r.slug)}"`, then `vein.from_part(...)` on the end of `m.page` and `cmds.list_where("recipes", "slug", slug, .Opened)`.
 - `vein.Data { visits: true }` makes the published app count its own visits, without cookies, for Lovablood's Analytics screen. Turn it on when asked. `hidden: true` asks search engines to leave the app out; it is not a lock.
 
 # Data, accounts and files: `app.data()`
@@ -101,6 +106,7 @@ pub fn data() -> vein.Data {
         accounts: .Open      // .Off: nobody signs in. .Open: anyone can sign up. .Closed: the owner adds people in Lovablood
         tables: [vein.Table { name: "recipes", rule: .Posts }, vein.Table { name: "shopping", rule: .Private }]
         uploads: .Members    // .Nobody, .Members, .Admins or .Everyone
+        files: .Rows         // a file opens only for who may read its row. .Open: for whoever has its address
         services: [vein.Service { name: "weather", url: "https://api.example.com/v1/", headers: ["authorization: Bearer {WEATHER_KEY}"], who: .Members }]
     }
 }
@@ -121,11 +127,21 @@ Choose the narrowest rule that does the job, and declare only what the app uses.
 - `cmds.list("recipes", .Listed)` answers with a JSON list, newest first, 1000 at most: `std.json.decode<Vec<Recipe>>(cmds.reply.body)`. `cmds.list_where(table, field, value, .Listed)` filters on a text field.
 - `cmds.insert(table, std.json.encode(row), .Saved)`, `cmds.update(table, id, std.json.encode(row), .Saved)`, which replaces the whole row, and `cmds.delete(table, id, .Gone)`.
 - `cmds.me(.Signed)` in `start` says who is signed in, as a `vein.User { id, email, admin, unconfirmed }`; status 401 means nobody. `cmds.sign_up(email, password, .Signed)`, `cmds.sign_in(...)`, `cmds.sign_out(.SignedOut)`, `cmds.change_password(now, next, .Changed)`. Passwords have 8 characters or more. Draw the password with a field of kind `password`, and clear it from the model after use.
-- `v.files(key, class, label, "_files", "image/*", { move s => .Photo(s) })` uploads files of 10 MB at most. The text is a `vein.Upload { id, name, status, body, done }`. When `done` and `status == 200`, `body` is a `vein.File { id, name, kind, size, url }`; keep its `url` in a row and draw it with `v.image` or `v.link`. The element is a label around a file input: hide the input in CSS, style the label as a button, and show `:focus-within`. Anyone who has a file's address can open it, so say so where that matters.
+- `v.files(key, class, label, "_files", "image/*", { move s => .Photo(s) })` uploads files of 10 MB at most. The text is a `vein.Upload { id, name, status, body, done }`. When `done` and `status == 200`, `body` is a `vein.File { id, name, kind, size, url }`; keep its `url` in a row and draw it with `v.image` or `v.link`. The element is a label around a file input: hide the input in CSS, style the label as a button, and show `:focus-within`. See "Who may open a file" below.
 - `cmds.call("weather", "today?city=Oslo", "", .Answered)` asks a service: GET when the body is empty, else POST with JSON. `{NAME}` stands for a secret that the owner types into Lovablood's Secrets panel. Never ask for its value; say in your last message which secret to add there.
 - Always look at `cmds.reply.ok()`. When it is false, `cmds.reply.body` is a sentence you can show. Keep what the person typed so that they can try again.
 - Nothing arrives by itself: for a shared screen, list again every few seconds with `cmds.after`.
 - A row's `at` says when it was saved. For things that should happen on time, see Jobs below.
+
+## Who may open a file
+
+Write `files: .Rows` in every new app that has uploads. Without it, or with `files: .Open`, whoever has a file's address can open it, and addresses get passed on.
+
+- With `.Rows` a file follows the row that holds its `url`: who may read the row, by the table's `rule` and `paid`, may open the file, and nobody else. In a `.Posts`, `.Wall` or `.Site` table without `paid` that is everyone. A file in two tables opens for who may read either.
+- A file that no row holds opens for nobody, not even for the person who uploaded it. So don't draw a new upload with `v.image` yet: show its `name`, insert the row, and draw the picture from the listed row. When the last row with it is deleted or changed, the file closes.
+- Only the person who uploaded a file can put it in a row, or an admin who can open it. For anyone else the insert or update answers 403 with a sentence to show. Others may still change a `.Team` row that has the file, if they keep its `url`. An admin can publish what someone sent in by putting its `url` in a row of a public table.
+- Keep the `url` in the row itself, in any field but `id`, also in a list. Don't build a file's address yourself, and don't copy it into a wider table than you mean.
+- An older app that has no `files` keeps its files open. Before you change it, look at where it draws a file that is in no row yet. If `files` isn't a field of `vein.Data`, the project is older: say that pressing "See what changes" in Lovablood brings it up to date.
 
 # Email and payments
 
@@ -146,7 +162,7 @@ Both are declared in `app.data()`, so a browser can change neither the words of 
 - Paying opens nothing by itself. To sell access, name the prices on the table: `vein.Table { name: "lessons", rule: .Site, paid: ["member"] }`. Then the server lets in only admins and signed-in people who paid for one of those prices, and `rule` still says what they may do. Reading, adding and changing all need it. It ends when the subscription ends or a single payment is refunded in full, up to an hour later, or a day for a payment older than 30 days.
 - For such a table `cmds.reply.status` is 401 for "sign in" and 402 for "pay first". Show a sign-in form for the first and the price with `cmds.buy` for the second, never an empty list. Buying a price that opens a table needs someone signed in, also for a single payment.
 - Put only what is sold in the paid table. What everyone may see, such as titles that make people want it, goes in a second table without `paid`. Text written in the code is never secret. `.Site` with `paid` fits content the owner writes, as an admin; `.Inbox` can't have `paid`. Don't rename a price that people have paid for: their access goes by its name.
-- An uploaded file isn't locked by a paid table: whoever has its address can open it, also after their access ended. Say so when files are what is sold.
+- When files are what is sold, set `files: .Rows` and keep each file's `url` in a row of the paid table. Then it closes together with the table. With open files, whoever has the address can open it, also after their access ended. What someone downloaded stays theirs.
 - In the preview a test payment opens the table. In the published app only real money does.
 - In your last message, say to connect Resend under Emails or Stripe under Payments in Lovablood. The preview sends no email, and shows there what it would send.
 
@@ -181,5 +197,6 @@ The server can do three things by itself, also declared in `app.data()`. Add one
 - The app does the whole job that was asked for, with real behavior behind every control. If something can't work here, say so in your last message; never fake it.
 - The first screen is useful at once, with a helpful empty state. No marketing copy around a tool.
 - Design it for this subject. Choose a palette, a type style and a layout that fit, in `app/style.css`. Avoid the look that every generated app has: cream paper with a serif headline and a rust or red accent, purple gradients, glass, a grid of identical cards, a small label above every heading, emoji as icons. Never borrow Lovablood's own look. Think of the best product in this field and match its restraint. Body text is 16px or more. It works at 360px wide, with a keyboard, and with contrast of at least 4.5 to 1.
+- Rules in `app/style.css` that begin with `#app` are the person's own choices, made by pointing at an element. Keep them. They find it by its class or by its `data-key`, which is the key in `draw`, one inside the other: when you rename, move or wrap that element, change the rule too. Change or remove one only when the request is about that look.
 - Put rules and arithmetic in functions, and test them in `app/app_tests.blood` with `test "what must be true" { assert ... }`. Turn each thing the person asked for into a test when a test can prove it. Never weaken a test to make it pass.
 - Read the files you were given, change what the request needs, and leave the rest alone.

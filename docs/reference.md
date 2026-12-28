@@ -227,6 +227,18 @@ order, such as the id of a booking. After paying, the browser comes back to the 
 
 What the signed-in person bought, newest first, as a JSON list of `vein.Order`.
 
+## A row's text in an address
+
+`vein.to_part(text: str) -> str`
+
+`text` as one part of an address, such as a recipe's name below `/recipes/`: `v.link("open", "", "/recipes/${vein.to_part(r.slug)}", r.name)`.
+Everything but ASCII letters, digits and `-._~` is encoded, so a question mark in it starts nothing new.
+The app's server opens no address with an encoded slash, so keep slashes out of a text that names a page.
+
+`vein.from_part(part: str) -> str`
+
+The text that `to_part` encoded, from a page's address: `vein.from_part(m.page["/recipes/".len()..m.page.len()])`.
+
 ## What the app declares: `app.data()`
 
 ```blood
@@ -253,6 +265,14 @@ enum vein.Accounts { Off, Open, Closed }
 ```blood
 enum vein.Who { Nobody, Members, Admins, Everyone }
 ```
+
+```blood
+enum vein.Files { Open, Rows }
+```
+
+Who may open an uploaded file. `Open`: whoever has its address, which can't be guessed but can be passed on.
+`Rows`: whoever may read a row that holds the file's `url` or `id`, by that table's `rule` and `paid`. Nobody can
+open one that no row holds, and only the person who uploaded a file can put it in a row.
 
 ```blood
 struct vein.Table { name: str, rule: Rule, paid: Vec<str> = [] }
@@ -313,10 +333,20 @@ repeated for each row, and `{count}` in `subject` is how many there are. A remin
 field of kind `date` or `datetime-local` gives.
 
 ```blood
+struct vein.RowPages { path: str, table: str, field: str = "id" }
+```
+
+The pages that the rows of `table` fill. `path` is a page's address as in `cmds.pages`, such as `/recipes/*`.
+The text of a row's `field`, encoded by `vein.to_part`, stands in place of the star: its `id`, or a field such as `slug`.
+Everyone must be able to read the table.
+
+```blood
 struct vein.Data {
     accounts: Accounts = .Off
     tables: Vec<Table> = []
     uploads: Who = .Nobody
+    /// Who may open what was uploaded. Without it every file is `Open`.
+    files: Files = .Open
     services: Vec<Service> = []
     /// Whether the published app counts its visits, for Lovablood's Analytics screen.
     visits: bool = false
@@ -331,6 +361,8 @@ struct vein.Data {
     prices: Vec<Price> = []
     /// What the server does by itself: summaries, reminders and cleanups.
     jobs: Vec<Job> = []
+    /// Which tables fill the pages below an address with a star, so that the sitemap lists a page for each row.
+    row_pages: Vec<RowPages> = []
 }
 ```
 

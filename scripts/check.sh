@@ -16,6 +16,7 @@ node tests/npm.mjs
 node tests/cleanup.mjs
 node tests/harness.mjs
 node tests/browser.mjs
+node tests/look.mjs
 node tests/question.mjs
 node tests/files.mjs
 node tests/pictures.mjs
@@ -27,6 +28,7 @@ node tests/panels.mjs
 node tests/pages.mjs
 node tests/oauth.mjs
 node tests/routes.mjs
+node tests/phone.mjs
 node tests/publish.mjs
 node tests/remove.mjs
 node tests/renew.mjs
@@ -34,6 +36,7 @@ node tests/lab.mjs
 node tests/mcp.mjs
 node tests/examples.mjs
 node tests/data.mjs
+node tests/private_files.mjs
 node tests/shop.mjs
 node tests/jobs.mjs
 node tests/signin.mjs

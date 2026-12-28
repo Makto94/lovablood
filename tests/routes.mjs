@@ -1,13 +1,13 @@
 // An app with several pages: the page menu over the preview, and real addresses once it is exported.
 //   node tests/routes.mjs [FOLDER FOR SCREENSHOTS]
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
-import { cleanUp, freePort } from './suite.mjs'
+import { blood, cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -53,11 +53,16 @@ try {
   await frame.getByRole('heading', { name: 'All our recipes' }).waitFor({ timeout: 60000 })
   console.log('ok  the page menu follows the app, and a new version stays on the open page')
 
+  // Rows of the preview: the SEO screen counts the one that everyone may read.
+  const row = (table, row) => ({ op: 'insert', table, row: JSON.stringify(row) })
+  for (const r of [row('meals', { slug: 'soup' }), row('diary', { slug: 'my-secret' })]) assert.equal((await post(`/api/p/${id}/data/preview`, r)).status, 200)
   await page.getByRole('button', { name: 'More', exact: true }).click()
   await page.getByRole('button', { name: 'SEO', exact: true }).click()
   await page.getByText('with <five> ingredients', { exact: false }).waitFor()
   assert.deepEqual(await page.locator('.look strong').allTextContents(), ['Cookbook', 'Recipes · Cookbook'])
   await page.locator('.look').nth(1).getByText('It has no description', { exact: false }).waitFor()
+  await page.getByText("The preview's sitemap lists 3 pages, 1 of them from rows of its data.").waitFor()
+  assert.equal(await page.getByText(/published (app|version)/).filter({ hasText: 'how many' }).count(), 0)
   if (shots) await page.screenshot({ path: join(shots, 'seo.png') })
   await page.getByRole('button', { name: 'Ask to fix these' }).click()
   await page.waitForFunction(() => [...document.querySelectorAll('textarea')].some(t => t.value.includes('Recipes: It has no description')))
@@ -67,8 +72,17 @@ try {
   writeFileSync(tar, Buffer.from(await (await fetch(`${at}/api/p/${id}/export`)).arrayBuffer()))
   mkdirSync(join(home, 'own'))
   execFileSync('tar', ['xzf', tar, '-C', join(home, 'own'), '--strip-components=1'])
+  // The checks refuse a private table, and an address that isn't a page of the app.
+  const source = join(home, 'own/app/app.blood'), right = readFileSync(source, 'utf8')
+  const checked = () => { const r = spawnSync(blood, ['test'], { cwd: join(home, 'own'), encoding: 'utf8' }); return r.stdout + r.stderr }
+  writeFileSync(source, right.replace('table: "meals", field', 'table: "diary", field'))
+  assert.match(checked(), /not everyone may read that table/)
+  writeFileSync(source, right.replace('path: "/meals/*"', 'path: "/dishes/*"'))
+  assert.match(checked(), /is in row_pages, but not in cmds.pages/)
+  writeFileSync(source, right)
   execFileSync('./build.sh', { cwd: join(home, 'own'), stdio: 'ignore' })
-  app = spawn('./server', [String(own)], { cwd: join(home, 'own/dist'), stdio: 'ignore' })
+  const key = 'k'.repeat(64)
+  app = spawn('./server', [String(own)], { cwd: join(home, 'own/dist'), env: { ...process.env, HEART_SECRETS: JSON.stringify({ key }) }, stdio: 'ignore' })
   await up(site)
   const deep = await fetch(site + '/recipes/1')
   const text = await deep.text()
@@ -77,7 +91,25 @@ try {
   const front = await (await fetch(site + '/')).text()
   assert.ok(front.includes('<meta name="description" content="Pick tonight&#39;s dinner from recipes with &lt;five&gt; ingredients or fewer.">') && front.includes(`<meta property="og:image" content="${site}/table.png">`) && front.includes(`<link rel="canonical" href="${site}/">`), front.slice(0, 900))
   assert.ok((await (await fetch(site + '/robots.txt')).text()).includes(`Sitemap: ${site}/sitemap.xml`))
-  assert.deepEqual([...(await (await fetch(site + '/sitemap.xml')).text()).matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1]), [site + '/', site + '/recipes'])
+  const sitemap = async (query = '') => { const r = await fetch(site + '/sitemap.xml' + query); assert.equal(r.status, 200); assert.equal(r.headers.get('content-type'), 'application/xml'); return r.text() }
+  const listed = text => [...text.matchAll(/<loc>(.*?)<\/loc>/g)].map(m => m[1])
+  assert.deepEqual(listed(await sitemap()), [site + '/', site + '/recipes'])
+  const manage = async body => { const r = await fetch(site + '/_manage', { method: 'POST', headers: { 'x-lovablood': '1', 'x-manage-key': key }, body: JSON.stringify(body) }); assert.equal(r.status, 200); return r.json() }
+  const odd = 'Crème & <b> 50%?c#d', since = Math.floor(Date.now() / 1000) * 1000
+  for (const r of [row('meals', { slug: odd }), row('meals', { slug: 'a/b' }), row('meals', { slug: 'soup' }), row('diary', { slug: 'my-secret' })]) await manage(r)
+  const meals = await sitemap()
+  assert.deepEqual(listed(meals), [site + '/', site + '/recipes', site + '/meals/' + encodeURIComponent(odd), site + '/meals/soup'])
+  const dates = [...meals.matchAll(/<lastmod>(.*?)<\/lastmod>/g)].map(m => Date.parse(m[1]))
+  assert.ok(dates.length === 2 && dates.every(d => d >= since && d <= Date.now()), meals)
+  const count = await manage({ op: 'overview' })
+  assert.deepEqual([count.fixed, count.listed], [2, 2])
+  for (const bad of ['?part=2', '?part=0', '?part=x', '?part=99999999999999999999']) assert.equal((await fetch(site + '/sitemap.xml' + bad)).status, 404, bad)
+  // The address in the list leads to the row's page, drawn by the server and by the browser.
+  assert.ok((await (await fetch(listed(meals)[2])).text()).includes('Meal: Crème &amp; &lt;b&gt; 50%?c#d</h1>'))
+  await page.goto(listed(meals)[2])
+  await page.getByRole('heading', { name: 'Meal: ' + odd }).waitFor()
+  await page.getByRole('link', { name: 'Link to this meal' }).click()
+  assert.equal(page.url(), listed(meals)[2])
   assert.ok((await (await fetch(site + '/llms.txt')).text()).includes(`- [Recipes](${site}/recipes)`))
   assert.equal((await fetch(site + '/nothing')).status, 404)
   assert.equal((await fetch(site + '/server')).status, 404)

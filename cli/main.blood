@@ -2,7 +2,7 @@
 /// and `lovablood tools DIR` serves that worker's tools to Claude Code.
 namespace lovablood
 
-const HELP: str = "Lovablood 0.1.0
+const HELP: str = "Lovablood $VERSION
 
 lovablood [PORT]     start on http://localhost:4600 (or PORT)
 lovablood mcp        let Claude Code, Cursor or another agent use Lovablood (docs/agents.md)

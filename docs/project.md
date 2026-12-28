@@ -8,7 +8,7 @@ A Lovablood project is a git repository in `~/Lovablood/<id>`. You can export it
 | `app/app_tests.blood` | Tests of the app's rules | Yes |
 | `app/style.css` | Its style | Yes |
 | `app/*.blood`, `*.css`, `*.md` | More files, if the app needs them. Only `style.css` is loaded as a style | Yes |
-| `app/pictures/` | Pictures that a person attached or an agent sent, at `pictures/NAME` | Yes: PNG, JPEG, GIF or WebP, named with letters, digits and dashes |
+| `app/pictures/` | Pictures that a person attached or an agent sent, at `pictures/NAME` | Yes: PNG, JPEG, GIF or WebP, named with letters, digits and dashes. `icon.png`, a square PNG of at least 192 by 192 pixels, is the icon on a phone's home screen |
 | `vein/` | The view layer, copied into every project | No |
 | `web/` | The browser build, and the test that presses every control | No |
 | `heart/` | Tables, accounts, files and outside services | No |

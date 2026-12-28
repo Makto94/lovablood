@@ -5,6 +5,9 @@ namespace studio
 @derive(std.Json)
 pub struct GithubLook {
     pub problem: str = ""
+    /// `gh` is there and only needs a sign-in, which the window offers.
+    pub signed_out: bool = false
+    pub container: bool = false
     pub account: str = ""
     /// The repository that the project was sent to, as `owner/name`, or nothing yet.
     pub repo: str = ""
@@ -19,6 +22,11 @@ pub struct GithubLook {
     /// The company of a key that is written in a version, or `private`.
     pub key: str = ""
 }
+
+/// Where a sign-in of `gh` stands. While one is under way, `code` is what to enter on GitHub's page
+/// at `link`.
+@derive(std.Json)
+pub struct GithubSignIn { pub working: bool = false, pub code: str = "", pub link: str = "", pub note: str = "" }
 
 /// The press of the button, with what was on screen at that moment.
 @derive(std.Json)
@@ -35,9 +43,18 @@ pub enum GithubMsg {
     /// Leaves the repository alone, to send the project to a new one.
     Forget
     Forgotten(str)
+    SignIn
+    SignInStepped
+    SignInLoaded
+    SignInTick
+    CopyCode
 }
 
-pub struct Github { pub open: bool = false, pub loaded: bool = false, pub look: GithubLook = GithubLook {}, pub note: str = "" }
+pub struct Github { pub open: bool = false, pub loaded: bool = false, pub look: GithubLook = GithubLook {}, pub note: str = "", pub signin: GithubSignIn = GithubSignIn {}, pub copied: bool = false }
+
+priv fn signin_step_of_github(op: str, mut cmds: vein.Cmds<Msg>) {
+    cmds.fetch("POST", "/api/github", std.json.encode(SignInStep { op: op.clone() }), .Github(.SignInStepped))
+}
 
 priv fn look_at_github(mut m: Model, mut cmds: vein.Cmds<Msg>) {
     m.github.loaded = false
@@ -48,6 +65,7 @@ pub fn on_github(mut m: Model, move msg: GithubMsg, mut cmds: vein.Cmds<Msg>) {
     match msg {
         .Show(open) => {
             m.menu = ""
+            if !open && m.github.signin.working { signin_step_of_github("stop", mut cmds) }
             m.github = Github { open }
             if open { look_at_github(mut m, mut cmds) }
         }
@@ -82,6 +100,23 @@ pub fn on_github(mut m: Model, move msg: GithubMsg, mut cmds: vein.Cmds<Msg>) {
             m.busy = false
             if cmds.reply.ok() { look_at_github(mut m, mut cmds) } else { m.github.note = why(cmds.reply) }
         }
+        .SignIn => if m.github.open && !m.github.signin.working {
+            m.github.signin = GithubSignIn { working: true }
+            m.github.copied = false
+            signin_step_of_github("start", mut cmds)
+        }
+        .SignInStepped => if m.github.open && m.github.signin.working {
+            if cmds.reply.ok() { cmds.fetch("GET", "/api/github", "", .Github(.SignInLoaded)) }
+            else { m.github.signin = GithubSignIn { note: why(cmds.reply) } }
+        }
+        .SignInLoaded => if m.github.open && m.github.signin.working {
+            m.github.signin = if cmds.reply.ok() { std.json.decode<GithubSignIn>(cmds.reply.body) ?? GithubSignIn { note: "Lovablood's answer could not be read." } } else { GithubSignIn { note: why(cmds.reply) } }
+            if m.github.signin.working { cmds.after(1000, .Github(.SignInTick)) }
+            // gh itself says who is signed in now.
+            else if m.github.signin.note.len() == 0 { look_at_github(mut m, mut cmds) }
+        }
+        .SignInTick => if m.github.open && m.github.signin.working { cmds.fetch("GET", "/api/github", "", .Github(.SignInLoaded)) }
+        .CopyCode => { cmds.to_clipboard(m.github.signin.code); m.github.copied = true }
     }
 }
 
@@ -92,6 +127,29 @@ priv fn some_of(names: Vec<str>) -> str {
     if names.len() > shown.len() { "$text and ${names.len() - shown.len()} more" } else { text }
 }
 
+/// Signing in to `gh`: a code that GitHub's own page asks for.
+priv fn github_signin(m: Model, mut v: vein.View<Msg>) {
+    let s = m.github.signin
+    v.text("p", "about", "hint", if m.github.look.container { "Lovablood runs in a Docker container on your computer. It can't see the GitHub sign-in you already have outside, so it needs one of its own, once." } else { "Lovablood sends projects through GitHub's own program gh, which isn't signed in on this computer yet." })
+    note(s.note, mut v)
+    if s.working && s.code.len() > 0 {
+        v.el("ol", "steps", "steps") { mut v =>
+            v.el("li", "one", "") { mut v =>
+                v.text("p", "copy", "", "Copy this one-time code.")
+                v.el("div", "code-row", "row") { mut v =>
+                    v.text("code", "github-code", "", s.code)
+                    v.button("copy-code", "pill", if m.github.copied { "Copied" } else { "Copy" }, .Github(.CopyCode))
+                }
+            }
+            v.el("li", "two", "") { mut v =>
+                v.link("open-github", "pill blood", s.link, "Open GitHub's sign-in page")
+                v.text("p", "enter", "hint", "Enter the code there. GitHub asks whether GitHub CLI, which is gh, may use your repositories. This window goes on by itself when you're done.")
+            }
+        }
+    } else if s.working { v.text("p", "asking", "hint", "Asking GitHub for a code...") }
+    else { v.button("github-signin", "pill blood", if s.note.len() > 0 { "Get a new code" } else { "Sign in to GitHub" }, .Github(.SignIn)) }
+}
+
 pub fn github(m: Model, mut v: vein.View<Msg>) {
     let g = m.github.look
     let ready = m.github.loaded && g.problem.len() == 0
@@ -100,6 +158,7 @@ pub fn github(m: Model, mut v: vein.View<Msg>) {
             v.trusted("<div role=\"dialog\" aria-modal=\"true\" aria-labelledby=\"github-title\">")
             v.trusted("<h2 id=\"github-title\">Send to GitHub</h2>")
             if !m.github.loaded { v.text("p", "looking", "hint", "Looking for your GitHub sign-in. Nothing is sent.") }
+            else if g.signed_out { github_signin(m, mut v) }
             else if g.problem.len() > 0 { v.text("p", "github-problem", "note", g.problem) }
             else {
                 v.text("p", "who", "hint", "Signed in as ${g.account}")

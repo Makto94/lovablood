@@ -22,6 +22,9 @@ pub const NEWS: Vec<(str, str, str)> = [
     ("vein/data.blood", "pub confirms", "Ask new people to confirm their email address")
     ("vein/data.blood", "pub jobs", "Do jobs on time: email summaries and reminders, and delete old rows")
     ("vein/app.blood", "pub fn Cmds.now", "Read the date and the time, and make random choices")
+    ("vein/data.blood", "pub files", "Open uploaded files only to people who may read their row")
+    ("vein/data.blood", "pub row_pages", "List a page for each row of a table in its sitemap")
+    ("server/main.blood", "/manifest.webmanifest", "Be put on a phone's home screen, with an icon of its own")
 ]
 
 /// A file and git's number for its content, which is empty when there is no such file.
@@ -258,7 +261,7 @@ pub fn renew(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.s
     let p = prove(dir)
     let mark = "Starter: ${t.old}"
     if p.ok {
-        if commit(dir, "$RENEWED\n\nBuilt-with: Lovablood 0.1.0\nModel: none, Lovablood's own files\nBlood: $BLOOD_VERSION\n$mark") { log(dir, "version", RENEWED, true); return }
+        if commit(dir, "$RENEWED\n\nBuilt-with: Lovablood $VERSION\nModel: none, Lovablood's own files\nBlood: $BLOOD_VERSION\n$mark") { log(dir, "version", RENEWED, true); return }
         reset(dir)
         log(dir, "fail", "The update could not be recorded, so nothing changed.", false)
     } else if t.provider.len() > 0 {

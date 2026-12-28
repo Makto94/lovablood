@@ -80,6 +80,7 @@ pub enum Msg {
     ClearPick
     NewText(str)
     SaveText
+    Look(LookMsg)
     OpenFile(str)
     FileLoaded(str)
     FileText(str)
@@ -167,6 +168,7 @@ pub struct Model {
     /// What its pages tell search engines.
     pub audit: Vec<PageLook> = []
     pub new_text: str = ""
+    pub look: Looking = Looking {}
     pub crash: str = ""
     /// Stripe's page for a test payment that the app in the preview asked for.
     pub checkout: str = ""
@@ -324,6 +326,7 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.app_page = "/"
     m.audit = []
     m.pick = Note {}
+    m.look = Looking {}
     m.picking = false
     m.crash = ""
     m.path = ""
@@ -356,7 +359,7 @@ priv fn why(r: vein.Reply) -> str {
     else { "Something went wrong (${r.status})." }
 }
 
-priv fn ask(mut m: Model, move a: Ask, mut cmds: vein.Cmds<Msg>) {
+pub fn ask(mut m: Model, move a: Ask, mut cmds: vein.Cmds<Msg>) {
     if m.busy { return }
     m.busy = true
     m.note = ""
@@ -483,12 +486,15 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if cmds.reply.ok() {
                 m.draft = ""
                 m.files.clear()
+                // A look that was saved stays on screen until the new version is there.
+                if !m.look.saving { drop_look(mut m, mut cmds) }
+                m.look = Looking {}
                 m.pick = Note {}
                 m.at.running = true
                 // Start a new visit, so that only one refresh loop runs.
                 m.visit += 1
                 refresh(m, mut cmds)
-            } else { m.note = why(cmds.reply) }
+            } else { m.note = why(cmds.reply); m.look.saving = false }
         }
         .Draft(text) => m.draft = text
         .Attached(line) => {
@@ -675,6 +681,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.pane = .Preview
             m.picking = on_now
             m.menu = ""
+            // The next pick has to report how things look without the one that is being tried.
+            if on_now { drop_look(mut m, mut cmds) }
             cmds.post("preview", if on_now { "pick:on" } else { "pick:off" })
         }
         .GoTo(path) => cmds.post("preview", "go:$path")
@@ -689,14 +697,17 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 if note.first && note.at != m.app_page { cmds.post("preview", "go:${m.app_page}") } else { m.app_page = note.at.clone() }
             }
             if note.vein == "ready" && m.pane == .More && m.section == "seo" { cmds.post("seo", "audit") }
+            if note.vein == "ready" && m.new_look().set.len() > 0 { try_look(m, mut cmds) }
             if note.vein == "audit" { m.audit = note.audit.clone() }
             if note.vein == "pick" && m.picking {
                 m.new_text = note.text.clone()
                 m.pick = move note
+                begin_look(mut m)
                 stop_picking(mut m, mut cmds)
             }
         }
-        .ClearPick => m.pick = Note {}
+        .ClearPick => { drop_look(mut m, mut cmds); m.look = Looking {}; m.pick = Note {} }
+        .Look(what) => on_look(mut m, move what, mut cmds)
         .NewText(text) => m.new_text = text
         .SaveText => if m.new_text != m.pick.text && m.new_text.trim().len() > 0 {
             let a = Ask { mode: "text", old: m.pick.text.clone(), new: m.new_text.clone() }

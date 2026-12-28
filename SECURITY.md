@@ -16,7 +16,7 @@ Anything that breaks what [How Lovablood works](docs/architecture.md#security) p
 - A preview that reads Lovablood's own page or API.
 - Another website that makes Lovablood on your computer do something.
 - A key, a secret or a connector's token that ends up in a prompt, a log, an export, a version, or at an address it wasn't meant for.
-- An app that sends someone rows its rules don't let them read, or that reaches its own `/_manage` or another app's data.
+- An app that sends someone rows its rules don't let them read, or their files when it declares `files: .Rows`, or that reaches its own `/_manage` or another app's data.
 - A model or an outside agent that publishes, sends a project to GitHub, or changes a published app's data, without a person's yes.
 
 ## What is known already
@@ -26,7 +26,7 @@ Anything that breaks what [How Lovablood works](docs/architecture.md#security) p
 - Keys saved in the app are in a file that only you can read. They are not encrypted.
 - A preview can reach the internet, as any web page can.
 - Text from a connector can try to mislead a model.
-- Whoever has the address of an uploaded file can open it. The address can't be guessed.
+- Whoever has the address of an uploaded file can open it, unless the app declares `files: .Rows`. The address can't be guessed.
 - Passwords are hashed with Blood's own Argon2id, which nobody has audited.
 - The Security screen runs fixed checks. It can't prove that an app is safe.
 

@@ -22,6 +22,12 @@ pub enum Accounts { Off, Open, Closed }
 @derive(std.Json, Eq, Show)
 pub enum Who { Nobody, Members, Admins, Everyone }
 
+/// Who may open an uploaded file. `Open`: whoever has its address, which can't be guessed but can be passed on.
+/// `Rows`: whoever may read a row that holds the file's `url` or `id`, by that table's `rule` and `paid`. Nobody can
+/// open one that no row holds, and only the person who uploaded a file can put it in a row.
+@derive(std.Json, Eq, Show)
+pub enum Files { Open, Rows }
+
 /// `paid` names prices. Then only someone who paid for one of them, and still has it, may use the
 /// table, as far as `rule` lets them. Admins needn't pay.
 @derive(std.Json)
@@ -64,11 +70,19 @@ pub enum Often { Hour, Day, Week }
 @derive(std.Json)
 pub struct Job { pub name: str, pub does: Does, pub table: str, pub every: Often = .Day, pub at: str = "", pub day: str = "", pub zone: str = "", pub subject: str = "", pub text: str = "", pub field: str = "", pub days: u64 = 0 }
 
+/// The pages that the rows of `table` fill. `path` is a page's address as in `cmds.pages`, such as `/recipes/*`.
+/// The text of a row's `field`, encoded by [[to_part]], stands in place of the star: its `id`, or a field such as `slug`.
+/// Everyone must be able to read the table.
+@derive(std.Json)
+pub struct RowPages { pub path: str, pub table: str, pub field: str = "id" }
+
 @derive(std.Json)
 pub struct Data {
     pub accounts: Accounts = .Off
     pub tables: Vec<Table> = []
     pub uploads: Who = .Nobody
+    /// Who may open what was uploaded. Without it every file is `Open`.
+    pub files: Files = .Open
     pub services: Vec<Service> = []
     /// Whether the published app counts its visits, for Lovablood's Analytics screen.
     pub visits: bool = false
@@ -83,6 +97,8 @@ pub struct Data {
     pub prices: Vec<Price> = []
     /// What the server does by itself: summaries, reminders and cleanups.
     pub jobs: Vec<Job> = []
+    /// Which tables fill the pages below an address with a star, so that the sitemap lists a page for each row.
+    pub row_pages: Vec<RowPages> = []
 }
 
 /// Whether the app needs a server that remembers anything or holds a secret.
@@ -131,6 +147,30 @@ priv fn Data.paid_problem(d: Data) -> str {
         for p in t.paid { if !d.prices.any({ x => x.name == p }) { return "The table ${t.name} is for people who paid for \"$p\", which isn't a declared price." } }
         if d.accounts == .Off { return "The table ${t.name} is for people who paid, so set accounts to .Open or .Closed." }
         if t.rule == .Inbox { return "Only admins read the table ${t.name}, so paying can't open it. Give it another rule or no paid." }
+    }
+    ""
+}
+
+/// Whether someone who isn't signed in and paid nothing can read every row.
+pub fn Table.is_open(t: Table) -> bool { t.paid.len() == 0 && (t.rule is .Posts | .Wall | .Site) }
+
+/// Whether `path` can stand for a page for each row: `/recipes/*`, without anything that needs encoding.
+priv fn starred(path: str) -> bool {
+    if !path.starts_with("/") || !path.ends_with("/*") || path.starts_with("/_") || path.contains("//") { return false }
+    let b = std.bytes.of_str(path[0..path.len() - 1])
+    for i in 0..b.len() { if !(std.text.is_ascii_alnum(b[i]) || b[i] == '/' || b[i] == '-' || b[i] == '_' || b[i] == '.' || b[i] == '~') { return false } }
+    true
+}
+
+priv fn Data.row_page_problem(d: Data) -> str {
+    let paths: Vec<str> = []
+    for p in d.row_pages {
+        if !starred(p.path) { return "The path \"${p.path}\" in row_pages must be a page's address that ends in /*, such as /recipes/*." }
+        if paths.contains(p.path) { return "Two tables fill ${p.path} in row_pages. Give each an address of its own." }
+        paths.push(p.path.clone())
+        let at = d.tables.find_index({ t => t.name == p.table }) ?? return "The pages ${p.path} are filled by the table \"${p.table}\", which isn't declared."
+        if !d.tables[at].is_open() { return "The sitemap would show the rows of ${p.table} to everyone, but not everyone may read that table. Take ${p.path} out of row_pages." }
+        if p.field.trim().len() == 0 || p.field == "owner" || p.field == "at" { return "The pages ${p.path} need field: id, or a field of the row that no two rows share, such as slug." }
     }
     ""
 }
@@ -197,6 +237,7 @@ pub fn Data.problem(d: Data) -> str {
         if signs_in && d.accounts == .Off { return "The table ${t.name} is for people who signed in, so set accounts to .Open or .Closed." }
     }
     if d.uploads is .Members | .Admins && d.accounts == .Off { return "Uploads are for people who signed in, so set accounts to .Open or .Closed." }
+    if d.files == .Rows && d.uploads != .Nobody && d.tables.len() == 0 { return "files: .Rows opens a file to who may read a row that holds it, so declare a table for those rows." }
     let services: Vec<str> = []
     for s in d.services {
         if !plain_name(s.name) || services.contains(s.name) { return "The service name \"${s.name}\" must be unique, in lowercase letters, digits and _." }
@@ -220,8 +261,8 @@ pub fn Data.problem(d: Data) -> str {
         if p.currency.len() != 3 || !plain_name(p.currency) { return "The currency of ${p.name} must be three lowercase letters, such as usd." }
         if p.every != .Once && d.accounts == .Off { return "The price ${p.name} repeats, so people need accounts: set accounts to .Open or .Closed." }
     }
-    let wrong = d.job_problem()
-    if wrong.len() > 0 { wrong } else { d.paid_problem() }
+    for wrong in [d.job_problem(), d.paid_problem()] { if wrong.len() > 0 { return wrong.clone() } }
+    d.row_page_problem()
 }
 
 /// Someone who signed in, as `cmds.me`, `cmds.sign_in` and `cmds.sign_up` answer. `unconfirmed` means that

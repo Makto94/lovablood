@@ -60,6 +60,8 @@ An older project gets the current server and view layer only when a person press
 
 Emails and prices are part of the same declaration, so a browser can choose neither an email's words nor a price. `mail.blood` sends through Resend and `pay.blood` opens Stripe's checkout, each with the owner's key from the app's secret. An order becomes paid only when Stripe's answer says so. A table with `paid` opens only to someone with such an order; the answer is kept, so reading rows rarely waits for Stripe. With `confirms`, someone who signed up gets a code by email, and `route()` in `answer.blood` refuses every request that isn't reading until they enter it. `cli/security.blood` reads the declaration and the code for known mistakes, and `cli/setup.blood` keeps the two accounts and connects domains.
 
+Uploaded files are open to whoever has their address, unless the app declares `files: .Rows`. Then `starter/heart/files.blood` looks at every request for the rows that hold the file's id, and asks the rules that also decide who may list them. There is no second list of who may open what: a deleted row or an ended subscription closes the file by itself, and a file in no row is closed. An id must not become a key in the hands of someone who writes it into a row of their own. So every change from a browser that brings a file into a row is refused, unless that person uploaded the file, or is an admin who can open it. The answer may stay in that one browser, which has to ask each time before it shows it again. A picture on a real site brings the session's cookie. In a preview it can bring nothing, so there `vein/host.js` writes the session into the picture's address, which only a preview reads.
+
 Jobs are declared there as well: a summary, a reminder or a cleanup, with their words, table and time (`starter/heart/jobs.blood`). `POST /_jobs` means "do what is due". The server's own clock and record decide what that is, so anyone may call it, and asked too early it compares two numbers in memory and writes nothing. The server also looks every 20 seconds while it is awake, and a page asks once when it opens, without waiting for the answer. A run is written down before it starts, by the rule below that lets only one of two servers write, and belongs to that server for ten minutes. After that it counts as stopped halfway and is tried again, five times at most, with the same idempotency key for its email. However often a time was missed, there is one run for it. `times.blood` works out times in a zone, for jobs and for Lovablood's own automations.
 
 Cloud Run stops an app that nobody uses, so `cli/timer.blood` gives a published app with jobs one Google Cloud Scheduler timer that sends `POST /_jobs` once an hour. [Google's delivery is at least once](https://docs.cloud.google.com/scheduler/docs/overview), so a call can come twice, and the second finds nothing due. The address is public, so the timer has no secret, no account and no permission. It comes two minutes after the jobs' own minute when they all share one, so a job at 08:30 runs at about 08:32. Otherwise it comes two minutes after the full hour, and a job runs within the hour after its time. More exact timers would each cost money, and failed runs and reminders need a visit every hour anyway. Where Google has no Cloud Scheduler in the app's region, the timer is in a near one.
@@ -82,7 +84,11 @@ A CSV that is brought in is one such change with many rows (`bring_in` in `manag
 
 **An element's key is its address.** Each element has a `key`, and the keys from the outside in tell the model exactly what someone pointed at. Text can be edited without a model when its literal appears once in the code.
 
+**A look that someone chose is a CSS rule at the end of `app/style.css`.** The browser sends an element's keys and classes, and values for six properties. The server checks them and writes the rule (`studio/look.blood`, `cli/look.blood`). For every element of a kind the rule names the class. For a single one it names the keys from the page's root down, because they lead to one element and need no change to the code. A new text, order or class leaves such a rule alone. When a model renames, moves or wraps the element, the rule finds nothing. So a comment above the rules and the guide ask it to change them along. The preview tries the same rule through one message, which `vein/host.js` takes only in a preview.
+
 **Pages are data too.** An app names its pages once in `start`, and gets a message when one opens. The server sends the same message before it draws, so every address arrives as a finished page, and Lovablood's page menu reads the same list. In a preview the frame has no address, so the page is only remembered there.
+
+**The server draws the icon.** `starter/heart/icon.blood` paints the title's first letter on the color `--accent` of `style.css` when the server starts, and writes the PNG itself, in a few milliseconds. An iPhone's documented icon is a PNG at `apple-touch-icon`; [SVG works there only from Safari 26](https://webkit.org/blog/17333/webkit-features-in-safari-26-0/). Chrome wants [192 and 512 pixels in the manifest](https://web.dev/articles/install-criteria). The letters are strokes in the code, because a font would be a new dependency. A title in another alphabet gets a pattern of dots that belongs to it. The title reaches the picture only as a number of a letter or as a hash, and the manifest only as a JSON string.
 
 **The app counts its own visits.** Another company's script would need cookies, consent and an account. A visitor leaves one mark in a HyperLogLog, a sketch of 1024 letters that can only be counted, and each day starts a new one with a different hash. No address, browser name or full referrer is kept. Counts are written at most once a minute, which keeps the number of objects in the bucket low.
 
@@ -94,7 +100,7 @@ A CSV that is brought in is one such change with many rows (`bring_in` in `manag
 
 **Publishing uses your own `gcloud`.** Lovablood holds no cloud credentials. Nothing is sent before Publish is pressed, and no model has a tool that leads there: an outside agent can only ask, and the person answers in the studio. Each app gets a service name of its own, so it can't replace another service. The app counts as live only after it has answered at its address.
 
-**GitHub gets the project's own history, through your own `gh`.** Lovablood keeps no token, and no model or outside agent has a tool that leads there. The window says what the versions hold before the press, and exactly the version it showed goes. The repository's visibility is asked before every push. A push is never forced.
+**GitHub gets the project's own history, through your own `gh`.** Lovablood keeps no token. Signing in from the window runs `gh auth login`, which gives a code for GitHub's page and keeps the token itself: in Docker in the volume `lovablood` (`cli/github_signin.blood`). No model or outside agent has a tool that leads there. The window says what the versions hold before the press, and exactly the version it showed goes. The repository's visibility is asked before every push. A push is never forced.
 
 **Objects instead of a database server.** A managed PostgreSQL costs money every month while nobody visits, and SQLite on Cloud Run loses its file with the container. An append-only log in a bucket costs next to nothing when idle, works the same in a folder, and needs only "create if absent", which other clouds offer too. The price is the size limit in [support.md](support.md#known-limits).
 
@@ -108,7 +114,7 @@ A CSV that is brought in is one such change with many rows (`bring_in` in `manag
 | CSS | It is how HTML is styled |
 | `curl` | Blood's TLS is unaudited. The key reaches curl on standard input |
 | `gcloud` | Publishing, with the sign-in you already have |
-| `gh` | Sending a project to GitHub, with the sign-in you already have |
+| `gh` | Sending a project to GitHub, with the sign-in you already have or one made from the window |
 | `git` | History, diffs, restore, export, and opening a project from its address |
 | `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
 | Perl, a few lines | What Blood can't do yet: a session of its own, a time limit for a whole group of processes, and carrying connections into a sandbox |
@@ -118,7 +124,7 @@ A CSV that is brought in is one such change with many rows (`bring_in` in `manag
 
 ## Security
 
-- An app's code can't reach its own `/_manage`, or the data of another app. Rows someone may not read are never sent.
+- An app's code can't reach its own `/_manage`, or the data of another app. Rows someone may not read are never sent, and neither are their files when the app declares `files: .Rows`.
 - The server listens on 127.0.0.1, checks the `Host` header, and requires a header on every write that other sites can't send.
 - App code is compiled and tested without network, home folder or keys, with a limit on time, and on Linux on memory and file size too.
 - The preview runs in a frame without an origin, so it can't read Lovablood's page or API. It can reach the internet, as any web page can.

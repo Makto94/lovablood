@@ -90,6 +90,7 @@ try {
   let r = await agent.ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '1' } }, '')
   assert.equal(r.result.protocolVersion, '2025-06-18')
   assert.match(r.result.instructions, /change_app/)
+  assert.equal(r.result.serverInfo.version, execFileSync(join(root, 'scripts/version.sh'), { encoding: 'utf8' }).trim())
   r = await agent.ask('server/discover')
   assert.deepEqual([r.result.resultType, r.result.supportedVersions], ['complete', ['2026-07-28', '2025-11-25']])
   assert.equal((await agent.ask('tools/list', {}, '1900-01-01')).error.code, -32022)

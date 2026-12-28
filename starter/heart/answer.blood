@@ -13,6 +13,8 @@ pub struct Ask {
     pub kind: str = ""
     /// The browser, for telling visitors apart within a day.
     pub agent: str = ""
+    /// The marks of a file that the browser still has.
+    pub seen: str = ""
 }
 
 /// `session` is a new one for the browser to hold; an empty one ends it.
@@ -25,6 +27,8 @@ pub struct Reply {
     pub download: str = ""
     /// A page of this app to open instead.
     pub go: str = ""
+    /// Set for a file that not everyone may open: what names its content. A browser asks again each time.
+    pub mark: str = ""
 }
 
 /// A secret, and the one host it may be sent to.
@@ -47,10 +51,13 @@ pub struct Rules {
     pub title: str = ""
     /// The app's address without a slash at its end.
     pub site: str = ""
+    /// The app's pages with one address each. A preview's server doesn't know them.
+    pub pages: Vec<str> = []
 }
 
 const MAX_ROW: u64 = 64_000
 pub const MAX_FILE: u64 = 10_000_000
+const STRANGE_FILE: str = "Only the person who uploaded a file can put it in a row. Upload it again."
 const SHOWN: u64 = 1000
 const SESSION_MS: u64 = 2_592_000_000
 
@@ -164,7 +171,7 @@ priv fn route(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, a: Ask, 
         "list" => list_rows(db, rules, who, a)?
         "insert" | "update" | "delete" => change_row(db, rules, who, a)?
         "upload" => upload(db, rules, who, a, file)?
-        "file" => stored(db, a.text)?
+        "file" => stored(db, rules, who, a.text, a.seen)?
         "call" => call(db, rules, who, a)
         "buy" => buy(db, rules, who, a)?
         "orders" => if who.id.len() > 0 { answer_json(orders_json(orders(db, rules, who.id)?, false)) } else { refuse(401, "Sign in first.") }
@@ -215,18 +222,24 @@ priv fn change_row(db: std.sync.Shared<std.sync.Mutex<State>>, rules: Rules, who
     }
     if a.op == "insert" {
         if who.id.len() == 0 && !allow(db, "insert ${a.from}", 30, 60) { return refuse(429, "That was a lot at once. Wait a minute.") }
-        let r = Row { id: random_hex(12)?, owner: who.id.clone(), at: now_ms(), body }
-        let done = change(db, { _s => Plan { changes: [Change { table: q.table.clone(), row: r.clone() }], reply: answer_json(shown(r)) } })?
+        let now = now_ms()
+        let r = Row { id: random_hex(12)?, owner: who.id.clone(), at: now, body, changed: now }
+        let done = change(db, { s =>
+            if strange_file(s, rules, who, "", r.body) { return Plan { reply: refuse(403, STRANGE_FILE) } }
+            Plan { changes: [Change { table: q.table.clone(), row: r.clone() }], reply: answer_json(shown(r)) }
+        })?
         if done.status == 200 { notify(db, rules, who, q.table, r) }
         return done
     }
+    let now = now_ms()
     change(db, { s =>
         let .Some(old) = s.row(q.table, q.id) else { return Plan { reply: refuse(404, "That row doesn't exist.") } }
         if !may_change(rule, who, old) {
             // Whether someone else's private row exists is private too.
             return Plan { reply: if may_read(rule, who, old) { no.clone() } else { refuse(404, "That row doesn't exist.") } }
         }
-        let next = Row { id: old.id.clone(), owner: old.owner.clone(), at: old.at, body: body.clone() }
+        if strange_file(s, rules, who, old.body, body) { return Plan { reply: refuse(403, STRANGE_FILE) } }
+        let next = Row { id: old.id.clone(), owner: old.owner.clone(), at: old.at, body: body.clone(), changed: now }
         let gone = a.op == "delete"
         Plan { changes: [Change { table: q.table.clone(), gone, row: next.clone() }], reply: answer_json(if gone { "{}" } else { shown(next) }) }
     })?
@@ -261,22 +274,6 @@ priv fn safe_kind(s: str) -> str {
     let b = std.bytes.of_str(s)
     for i in 0..b.len() { if !(std.text.is_ascii_alnum(b[i]) || b[i] == '/' || b[i] == '-' || b[i] == '+' || b[i] == '.') { return "application/octet-stream" } }
     if b.len() == 0 || b.len() > 100 { "application/octet-stream" } else { s.clone() }
-}
-
-/// Anyone who knows a file's address can open it. The address can't be guessed.
-pub fn stored(db: std.sync.Shared<std.sync.Mutex<State>>, id: str) -> Reply needs { Bucket, std.sys.Clock } fails { Down } {
-    let row = look(db, { s => s.row("_files", id) })?
-    let .Some(r) = row else { return refuse(404, "There is no such file.") }
-    let about = std.json.decode<About>(r.body) catch { _ => return refuse(404, "There is no such file.") }
-    match Bucket.get("files/$id") {
-        .Found { bytes } => {
-            let k = about.kind.clone()
-            let harmless = (k.starts_with("image/") && k != "image/svg+xml") || k.starts_with("video/") || k.starts_with("audio/")
-            Reply { kind: k, body: bytes.clone(), download: if harmless { "" } else { about.name.clone() } }
-        }
-        .Nothing => refuse(404, "There is no such file.")
-        .Lost => fail Down {}
-    }
 }
 
 /// Fills `{NAME}` from the secrets that may go to `host`. `.None` when one is missing.

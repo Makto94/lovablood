@@ -11,7 +11,7 @@ The studio is what the person sees at <http://localhost:4600>. An agent can't pr
 | `lob doctor` | Says what is wrong and how to fix it. Start here when anything fails |
 | `lob claude` | Signs in to Claude Code, for building with the person's own Claude plan |
 | `lob gcloud` | Signs in to Google Cloud, for publishing |
-| `lob stop`, `lob update`, `lob version`, `lob uninstall` | What they say. Projects are kept, and so are the preview's data |
+| `lob stop`, `lob update`, `lob version`, `lob uninstall` | What they say. Projects are kept, and so are the preview's data. `lob update` takes the newest release, or the newest code while there is none |
 
 `lovablood` does the same as `lob`, and is the only name when the computer already had another `lob`.
 
@@ -24,15 +24,15 @@ The **More** button above the preview opens a list of screens:
 | Versions | Sees what changed, and goes back |
 | Database | Reads and changes rows, in the preview or in the published app. "Download CSV" takes a whole table out, and "Add from CSV" brings a list in, after showing what is wrong with it |
 | Users | Adds people, makes someone an admin |
-| Storage | Sees and deletes uploaded files |
+| Storage | Sees and deletes uploaded files. Pictures show only when the app's files are open to whoever has their address |
 | Secrets | Types the values of the secrets that the app declares |
 | Analytics | Reads the visits of the published app, if it counts them |
-| SEO | Sees what search engines and shared links will show |
+| SEO | Sees what search engines and shared links will show, and how many pages the sitemap lists |
 | Emails | Connects Resend, and reads what was or would be sent |
 | Jobs | Sees what the app does by itself, with its last and next runs, and tries a job in the preview |
 | Payments | Connects Stripe, and sees the orders |
 | Domains | Connects a domain to the published app |
-| Security | Reads fixed checks of the app's rules and code |
+| Security | Reads fixed checks of the app's rules and code, and says who may open uploaded files |
 | Files | Keeps what was attached to requests |
 | Publishing | Puts the app online, or takes it offline |
 | AI, Usage | Chooses the model, and sees the tokens it used |
@@ -55,11 +55,13 @@ The start page has New, Projects, Connectors, Automations and Models. **Change L
 
 **Delete what publishing left.** After the app is offline, they press Publish again. Under "Left in your Google Cloud" the window lists what is still there by name. "Delete these" takes the secret and the service account. The data is separate: they type the app's name, and "Delete the data for good" appears. It can't be undone. The window before a project is deleted offers the same. An app that an earlier Lovablood published only gets the names, to delete in Google's console. You have no tool for this.
 
-**Send it to GitHub.** They press the app's name at the top, then "Send to GitHub". It needs GitHub's program `gh`, signed in with `gh auth login`, and doesn't work in Docker yet. It makes a private repository and sends every version. The same place sends newer versions later. You have no tool for this.
+**Send it to GitHub.** They press the app's name at the top, then "Send to GitHub". It uses GitHub's program `gh`, which Docker's image has. Without a sign-in the window offers one: they copy a code and enter it on GitHub's page. It makes a private repository and sends every version. The same place sends newer versions later. You have no tool for this.
 
 **Connect a domain.** The app has to be published first. They verify the domain once in Google Search Console with the same Google account, type it under Domains, and add the records it shows where they bought the domain. The certificate usually takes about 15 minutes, and up to a day. It works in these regions: asia-east1, asia-northeast1, asia-southeast1, europe-north1, europe-west1, europe-west4, us-central1, us-east1, us-east4 and us-west1.
 
 **Become an admin.** Tables with `.Inbox` or `.Site` need one. They sign up in the app, then open Users and make themselves an admin. The preview and the published app have separate people and data.
+
+**Put the app on a phone.** The published app has a name, an icon and colors for a home screen. On an iPhone they open its address in Safari, press Share and then "Add to Home Screen". On Android they open Chrome's menu and press "Add to Home screen" or "Install app". It should then open without the browser's bars, but [no real phone has been tried yet](support.md#not-verified). The icon is the first letter of the title on the app's main color. For their own, they attach a square PNG of at least 192 by 192 pixels and ask for it as the app's icon. An app from before this has to be brought up to date and published again first.
 
 **Bring an older app up to date.** An app keeps the server it began with, so an older one can't have newer features, such as pictures. When there is a newer one, the conversation offers "See what changes". The same is under the app's name at the top, as "Bring it up to date". It becomes a version, and if the app is published, publish it again afterwards. You have no tool for this.
 

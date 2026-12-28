@@ -42,10 +42,10 @@ Rather not touch a terminal? Tell your coding agent *"Set up lovablood.dev for m
     lob gcloud       # sign in to Google Cloud, only if you want Publish
     lob doctor       # find what is wrong, and how to fix it
     lob version
-    lob update       # get the newest version
+    lob update       # get the newest release
     lob uninstall    # remove it and keep your projects
 
-`lob` is short for `lovablood`, which works too.
+`lob` is short for `lovablood`, which works too. While there is no release yet, `lob update` gets the newest code.
 
 </details>
 
@@ -90,13 +90,13 @@ Every change goes through the compiler, the app's own tests, a test that presses
 
 ## What you can do with it
 
-- **Point at it.** Select anything in the preview and say what should change. Fix a typo without using a model at all.
+- **Point at it.** Select anything in the preview and say what should change. Fix a typo, or change a color, a size or the spacing, without using a model at all.
 - **Show it what you mean.** Drop in screenshots, sketches, PDFs or text files.
 - **Answer when you like.** If a choice would change the app, you get a question with options. It keeps working on its best guess until you pick.
 - **Build apps that remember.** Accounts, private and shared data, file uploads, and your secrets for other services. All of it is there in the preview.
 - **Go back.** Every version is kept, with the exact changes.
 - **Plug in your tools.** Connect MCP servers, and plan requests for every hour, day or week while Lovablood is open.
-- **Send it to GitHub.** A private repository in your account, through GitHub's own `gh`. Not in Docker yet, and [not tried with the real GitHub yet](docs/support.md#not-verified).
+- **Send it to GitHub.** A private repository in your account, through GitHub's own `gh`, which you sign in to from the window. [Not tried with the real GitHub yet](docs/support.md#not-verified).
 - **Publish to your own cloud.** One button for Google Cloud Run, in your account. It's built and tested against a stand-in for Google, and [waiting for its first real deployment](docs/support.md#not-verified).
 
 ## Everything stays yours
@@ -149,6 +149,6 @@ Blood is pre-alpha, and so is Lovablood. It makes web apps, and there are rough 
 
 That also makes it a good time to join. Build something small and [tell us what broke](https://github.com/adirbenyossef/lovablood/issues/new/choose), bring an idea, or pick a place to start in [Contributing](CONTRIBUTING.md).
 
-**Read more:** [How it works](docs/architecture.md) · [The studio](docs/studio.md) · [Every function](docs/reference.md) · [What a project contains](docs/project.md) · [What's next](docs/plan.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
+**Read more:** [How it works](docs/architecture.md) · [The studio](docs/studio.md) · [Every function](docs/reference.md) · [What a project contains](docs/project.md) · [What's new](CHANGELOG.md) · [What's next](docs/plan.md) · [Security](SECURITY.md) · [MIT license](LICENSE)
 
 <sub>Lovablood is an independent project. It is not affiliated with Lovable, Blood or Anthropic.</sub>

@@ -131,6 +131,22 @@ pub fn plain_path(path: str) -> str {
     if s.starts_with("/") { s } else { "/$s" }
 }
 
+/// `text` as one part of an address, such as a recipe's name below `/recipes/`: `v.link("open", "", "/recipes/${vein.to_part(r.slug)}", r.name)`.
+/// Everything but ASCII letters, digits and `-._~` is encoded, so a question mark in it starts nothing new.
+/// The app's server opens no address with an encoded slash, so keep slashes out of a text that names a page.
+pub fn to_part(text: str) -> str {
+    let out = ""
+    std.enc.push_percent(mut out, text, .Component)
+    out
+}
+
+/// The text that `to_part` encoded, from a page's address: `vein.from_part(m.page["/recipes/".len()..m.page.len()])`.
+pub fn from_part(part: str) -> str {
+    let out = ""
+    std.enc.push_percent_decode_lossy(mut out, part)
+    out
+}
+
 /// Places a page's address in `c.reply`, for the message in `c.moved`.
 pub fn Cmds.visit<Msg>(mut c: Cmds<Msg>, path: str) {
     let at = plain_path(path)

@@ -182,6 +182,7 @@ pub fn request_text(dir: str, t: studio.Ask) -> str needs { std.sys.Fs, std.sys.
 pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
     let t = std.json.decode<studio.Ask>(read_or(own(dir, "turn.json"), "")) catch { _ => return }
     if t.mode == "text" { edit_text(dir, t) }
+    else if t.mode == "look" { edit_look(dir, t.look) }
     else if t.mode == "file" { edit_file(dir, t) }
     else if t.mode == "publish" { publish(dir, t.new, t.pick) }
     else if t.mode == "unpublish" { unpublish(dir) }
@@ -206,7 +207,7 @@ pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.
 pub fn settle(dir: str, title: str, p: Proof, by: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     if p.ok {
         follow_title(dir, std.path.file_name(dir) ?? "")
-        if commit(dir, "${headline(title)}\n\nBuilt-with: Lovablood 0.1.0\nModel: $by\nBlood: $BLOOD_VERSION") { log(dir, "version", headline(title), true) }
+        if commit(dir, "${headline(title)}\n\nBuilt-with: Lovablood $VERSION\nModel: $by\nBlood: $BLOOD_VERSION") { log(dir, "version", headline(title), true) }
         return
     }
     std.sys.write_text(own(dir, "last-failure.txt"), p.report) ?? ()

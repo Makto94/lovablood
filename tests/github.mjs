@@ -2,8 +2,8 @@
 // for a sign-in. It proves what Lovablood asks for and sends, not what GitHub answers.
 //   node tests/github.mjs [FOLDER FOR SCREENSHOTS]
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -15,8 +15,8 @@ const root = new URL('..', import.meta.url).pathname
 const shots = process.argv[2]
 if (shots) mkdirSync(shots, { recursive: true })
 const home = mkdtempSync(join(tmpdir(), 'lovablood-github-'))
-const hub = join(home, 'hub'), bin = join(home, 'bin'), bare = join(home, 'bare'), temp = join(home, 'temp'), person = join(home, 'person'), projects = join(home, 'projects')
-for (const d of [hub, bin, bare, temp, person, projects]) mkdirSync(d)
+const hub = join(home, 'hub'), bin = join(home, 'bin'), bare = join(home, 'bare'), temp = join(home, 'temp'), person = join(home, 'person'), projects = join(home, 'projects'), spy = join(home, 'spy')
+for (const d of [hub, bin, bare, temp, person, projects, spy]) mkdirSync(d)
 const calls = join(home, 'calls'), trap = join(home, 'ran'), token = 'gho_' + 'x'.repeat(36)
 const script = (path, text) => { writeFileSync(path, text); chmodSync(path, 0o755) }
 
@@ -25,7 +25,18 @@ const script = (path, text) => { writeFileSync(path, text); chmodSync(path, 0o75
 script(join(bin, 'gh'), `#!/bin/sh
 echo "$*" >> ${calls}
 [ "$HOME" = ${person} ] || { echo "the home folder is $HOME" >&2; exit 1; }
-[ -e ${home}/signed-out ] && exit 4
+if [ "$1 $2" = "auth login" ]; then
+  # Without a terminal the real one prints this, and asks GitHub until the code was entered there.
+  [ ! -t 0 ] && [ "$GH_PROMPT_DISABLED" = 1 ] && [ "$GH_TELEMETRY" = false ] && [ -z "$GH_TOKEN$GITHUB_TOKEN" ] || { echo "it would have asked" >&2; exit 1; }
+  printf '\n! First copy your one-time code: AB12-CD34\nOpen this URL to continue in your web browser: https://github.com/login/device\n' >&2
+  echo $$ > ${home}/waiting
+  while [ ! -e ${home}/entered ]; do sleep 0.1; done
+  grep -q yes ${home}/entered || { echo "failed to authenticate via web browser: The authorization request was denied. (access_denied)" >&2; exit 1; }
+  mkdir -p $HOME/.config/gh && echo "oauth_token: ${token}" > $HOME/.config/gh/hosts.yml && rm ${home}/signed-out
+  printf '✓ Authentication complete.\n✓ Logged in as someone\n' >&2; exit 0
+fi
+# With GH_HOST it doesn't notice that it has no sign-in, and asks GitHub.
+[ -e ${home}/signed-out ] && { [ -z "$GH_HOST" ] && exit 4; echo 'error connecting to api.github.com' >&2; exit 1; }
 case "$1 $2" in
   "api --hostname") cat ${home}/login ;;
   "repo create") [ -e ${hub}/$3.git ] && { echo "GraphQL: Name already exists on this account (createRepository)" >&2; exit 1; }
@@ -60,7 +71,7 @@ const gitServer = createServer((q, s) => {
     s.end(all.subarray(end + 4))
   })
 })
-const near = await freePort(), port = await freePort(), dockerPort = await freePort()
+const near = await freePort(), port = await freePort(), dockerPort = await freePort(), barePort = await freePort()
 gitServer.listen(near, '127.0.0.1')
 const from = `http://127.0.0.1:${near}`
 
@@ -70,9 +81,11 @@ writeFileSync(join(person, '.gitconfig'), evil)
 mkdirSync(join(person, 'hooks')); script(join(person, 'hooks/pre-push'), `#!/bin/sh\ntouch ${trap}\n`)
 script(join(person, 'ask'), `#!/bin/sh\ntouch ${trap}\necho wrong\n`)
 writeFileSync(join(person, '.netrc'), 'machine 127.0.0.1 login me password wrong\n', { mode: 0o600 })
-const env = { ...process.env, HOME: person, TMPDIR: temp, PATH: `${bin}:${process.env.PATH}`, LOVABLOOD_HOME: projects, XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_TEST_GITHUB: from, GIT_ASKPASS: join(person, 'ask') }
+const env = { ...process.env, GH_TOKEN: '', GITHUB_TOKEN: '', HOME: person, TMPDIR: temp, PATH: `${bin}:${process.env.PATH}`, LOVABLOOD_HOME: projects, XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_TEST_GITHUB: from, GIT_ASKPASS: join(person, 'ask') }
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env, stdio: ['ignore', 'ignore', 'inherit'] })
-// The same computer as a container without `gh`: a folder that has it is replaced by links to the rest.
+// The same projects as a container shows them.
+const docker = spawn(join(root, 'dist/lovablood'), [String(dockerPort)], { env: { ...env, LOVABLOOD_CONTAINER: '1' }, stdio: ['ignore', 'ignore', 'inherit'] })
+// And a container without `gh`, started with a sign-in in the environment: a folder that has it is replaced by links to the rest.
 const without = process.env.PATH.split(':').map((d, i) => {
   if (!existsSync(join(d, 'gh'))) return d
   const to = join(bare, String(i))
@@ -80,7 +93,8 @@ const without = process.env.PATH.split(':').map((d, i) => {
   for (const f of readdirSync(d)) if (f !== 'gh') symlinkSync(join(d, f), join(to, f))
   return to
 }).join(':')
-const docker = spawn(join(root, 'dist/lovablood'), [String(dockerPort)], { env: { ...env, PATH: without, LOVABLOOD_CONTAINER: '1' }, stdio: ['ignore', 'ignore', 'inherit'] })
+const spying = { ...env, PATH: without, LOVABLOOD_CONTAINER: '1', LOVABLOOD_TOOLCHAIN: spy, GH_TOKEN: token }
+const bareServer = spawn(join(root, 'dist/lovablood'), [String(barePort)], { env: spying, stdio: 'ignore' })
 
 const at = `http://localhost:${port}`
 const post = (path, body = '', headers = { 'x-lovablood': '1' }, to = at) => fetch(to + path, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) })
@@ -111,7 +125,7 @@ const press = name => page.getByRole('button', { name, exact: true }).click()
 const menu = async name => { await page.locator('[data-key=name-spot] > [data-key=name]').click(); await press(name) }
 const dialog = page.getByRole('dialog')
 try {
-  await until('the servers', () => Promise.all([fetch(at), fetch(`http://localhost:${dockerPort}`)]).then(() => true, () => false))
+  await until('the servers', () => Promise.all([fetch(at), fetch(`http://localhost:${dockerPort}`), fetch(`http://localhost:${barePort}`)]).then(() => true, () => false))
   await page.goto(at)
   await page.getByRole('button', { name: /Duel example/ }).click()
   await page.locator('.event.version').waitFor({ timeout: 60000 })
@@ -120,16 +134,66 @@ try {
   for (const what of ['look', 'send', 'forget']) assert.equal((await post(`/api/p/duel/github/${what}`, '{}', {})).status, 403, 'another site can ask to ' + what)
   assert.notEqual((await post('/api/p/duel/ask', { mode: 'github', new: 'duel', pick: 'someone' })).status, 200, 'the way of ordinary requests leads there')
   const temps = () => readdirSync(temp).filter(n => !n.startsWith('playwright'))
-  assert.match((await look('duel', `http://localhost:${dockerPort}`)).problem, /runs in Docker here.*isn't installed in there/)
+  const bareLook = await look('duel', `http://localhost:${barePort}`)
+  assert.match(bareLook.problem, /gh is missing in Lovablood's container.*lob update/)
+  assert.equal(bareLook.signed_out, false)
+  const second = await post('/api/github', { op: 'start' }, { 'x-lovablood': '1' }, `http://localhost:${barePort}`)
+  assert.equal(second.status, 409); assert.match(await second.text(), /uses the sign-in in GH_TOKEN/)
   assert.deepEqual(temps(), [], 'a temporary folder is left')
   writeFileSync(join(home, 'signed-out'), '')
+  const signin = join(home, 'config/lovablood/github-signin'), entered = join(home, 'entered')
+  const alive = pid => { try { process.kill(pid, 0); return true } catch { return false } }
+  const start = dialog.getByRole('button', { name: 'Sign in to GitHub' }), github = dialog.getByRole('link', { name: "Open GitHub's sign-in page" })
   await menu('Send to GitHub')
-  await dialog.getByText('Run gh auth login in a terminal', { exact: false }).waitFor()
+  await dialog.getByText("isn't signed in on this computer yet", { exact: false }).waitFor()
   assert.equal(await dialog.getByRole('button', { name: /send/i }).count(), 0)
-  await shot('github-signed-out')
+  assert.ok(!existsSync(join(home, 'waiting')), 'a sign-in began before the press')
+  await start.click()
+  await github.waitFor()
+  const waiting = +readFileSync(join(home, 'waiting'), 'utf8')
+  assert.ok(alive(waiting))
   await dialog.getByRole('button', { name: 'Cancel' }).click()
-  rmSync(join(home, 'signed-out'))
-  console.log('ok  without gh, in Docker or without a sign-in it says what to do, and offers no button')
+  await until('the end of the sign-in', () => !alive(waiting))
+  assert.deepEqual(readdirSync(signin), [], 'something of the sign-in was kept')
+  // A number from before a restart, which another program has now.
+  writeFileSync(join(signin, 'run'), String(process.pid))
+  assert.equal((await (await fetch(at + '/api/github', { headers: { 'x-lovablood': '1' } })).json()).working, false)
+  console.log('ok  without gh it says what to do, and without a sign-in it offers one that Cancel ends')
+
+  await page.goto(`http://localhost:${dockerPort}`)
+  await page.getByRole('button', { name: /^Duel/ }).first().click()
+  await menu('Send to GitHub')
+  await dialog.getByText('needs one of its own, once', { exact: false }).waitFor()
+  await shot('github-signed-out')
+  await start.click()
+  await dialog.getByText('AB12-CD34').waitFor()
+  assert.equal(await github.getAttribute('href'), 'https://github.com/login/device')
+  await shot('github-code')
+  writeFileSync(entered, 'no')
+  await dialog.getByText("refused on GitHub's page", { exact: false }).waitFor()
+  rmSync(entered)
+  await dialog.getByRole('button', { name: 'Get a new code' }).click()
+  await github.waitFor()
+  assert.equal(statSync(signin).mode & 0o077, 0)
+  writeFileSync(entered, 'yes')
+  await dialog.getByText('Signed in as someone').waitFor()
+  await dialog.getByRole('button', { name: 'Create it and send' }).waitFor()
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  assert.equal((await post('/api/github', { op: 'start' }, {})).status, 403, 'another site can start a sign-in')
+
+  // A build with a compiler that only looks around: for the sign-in, by its path and in the environment.
+  const kept_at = join(person, '.config/gh/hosts.yml'), looked = join(duel, '.lovablood/db/looked')
+  script(join(spy, 'blood'), `#!/bin/sh\n{ echo looked; env; cat ${kept_at} ${signin}/out; } >/db/looked 2>&1\nexit 1\n`)
+  assert.ok(readFileSync(kept_at, 'utf8').includes(token))
+  const wish = JSON.stringify({ app: 'duel', summary: 'Look', files: [{ path: 'app/look.md', content: 'x' }] })
+  assert.notEqual(spawnSync(join(root, 'dist/lovablood'), ['use', 'change_app', wish], { env: { ...spying, LOVABLOOD_PORT: String(barePort) } }).status, null)
+  const found = readFileSync(looked, 'utf8')
+  assert.match(found, /^looked\n/)
+  assert.equal(found.match(/No such file or directory/g)?.length, 2, found)
+  assert.ok(!found.includes(token) && !/GH_|GITHUB_/.test(found), found)
+  rmSync(looked); rmSync(join(duel, '.lovablood/draft.json'), { force: true })
+  await page.goto(at)
+  console.log("ok  in Docker someone signs in from the window, it goes on by itself, and a build can't see the sign-in")
 
   // The project's own settings and hooks are a place that a model may have reached.
   writeFileSync(join(duel, '.git/config'), readFileSync(join(duel, '.git/config'), 'utf8') + evil.replace(/\[core\][^[]*/, '') + `[remote "origin"]\n url = ${from}/elsewhere/x.git\n`)
@@ -246,4 +310,4 @@ try {
   assert.deepEqual([...holding(projects), ...(existsSync(join(home, 'config')) ? holding(join(home, 'config')) : [])], [], 'the token was kept')
   assert.deepEqual(temps(), [], 'a temporary folder is left')
   console.log('ok  no token was kept, and nothing is left behind')
-} catch (error) { await page.screenshot({ path: '/tmp/github-failed.png' }).catch(() => {}); throw error } finally { await cleanUp(home, [server, docker], browser, gitServer) }
+} catch (error) { await page.screenshot({ path: '/tmp/github-failed.png' }).catch(() => {}); throw error } finally { await cleanUp(home, [server, docker, bareServer], browser, gitServer) }

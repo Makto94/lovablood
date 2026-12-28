@@ -5,7 +5,9 @@ namespace app
 pub const TITLE: str = "Trip photos"
 
 pub fn data() -> vein.Data {
-    vein.Data { accounts: .Open, uploads: .Members, tables: [vein.Table { name: "photos", rule: .Posts }] }
+    // Everyone may see the photos, so whoever has the address of one may open it. For files that not everyone
+    // may see, write `files: .Rows`: then a file opens only for people who may read its row.
+    vein.Data { accounts: .Open, uploads: .Members, files: .Open, tables: [vein.Table { name: "photos", rule: .Posts }] }
 }
 
 /// The server fills in `id` and `owner`.

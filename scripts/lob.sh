@@ -30,13 +30,30 @@ lob uninstall    remove it and keep your projects
 END
 }
 
-# install.sh writes the commit it downloaded to COMMIT.
+# install.sh writes the commit it downloaded to COMMIT, and the release, if it was one, to RELEASE.
 commit() { cat COMMIT 2>/dev/null || true; }
 version() {
-  local number c
-  number=$(sed -n 's/.*"Lovablood \([0-9.]*\).*/\1/p' cli/main.blood | head -n 1)
-  c=$(commit)
-  echo "Lovablood $number${c:+ (${c:0:7})}"
+  local number c r
+  number=$(scripts/version.sh)
+  c=$(commit); r=$(cat RELEASE 2>/dev/null) || true
+  echo "Lovablood $number${c:+ (${r:+release $r, }${c:0:7})}"
+}
+
+# The next two are the same in install.sh and scripts/lob.sh: each has to work without the other.
+# Prints the tag of the newest release, or nothing while there is none. Fails when it can't tell.
+# It asks GitHub's website, because the API answers one address only 60 times an hour.
+newest_release() {
+  local url
+  url=$(curl -sSIL -m 20 -o /dev/null -w '%{url_effective}' "https://github.com/$REPO/releases/latest" 2>/dev/null) || true
+  case "$url" in */releases) return 0 ;; esac
+  [[ "$url" =~ /releases/tag/(v[0-9]+\.[0-9]+\.[0-9]+)$ ]] || return 1
+  echo "${BASH_REMATCH[1]}"
+}
+# Says what release $2 is, seen from commit $1: "ahead", "identical", "behind" or "diverged".
+# Prints nothing when GitHub doesn't say.
+release_is() {
+  curl -fsSL -m 20 "https://api.github.com/repos/$REPO/compare/$1...$2?per_page=1" 2>/dev/null |
+    sed -nE 's/.*"status": *"(ahead|identical|behind|diverged)".*/\1/p' | head -n 1 || true
 }
 
 PROBLEMS=0
@@ -45,11 +62,28 @@ note() { printf '\033[33m-\033[0m %s\n' "$1"; [ -z "${2:-}" ] || printf '    %s\
 bad() { PROBLEMS=$((PROBLEMS + 1)); printf '\033[31m✗\033[0m %s\n    %s\n' "$1" "$2"; }
 
 check_version() {
-  local latest mine
+  local tag mine
   mine=$(commit)
+  if ! tag=$(newest_release); then note "$(version). Could not check for a newer version"
+  elif [ -z "$tag" ]; then check_code "$mine"
+  elif [ "$tag" = "$(cat RELEASE 2>/dev/null)" ]; then good "$(version), the newest version"
+  elif [ -s RELEASE ]; then note "$(version). The newest release is $tag" "lob update"
+  else
+    case "${mine:+$(release_is "$mine" "$tag")}" in
+      ahead) note "$(version). There is a newer release, $tag" "lob update" ;;
+      identical) good "$(version), the same as the newest release, $tag" ;;
+      behind) good "$(version), newer than the newest release, $tag" ;;
+      diverged) note "$(version). It has changes that the newest release, $tag, doesn't have, and the other way round" ;;
+      *) note "$(version). The newest release is $tag. Could not compare them" ;;
+    esac
+  fi
+}
+# While there is no release: the newest commit.
+check_code() {
+  local latest
   latest=$(curl -fsS -m 10 -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/HEAD" 2>/dev/null) || latest=""
-  if [ -z "$latest" ] || [ -z "$mine" ]; then note "$(version). Could not check for a newer version"
-  elif [ "$latest" = "$mine" ]; then good "$(version), the newest version"
+  if [ -z "$latest" ] || [ -z "$1" ]; then note "$(version). Could not check for a newer version"
+  elif [ "$latest" = "$1" ]; then good "$(version), the newest version"
   else note "$(version). There is a newer version" "lob update"; fi
 }
 
