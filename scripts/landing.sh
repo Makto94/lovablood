@@ -32,6 +32,10 @@ quote() { sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\$/$$/g' -e 's/$/\\n/' | tr 
   echo '"'
 } > "$SRC/app/sources.blood"
 cp -r landing/public "$OUT"
+# The film is too heavy for main, which every install downloads. It is kept on gh-pages, and each build takes it from there.
+git rev-parse -q --verify origin/gh-pages:film >/dev/null || git fetch -q --depth 1 origin gh-pages:refs/remotes/origin/gh-pages || true
+git archive origin/gh-pages film/lovablood-4k.mp4 film/lovablood-1080p.mp4 | tar -xf - -C "$OUT" ||
+  { echo "The film is missing. Run: git fetch origin gh-pages:refs/remotes/origin/gh-pages" >&2; exit 1; }
 # The one-line installer is served from the site: https://lovablood.dev/install.sh
 cp landing/style.css vein/host.js install.sh "$OUT/"
 scripts/llms.sh "$OUT"

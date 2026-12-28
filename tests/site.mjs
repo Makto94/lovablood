@@ -53,6 +53,8 @@ try {
       if (to.hash) assert.ok(readFileSync(file, 'utf8').includes(`id="${to.hash.slice(1)}"`), `${at} links to ${href}, which has no such part`)
     }
   }
+  // The film is on gh-pages, not in main, so a build could lose it.
+  for (const [, src] of read('index.html').matchAll(/(?:src|poster)="(\/film\/[^"]+)"/g)) assert.ok(isFile(join(root, src)), `${src} isn't there`)
   assert.equal(titles.size, pages.length + 2, 'titles differ')
 
   // What machines are sent to exists.
