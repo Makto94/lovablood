@@ -21,6 +21,8 @@ It is written in [Blood](https://blood-lang.org) 0.0.25 and doesn't need Lovablo
 | `HEART_BUCKET` | Keeps the data in this Google Cloud Storage bucket instead, with the identity Google gives the server |
 | `HEART_SECRETS` | `{"key": "...", "secrets": [{"name": "WEATHER_KEY", "host": "api.example.com", "value": "..."}]}`. `key`, of 32 characters or more, lets its holder manage the data through `/_manage` |
 
+The server also gives a web app manifest and an icon, so people can put the app on a phone's home screen, where it opens without the browser's bars. The icon is the first letter of the title on the app's main color, or `app/pictures/icon.png` if that is a square PNG of at least 192 by 192 pixels.
+
 If the app declares `jobs` in `data()`, the server does them while it runs, by its own clock. One that was missed runs once at the next start. It needs the system's time zone files, the package `tzdata`, and for emails `"mail": {"key": "...", "from": "...", "owner": "..."}` in `HEART_SECRETS`. If something puts the server to sleep, let a timer send `POST /_jobs` every hour: it does what is due, and nothing when nothing is, so a call too many does no harm. Publishing from Lovablood sets up such a timer in Google Cloud.
 
 A container's own disk is lost when it stops. Mount a volume at `HEART_DIR`, or use a bucket. With a read-only disk (`docker run --read-only`), add `--tmpfs /tmp`: the server needs that folder for its calls to a bucket, to Resend and to other services.

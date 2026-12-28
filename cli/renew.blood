@@ -24,6 +24,7 @@ pub const NEWS: Vec<(str, str, str)> = [
     ("vein/app.blood", "pub fn Cmds.now", "Read the date and the time, and make random choices")
     ("vein/data.blood", "pub files", "Open uploaded files only to people who may read their row")
     ("vein/data.blood", "pub row_pages", "List a page for each row of a table in its sitemap")
+    ("server/main.blood", "/manifest.webmanifest", "Be put on a phone's home screen, with an icon of its own")
 ]
 
 /// A file and git's number for its content, which is empty when there is no such file.

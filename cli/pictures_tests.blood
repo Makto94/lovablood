@@ -39,3 +39,13 @@ test "a picture's width and height come from its first bytes, or not at all" {
     assert dimensions(['G', 'I', 'F', '8', '9', 'a', 2, 1, 90, 0]) == (258, 90)
     assert dimensions([0xff, 0xd8, 0xff, 0]) == (0, 0)
 }
+
+test "a model hears whether a picture is the icon on the home screen" {
+    assert icon_word("logo.png", [], "") == ""
+    let server = "\"/manifest.webmanifest\""
+    let icon = heart.draw_icon("Tips", heart.main_color(""), 192)
+    assert icon_word("icon.png", icon.view_of(), server).starts_with(" It is also")
+    assert icon_word("icon.png", icon.view_of(), "").contains("Bring it up to date")
+    icon[19] = 100
+    assert icon_word("icon.png", icon.view_of(), server).contains("at least 192 by 192")
+}

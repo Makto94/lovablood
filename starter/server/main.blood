@@ -43,8 +43,23 @@ priv fn safe(s: str) -> str {
     out
 }
 
-/// `site` is the address without a slash at its end.
-priv fn page(path: str, site: str) -> Option<str> {
+/// What a phone's home screen gets: the manifest, and the icons that were drawn. `side` is the size of
+/// the app's own picture for it. With one, nothing is drawn.
+struct Home { manifest: str, side: u64, icons: Vec<(str, Vec<u8>)> }
+
+/// Drawn once, when the server starts. It takes some thousandths of a second.
+priv fn home() -> Home needs { std.sys.Fs } {
+    let css = std.sys.Fs.read_text("public/style.css") catch { _ => "" }
+    let color = heart.main_color(css)
+    let own = std.sys.Fs.read("public/pictures/${heart.ICON_PICTURE}") catch { _ => [] }
+    let side = heart.icon_side(own.view_of())
+    let icons: Vec<(str, Vec<u8>)> = []
+    if side == 0 { for size in heart.ICON_SIZES { icons.push(("$size.png", heart.draw_icon(app.TITLE, color, size))) } }
+    Home { manifest: heart.manifest(app.TITLE, color, heart.paper_color(css), side), side, icons }
+}
+
+/// `site` is the address without a slash at its end, and `side` is that of [[Home]].
+priv fn page(path: str, site: str, side: u64) -> Option<str> {
     let d = drawn(path) ?? return .None
     let data = app.data()
     let at = "$site${vein.plain_path(path)}"
@@ -55,6 +70,11 @@ priv fn page(path: str, site: str) -> Option<str> {
         head.push("<meta property=\"og:image\" content=\"${safe(url)}\"><meta name=\"twitter:card\" content=\"summary_large_image\">")
     }
     if data.hidden { head.push("<meta name=\"robots\" content=\"noindex\">") }
+    // An iPhone asks for its icon by this name, and would name the app after the page that is open.
+    let own = "pictures/${heart.ICON_PICTURE}"
+    let small = if side > 0 { own.clone() } else { "icons/192.png" }
+    let touch = if side > 0 { own.clone() } else { "icons/180.png" }
+    head.push("<link rel=\"manifest\" href=\"/manifest.webmanifest\"><link rel=\"icon\" type=\"image/png\" href=\"/$small\"><link rel=\"apple-touch-icon\" href=\"/$touch\"><meta name=\"apple-mobile-web-app-title\" content=\"${safe(app.TITLE)}\">")
     let count = "${if data.visits { " data-visits" } else { "" }}${if data.jobs.len() > 0 { " data-jobs" } else { "" }}"
     .Some("<!doctype html><html lang=\"en\" data-title=\"${safe(app.TITLE)}\"$count><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta name=\"generator\" content=\"lovablood\">$head<link rel=\"stylesheet\" href=\"/style.css\"></head><body><div id=\"app\">${d.body}</div><script type=\"module\" src=\"/host.js\"></script></body></html>")
 }
@@ -117,8 +137,14 @@ priv fn picture(name: str) -> Option<http.Response> needs { std.sys.Fs } {
     .Some(http.Response.bytes(200, move bytes).with_content_type(kind).with_header("x-content-type-options", "nosniff").with_header("cache-control", "public, max-age=600"))
 }
 
-priv fn page_or_nothing(req: http.Request, site: str) -> http.Response {
-    match page(std.text.from_utf8_lossy(req.path()), site) {
+/// A drawn icon, or nothing: the app may have a page of its own below `/icons/`.
+priv fn icon(name: str, all: Vec<(str, Vec<u8>)>) -> Option<http.Response> {
+    for i in all { if i.0 == name { return .Some(http.Response.bytes(200, i.1.clone()).with_content_type("image/png").with_header("x-content-type-options", "nosniff").with_header("cache-control", "public, max-age=600")) } }
+    .None
+}
+
+priv fn page_or_nothing(req: http.Request, site: str, side: u64) -> http.Response {
+    match page(std.text.from_utf8_lossy(req.path()), site, side) {
         .Some(text) => http.Response.html(200, html.Html.raw_trusted(text))
         .None => http.Response.text(404, "Not found.")
     }
@@ -127,7 +153,12 @@ priv fn page_or_nothing(req: http.Request, site: str) -> http.Response {
 /// It can need the data, so a worker answers it.
 const SITEMAP: u32 = 5
 
-layer Site(public: bool): http.App needs { std.sys.Fs } {
+
+// Every address needs a number of its own, also beside those in heart/serve.blood.
+const MANIFEST: u32 = 9009
+const ICON: u32 = 9010
+
+layer Site(public: bool, home: Home): http.App needs { std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Get, "/app.wasm", 1)?
@@ -137,22 +168,26 @@ layer Site(public: bool): http.App needs { std.sys.Fs } {
         b.add_with_plan(.Get, "/sitemap.xml", SITEMAP, .Worker {})?
         b.add(.Get, "/llms.txt", 6)?
         b.add(.Get, "/pictures/{file}", 7)?
+        b.add(.Get, "/manifest.webmanifest", MANIFEST)?
+        b.add(.Get, "/icons/{file}", ICON)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
         let site = "${if public { "https" } else { "http" }}://${req.header("host") ?? "localhost"}"
         if http.unmatched_response(req) is .Some(answer) {
             // Any other address may be a page of the app.
-            if req.match_status == 404 && (req.method() is .Get) { if page(std.text.from_utf8_lossy(req.path()), site) is .Some(text) { return http.Response.html(200, html.Html.raw_trusted(text)) } }
+            if req.match_status == 404 && (req.method() is .Get) { if page(std.text.from_utf8_lossy(req.path()), site, home.side) is .Some(text) { return http.Response.html(200, html.Html.raw_trusted(text)) } }
             return answer
         }
         match req.route_id {
-            0 => http.Response.html(200, html.Html.raw_trusted(page("/", site) ?? ""))
+            0 => http.Response.html(200, html.Html.raw_trusted(page("/", site, home.side) ?? ""))
             1 => asset("app.wasm", "application/wasm")
             2 => asset("host.js", "text/javascript")
             4 => http.Response.text(200, robots(site))
             6 => if app.data().hidden { http.Response.text(404, "") } else { http.Response.text(200, for_assistants(site)) }
-            7 => picture(req.param(0) ?? "") ?? page_or_nothing(req, site)
+            7 => picture(req.param(0) ?? "") ?? page_or_nothing(req, site, home.side)
+            MANIFEST => http.Response.text(200, home.manifest.clone()).with_content_type("application/manifest+json").with_header("x-content-type-options", "nosniff")
+            ICON => icon(req.param(0) ?? "", home.icons) ?? page_or_nothing(req, site, home.side)
             _ => asset("style.css", "text/css")
         }
     }
@@ -214,7 +249,7 @@ priv fn run(port: u64, public: bool) -> u8
     let db = heart.new_store()
     defer std.sync.Shared.release_mutex(move db)
     std.sys.Stdio.eprintln("Running at http://localhost:$port")
-    let ended = provide { Site(public), heart.WithData, Desk(db, kept, public), Rounds(db, kept) } { heart.serve(port.to_u16(), if public { 0 } else { http.LOOPBACK }) }
+    let ended = provide { Site(public, home()), heart.WithData, Desk(db, kept, public), Rounds(db, kept) } { heart.serve(port.to_u16(), if public { 0 } else { http.LOOPBACK }) }
     if !ended { std.sys.Stdio.eprintln("could not start on port $port") }
     if ended { 0 } else { 1 }
 }

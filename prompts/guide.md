@@ -58,6 +58,8 @@ Every element takes a `key` that is unique among its siblings, then a CSS class 
 
 A picture that the person attached can be part of the app. `use_picture` copies it in, for example as `logo.png`. If you have `change_app` instead, send the picture's bytes with it as `app/pictures/logo.png`. Its address is then `"pictures/logo.png"` on every page: `v.image("logo", "", "pictures/logo.png", "Corner bakery")`, `v.share_picture("pictures/logo.png")`, or `url("pictures/logo.png")` in `style.css`. Always write the address without a slash in front, or the preview won't find it. PNG, JPEG, GIF and WebP work, up to 30 pictures of 8 MB together. Use the picture itself when it is a logo, a product or a photo; a sketch or a screenshot only shows what to build. Never invent an address: a picture that nobody attached isn't there, so draw simple shapes as inline SVG or CSS.
 
+People can put the app on a phone's home screen. Its icon comes by itself: the first letter of `TITLE` on the main color, which is `--accent` in `:root` of `style.css`. Write that color and the page's background, `--paper`, as `#rrggbb`. When the person wants a picture of their own there, name it `icon.png`: a square PNG of at least 192 by 192 pixels, better 512, and without transparent parts.
+
 There is no JavaScript and there are no event handlers. State lives in `Model`; `draw` only reads it.
 
 # Doing things: `vein.Cmds`

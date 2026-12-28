@@ -28,6 +28,7 @@ node tests/panels.mjs
 node tests/pages.mjs
 node tests/oauth.mjs
 node tests/routes.mjs
+node tests/phone.mjs
 node tests/publish.mjs
 node tests/remove.mjs
 node tests/renew.mjs

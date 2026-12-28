@@ -26,6 +26,7 @@ const edit = (path, change) => { const was = readFileSync(path, 'utf8'), now = c
 edit(join(old, 'vein/view.blood'), t => t + '\n/// Only in the earlier version.\npub fn old_words() -> str { "Tips" }\n')
 writeFileSync(join(old, 'vein/gone.blood'), 'namespace vein\n')
 edit(join(old, 'starter/build.sh'), t => t.split('\n').filter(l => !l.includes('app/pictures')).join('\n'))
+edit(join(old, 'starter/server/main.blood'), t => t.replaceAll('/manifest.webmanifest', '/earlier'))
 for (const f of ['heart/mail.blood', 'heart/pay.blood']) edit(join(old, 'starter', f), t => t + '\n// earlier\n')
 rmSync(join(old, 'starter/web/data_tests.blood'))
 
@@ -114,11 +115,11 @@ try {
   assert.equal((await post('/api/p/tips/renew', { id: loose.id, sha: loose.sha })).status, 409, 'it started from a version that was not on screen')
   const plan = await look('tips')
   assert.equal((await post('/api/p/tips/renew', { id: plan.id, sha: plan.sha, replace: ['notes.txt'] })).status, 409)
-  assert.deepEqual([...plan.changes].sort(), ['build.sh', 'heart/pay.blood', 'vein/gone.blood', 'vein/view.blood', 'web/data_tests.blood'])
-  assert.deepEqual([plan.clashes.map(c => c.path), plan.stays, plan.news], [['heart/mail.blood'], ['Dockerfile'], ['Hold pictures that you attach']])
+  assert.deepEqual([...plan.changes].sort(), ['build.sh', 'heart/pay.blood', 'server/main.blood', 'vein/gone.blood', 'vein/view.blood', 'web/data_tests.blood'])
+  assert.deepEqual([plan.clashes.map(c => c.path), plan.stays, plan.news], [['heart/mail.blood'], ['Dockerfile'], ['Hold pictures that you attach', "Be put on a phone's home screen, with an icon of its own"]])
   const mine = source('tips'), safe = kept('tips'), said = (await project('tips')).events.length
   await press(page, 'See what changes')
-  for (const text of ['Hold pictures that you attach', 'It changes 5 files', 'You changed Dockerfile by hand', 'on its old server, until you publish again', 'beside new ones may not fit']) await dialog.getByText(text, { exact: false }).waitFor()
+  for (const text of ['Hold pictures that you attach', 'It changes 6 files', 'You changed Dockerfile by hand', 'on its old server, until you publish again', 'beside new ones may not fit']) await dialog.getByText(text, { exact: false }).waitFor()
   assert.equal(await dialog.getByRole('button', { name: 'Keep mine' }).getAttribute('aria-pressed'), 'true')
   await shot('renew')
   assert.deepEqual(source('tips'), mine, 'something changed before the press')
