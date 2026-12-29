@@ -6,8 +6,8 @@ name: Remove the Claude line
 on:
   issues: { types: [opened, edited] }
   issue_comment: { types: [created, edited] }
-  # The version of this file in main runs, also for a pull request. Nothing of the pull request is checked out.
-  pull_request_target: { types: [opened, edited] }
+  # Only a pull request from a branch of this repository gets a token that can write, which is where the owner's come from.
+  pull_request: { types: [opened, edited] }
   pull_request_review: { types: [submitted, edited] }
   pull_request_review_comment: { types: [created, edited] }
   workflow_dispatch:
@@ -35,7 +35,7 @@ jobs:
           clean='gsub("(\r?\n)+(---[ \t]*(\r?\n)+)?_?(🤖 )?_?Generated (by|with) \\[Claude Code\\]\\([^)]*\\)_?[ \t]*"; "") | gsub("(\r?\n)+https://claude\\.ai/code/session_[A-Za-z0-9]+[ \t]*(?P<end>\r?\n|$)"; .end) | sub("\\s+$"; "")'
           mine=".[] | select(.user.login == \"$OWNER\" and $has)"
           case "$EVENT" in
-            issues | pull_request_target) echo "PATCH issues/$NUMBER" ;;
+            issues | pull_request) echo "PATCH issues/$NUMBER" ;;
             issue_comment) echo "PATCH issues/comments/$ID" ;;
             pull_request_review_comment) echo "PATCH pulls/comments/$ID" ;;
             pull_request_review) echo "PUT pulls/$NUMBER/reviews/$ID" ;;
