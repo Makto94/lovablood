@@ -17,6 +17,7 @@ node tests/cleanup.mjs
 node tests/harness.mjs
 node tests/browser.mjs
 node tests/look.mjs
+node tests/disabled.mjs
 node tests/access.mjs
 node tests/question.mjs
 node tests/files.mjs

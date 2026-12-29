@@ -34,8 +34,8 @@ test "draw shows button kinds, card content, and inert disabled button" {
     assert v.out.contains("srm-btn-secondary")
     assert v.out.contains("srm-btn-ghost")
     assert v.out.contains("srm-btn-danger")
-    assert v.out.contains("<button data-key=\"btn-disabled-primary\" class=\"srm-btn srm-btn-primary srm-btn-md srm-btn-disabled\" aria-disabled=\"true\">Disabled primary</button>")
-    assert v.out.contains("<button data-key=\"btn-disabled-secondary\" class=\"srm-btn srm-btn-secondary srm-btn-md srm-btn-disabled\" aria-disabled=\"true\">Disabled secondary</button>")
+    assert v.out.contains("<button data-key=\"btn-disabled-primary\" class=\"srm-btn srm-btn-primary srm-btn-md srm-btn-disabled\" aria-disabled=\"true\" type=\"button\">Disabled primary</button>")
+    assert v.out.contains("<button data-key=\"btn-disabled-secondary\" class=\"srm-btn srm-btn-secondary srm-btn-md srm-btn-disabled\" aria-disabled=\"true\" type=\"button\">Disabled secondary</button>")
     assert v.clicks.len() == 9
 }
 

@@ -17,19 +17,21 @@ pub struct View<Msg> {
     pub found: Option<Msg>
     /// What `aria` said about the next element.
     priv says: Vec<(str, str)>
+    /// Whether `disabled` switched the next element off.
+    priv off: bool
     /// What search engines and shared links say about the page: see `describe`.
     pub about: str
     pub picture: str
 }
 
 pub fn View.new<Msg>() -> View<Msg> {
-    View<Msg> { out: "", clicks: [], inputs: 0, want: std.u64.MAX, text: "", found: .None, says: [], about: "", picture: "" }
+    View<Msg> { out: "", clicks: [], inputs: 0, want: std.u64.MAX, text: "", found: .None, says: [], off: false, about: "", picture: "" }
 }
 
 /// A view that asks input `index` which message `text` makes. Drawing again finds it, so a field's
 /// function can use anything `draw` can see and never has to be stored.
 pub fn View.asking<Msg>(index: u64, text: str) -> View<Msg> {
-    View<Msg> { out: "", clicks: [], inputs: 0, want: index, text: text.clone(), found: .None, says: [], about: "", picture: "" }
+    View<Msg> { out: "", clicks: [], inputs: 0, want: index, text: text.clone(), found: .None, says: [], off: false, about: "", picture: "" }
 }
 
 /// Appends `s` with the five HTML-significant characters escaped, for text and quoted attributes.
@@ -66,6 +68,10 @@ priv fn View.open<Msg>(mut v: View<Msg>, tag: str, key: str, class: str) {
     v.attr("data-key", key)
     if class.len() > 0 { v.attr("class", class) }
     for s in std.mem.replace(mut v.says, []) { v.attr("aria-${s.0}", s.1) }
+    // Without a type, the browser takes a button for the one that sends the form around it.
+    if tag == "button" { v.attr("type", "button") }
+    let off = std.mem.replace(mut v.off, false)
+    if off && (tag == "button" || tag == "input" || tag == "textarea" || tag == "select" || tag == "fieldset") { v.out.push(" disabled") }
 }
 
 priv fn View.attr<Msg>(mut v: View<Msg>, name: str, value: str) {
@@ -106,6 +112,12 @@ pub fn View.share_picture<Msg>(mut v: View<Msg>, url: str) { v.picture = if safe
 /// a `nav`. Use it where the words on the screen don't say it.
 pub fn View.aria<Msg>(mut v: View<Msg>, name: str, value: str) { v.says.push((name.clone(), value.clone())) }
 
+/// Switches the next element off while `on` is true: `v.disabled(m.saving)` before a button or a field. It
+/// then sends nothing, with the mouse or the keyboard, and gets its place back when it is on again. Before
+/// a `form`, Enter in it sends nothing, and its fields and buttons stay on. Before a `v.el("fieldset", ...)`,
+/// every button and field in it is off. It does nothing to a link: leave the link out. Style `:disabled`.
+pub fn View.disabled<Msg>(mut v: View<Msg>, on: bool) { v.off = on }
+
 /// The spoken name of an element, unless `aria` just gave it another one.
 priv fn View.label<Msg>(mut v: View<Msg>, named: bool, label: str) { if !named { v.attr("aria-label", label) } }
 
@@ -124,7 +136,6 @@ pub fn View.el<Msg>(mut v: View<Msg>, tag: str, key: str, class: str, body: (mut
 pub fn View.press<Msg>(mut v: View<Msg>, key: str, class: str, label: str, move msg: Msg, body: (mut View<Msg>) -> ()) {
     let named = v.named()
     v.open("button", key, class)
-    v.attr("type", "button")
     if label.len() > 0 { v.label(named, label) }
     v.click_attr(move msg)
     v.out.push(">")
@@ -143,7 +154,6 @@ pub fn View.text<Msg>(mut v: View<Msg>, tag: str, key: str, class: str, s: str) 
 /// A button that sends `msg`.
 pub fn View.button<Msg>(mut v: View<Msg>, key: str, class: str, label: str, move msg: Msg) {
     v.open("button", key, class)
-    v.attr("type", "button")
     v.click_attr(move msg)
     v.out.push(">")
     escape_into(mut v.out, label)
@@ -153,7 +163,6 @@ pub fn View.button<Msg>(mut v: View<Msg>, key: str, class: str, label: str, move
 /// A button that shows an on or off state to assistive technology too.
 pub fn View.toggle<Msg>(mut v: View<Msg>, key: str, class: str, label: str, on: bool, move msg: Msg) {
     v.open("button", key, if on { "$class on" } else { class.clone() })
-    v.attr("type", "button")
     v.attr("aria-pressed", if on { "true" } else { "false" })
     v.click_attr(move msg)
     v.out.push(">")
@@ -228,6 +237,7 @@ pub fn View.select<Msg>(mut v: View<Msg>, key: str, class: str, label: str, valu
 /// to `url` as a POST with `?name=`, and `send` gets an `Upload` as JSON when it starts and when it ends.
 /// `accept` is an HTML list of kinds such as `image/*`; empty means any file. `label` is shown; a class can hide its `span`.
 pub fn View.files<Msg>(mut v: View<Msg>, key: str, class: str, label: str, url: str, accept: str, send: (move str) -> Msg) {
+    let off = v.off
     v.open("label", key, class)
     v.attr("data-files", if safe_url(url) { url.clone() } else { "" })
     v.attr("title", label)
@@ -237,6 +247,7 @@ pub fn View.files<Msg>(mut v: View<Msg>, key: str, class: str, label: str, url: 
     v.out.push("</span><input type=\"file\" multiple")
     v.attr("aria-label", label)
     if accept.len() > 0 { v.attr("accept", accept) }
+    if off { v.out.push(" disabled") }
     v.out.push(">")
     v.close("label")
 }
@@ -246,7 +257,6 @@ pub fn View.files<Msg>(mut v: View<Msg>, key: str, class: str, label: str, url: 
 pub fn View.voice<Msg>(mut v: View<Msg>, key: str, class: str, label: str, send: (move str) -> Msg) {
     let named = v.named()
     v.open("button", key, class)
-    v.attr("type", "button")
     v.label(named, label)
     v.attr("title", label)
     v.out.push(" data-voice")
@@ -257,10 +267,12 @@ pub fn View.voice<Msg>(mut v: View<Msg>, key: str, class: str, label: str, send:
 
 /// Groups fields so that Enter sends `msg`. In a text area, Enter sends and Shift+Enter adds a line.
 pub fn View.form<Msg>(mut v: View<Msg>, key: str, class: str, move msg: Msg, body: (mut View<Msg>) -> ()) {
+    let off = v.off
     v.open("form", key, class)
     let n = v.clicks.len()
+    // The message keeps its number, also when the form is off and the host never hears of it.
     v.clicks.push(move msg)
-    v.attr("data-submit", "$n")
+    if !off { v.attr("data-submit", "$n") }
     v.out.push(">")
     body(mut v)
     v.close("form")

@@ -21,7 +21,7 @@ button, input, textarea, select { font: inherit; color: inherit; }
 button { cursor: pointer; border: 0; background: none; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 /* Inside, where the edge of a list or whatever is behind would swallow the ring. */
-.project:focus-visible, .float:focus-visible, .files button:focus-visible, .sections .side-item:focus-visible, .models:focus-visible, .menu:focus-visible { outline-offset: -3px; }
+.picked:focus-visible, .project:focus-visible, .float:focus-visible, .files button:focus-visible, .sections .side-item:focus-visible, .models:focus-visible, .menu:focus-visible { outline-offset: -3px; }
 ::placeholder { color: var(--soft); opacity: 1; }
 svg { display: block; }
 

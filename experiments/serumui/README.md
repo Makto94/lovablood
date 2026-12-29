@@ -38,5 +38,5 @@ srm_card(mut v, "settings", "Settings", "Saved in this browser.") { mut v =>
 
 ## Notes from porting to Vein
 
-- **Disabled buttons:** `vein.View` doesn't expose an HTML `disabled` attribute or a `type="button"` option on `v.el`/`v.text`. Disabled buttons in `srm_button` use `v.aria("disabled", "true")` and `v.text("button", ...)` with no `data-click` handler so neither clicks nor Enter fire `msg`. If a disabled button is ever placed inside a `v.form`, Vein would need a native `disabled` flag (or `type="button"` on non-submit buttons) so it can't submit the form.
+- **Disabled buttons:** `srm_button` was written before Vein had `v.disabled(on)`. It uses `v.aria("disabled", "true")` and `v.text("button", ...)` with no `data-click` handler, so neither clicks nor Enter fire `msg`. Vein gives every button `type="button"`, so it doesn't submit a `v.form` around it either.
 - **Primary button contrast:** Native SerumUI uses `#ffffff` text on `#e8605b` (`3.36:1`). This CSS port uses `#080b0f` (`--srm-accent-ink`) on `#e8605b` (`5.87:1`) to clear 4.5:1 WCAG AA contrast while keeping the `CrimsonNocturne` accent.

@@ -108,6 +108,46 @@ test "what `aria` says goes to the next element only, and a name replaces the us
     assert v.out.contains("aria-label=\"D\"")
 }
 
+priv fn switched(mut v: View<TMsg>, off: bool) {
+    v.disabled(off)
+    v.button("a", "", "A", .Add)
+    v.button("b", "", "B", .Loaded)
+    v.disabled(off)
+    v.form("form", "", .Got) { mut v =>
+        v.field("c", "", "text", "C", "kept", { move s => TMsg.Typed("c$s") })
+        v.disabled(off)
+        v.field("d", "", "text", "D", "kept", { move s => TMsg.Typed("d$s") })
+    }
+    v.disabled(off)
+    v.files("f", "", "F", "_files", "", { move s => TMsg.Typed("f$s") })
+    // Nothing to switch off, and the next element doesn't inherit it.
+    v.disabled(off)
+    v.text("p", "p", "", "x")
+    v.button("last", "", "Last", .Add)
+}
+
+test "`disabled` switches off the next element only, and every message keeps its number" {
+    let on = View.new<TMsg>()
+    switched(mut on, false)
+    assert !on.out.contains("disabled") && on.out.contains("data-submit=\"2\"")
+    let v = View.new<TMsg>()
+    switched(mut v, true)
+    assert v.out.count(" disabled") == 3 && !v.out.contains("data-submit")
+    assert v.out.contains("<button data-key=\"a\" type=\"button\" disabled data-click=\"0\">")
+    assert v.out.contains("<input data-key=\"d\" disabled type=\"text\"") && v.out.contains("aria-label=\"F\" disabled>")
+    assert v.clicks == on.clicks && v.inputs == on.inputs
+    let ask = View.asking<TMsg>(1, "!")
+    switched(mut ask, true)
+    assert ask.found == Option.Some(TMsg.Typed("d!"))
+}
+
+test "no button is the one that sends the form around it" {
+    let v = View.new<TMsg>()
+    v.text("button", "a", "", "A")
+    v.el("button", "b", "") { mut v => v.text("b", "c", "", "B") }
+    assert v.out.count("<button") == 2 && v.out.count(" type=\"button\"") == 2
+}
+
 test "a window has a name and says how it closes, and a menu isn't a window" {
     let v = View.new<TMsg>()
     v.button("open", "", "Open", .Add)

@@ -20,6 +20,13 @@ Tells assistive technology more about the next element, in an attribute whose na
 `v.aria("expanded", "true")` before the button that opened something, `v.aria("label", "Main")` before
 a `nav`. Use it where the words on the screen don't say it.
 
+`v.disabled(on: bool)`
+
+Switches the next element off while `on` is true: `v.disabled(m.saving)` before a button or a field. It
+then sends nothing, with the mouse or the keyboard, and gets its place back when it is on again. Before
+a `form`, Enter in it sends nothing, and its fields and buttons stay on. Before a `v.el("fieldset", ...)`,
+every button and field in it is off. It does nothing to a link: leave the link out. Style `:disabled`.
+
 `v.el(tag: str, key: str, class: str, body: (mut View<Msg>) -> ())`
 
 A container: `v.el("section", "hero", "hero wide") { mut v => ... }`.
