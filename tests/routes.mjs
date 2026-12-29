@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'
+import { createServer } from 'node:http'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,7 +15,15 @@ const root = new URL('..', import.meta.url).pathname
 const shots = process.argv[2]
 if (shots) mkdirSync(shots, { recursive: true })
 const home = mkdtempSync(join(tmpdir(), 'lovablood-routes-'))
-const code = readFileSync(join(root, 'tests/recipes.blood'), 'utf8')
+// A public API as many are: any site may ask, and only with headers that it knows.
+const publicPort = await freePort()
+const asked = []
+const api = createServer((req, res) => {
+  asked.push([req.method, req.headers['x-lovablood']])
+  res.writeHead(200, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'accept, content-type' })
+  res.end(req.method === 'GET' ? 'flour 2' : '')
+}).listen(publicPort)
+const code = readFileSync(join(root, 'tests/recipes.blood'), 'utf8').replace('http://localhost:1/', `http://localhost:${publicPort}/`)
 const model = await fakeModel([
   { tool: 'write_file', input: { path: 'app/app_tests.blood', content: 'namespace app\n\ntest "it has a name" { assert TITLE == "Cookbook" }\n' } },
   { tool: 'write_file', input: { path: 'app/app.blood', content: code } },
@@ -41,6 +50,8 @@ try {
   const menu = page.getByLabel('Page', { exact: true })
   const heading = text => frame.getByRole('heading', { name: text }).waitFor()
   await heading("What's for dinner?")
+  await frame.getByRole('button', { name: 'Ask for prices' }).click()
+  await frame.getByText('Answer 200: flour 2').waitFor()
   assert.deepEqual(await menu.locator('option').allTextContents(), ['Home', 'Recipes'])
   await menu.selectOption('/recipes')
   await heading('Every recipe')
@@ -134,6 +145,10 @@ try {
   await title("What's for dinner?")
   assert.equal(new URL(page.url()).pathname, '/')
   assert.equal(await page.title(), 'Cookbook')
+  await page.getByRole('button', { name: 'Ask for prices' }).click()
+  await page.getByText('Answer 200: flour 2').waitFor()
+  assert.deepEqual(asked, [['GET', undefined], ['GET', undefined]])
+  console.log('ok  the preview and an exported app can ask a public API, which hears nothing of Lovablood')
   await page.getByRole('button', { name: 'Surprise me' }).click()
   await title('Flatbread')
   assert.equal(await page.title(), 'Recipe · Cookbook')
@@ -142,5 +157,6 @@ try {
   await page.reload(); await title('Flatbread')
   console.log('ok  an exported app draws each address on its server, and Back and reload work')
 } catch (e) { if (shots) await page.screenshot({ path: join(shots, 'routes-failed.png') }).catch(() => {}); throw e } finally {
+  api.close()
   await cleanUp(home, [server, app], browser, model)
 }
