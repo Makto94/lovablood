@@ -107,7 +107,9 @@ pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Proc
     std.sys.write_text(own(dir, "system.md"), system_prompt(dir)) ?? ()
     let session = read_or(own(dir, "claude-session"), "").trim()
     let message = message_with(dir, .Anthropic, request_text(dir, t), t.files) catch { ProviderError { message } => { log(dir, "fail", message, false); return } }
-    let repairs: u64 = 0
+    if writes { note_rough(dir) }
+    let title = t.text.clone()
+    let (repairs, polished) = (0u64, 0u64)
     let spent_in: u64 = 0
     let spent_out: u64 = 0
     let spent_cached: u64 = 0
@@ -129,12 +131,12 @@ pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Proc
             // Go on later from the conversation as it was, without the request that got no answer.
             std.sys.write_text(own(dir, "claude-session"), before) ?? ()
             log(dir, "fail", studio.SIGN_IN_FIRST, false)
-            if writes && files_changed(dir) { settle(dir, t.text, prove(dir), "$model through Claude Code") }
+            if writes && files_changed(dir) { settle(dir, title, prove(dir), "$model through Claude Code") }
             break
         }
         if !s.ok {
             log(dir, "fail", "Claude Code: ${short(s.text, 400)}", false)
-            if writes && files_changed(dir) { settle(dir, t.text, prove(dir), "$model through Claude Code") }
+            if writes && files_changed(dir) { settle(dir, title, prove(dir), "$model through Claude Code") }
             break
         }
         let news = new_answers(dir)
@@ -144,9 +146,15 @@ pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Proc
         }
         if !writes { log(dir, if t.mode == "plan" { "plan" } else { "say" }, s.text.trim(), true); break }
         let p = prove(dir)
+        if polish(dir, title, p, "$model through Claude Code", s.text, polished) is .Some(more) {
+            polished += 1
+            title = TIDIED
+            message = user_message(more)
+            continue
+        }
         if p.ok || repairs >= MAX_REPAIRS {
             if p.ok { log(dir, "say", s.text.trim(), true) }
-            settle(dir, t.text, p, "$model through Claude Code")
+            settle(dir, title, p, "$model through Claude Code")
             break
         }
         repairs += 1

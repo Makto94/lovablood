@@ -169,3 +169,17 @@ test "a table is watched once, with its last message" {
     assert c.watched[0] == ("rows", TMsg.Got) && c.watched[1] == ("other", TMsg.Loaded)
     assert c.wire[1].op == "watch" && c.wire[1].a == "other" && c.wire[1].b == "1" && c.wire[2].b == "0"
 }
+
+test "a button to hold says so, and `feel` goes to the next element only" {
+    let v = View.new<TMsg>()
+    v.feel("lean")
+    v.hold("a", "stop", "Delete \"it\"", .Add)
+    v.button("b", "", "B", .Add)
+    assert v.out.contains("data-key=\"a\" class=\"stop\" data-feel=\"lean\"") && v.out.count("data-feel") == 1
+    // It has no `data-click`, so an ordinary press sends nothing.
+    assert v.out.contains("data-hold=\"0\"") && v.out.count("data-click") == 1 && v.out.contains("Delete &quot;it&quot;") && v.out.contains("aria-description=")
+    assert v.clicks.len() == 2 && v.out.count("type=\"button\"") == 2 && !v.out.contains(" disabled")
+    v.disabled(true)
+    v.hold("c", "", "C", .Add)
+    assert v.out.contains("data-key=\"c\" type=\"button\" disabled")
+}

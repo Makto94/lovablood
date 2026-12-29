@@ -11,6 +11,8 @@ Until this is released, the installer and `lob update` take the newest code.
 **Make an app**
 
 - Describe an app and get one that works. Every change passes the compiler, the app's own tests and a build before you see it. If it can't, you keep the last version that worked.
+- After an app works, plain rules read its code and its look for what careless work leaves behind: text that is hard to read, controls that do nothing, copied code, purple gradients. What they find goes back to the model, twice at most, and you keep the working version in the meantime. If you want one of these, say so and it stays.
+- Ten small moves to try and to ask for, such as holding a button to delete, as a finished app on the first page.
 - Use Claude Code with your own sign-in, an API key, or a model on your own computer.
 - Attach pictures, PDFs and text files. A picture can become part of the app.
 - Ask a question while it works, stop it, or send a failed request again.

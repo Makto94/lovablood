@@ -17,6 +17,8 @@ pub struct View<Msg> {
     pub found: Option<Msg>
     /// What `aria` said about the next element.
     priv says: Vec<(str, str)>
+    /// What `feel` said about it.
+    priv feels: str
     /// Whether `disabled` switched the next element off.
     priv off: bool
     /// What search engines and shared links say about the page: see `describe`.
@@ -25,13 +27,13 @@ pub struct View<Msg> {
 }
 
 pub fn View.new<Msg>() -> View<Msg> {
-    View<Msg> { out: "", clicks: [], inputs: 0, want: std.u64.MAX, text: "", found: .None, says: [], off: false, about: "", picture: "" }
+    View<Msg> { out: "", clicks: [], inputs: 0, want: std.u64.MAX, text: "", found: .None, says: [], feels: "", off: false, about: "", picture: "" }
 }
 
 /// A view that asks input `index` which message `text` makes. Drawing again finds it, so a field's
 /// function can use anything `draw` can see and never has to be stored.
 pub fn View.asking<Msg>(index: u64, text: str) -> View<Msg> {
-    View<Msg> { out: "", clicks: [], inputs: 0, want: index, text: text.clone(), found: .None, says: [], off: false, about: "", picture: "" }
+    View<Msg> { out: "", clicks: [], inputs: 0, want: index, text: text.clone(), found: .None, says: [], feels: "", off: false, about: "", picture: "" }
 }
 
 /// Appends `s` with the five HTML-significant characters escaped, for text and quoted attributes.
@@ -68,6 +70,8 @@ priv fn View.open<Msg>(mut v: View<Msg>, tag: str, key: str, class: str) {
     v.attr("data-key", key)
     if class.len() > 0 { v.attr("class", class) }
     for s in std.mem.replace(mut v.says, []) { v.attr("aria-${s.0}", s.1) }
+    let feel = std.mem.replace(mut v.feels, "")
+    if feel.len() > 0 { v.attr("data-feel", feel) }
     // Without a type, the browser takes a button for the one that sends the form around it.
     if tag == "button" { v.attr("type", "button") }
     let off = std.mem.replace(mut v.off, false)
@@ -111,6 +115,12 @@ pub fn View.share_picture<Msg>(mut v: View<Msg>, url: str) { v.picture = if safe
 /// `v.aria("expanded", "true")` before the button that opened something, `v.aria("label", "Main")` before
 /// a `nav`. Use it where the words on the screen don't say it.
 pub fn View.aria<Msg>(mut v: View<Msg>, name: str, value: str) { v.says.push((name.clone(), value.clone())) }
+
+/// How the next element answers a pointer, which CSS can't know. The host sets variables on it and the app's
+/// style moves it. `"lean"`: `--x` and `--y` go from -1 to 1 while a mouse is on it or close by. `"drag"`: it can be
+/// dragged inside its container, with its way in `--x` and `--y` and its swing in `--tilt`. Both only decorate:
+/// `lean` and the swing are off for people who asked for less motion, and no message is sent.
+pub fn View.feel<Msg>(mut v: View<Msg>, how: str) { v.feels = how.clone() }
 
 /// Switches the next element off while `on` is true: `v.disabled(m.saving)` before a button or a field. It
 /// then sends nothing, with the mouse or the keyboard, and gets its place back when it is on again. Before
@@ -157,6 +167,21 @@ pub fn View.button<Msg>(mut v: View<Msg>, key: str, class: str, label: str, move
     v.click_attr(move msg)
     v.out.push(">")
     escape_into(mut v.out, label)
+    v.close("button")
+}
+
+/// A button that sends `msg` only after it was held down for 0.9 seconds, for what can't be undone. Letting go
+/// earlier does nothing. Enter and Space can be held too, and a screen reader's press has to come twice. While
+/// it is held it has the attribute `data-holding`, so that the style can fill it.
+pub fn View.hold<Msg>(mut v: View<Msg>, key: str, class: str, label: str, move msg: Msg) {
+    v.open("button", key, class)
+    v.attr("aria-description", "Hold it down to confirm. With a screen reader, press it twice.")
+    let n = v.clicks.len()
+    v.clicks.push(move msg)
+    v.attr("data-hold", "$n")
+    v.out.push("><span>")
+    escape_into(mut v.out, label)
+    v.out.push("</span>")
     v.close("button")
 }
 

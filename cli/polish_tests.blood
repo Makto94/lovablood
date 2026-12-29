@@ -1,0 +1,106 @@
+namespace lovablood
+
+priv fn keys(list: Vec<Rough>) -> str { std.text.join(list.map({ x => x.key.clone() }), ",") }
+
+priv fn style(css: str) -> str { keys(rough_style("app/style.css", css, "v.el(\"div\", \"a\", \"a b w-$$n\")")) }
+
+test "rules are found with their line, their surroundings and the comment before them" {
+    let r = css_rules(":root { --ink: #111 }\n/* asked: glass */\n.a, .b { color: red; background: url(a;b) }\n@media (max-width: 9px) {\n  .c { margin: 0 }\n}\n.d {}")
+    assert r.len() == 4
+    assert r[1].line == 3 && r[1].note.contains("asked:") && r[1].value("color") == "red"
+    assert r[2].inside == "@media (max-width: 9px)" && r[3].inside == "" && r[3].note == ""
+    for bad in ["", "}", "}}}{", "{", "/*", "a { b", "a { : ; :: }", "@media {", "é { ü: \"}\" }"] { let _ = css_rules(bad); let _ = style(bad) }
+}
+
+test "contrast is counted as WCAG does, also through a variable" {
+    let none = Rgb { r: 0.5, g: 0.5, b: 0.5 }
+    let (black, white, grey) = (color_of("#000", []) ?? none, color_of("white", []) ?? none, color_of("var(--g)", [("--g", "#777777")]) ?? none)
+    assert std.text.fmt_f64_fixed(contrast(black, white), 1) == "21.0"
+    assert std.text.fmt_f64_fixed(contrast(grey, white), 2) == "4.48"
+    assert color_of("#12", []) is .None && color_of("rgba(0,0,0,.5)", []) is .None && color_of("var(--a)", [("--a", "var(--a)")]) is .None
+    assert style(".a { color: #777; background: #fff }") == "contrast .a"
+    assert style(".a { color: #777; background: #fff; font-size: 24px }") == ""
+    assert style(".a:disabled { color: #999; background: #fff }") == ""
+}
+
+test "what looks made by a machine is found, unless the person asked for it" {
+    for x in [
+        (".a { background: linear-gradient(135deg, #667eea, #764ba2) }", "purple .a")
+        (":root { --v: #8b5cf6 } .a { background: linear-gradient(var(--v), #fff) }", "purple .a")
+        (".a { background: linear-gradient(red, blue); -webkit-background-clip: text }", "gradient text .a")
+        (".a { backdrop-filter: blur(9px) }", "glass .a")
+        (".a { border-left: 4px solid #06c }", "stripe .a")
+    ] {
+        assert style(x.0) == x.1
+        assert style(x.0.replace(".a {", ".a { /* asked: like my old site */ ")) == ""
+    }
+    assert style("body { background: #faf7f0; font: 17px Georgia, serif }") == "cream"
+    assert style("body { background: #faf7f0; font: 17px sans-serif }") == ""
+    assert style("body { background: #fff } h1 { font-family: Georgia }") == ""
+    for fine in ["blockquote { border-left: 4px solid #06c }", ".a { border-left: 1px solid #ccc }", ".a { background: linear-gradient(#e0f0ff, #fff) }"] { assert style(fine) == "" }
+}
+
+test "motion, focus and leftovers in the style" {
+    assert style(".a { transition: all .2s }") == "all .a"
+    assert style(".a { transition: .2s }") == "all .a"
+    assert style(".a { transition: color .2s, opacity .1s cubic-bezier(.2, .8, .2, 1) }") == ""
+    assert style(".a { transition: transform .2s }") == "calm"
+    assert style(".a { animation: in 1s } @media (prefers-reduced-motion: reduce) { .a { animation: none } }") == ""
+    assert style(".a:focus { outline: none }") == "focus"
+    assert style(".a:focus { outline: none } .a:focus-visible { box-shadow: 0 0 0 3px #06c }") == ""
+    assert style(".a { font-size: 11px } .b { font-size: .7rem }") == "small .a,small .b"
+    assert style(".w-3 { margin: 0 } .gone { margin: 0 } .a.b:hover { margin: .5px }") == "class gone"
+    // The person made this one by pointing at an element.
+    assert style("#app .gone { transition: all 1s }") == ""
+}
+
+priv fn code(text: str) -> str { keys(rough_code("app/app.blood", text)) }
+
+test "controls that do nothing, and words that stand for something else" {
+    assert code("v.link(\"a\", \"\", \"#\", \"More\")").starts_with("nowhere")
+    assert code("v.button(\"a\", \"\", \"Share\", .Share)\n.Share => {}") == "idle .Share"
+    assert code("v.button(\"a\", \"\", \"Share\", .Share(m.id))\n.Saved | .Share(_) => {}") == "idle .Share"
+    assert code("cmds.save(\"a\", b, .Saved)\n.Saved => {}") == ""
+    assert code("// TODO: later") == "filler TODO"
+    assert code("v.text(\"p\", \"a\", \"\", \"Coming soon\")") == "filler coming soon"
+    assert code("pub struct Todo { todo: str }\nlet todos = \"todo-list\"") == ""
+    assert code("v.text(\"h1\", \"a\", \"\", \"Supercharge your day\")") == "sales supercharge"
+    assert code("v.text(\"p\", \"a\", \"\", \"Done 🎉\")") == "emoji 🎉"
+    assert code("// asked: \"put a 🎉 there\"\nv.text(\"p\", \"a\", \"\", \"Done 🎉\")") == ""
+    assert code("v.text(\"p\", \"a\", \"\", \"→ × ✓ é 日本\")") == ""
+}
+
+test "copied lines and very long functions" {
+    let block = ""
+    for i in 0..8 { block.push("    v.text(\"p\", \"line-$i\", \"\", \"Some words here\")\n") }
+    assert code("fn a() {\n$block}\nfn b() {\n$block}\n").starts_with("copy ")
+    assert code("fn a() {\n$block}\n") == ""
+    let long = "fn a(x: u64) {\n"
+    for i in 0..95 { long.push("    let a$i = $i\n") }
+    assert code("$long}") == "long a"
+    // A bracket before "fn " once ended the whole turn.
+    assert code("test \"(a) fn b\" {\n    assert true\n}\n") == ""
+    assert code("test \"(a) fn \" {\n}\n") == ""
+}
+
+test "the compiler's advice is taken where it is about an app" {
+    let said = "app/app.blood:160:1: warning lint[assertless_test] (app.empty): test `app.empty` has no visible check | fix: assert\napp/app.blood:158:32: warning lint[unused_local] (app.f): local binding `x` is never read | fix: remove\napp/app.blood:27:52: warning lint[silent_catch] (app.g): catch-all arm | fix: name\nweb/web.blood:1:1: warning lint[unused_local] (web.a): local binding `y` is never read | fix: a\ndead (3 definitions, 6 lines):\n  app.never  app/app.blood:157 (2 lines)\n  app.data  app/app.blood:9 (1 line)\n  vein.x  vein/view.blood:1 (2 lines)\nonly tests use it (1 definitions, 2 lines):\n  app.helper  app/app.blood:3 (2 lines)\n"
+    let r = rough_lint(said)
+    assert keys(r).contains("dead app.never") && r.len() == 3
+    assert keys(r).contains("unused app.f local binding `x`")
+    assert rough_lint("app/a.blood:1:1: warning lint[unused_local] odd): local `x](` ] (y").len() == 1
+    assert r[0].text.starts_with("app/app.blood:160:1: test `app.empty` has no visible check")
+}
+
+test "nobody is asked to tidy up what was there before" {
+    let old = rough_style("app/style.css", ".a { transition: all 1s }", "\"a\"")
+    let now = rough_style("app/style.css", "\n\n.a { transition: all 1s }\n.a { font-size: 9px }", "\"a\"")
+    assert keys(only_new(now, old)) == "small .a"
+}
+
+test "a forgotten class is worth asking about only with something else" {
+    let one = rough_style("app/style.css", ".gone { margin: 0 }", "")
+    assert one.len() == 1 && only_new(one, []).len() == 0
+    assert only_new(rough_style("app/style.css", ".gone { margin: 0; font-size: 9px }", ""), []).len() == 2
+    assert only_new(rough_style("app/style.css", ".a, .b, .c { margin: 0 }", ""), []).len() == 3
+}

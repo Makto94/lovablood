@@ -1,0 +1,31 @@
+namespace app
+
+priv fn after(list: Vec<Msg>) -> Model {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    for x in list { on(mut m, x.clone(), mut c) }
+    m
+}
+
+test "the tabs know which edge goes first" {
+    assert !after([.Span(2)]).back
+    assert after([.Span(2), .Span(0)]).back
+    assert after([.Span(9)]).span == 0
+}
+
+test "only the last wait shows what arrived" {
+    assert after([.Reload, .Reload, .Arrived(1)]).waiting
+    assert !after([.Reload, .Reload, .Arrived(2)]).waiting
+}
+
+test "a second press while sending doesn't start again" {
+    assert after([.Send, .Sent(1), .Sent(2), .Send]).sent == .Some(2)
+    let m = after([.Send, .Sent(5), .Sent(6)])
+    assert m.sent == .None && m.all_sent
+}
+
+test "the search looks through names and reasons, and closing it shows everything" {
+    assert shown(after([.Typed("  DRAINS ")])).len() == 1
+    assert shown(after([.Find, .Typed("drains"), .Find])).len() == MOVES.len()
+    assert shown(after([.Sort(true)]))[0].1 == "Button that counts"
+}

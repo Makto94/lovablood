@@ -17,7 +17,7 @@ pub struct Offer { pub name: str, pub about: str, pub fields: str, pub required:
 
 pub fn offers() -> Vec<Offer> {
     [
-        Offer { name: "blood_guide", about: "Start here. Without a topic: how to write a Lovablood app, with the rules, the view and data functions, and the language in short. Then read mistakes: what AI models get wrong in Blood. Other topics: functions (every view and data function), examples (complete apps, each with a topic of its own name), studio (what the person sees, to guide them). From the compiler: language, ownership, effects, traps, testing, std, style.", fields: r#""topic":{"type":"string"}"#, required: "", reads: true }
+        Offer { name: "blood_guide", about: "Start here. Without a topic: how to write a Lovablood app, with the rules, the view and data functions, and the language in short. Then read mistakes: what AI models get wrong in Blood. Other topics: functions (every view and data function), examples (complete apps, each with a topic of its own name), motion (ten small moves to copy, such as holding a button to delete), studio (what the person sees, to guide them). From the compiler: language, ownership, effects, traps, testing, std, style.", fields: r#""topic":{"type":"string"}"#, required: "", reads: true }
         Offer { name: "blood_lookup", about: "Look up real signatures and docs in the installed compiler, for example std.text.split, 'std.num.*' or 'vein.View.*'.", fields: "$APP,${r#""query":{"type":"string"}"#}", required: "app,query", reads: true }
         Offer { name: "list_apps", about: "Every app, newest first, the AI providers that ask_lovablood can use, and what this computer still needs.", fields: "", required: "", reads: true }
         Offer { name: "create_app", about: "Make a new blank app that already builds. Returns its id and its files.", fields: r#""name":{"type":"string","description":"A few words, shown to the person"}"#, required: "name", reads: false }
@@ -221,7 +221,7 @@ priv fn wait_for_person(dir: str, question: str, about: str, step: Step) -> (str
     ("This waits for the person. Tell them to open this app at ${studio_address()} and answer \"$question\". Nothing has happened yet; app_status shows when it has.", true)
 }
 
-const TOPICS: str = "Topics: mistakes, functions, examples, studio, and an example's name such as notes or by-example. From the compiler: language, ownership, effects, traps, testing, std, style."
+const TOPICS: str = "Topics: mistakes, functions, examples, motion, studio, and an example's name such as notes or by-example. From the compiler: language, ownership, effects, traps, testing, std, style."
 
 /// A page of Lovablood's own docs, or the files of an example, as scripts/build.sh put them in share/.
 pub fn own_page(topic: str) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
@@ -240,6 +240,8 @@ pub fn own_page(topic: str) -> Option<str> needs { std.sys.Fs, std.sys.Env, std.
         if text.len() == 0 { return .None }
         out.push("app/$f\n\n```blood\n$text```\n\n")
     }
+    let style = read_or(std.path.join(examples, "$topic/style.css"), "")
+    if style.len() > 0 { return .Some("${out}app/style.css\n\n```css\n$style```\n") }
     .Some("${out}app/style.css, the same plain one in every example. Give a real app a design of its own.\n\n```css\n${read_or(std.path.join(examples, "style.css"), "")}```\n")
 }
 
@@ -329,7 +331,8 @@ priv fn change_app(id: str, dir: str, x: std.json.Value, by: str) -> (str, bool)
     let o = std.json.decode<Outcome>(read_or(outcome_path(dir), "")) catch { _ => return ("The work was stopped before it finished. Your files are kept.", false) }
     if !o.ok { return ("It doesn't pass yet. The app is unchanged and your files are kept, so send only the fix.\n\n${o.report}", false) }
     let v = versions(dir)
-    ("Passed types, tests and build. The latest version is ${if v.len() > 0 { v[0].sha.clone() } else { "" }}.\nPreview: ${preview_link(id)}\nStudio: ${studio_address()}", true)
+    let more = if o.rough { "\n\nBefore you tell the person that it is done, send one more change_app for this. ${o.report}" } else { "" }
+    ("Passed types, tests and build. The latest version is ${if v.len() > 0 { v[0].sha.clone() } else { "" }}.\nPreview: ${preview_link(id)}\nStudio: ${studio_address()}$more", true)
 }
 
 priv fn ask_own(id: str, dir: str, x: std.json.Value, by: str) -> (str, bool)

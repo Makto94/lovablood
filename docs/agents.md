@@ -84,7 +84,7 @@ A PDF or a picture goes as `base64` instead of `text`. The limits are those of t
 
 - `mistakes`: [what AI models get wrong in Blood](mistakes.md), and what an app can't do
 - `functions`: [every view and data function](reference.md)
-- `examples`: [complete small apps](../examples/README.md). Each has a topic of its own name, such as `notes`, `photos` or `by-example`
+- `examples`: [complete small apps](../examples/README.md). Each has a topic of its own name, such as `notes`, `photos` or `by-example`. `motion` has ten small moves to copy
 - `studio`: [the screens, commands and fixes](studio.md), to guide a person
 - `language`, `ownership`, `effects`, `traps`, `testing`, `std` and `style`: from the compiler
 

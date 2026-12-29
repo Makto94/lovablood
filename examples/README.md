@@ -11,8 +11,9 @@ Small complete apps, each showing one thing that apps often need. `tests/example
 | [photos](photos/app.blood) | Uploading pictures, a list that everyone sees, and that shows by itself what others add |
 | [assistant](assistant/app.blood) | Calling another company's API with a secret that the browser never sees: a chat with Claude |
 | [classes](classes/app.blood) | Taking a payment and showing what someone bought |
+| [motion](motion/app.blood) | Ten small moves in CSS: a switch, holding a button to delete, tabs, a menu, loading, a search, dragging. It has a [style of its own](motion/style.css) |
 | [by-example](by_example_tests.blood) | No app: text, numbers, lists, sorting, maps, JSON and more in Blood, as tests that run |
 
 Over MCP, `blood_guide` with one of these names as the topic gives you its files.
 
-They share one plain [style.css](style.css), so that the code stays the point. Give a real app a design of its own.
+All but motion share one plain [style.css](style.css), so that the code stays the point. Give a real app a design of its own.

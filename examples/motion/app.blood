@@ -1,0 +1,188 @@
+/// Ten small moves, each with a reason: it says what just happened, or keeps someone from a mistake. Nearly all of
+/// it is in style.css. The app only says what is going on, in a class.
+namespace app
+
+pub const TITLE: str = "Ten small moves"
+
+pub fn data() -> vein.Data { vein.Data {} }
+
+/// Who gets an invitation, one after the other.
+const PEOPLE: Vec<str> = ["Ana", "Bo", "Chidi", "Dana", "Emre"]
+
+const SPANS: Vec<(str, str)> = [("Day", "3 walks"), ("Week", "16 walks"), ("Month", "61 walks")]
+
+/// Each move and what it is good for. The search looks through these.
+pub const MOVES: Vec<(str, str, str)> = [
+    ("switch", "Switch that stretches", "The knob reaches for the other side, then lands round.")
+    ("hold", "Hold to delete", "Let go early and it drains back.")
+    ("lean", "Button that leans", "It comes to meet the cursor, and its words come further.")
+    ("glide", "Gliding tabs", "The front edge leaves first and the back edge catches up.")
+    ("reveal", "Shimmer that reveals", "The same light that says wait uncovers what arrived.")
+    ("send", "Button that counts", "It becomes the bar, then a button again.")
+    ("menu", "Menu with an origin", "It grows out of the button you pressed.")
+    ("find", "Search that unrolls", "The icon steps aside and makes room to type.")
+    ("swing", "Drag that swings", "The faster you go, the more it hangs back.")
+    ("heart", "Heart that fills", "It fills like a glass, sloshes and settles.")
+]
+
+@derive(Eq)
+pub enum Msg { Quiet, Delete, Restore, Hello, Span(u64), Reload, Arrived(u64), Send, Sent(u64), Menu, Sort(bool), Find, Typed(str), Like }
+
+pub struct Model {
+    pub quiet: bool = false
+    pub deleted: bool = false
+    pub hellos: u64 = 0
+    pub span: u64 = 0
+    /// Which way the tabs moved last: the edge in front goes first.
+    pub back: bool = false
+    pub waiting: bool = false
+    /// Counts the waits, so that the answer to an old one is ignored.
+    pub wait: u64 = 0
+    /// How many invitations went out, while they are being sent.
+    pub sent: Option<u64> = .None
+    pub all_sent: bool = false
+    pub menu: bool = false
+    pub by_name: bool = false
+    pub finding: bool = false
+    pub words: str = ""
+    pub liked: bool = false
+}
+
+pub fn start(mut _m: Model, mut _cmds: vein.Cmds<Msg>) {}
+
+/// The moves that the search leaves, in the chosen order.
+pub fn shown(m: Model) -> Vec<(str, str, str)> {
+    let word = m.words.trim().lower()
+    let out: Vec<(str, str, str)> = []
+    for x in MOVES { if "${x.1} ${x.2}".lower().contains(word) { out.push(x.clone()) } }
+    if m.by_name { out.sort_by({ a, b => std.text.cmp(a.1, b.1) }) }
+    out
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.el("header", "top", "top") { mut v =>
+            v.text("h1", "title", "", "Ten small moves")
+            find(m, mut v)
+            menu(m, mut v)
+        }
+        v.text("p", "intro", "intro", "Try each one. Nothing here is sent or loaded: the waits are made up, to show the move.")
+        let list = shown(m)
+        if list.len() == 0 { v.text("p", "none", "", "No move has these words.") }
+        v.el("ul", "moves", "moves") { mut v =>
+            for x in list {
+                v.el("li", "move-${x.0}", "move") { mut v =>
+                    v.el("div", "words", "") { mut v =>
+                        v.text("h2", "name", "", x.1)
+                        v.text("p", "about", "", x.2)
+                    }
+                    v.el("div", "try", "try") { mut v => control(x.0, m, mut v) }
+                }
+            }
+        }
+    }
+}
+
+priv fn control(id: str, m: Model, mut v: vein.View<Msg>) {
+    match id {
+        "switch" => v.toggle("quiet", "switch", "Quiet hours", m.quiet, .Quiet)
+        "hold" => if m.deleted { v.button("restore", "plain", "Deleted. Put it back", .Restore) } else { v.hold("delete", "hold", "Delete draft", .Delete) }
+        "lean" => {
+            v.feel("lean")
+            v.press("hello", "lean", "", .Hello) { mut v => v.text("span", "label", "", if m.hellos == 0 { "Say hello" } else { "Hello, ${m.hellos} times" }) }
+        }
+        "glide" => tabs(m, mut v)
+        "reveal" => reveal(m, mut v)
+        "send" => send_button(m, mut v)
+        "menu" => v.text("p", "hint", "", "Press Order at the top.")
+        "find" => v.text("p", "hint", "", "Press the glass at the top.")
+        "swing" => {
+            v.feel("drag")
+            v.text("div", "bubble", "bubble", "Drag me")
+        }
+        _ => {
+            v.aria("pressed", if m.liked { "true" } else { "false" })
+            v.press("like", if m.liked { "heart full" } else { "heart" }, "Like", .Like) { mut v => v.trusted(HEART) }
+        }
+    }
+}
+
+/// The water is a wide wave behind a hole in the shape of a heart.
+const HEART: str = "<svg viewBox=\"0 0 32 30\" width=\"44\" height=\"41\" aria-hidden=\"true\"><clipPath id=\"heart\"><path d=\"M16 28 4.6 16.4a7.3 7.3 0 0 1 0-10.3 7.2 7.2 0 0 1 10.2 0L16 7.3l1.2-1.2a7.2 7.2 0 0 1 10.2 0 7.3 7.3 0 0 1 0 10.3z\"/></clipPath><g clip-path=\"url(#heart)\"><path class=\"water\" d=\"M-16 4q8-5 16 0t16 0 16 0 16 0v40h-64z\"/></g><path class=\"rim\" d=\"M16 28 4.6 16.4a7.3 7.3 0 0 1 0-10.3 7.2 7.2 0 0 1 10.2 0L16 7.3l1.2-1.2a7.2 7.2 0 0 1 10.2 0 7.3 7.3 0 0 1 0 10.3z\"/></svg>"
+
+const GLASS: str = "<svg viewBox=\"0 0 20 20\" width=\"20\" height=\"20\" aria-hidden=\"true\"><path d=\"M13.5 13.5 18 18M15 8.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"
+
+priv fn tabs(m: Model, mut v: vein.View<Msg>) {
+    v.el("div", "spans", "spans") { mut v =>
+        v.el("div", "tabs", "tabs at-${m.span}${if m.back { " back" } else { "" }}") { mut v =>
+            for i in 0..SPANS.len() { v.toggle("tab-$i", "tab", SPANS[i].0, i == m.span, .Span(i)) }
+        }
+        v.text("p", "count", "", SPANS[m.span].1)
+    }
+}
+
+/// The grey bars stay under the words for as long as the light needs to cross them.
+priv fn reveal(m: Model, mut v: vein.View<Msg>) {
+    v.el("div", "note", if m.waiting { "note waiting" } else if m.wait > 0 { "note arrived" } else { "note" }) { mut v =>
+        if !m.waiting { v.text("p", "text", "", "Leave the key with Dana, and water the tomatoes twice.") }
+        if m.wait > 0 {
+            v.aria("hidden", "true")
+            v.el("div", "bars", "bars") { mut v => v.text("span", "one", "", ""); v.text("span", "two", "", "") }
+        }
+    }
+    v.button("reload", "plain", "Load again", .Reload)
+}
+
+priv fn send_button(m: Model, mut v: vein.View<Msg>) {
+    let class = if m.sent is .Some(n) { "send working done-$n" } else { "send" }
+    v.disabled(m.sent is .Some(_))
+    v.press("send", class, "", .Send) { mut v => v.text("span", "label", "", if m.all_sent { "Sent. Send again" } else { "Send ${PEOPLE.len()} invitations" }) }
+    v.status("progress", "progress", if m.sent is .Some(n) { "$n of ${PEOPLE.len()}" } else { "" })
+}
+
+priv fn menu(m: Model, mut v: vein.View<Msg>) {
+    v.el("div", "order", "order") { mut v =>
+        v.aria("expanded", if m.menu { "true" } else { "false" })
+        v.button("open", "plain", "Order", .Menu)
+        if m.menu {
+            v.popup("menu", "menu", "Order", .Menu) { mut v =>
+                v.button("given", "", "As listed", .Sort(false))
+                v.button("name", "", "By name", .Sort(true))
+            }
+        }
+    }
+}
+
+priv fn find(m: Model, mut v: vein.View<Msg>) {
+    v.el("div", "find", if m.finding { "find open" } else { "find" }) { mut v =>
+        v.aria("expanded", if m.finding { "true" } else { "false" })
+        v.press("glass", "glass", if m.finding { "Close the search" } else { "Search" }, .Find) { mut v => v.trusted(GLASS) }
+        v.field("words", "", "search", "Find a move", m.words, { move s => .Typed(s) })
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Quiet => m.quiet = !m.quiet
+        .Delete => m.deleted = true
+        .Restore => m.deleted = false
+        .Hello => m.hellos += 1
+        .Span(i) => if i < SPANS.len() { m.back = i < m.span; m.span = i }
+        .Reload => {
+            m.wait += 1
+            m.waiting = true
+            cmds.after(1600, .Arrived(m.wait))
+        }
+        .Arrived(n) => if n == m.wait { m.waiting = false }
+        .Send => if m.sent is .None { m.all_sent = false; m.sent = .Some(0); cmds.after(500, .Sent(1)) }
+        .Sent(n) => if n > PEOPLE.len() { m.sent = .None; m.all_sent = true } else { m.sent = .Some(n); cmds.after(500, .Sent(n + 1)) }
+        .Menu => m.menu = !m.menu
+        .Sort(by_name) => { m.by_name = by_name; m.menu = false }
+        .Find => {
+            m.finding = !m.finding
+            if m.finding { cmds.focus("words") } else { m.words = "" }
+        }
+        .Typed(s) => m.words = s
+        .Like => m.liked = !m.liked
+    }
+}

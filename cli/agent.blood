@@ -10,7 +10,7 @@ pub const MAX_REPAIRS: u64 = 6
 pub fn tools() -> Vec<Tool> {
     [
         Tool { name: "read_file", about: "Read one project file. Without a path, list every file.", schema: r#"{"type":"object","properties":{"path":{"type":"string"}}}"# }
-        Tool { name: "blood_guide", about: "Read a page of the guide. mistakes: what AI models get wrong in Blood. examples: complete small apps, each with a topic of its own name. functions: every view and data function. From the installed compiler: language, ownership, effects, traps, testing, std, style.", schema: r#"{"type":"object","properties":{"topic":{"type":"string"}},"required":["topic"]}"# }
+        Tool { name: "blood_guide", about: "Read a page of the guide. mistakes: what AI models get wrong in Blood. examples: complete small apps, each with a topic of its own name. motion: ten small moves to copy, such as holding a button to delete. functions: every view and data function. From the installed compiler: language, ownership, effects, traps, testing, std, style.", schema: r#"{"type":"object","properties":{"topic":{"type":"string"}},"required":["topic"]}"# }
         Tool { name: "blood_lookup", about: "Look up real signatures and docs in the installed compiler, for example std.text.split, 'std.num.*' or 'vein.View.*'. Use it instead of guessing a name.", schema: r#"{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}"# }
         Tool { name: "write_file", about: "Create or replace a file under app/ (.blood, .css or .md).", schema: r#"{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}"# }
         Tool { name: "edit_file", about: "Replace one exact piece of a file under app/. The old text must appear exactly once.", schema: r#"{"type":"object","properties":{"path":{"type":"string"},"old":{"type":"string"},"new":{"type":"string"}},"required":["path","old","new"]}"# }
@@ -33,7 +33,7 @@ pub fn files(dir: str) -> Vec<str> needs { std.sys.Process } {
     git(dir, ["ls-files", "--cached", "--others", "--exclude-standard"]).out.lines()
 }
 
-priv fn clip(s: str, max: u64) -> str {
+pub fn clip(s: str, max: u64) -> str {
     if s.len() <= max { return s.clone() }
     let end = s.floor_char_boundary(max)
     "${s[0..end]}\n[cut: ${s.len() - end} more bytes]"
@@ -108,7 +108,8 @@ priv fn run_tool(dir: str, c: Call, writes: bool) -> (str, bool)
     if !writes { return ("This mode can't change files.", false) }
     if c.name == "check" {
         let r = prove(dir)
-        return (r.report, r.ok)
+        let left = if r.ok { new_roughness(dir) } else { [] }
+        return (if left.len() > 0 { "${r.report}\n\n${polish_words(left)}" } else { r.report }, r.ok)
     }
     if c.name == "use_picture" && kind == .App { return use_picture(dir, at_str(c.input, "attachment"), at_str(c.input, "name")) }
     if c.name != "write_file" && c.name != "edit_file" { return ("There is no tool ${c.name}.", false) }
@@ -146,6 +147,26 @@ pub fn prove(dir: str) -> Proof needs { std.sys.Fs, std.sys.Process, std.sys.Env
     if wrong.len() > 0 { return Proof { ok: false, report: wrong } }
     Proof { ok: true, report: "Everything passed: types, tests and build." }
 }
+
+/// What is still rough in a change that passed, as the next message for its model, or nothing when it is done. The
+/// change becomes a version first, so that tidying up can fail without taking the work with it.
+pub fn polish(dir: str, title: str, p: Proof, by: str, said: str, round: u64) -> Option<str> needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if !p.ok || kind_at(dir) != .App { return .None }
+    let left = new_roughness(dir)
+    if left.len() == 0 { return .None }
+    // A model that looked and changed nothing won't do so the next time either.
+    if round >= MAX_POLISH || (round > 0 && !files_changed(dir)) {
+        for x in left { log(dir, "step", "Left as it is: ${x.text}", true) }
+        return .None
+    }
+    log(dir, "say", said.trim(), true)
+    settle(dir, title, p, by)
+    log(dir, "step", "Tidying up ${left.len()} ${if left.len() == 1 { "thing" } else { "things" }} that a careful person would change", true)
+    .Some(polish_words(left))
+}
+
+/// What a version is called that only tidies up the one before it.
+pub const TIDIED: str = "Tidied up"
 
 /// What stays the same for a whole conversation.
 pub fn system_prompt(dir: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
@@ -256,7 +277,9 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
         saved = 0
     }
     messages.push(message_with(dir, p.format, request_text(dir, t), t.files) catch { ProviderError { message } => { log(dir, "fail", message, false); return } })
-    let repairs: u64 = 0
+    if writes { note_rough(dir) }
+    let title = t.text.clone()
+    let (repairs, polished) = (0u64, 0u64)
     let spent_in: u64 = 0
     let spent_out: u64 = 0
     let last: Proof = Proof { ok: true, report: "" }
@@ -291,6 +314,12 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
             break
         }
         last = prove(dir)
+        if polish(dir, title, last, model, a.text, polished) is .Some(more) {
+            polished += 1
+            title = TIDIED
+            messages.push(user_message(more))
+            continue
+        }
         if last.ok || repairs >= MAX_REPAIRS {
             if last.ok { log(dir, "say", a.text.trim(), true) }
             error = ""
@@ -303,10 +332,10 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
     if error.len() > 0 {
         log(dir, "fail", error, false)
         // Keep finished work: a dropped connection is no reason to lose what already passes.
-        if writes && files_changed(dir) { settle(dir, t.text, prove(dir), model) }
+        if writes && files_changed(dir) { settle(dir, title, prove(dir), model) }
     } else {
         for i in saved..messages.len() { append(record, "${messages[i]}\n") }
-        if writes { settle(dir, t.text, last, model) }
+        if writes { settle(dir, title, last, model) }
     }
     if spent_in + spent_out > 0 { log(dir, "usage", "${grouped(spent_in)} tokens in, ${grouped(spent_out)} out, $model", true) }
 }
@@ -354,8 +383,9 @@ pub fn example_asked(a: studio.Ask) -> Option<studio.Example> { studio.example(i
 pub fn example_file(e: studio.Example, name: str) -> str needs { std.sys.Env, std.sys.Process, std.sys.Fs } {
     if e.id == "duel" { return std.path.join(share_dir(), "demo/$name") }
     let all = std.path.join(share_dir(), "docs/examples")
-    // One style.css serves them all.
-    std.path.join(all, if name == "style.css" { name.clone() } else { "${e.id}/$name" })
+    // One style.css serves all that have none of their own.
+    let own_one = std.path.join(all, "${e.id}/$name")
+    if name == "style.css" && !(std.sys.Fs.exists(own_one) ?? false) { std.path.join(all, name) } else { own_one }
 }
 
 /// Builds a finished example through the same proof as any other change. It never calls a model.
