@@ -8,6 +8,8 @@
 <p>The picture that a shared link to this page shows.</p>
 <p><code>v.aria(name: str, value: str)</code></p>
 <p>Tells assistive technology more about the next element, in an attribute whose name begins with <code>aria-</code>: <code>v.aria(&quot;expanded&quot;, &quot;true&quot;)</code> before the button that opened something, <code>v.aria(&quot;label&quot;, &quot;Main&quot;)</code> before a <code>nav</code>. Use it where the words on the screen don&#39;t say it.</p>
+<p><code>v.feel(how: str)</code></p>
+<p>How the next element answers a pointer, which CSS can&#39;t know. The host sets variables on it and the app&#39;s style moves it. <code>&quot;lean&quot;</code>: <code>--x</code> and <code>--y</code> go from -1 to 1 while a mouse is on it or close by. <code>&quot;drag&quot;</code>: it can be dragged inside its container, with its way in <code>--x</code> and <code>--y</code> and its swing in <code>--tilt</code>. Both only decorate: <code>lean</code> and the swing are off for people who asked for less motion, and no message is sent.</p>
 <p><code>v.disabled(on: bool)</code></p>
 <p>Switches the next element off while <code>on</code> is true: <code>v.disabled(m.saving)</code> before a button or a field. It then sends nothing, with the mouse or the keyboard, and gets its place back when it is on again. Before a <code>form</code>, Enter in it sends nothing, and its fields and buttons stay on. Before a <code>v.el(&quot;fieldset&quot;, ...)</code>, every button and field in it is off. It does nothing to a link: leave the link out. Style <code>:disabled</code>.</p>
 <p><code>v.el(tag: str, key: str, class: str, body: (mut View&lt;Msg&gt;) -&gt; ())</code></p>
@@ -18,6 +20,8 @@
 <p>An element holding only text: <code>v.text(&quot;h1&quot;, &quot;title&quot;, &quot;big&quot;, &quot;Hello&quot;)</code>.</p>
 <p><code>v.button(key: str, class: str, label: str, move msg: Msg)</code></p>
 <p>A button that sends <code>msg</code>.</p>
+<p><code>v.hold(key: str, class: str, label: str, move msg: Msg)</code></p>
+<p>A button that sends <code>msg</code> only after it was held down for 0.9 seconds, for what can&#39;t be undone. Letting go earlier does nothing. Enter and Space can be held too, and a screen reader&#39;s press has to come twice. While it is held it has the attribute <code>data-holding</code>, so that the style can fill it.</p>
 <p><code>v.toggle(key: str, class: str, label: str, on: bool, move msg: Msg)</code></p>
 <p>A button that shows an on or off state to assistive technology too.</p>
 <p><code>v.link(key: str, class: str, href: str, label: str)</code></p>

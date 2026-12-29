@@ -22,6 +22,7 @@ lovablood ── starts one worker per request ── ┤
 <li>The server writes the request to <code>.lovablood/turn.json</code> and starts <code>lovablood turn DIR</code> as a separate process. A crash or a stop never takes the server down.</li>
 <li>The model reads and writes through eight tools. It can write only <code>.blood</code>, <code>.css</code> and <code>.md</code> files in <code>app/</code>. One tool copies a picture that was attached to the project into <code>app/pictures</code>; its first bytes decide what it is, and the model never handles them.</li>
 <li>When it says it is done, Lovablood decides whether it is: types and ownership, tests, build. Failures go back to the model, six times at most.</li>
+<li>An app that passed becomes a version. Then plain rules look for marks of careless work in what this change added (<code>cli/polish.blood</code>, with the compiler&#39;s own lints), and the model gets the findings, twice at most, for a version that only tidies up. They never undo a working version, and they skip what was there before, what the person chose in the preview, and habits that carry an <code>asked:</code> comment. An outside agent gets the findings with the answer to <code>change_app</code>.</li>
 <li>A proven change becomes a git commit that names the model. Anything else is saved as a patch, and the project returns to its last version.</li>
 </ol>
 <p>Plan and Chat use the same conversation, and writing is refused by the tool, not by the prompt.</p>

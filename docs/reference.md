@@ -20,6 +20,13 @@ Tells assistive technology more about the next element, in an attribute whose na
 `v.aria("expanded", "true")` before the button that opened something, `v.aria("label", "Main")` before
 a `nav`. Use it where the words on the screen don't say it.
 
+`v.feel(how: str)`
+
+How the next element answers a pointer, which CSS can't know. The host sets variables on it and the app's
+style moves it. `"lean"`: `--x` and `--y` go from -1 to 1 while a mouse is on it or close by. `"drag"`: it can be
+dragged inside its container, with its way in `--x` and `--y` and its swing in `--tilt`. Both only decorate:
+`lean` and the swing are off for people who asked for less motion, and no message is sent.
+
 `v.disabled(on: bool)`
 
 Switches the next element off while `on` is true: `v.disabled(m.saving)` before a button or a field. It
@@ -42,6 +49,12 @@ An element holding only text: `v.text("h1", "title", "big", "Hello")`.
 `v.button(key: str, class: str, label: str, move msg: Msg)`
 
 A button that sends `msg`.
+
+`v.hold(key: str, class: str, label: str, move msg: Msg)`
+
+A button that sends `msg` only after it was held down for 0.9 seconds, for what can't be undone. Letting go
+earlier does nothing. Enter and Space can be held too, and a screen reader's press has to come twice. While
+it is held it has the attribute `data-holding`, so that the style can fill it.
 
 `v.toggle(key: str, class: str, label: str, on: bool, move msg: Msg)`
 

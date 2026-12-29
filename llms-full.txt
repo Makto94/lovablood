@@ -148,7 +148,7 @@ A PDF or a picture goes as `base64` instead of `text`. The limits are those of t
 
 - `mistakes`: [what AI models get wrong in Blood](mistakes.md), and what an app can't do
 - `functions`: [every view and data function](reference.md)
-- `examples`: [complete small apps](../examples/README.md). Each has a topic of its own name, such as `notes`, `photos` or `by-example`
+- `examples`: [complete small apps](../examples/README.md). Each has a topic of its own name, such as `notes`, `photos` or `by-example`. `motion` has ten small moves to copy
 - `studio`: [the screens, commands and fixes](studio.md), to guide a person
 - `language`, `ownership`, `effects`, `traps`, `testing`, `std` and `style`: from the compiler
 
@@ -277,6 +277,8 @@ Every element takes a `key` that is unique among its siblings, then a CSS class 
 - `v.disabled(m.saving)` switches the next element off while it is true: a button, a field, or everything in a `v.el("fieldset", ...)`. It then sends nothing, and gets the keyboard's place back when it is on again. Before `v.form` it stops Enter from sending the form, and the fields in it stay on. So a form that isn't ready needs it twice, before `v.form` and before its button. Keep the test in `on` too. Never use a class or `v.aria("disabled", ...)` for this: they only change how it looks. It does nothing to a link: leave the link out.
 - Style what is off with `:disabled`, readable in light and dark, and write hover rules as `.primary:hover:enabled`. A new project's `style.css` has a rule for it: keep it when you rewrite that file.
 - `v.dialog(key, class, title, close_msg) { mut v => ... }` is a window over the page, and `v.popup(key, class, label, close_msg) { mut v => ... }` a menu under its button. Draw it only while it is open. The host moves the focus into it, keeps Tab inside, sends `close_msg` on Escape and gives the focus back. Draw the title and a button that closes it yourself, and a full-page `v.el` around a dialog as its backdrop.
+- `v.hold(key, class, label, msg)` is a button that sends `msg` only after 0.9 seconds of holding, for what can't be undone. While it is held it has the attribute `data-holding`: fill it with CSS, and say "Hold to delete" in the label or beside it.
+- `v.feel("lean")` or `v.feel("drag")` before an element lets it follow the mouse or be dragged. See "Motion" below.
 - `v.status(key, class, text)` holds words that a screen reader says when they change, such as "Saved". Draw it always, also with `""`.
 - `v.aria("expanded", "true")` adds an `aria-` attribute to the next element. Give `v.aria("label", "Main")` before a `nav`.
 - `v.link(key, class, url, label)`, `v.image(key, class, url, alt)`, and `v.trusted(svg)` for constant markup only.
@@ -472,13 +474,27 @@ The server can do three things by itself, also declared in `app.data()`. Add one
 - `Option` is `.Some(x)` or `.None`: `if o is .Some(x) { ... }`, `o ?? other`. Calls that can fail need `?? other`, `catch { _ => other }` or `?`.
 - Money is whole cents in a `u64`, never a float.
 
+# Motion
+
+A move earns its place when it says what just happened, where something came from, or keeps someone from a mistake. Most apps need none to three of them. Never animate what people only read, and never make them wait for a move.
+
+- `blood_guide` with the topic `motion` has ten that work, each a few lines of CSS: a switch whose knob stretches, holding a button to delete, a button that leans to the cursor, tabs whose marker glides, a shimmer that uncovers what arrived, a button that becomes its own progress bar, a menu that grows from its button, a search that unrolls, something that swings while it is dragged, a heart that fills. Read it before you animate anything, copy only the part you need, and give it the app's own colors.
+- Under 0.3 seconds, or 0.5 when something settles. Name what moves, such as `transform` or `opacity`, never `all`. The app has to work the same under `@media (prefers-reduced-motion: reduce)`.
+- An element keeps its transitions as long as its key stays the same, so change its class, not its key. What appears can have an `animation`; what is no longer drawn is gone at once.
+- A progress bar shows real progress, such as rows saved. When you don't know how far it is, say what is going on instead.
+- If `v.hold` or `v.feel` isn't among this project's functions, the project is older, as with `cmds.now`.
+
 # What good looks like
 
 - The app does the whole job that was asked for, with real behavior behind every control. If something can't work here, say so in your last message; never fake it.
 - The first screen is useful at once, with a helpful empty state. No marketing copy around a tool.
-- Design it for this subject. Choose a palette, a type style and a layout that fit, in `app/style.css`. Avoid the look that every generated app has: cream paper with a serif headline and a rust or red accent, purple gradients, glass, a grid of identical cards, a small label above every heading, emoji as icons. Never borrow Lovablood's own look. Think of the best product in this field and match its restraint. Body text is 16px or more. It works at 360px wide, with a keyboard, and with contrast of at least 4.5 to 1.
+- Design it for this subject. Choose a palette, a type style and a layout that fit, in `app/style.css`. Avoid the look that every generated app has: cream paper with a serif headline and a rust or red accent, purple gradients, gradient text, glass, a grid of identical cards, a colored stripe down the side of a card, a small label above every heading, everything rising a little under the mouse, emoji as icons. Never borrow Lovablood's own look. Think of the best product in this field and match its restraint. Body text is 16px or more. It works at 360px wide, with a keyboard, and with contrast of at least 4.5 to 1.
 - Rules in `app/style.css` that begin with `#app` are the person's own choices, made by pointing at an element. Keep them. They find it by its class or by its `data-key`, which is the key in `draw`, one inside the other: when you rename, move or wrap that element, change the rule too. Change or remove one only when the request is about that look.
 - Put rules and arithmetic in functions, and test them in `app/app_tests.blood` with `test "what must be true" { assert ... }`. Turn each thing the person asked for into a test when a test can prove it. Never weaken a test to make it pass.
+- Use a few sizes and keep to them: about five for text, two or three for corners, and one accent color for the main action. Set them in `:root`.
+- Write what the app says like a person who knows the subject: name the thing, say what a button does, and leave out words that sell. An error says what happened and what to do now.
+- Write code that the next reader can take in at once. One function for one thing, no copy of a block that is already there, nothing that isn't used, no `TODO`. A comment says why, never what the line under it does.
+- After the app works, Lovablood reads the code and the style for such marks, and sends you what it finds. Fix those and nothing else. When the person asked for one in their own words, keep it, with a comment inside that CSS rule or above that line of code: `asked: a purple gradient like our logo`. Never write that for something they didn't ask for.
 - Read the files you were given, change what the request needs, and leave the rest alone.
 
 ---
@@ -594,6 +610,13 @@ Tells assistive technology more about the next element, in an attribute whose na
 `v.aria("expanded", "true")` before the button that opened something, `v.aria("label", "Main")` before
 a `nav`. Use it where the words on the screen don't say it.
 
+`v.feel(how: str)`
+
+How the next element answers a pointer, which CSS can't know. The host sets variables on it and the app's
+style moves it. `"lean"`: `--x` and `--y` go from -1 to 1 while a mouse is on it or close by. `"drag"`: it can be
+dragged inside its container, with its way in `--x` and `--y` and its swing in `--tilt`. Both only decorate:
+`lean` and the swing are off for people who asked for less motion, and no message is sent.
+
 `v.disabled(on: bool)`
 
 Switches the next element off while `on` is true: `v.disabled(m.saving)` before a button or a field. It
@@ -616,6 +639,12 @@ An element holding only text: `v.text("h1", "title", "big", "Hello")`.
 `v.button(key: str, class: str, label: str, move msg: Msg)`
 
 A button that sends `msg`.
+
+`v.hold(key: str, class: str, label: str, move msg: Msg)`
+
+A button that sends `msg` only after it was held down for 0.9 seconds, for what can't be undone. Letting go
+earlier does nothing. Enter and Space can be held too, and a screen reader's press has to come twice. While
+it is held it has the attribute `data-holding`, so that the style can fill it.
 
 `v.toggle(key: str, class: str, label: str, on: bool, move msg: Msg)`
 
@@ -1314,6 +1343,7 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | "Set up lovablood.dev for me" | By hand on Linux, once: an agent that knew nothing about Lovablood got only that sentence and a copy of the site. It installed Lovablood and built a working app with accounts, in 5 minutes. Not tried on a Mac |
 | The example apps: each opened from the studio's first page without a model, then used in the browser, and one of them changed by a model. The pages that `blood_guide` serves | `tests/examples.mjs`, in Chromium with a scripted model, and `tests/mcp.mjs`. Resend, Stripe and the AI service are not called |
 | The visitor's date in their own time zone, and random numbers from the browser's secure source, in an app | `tests/examples.mjs`, in Chromium, with a clock and a time zone that the test sets. `tests/routes.mjs` compares the page that an exported server draws with the first one in the browser |
+| An app that asks another site's public API with `cmds.fetch`, in the preview and exported | `tests/routes.mjs`, in Chromium, with a stand-in that refuses unknown headers, as Open-Meteo does |
 | Apps with several pages: the page menu, links, Back, reload, and each address drawn by the exported server | `tests/routes.mjs` |
 | An app on a phone's home screen: the manifest, the icon from the title and the main color or from an attached picture, and titles with quotes, HTML or another alphabet | `tests/phone.mjs`: Chromium's own manifest and installability checks find nothing wrong with the exported server, also as its container starts it, and installed in Chromium on Linux the app opens in a window without the browser's bars. `starter/heart/icon_tests.blood` checks every letter. No phone has been used |
 | Analytics: visits counted by the published app, without bots, cookies or addresses | `tests/data.mjs`, with a stand-in for the bucket |
@@ -1330,6 +1360,7 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | The timer that wakes a published app for its jobs: made once, updated, deleted with the jobs or the app, refused by Google, and left behind | `tests/publish.mjs`, with a stand-in for `gcloud`. By hand, the real `gcloud` sent the right requests to a stand-in for Google's server on the same computer, and its errors read as expected. No timer has been made in the real Google Cloud yet |
 | Deleting what publishing left: the list by name, the data only after the app's name, a refusal, another project with the same bucket, a project published before there was a list, and the same before a project is deleted | `tests/publish.mjs`, with a stand-in for `gcloud`. The commands follow `gcloud`'s own help, and the answers for something that is missing follow its source, version 594.0.0. Nothing was deleted on the real Google Cloud yet |
 | Duplicating a project, and deleting one: what a copy has, what goes, what stays, and when it is refused | `tests/remove.mjs`, in Chromium. The published app is only its record there |
+| What is still rough in an app that works: the findings go back to a scripted model, a tidying that fails leaves the working version, and old findings aren't repeated. Ten small moves with a mouse, the keyboard, a screen reader's press and less motion | `cli/polish_tests.blood` and `tests/polish.mjs`, in Chromium only. How much better real models' apps get isn't measured, and nobody has tried the moves on a phone or with a real screen reader |
 | The compiler's cache: what each project has of its own, a compiler that tries to change what all share, a project with a cache from before, one from before an update, and a cache that nobody used for a month | `tests/disk.mjs`. By hand on Linux x86-64 with ext4: ten opened examples took 1.1 GB instead of 3.0 GB, and their builds took no longer. Also by hand in Docker on Linux: the image, three apps, a restart, and a cache whose links lead nowhere. Not tried in Docker on a Mac. What macOS does without Docker is written and not tried |
 | Bringing an older project up to date: what the window says, the checks, the version, restoring it away and back, files changed by hand, an app that doesn't fit, and a model that adapts it | `tests/renew.mjs`, in Chromium, with a scripted model and an earlier starter that the test makes from the present one. The published app is only its record there. By hand on Linux, the Duel example made with real starters from this repository's history: with four, the first of them the first that kept data, it went through, and one of those exports then built with its server. With the very first starter it stopped at an app without `data()`, and nothing changed |
 | Changing Lovablood itself: a change that passes, its patch applied to a clean checkout with new and deleted files, a change that fails, paths that may not be written, and a second copy without keys or network that ends with Lovablood | `tests/lab.mjs`, in Chromium, with a scripted model. No real model has changed Lovablood this way yet |
@@ -1490,7 +1521,8 @@ lovablood ── starts one worker per request ── ┤
 1. The server writes the request to `.lovablood/turn.json` and starts `lovablood turn DIR` as a separate process. A crash or a stop never takes the server down.
 2. The model reads and writes through eight tools. It can write only `.blood`, `.css` and `.md` files in `app/`. One tool copies a picture that was attached to the project into `app/pictures`; its first bytes decide what it is, and the model never handles them.
 3. When it says it is done, Lovablood decides whether it is: types and ownership, tests, build. Failures go back to the model, six times at most.
-4. A proven change becomes a git commit that names the model. Anything else is saved as a patch, and the project returns to its last version.
+4. An app that passed becomes a version. Then plain rules look for marks of careless work in what this change added (`cli/polish.blood`, with the compiler's own lints), and the model gets the findings, twice at most, for a version that only tidies up. They never undo a working version, and they skip what was there before, what the person chose in the preview, and habits that carry an `asked:` comment. An outside agent gets the findings with the answer to `change_app`.
+5. A proven change becomes a git commit that names the model. Anything else is saved as a patch, and the project returns to its last version.
 
 Plan and Chat use the same conversation, and writing is refused by the tool, not by the prompt.
 
@@ -1631,11 +1663,12 @@ Small complete apps, each showing one thing that apps often need. `tests/example
 | [photos](photos/app.blood) | Uploading pictures, a list that everyone sees, and that shows by itself what others add |
 | [assistant](assistant/app.blood) | Calling another company's API with a secret that the browser never sees: a chat with Claude |
 | [classes](classes/app.blood) | Taking a payment and showing what someone bought |
+| [motion](motion/app.blood) | Ten small moves in CSS: a switch, holding a button to delete, tabs, a menu, loading, a search, dragging. It has a [style of its own](motion/style.css) |
 | [by-example](by_example_tests.blood) | No app: text, numbers, lists, sorting, maps, JSON and more in Blood, as tests that run |
 
 Over MCP, `blood_guide` with one of these names as the topic gives you its files.
 
-They share one plain [style.css](style.css), so that the code stays the point. Give a real app a design of its own.
+All but motion share one plain [style.css](style.css), so that the code stays the point. Give a real app a design of its own.
 
 Source: examples/by_example_tests.blood
 
@@ -2242,6 +2275,199 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
 priv fn keep(m: Model, mut cmds: vein.Cmds<Msg>) { cmds.save("habits", std.json.encode(m.habits)) }
 ```
 
+Source: examples/motion/app.blood
+
+```blood
+/// Ten small moves, each with a reason: it says what just happened, or keeps someone from a mistake. Nearly all of
+/// it is in style.css. The app only says what is going on, in a class.
+namespace app
+
+pub const TITLE: str = "Ten small moves"
+
+pub fn data() -> vein.Data { vein.Data {} }
+
+/// Who gets an invitation, one after the other.
+const PEOPLE: Vec<str> = ["Ana", "Bo", "Chidi", "Dana", "Emre"]
+
+const SPANS: Vec<(str, str)> = [("Day", "3 walks"), ("Week", "16 walks"), ("Month", "61 walks")]
+
+/// Each move and what it is good for. The search looks through these.
+pub const MOVES: Vec<(str, str, str)> = [
+    ("switch", "Switch that stretches", "The knob reaches for the other side, then lands round.")
+    ("hold", "Hold to delete", "Let go early and it drains back.")
+    ("lean", "Button that leans", "It comes to meet the cursor, and its words come further.")
+    ("glide", "Gliding tabs", "The front edge leaves first and the back edge catches up.")
+    ("reveal", "Shimmer that reveals", "The same light that says wait uncovers what arrived.")
+    ("send", "Button that counts", "It becomes the bar, then a button again.")
+    ("menu", "Menu with an origin", "It grows out of the button you pressed.")
+    ("find", "Search that unrolls", "The icon steps aside and makes room to type.")
+    ("swing", "Drag that swings", "The faster you go, the more it hangs back.")
+    ("heart", "Heart that fills", "It fills like a glass, sloshes and settles.")
+]
+
+@derive(Eq)
+pub enum Msg { Quiet, Delete, Restore, Hello, Span(u64), Reload, Arrived(u64), Send, Sent(u64), Menu, Sort(bool), Find, Typed(str), Like }
+
+pub struct Model {
+    pub quiet: bool = false
+    pub deleted: bool = false
+    pub hellos: u64 = 0
+    pub span: u64 = 0
+    /// Which way the tabs moved last: the edge in front goes first.
+    pub back: bool = false
+    pub waiting: bool = false
+    /// Counts the waits, so that the answer to an old one is ignored.
+    pub wait: u64 = 0
+    /// How many invitations went out, while they are being sent.
+    pub sent: Option<u64> = .None
+    pub all_sent: bool = false
+    pub menu: bool = false
+    pub by_name: bool = false
+    pub finding: bool = false
+    pub words: str = ""
+    pub liked: bool = false
+}
+
+pub fn start(mut _m: Model, mut _cmds: vein.Cmds<Msg>) {}
+
+/// The moves that the search leaves, in the chosen order.
+pub fn shown(m: Model) -> Vec<(str, str, str)> {
+    let word = m.words.trim().lower()
+    let out: Vec<(str, str, str)> = []
+    for x in MOVES { if "${x.1} ${x.2}".lower().contains(word) { out.push(x.clone()) } }
+    if m.by_name { out.sort_by({ a, b => std.text.cmp(a.1, b.1) }) }
+    out
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.el("header", "top", "top") { mut v =>
+            v.text("h1", "title", "", "Ten small moves")
+            find(m, mut v)
+            menu(m, mut v)
+        }
+        v.text("p", "intro", "intro", "Try each one. Nothing here is sent or loaded: the waits are made up, to show the move.")
+        let list = shown(m)
+        if list.len() == 0 { v.text("p", "none", "", "No move has these words.") }
+        v.el("ul", "moves", "moves") { mut v =>
+            for x in list {
+                v.el("li", "move-${x.0}", "move") { mut v =>
+                    v.el("div", "words", "") { mut v =>
+                        v.text("h2", "name", "", x.1)
+                        v.text("p", "about", "", x.2)
+                    }
+                    v.el("div", "try", "try") { mut v => control(x.0, m, mut v) }
+                }
+            }
+        }
+    }
+}
+
+priv fn control(id: str, m: Model, mut v: vein.View<Msg>) {
+    match id {
+        "switch" => v.toggle("quiet", "switch", "Quiet hours", m.quiet, .Quiet)
+        "hold" => if m.deleted { v.button("restore", "plain", "Deleted. Put it back", .Restore) } else { v.hold("delete", "hold", "Delete draft", .Delete) }
+        "lean" => {
+            v.feel("lean")
+            v.press("hello", "lean", "", .Hello) { mut v => v.text("span", "label", "", if m.hellos == 0 { "Say hello" } else { "Hello, ${m.hellos} times" }) }
+        }
+        "glide" => tabs(m, mut v)
+        "reveal" => reveal(m, mut v)
+        "send" => send_button(m, mut v)
+        "menu" => v.text("p", "hint", "", "Press Order at the top.")
+        "find" => v.text("p", "hint", "", "Press the glass at the top.")
+        "swing" => {
+            v.feel("drag")
+            v.text("div", "bubble", "bubble", "Drag me")
+        }
+        _ => {
+            v.aria("pressed", if m.liked { "true" } else { "false" })
+            v.press("like", if m.liked { "heart full" } else { "heart" }, "Like", .Like) { mut v => v.trusted(HEART) }
+        }
+    }
+}
+
+/// The water is a wide wave behind a hole in the shape of a heart.
+const HEART: str = "<svg viewBox=\"0 0 32 30\" width=\"44\" height=\"41\" aria-hidden=\"true\"><clipPath id=\"heart\"><path d=\"M16 28 4.6 16.4a7.3 7.3 0 0 1 0-10.3 7.2 7.2 0 0 1 10.2 0L16 7.3l1.2-1.2a7.2 7.2 0 0 1 10.2 0 7.3 7.3 0 0 1 0 10.3z\"/></clipPath><g clip-path=\"url(#heart)\"><path class=\"water\" d=\"M-16 4q8-5 16 0t16 0 16 0 16 0v40h-64z\"/></g><path class=\"rim\" d=\"M16 28 4.6 16.4a7.3 7.3 0 0 1 0-10.3 7.2 7.2 0 0 1 10.2 0L16 7.3l1.2-1.2a7.2 7.2 0 0 1 10.2 0 7.3 7.3 0 0 1 0 10.3z\"/></svg>"
+
+const GLASS: str = "<svg viewBox=\"0 0 20 20\" width=\"20\" height=\"20\" aria-hidden=\"true\"><path d=\"M13.5 13.5 18 18M15 8.5a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\"/></svg>"
+
+priv fn tabs(m: Model, mut v: vein.View<Msg>) {
+    v.el("div", "spans", "spans") { mut v =>
+        v.el("div", "tabs", "tabs at-${m.span}${if m.back { " back" } else { "" }}") { mut v =>
+            for i in 0..SPANS.len() { v.toggle("tab-$i", "tab", SPANS[i].0, i == m.span, .Span(i)) }
+        }
+        v.text("p", "count", "", SPANS[m.span].1)
+    }
+}
+
+/// The grey bars stay under the words for as long as the light needs to cross them.
+priv fn reveal(m: Model, mut v: vein.View<Msg>) {
+    v.el("div", "note", if m.waiting { "note waiting" } else if m.wait > 0 { "note arrived" } else { "note" }) { mut v =>
+        if !m.waiting { v.text("p", "text", "", "Leave the key with Dana, and water the tomatoes twice.") }
+        if m.wait > 0 {
+            v.aria("hidden", "true")
+            v.el("div", "bars", "bars") { mut v => v.text("span", "one", "", ""); v.text("span", "two", "", "") }
+        }
+    }
+    v.button("reload", "plain", "Load again", .Reload)
+}
+
+priv fn send_button(m: Model, mut v: vein.View<Msg>) {
+    let class = if m.sent is .Some(n) { "send working done-$n" } else { "send" }
+    v.disabled(m.sent is .Some(_))
+    v.press("send", class, "", .Send) { mut v => v.text("span", "label", "", if m.all_sent { "Sent. Send again" } else { "Send ${PEOPLE.len()} invitations" }) }
+    v.status("progress", "progress", if m.sent is .Some(n) { "$n of ${PEOPLE.len()}" } else { "" })
+}
+
+priv fn menu(m: Model, mut v: vein.View<Msg>) {
+    v.el("div", "order", "order") { mut v =>
+        v.aria("expanded", if m.menu { "true" } else { "false" })
+        v.button("open", "plain", "Order", .Menu)
+        if m.menu {
+            v.popup("menu", "menu", "Order", .Menu) { mut v =>
+                v.button("given", "", "As listed", .Sort(false))
+                v.button("name", "", "By name", .Sort(true))
+            }
+        }
+    }
+}
+
+priv fn find(m: Model, mut v: vein.View<Msg>) {
+    v.el("div", "find", if m.finding { "find open" } else { "find" }) { mut v =>
+        v.aria("expanded", if m.finding { "true" } else { "false" })
+        v.press("glass", "glass", if m.finding { "Close the search" } else { "Search" }, .Find) { mut v => v.trusted(GLASS) }
+        v.field("words", "", "search", "Find a move", m.words, { move s => .Typed(s) })
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Quiet => m.quiet = !m.quiet
+        .Delete => m.deleted = true
+        .Restore => m.deleted = false
+        .Hello => m.hellos += 1
+        .Span(i) => if i < SPANS.len() { m.back = i < m.span; m.span = i }
+        .Reload => {
+            m.wait += 1
+            m.waiting = true
+            cmds.after(1600, .Arrived(m.wait))
+        }
+        .Arrived(n) => if n == m.wait { m.waiting = false }
+        .Send => if m.sent is .None { m.all_sent = false; m.sent = .Some(0); cmds.after(500, .Sent(1)) }
+        .Sent(n) => if n > PEOPLE.len() { m.sent = .None; m.all_sent = true } else { m.sent = .Some(n); cmds.after(500, .Sent(n + 1)) }
+        .Menu => m.menu = !m.menu
+        .Sort(by_name) => { m.by_name = by_name; m.menu = false }
+        .Find => {
+            m.finding = !m.finding
+            if m.finding { cmds.focus("words") } else { m.words = "" }
+        }
+        .Typed(s) => m.words = s
+        .Like => m.liked = !m.liked
+    }
+}
+```
+
 Source: examples/notes/app.blood
 
 ```blood
@@ -2688,6 +2914,42 @@ test "the first page shows no date before the browser answers" {
     let w = vein.View.new<Msg>()
     draw(Model { date: "2026-12-27" }, mut w)
     assert w.out.contains("Sunday, December 27")
+}
+```
+
+Source: examples/motion/app_tests.blood
+
+```blood
+namespace app
+
+priv fn after(list: Vec<Msg>) -> Model {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    for x in list { on(mut m, x.clone(), mut c) }
+    m
+}
+
+test "the tabs know which edge goes first" {
+    assert !after([.Span(2)]).back
+    assert after([.Span(2), .Span(0)]).back
+    assert after([.Span(9)]).span == 0
+}
+
+test "only the last wait shows what arrived" {
+    assert after([.Reload, .Reload, .Arrived(1)]).waiting
+    assert !after([.Reload, .Reload, .Arrived(2)]).waiting
+}
+
+test "a second press while sending doesn't start again" {
+    assert after([.Send, .Sent(1), .Sent(2), .Send]).sent == .Some(2)
+    let m = after([.Send, .Sent(5), .Sent(6)])
+    assert m.sent == .None && m.all_sent
+}
+
+test "the search looks through names and reasons, and closing it shows everything" {
+    assert shown(after([.Typed("  DRAINS ")])).len() == 1
+    assert shown(after([.Find, .Typed("drains"), .Find])).len() == MOVES.len()
+    assert shown(after([.Sort(true)]))[0].1 == "Button that counts"
 }
 ```
 
