@@ -287,9 +287,11 @@ async function run(c) {
   if (c.op === 'after') setTimeout(() => answer(0, ''), Number(c.a))
   else if (c.op === 'fetch') {
     try {
-      const init = { method: c.a, headers: { 'x-lovablood': '1' } }
+      const url = new URL(c.b, base), init = { method: c.a }
+      // Only the app's own server wants this header. A public API that isn't told about it refuses the request.
+      if (url.origin === base.origin) init.headers = { 'x-lovablood': '1' }
       if (c.a !== 'GET') init.body = c.c
-      const r = await fetch(new URL(c.b, base), init)
+      const r = await fetch(url, init)
       answer(r.status, await r.text())
     } catch { answer(0, '') }
   } else if (c.op === 'buy') {

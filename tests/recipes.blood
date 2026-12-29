@@ -11,12 +11,15 @@ pub fn data() -> vein.Data {
     }
 }
 
+/// Another site's API. The test puts in the address of its stand-in.
+const PRICES: str = "http://localhost:1/prices"
+
 const RECIPES: Vec<str> = ["Lentil soup", "Flatbread"]
 
 @derive(Eq)
-pub enum Msg { Moved, Now, Surprise, Drawn }
+pub enum Msg { Moved, Now, Surprise, Drawn, Ask, Asked }
 
-pub struct Model { pub page: str = "/", pub lost: bool = false, pub weekday: str = "" }
+pub struct Model { pub page: str = "/", pub lost: bool = false, pub weekday: str = "", pub prices: str = "" }
 
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
     cmds.pages([("/", "Home"), ("/recipes", "Recipes"), ("/recipes/*", "Recipe"), ("/meals/*", "Meal")], .Moved)
@@ -29,6 +32,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Now => m.weekday = (std.json.decode<vein.Moment>(cmds.reply.body) ?? vein.Moment {}).weekday
         .Surprise => cmds.random(1, 1, .Drawn)
         .Drawn => cmds.go("/recipes/${cmds.reply.body}")
+        .Ask => cmds.fetch("GET", PRICES, "", .Asked)
+        .Asked => m.prices = "Answer ${cmds.reply.status}: ${cmds.reply.body}"
     }
 }
 
@@ -45,6 +50,8 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
             v.text("h1", "title", "", "What's for dinner?")
             if m.weekday.len() > 0 { v.text("p", "day", "", "It is ${m.weekday}.") }
             v.button("surprise", "primary", "Surprise me", .Surprise)
+            v.button("ask", "", "Ask for prices", .Ask)
+            v.status("prices", "", m.prices)
         } else if m.page == "/recipes" {
             v.text("h1", "title", "", "Every recipe")
             for i in 0..RECIPES.len() { v.link("recipe-$i", "", "/recipes/$i", RECIPES[i]) }
