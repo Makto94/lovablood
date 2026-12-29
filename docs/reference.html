@@ -8,6 +8,8 @@
 <p>The picture that a shared link to this page shows.</p>
 <p><code>v.aria(name: str, value: str)</code></p>
 <p>Tells assistive technology more about the next element, in an attribute whose name begins with <code>aria-</code>: <code>v.aria(&quot;expanded&quot;, &quot;true&quot;)</code> before the button that opened something, <code>v.aria(&quot;label&quot;, &quot;Main&quot;)</code> before a <code>nav</code>. Use it where the words on the screen don&#39;t say it.</p>
+<p><code>v.disabled(on: bool)</code></p>
+<p>Switches the next element off while <code>on</code> is true: <code>v.disabled(m.saving)</code> before a button or a field. It then sends nothing, with the mouse or the keyboard, and gets its place back when it is on again. Before a <code>form</code>, Enter in it sends nothing, and its fields and buttons stay on. Before a <code>v.el(&quot;fieldset&quot;, ...)</code>, every button and field in it is off. It does nothing to a link: leave the link out. Style <code>:disabled</code>.</p>
 <p><code>v.el(tag: str, key: str, class: str, body: (mut View&lt;Msg&gt;) -&gt; ())</code></p>
 <p>A container: <code>v.el(&quot;section&quot;, &quot;hero&quot;, &quot;hero wide&quot;) { mut v =&gt; ... }</code>.</p>
 <p><code>v.press(key: str, class: str, label: str, move msg: Msg, body: (mut View&lt;Msg&gt;) -&gt; ())</code></p>

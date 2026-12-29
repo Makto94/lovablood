@@ -273,7 +273,9 @@ Every element takes a `key` that is unique among its siblings, then a CSS class 
 - `v.el(tag, key, class) { mut v => ... }` holds other elements. `v.text(tag, key, class, text)` holds only text.
 - `v.button(key, class, label, msg)`, `v.toggle(key, class, label, is_on, msg)`, `v.press(key, class, spoken_label, msg) { mut v => ... }` for a button with other content.
 - `v.field(key, class, kind, label, value, { move s => .Typed(s) })`, where `kind` is an HTML input type. `v.area(key, class, label, value, send)`. `v.select(key, class, label, value, [("a", "A")], send)`.
-- `v.form(key, class, msg) { mut v => ... }`: Enter sends `msg`.
+- `v.form(key, class, msg) { mut v => ... }`: Enter in any of its fields sends `msg`. Only `v.button`, `v.toggle` and `v.press` send a message; a `v.text("button", ...)` does nothing and never sends the form.
+- `v.disabled(m.saving)` switches the next element off while it is true: a button, a field, or everything in a `v.el("fieldset", ...)`. It then sends nothing, and gets the keyboard's place back when it is on again. Before `v.form` it stops Enter from sending the form, and the fields in it stay on. So a form that isn't ready needs it twice, before `v.form` and before its button. Keep the test in `on` too. Never use a class or `v.aria("disabled", ...)` for this: they only change how it looks. It does nothing to a link: leave the link out.
+- Style what is off with `:disabled`, readable in light and dark, and write hover rules as `.primary:hover:enabled`. A new project's `style.css` has a rule for it: keep it when you rewrite that file.
 - `v.dialog(key, class, title, close_msg) { mut v => ... }` is a window over the page, and `v.popup(key, class, label, close_msg) { mut v => ... }` a menu under its button. Draw it only while it is open. The host moves the focus into it, keeps Tab inside, sends `close_msg` on Escape and gives the focus back. Draw the title and a button that closes it yourself, and a full-page `v.el` around a dialog as its backdrop.
 - `v.status(key, class, text)` holds words that a screen reader says when they change, such as "Saved". Draw it always, also with `""`.
 - `v.aria("expanded", "true")` adds an `aria-` attribute to the next element. Give `v.aria("label", "Main")` before a `nav`.
@@ -294,7 +296,7 @@ There is no JavaScript and there are no event handlers. State lives in `Model`; 
 - The first page is drawn before either answer is there, also on the server. Draw something that is true without it, such as the list without a date, never a made-up day. In a test, set the answer: `c.reply = vein.Reply { status: 200, body: "4" }`, or `std.json.encode(vein.Moment { date: "2026-12-27" })`, and call `on` with your message.
 - If `cmds.now` isn't among this project's functions, the project is older: say that pressing "See what changes" in Lovablood brings it up to date.
 - `cmds.focus(key)` moves the keyboard's focus, for example to the field that needs an answer. `cmds.focus_if_lost(key)` does it only when the button that was pressed went away, such as after a row was deleted.
-- If `v.dialog`, `v.status` or `cmds.focus` isn't among this project's functions, the project is older, as with `cmds.now`.
+- If `v.dialog`, `v.status`, `v.disabled` or `cmds.focus` isn't among this project's functions, the project is older, as with `cmds.now`.
 - `cmds.fetch(method, url, body, .Answered)` calls a public HTTP API that allows cross-origin requests. Look at `cmds.reply.status`; it is 0 when there was no answer. Never put a secret in an app; use a service, below.
 
 # Pages
@@ -539,6 +541,7 @@ If a name isn't on these pages, look it up before you use it: `blood_lookup` wit
 - **Reading the answer too early.** `cmds.list(...)` returns at once and `cmds.reply` is still the old one. Use the reply only in the message that you gave the command.
 - **Not looking at `cmds.reply.ok()`.** When it is false, `cmds.reply.body` is a sentence for the person, not JSON.
 - **Hiding a button instead of choosing a rule.** Anyone can ask the server directly. The table's rule in `app.data()` is what protects a row.
+- **Making a button only look switched off.** A class or `v.aria("disabled", "true")` leaves it working. `v.disabled(m.saving)` before the button switches it off, and before `v.form` it stops Enter.
 - **Putting a private table in `row_pages`.** The sitemap is for everyone, so the checks refuse a table that not everyone may read. Write a row's text into an address with `vein.to_part`, and read it with `vein.from_part`.
 - **`.Team` with `.Open` accounts.** Anyone who signs up then reads and changes everything. A team needs `.Closed`.
 - **Leaving files open beside closed rows.** Without `files: .Rows` whoever has a file's address can open it, also when its table is `.Private` or has to be paid for.
@@ -590,6 +593,13 @@ The picture that a shared link to this page shows.
 Tells assistive technology more about the next element, in an attribute whose name begins with `aria-`:
 `v.aria("expanded", "true")` before the button that opened something, `v.aria("label", "Main")` before
 a `nav`. Use it where the words on the screen don't say it.
+
+`v.disabled(on: bool)`
+
+Switches the next element off while `on` is true: `v.disabled(m.saving)` before a button or a field. It
+then sends nothing, with the mouse or the keyboard, and gets its place back when it is on again. Before
+a `form`, Enter in it sends nothing, and its fields and buttons stay on. Before a `v.el("fieldset", ...)`,
+every button and field in it is off. It does nothing to a link: leave the link out. Style `:disabled`.
 
 `v.el(tag: str, key: str, class: str, body: (mut View<Msg>) -> ())`
 
@@ -1281,6 +1291,7 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | Signing in to Claude Code from the window, and sending the request again | `tests/signin.mjs`, with a stand-in for `claude`. The real program, in the container, gave its link and refused a wrong code. Whether someone has finished a real sign-in this way isn't recorded |
 | Measuring how often a request ends in a working app: the table, repairs, tokens, the question before it starts, and stopping | `tests/measure.mjs`, with a scripted model, and through the real Claude Code against a stand-in API. No real model has been [measured](measure.md) yet |
 | The interface, the preview, selecting, phone width | `tests/browser.mjs`, in Chromium |
+| Buttons, fields, forms and field sets of an app that are switched off: nothing is sent with the mouse, Enter or Space, the keyboard's place comes back, they can still be selected in the preview, and a new app's style stays readable in light and dark | `tests/disabled.mjs`, in Chromium only |
 | Changing the color, size, spacing and corners of an element, or of every one with its class: tried in the preview, dropped, saved as a version, also with the keyboard alone, and still there after a scripted model changed the app. Values and properties that aren't allowed | `tests/look.mjs`, in Chromium |
 | The studio with the keyboard alone: from an idea to the finished app, selecting and changing an element, restoring a version, every screen, and windows and menus that take the focus, keep it, close with Escape and give it back. The start, the end and a failure of the work are announced once. Names of controls, a visible focus at each stop, and the contrast of texts, icons and the edges of fields, in light and dark, measured in what the browser painted | `tests/access.mjs`, in Chromium with a scripted model, on a computer screen and, for two screens, at phone width. It reads the accessibility tree and the text of the live region. No screen reader has read them aloud. Not looked at there: the windows for signing in to Claude Code and for updating a project, which are made the same way, the publishing window with a Google Cloud sign-in, and the screens of a published app and of Lovablood's own source |
 | Questions that don't stop the work, and the timeline | `tests/question.mjs`, with a scripted model |
@@ -1547,7 +1558,7 @@ A backup (`cli/backup.blood`) is one file: a line that names its form, a line of
 
 **An element's key is its address.** Each element has a `key`, and the keys from the outside in tell the model exactly what someone pointed at. Text can be edited without a model when its literal appears once in the code.
 
-**The host moves the focus, the app says where.** `v.dialog` and `v.popup` write which message closes them, and `vein/host.js` does the rest for every app: the focus goes in, stays, and comes back to what had it. A window itself takes the focus, not its first button, so that a key held down presses nothing. When a pressed button goes away with its message, `cmds.focus_if_lost` names the next place. Screen readers hear about the work through one line that is always in the page (`studio/aloud.blood`), because the conversation as a live region would read every step.
+**The host moves the focus, the app says where.** `v.dialog` and `v.popup` write which message closes them, and `vein/host.js` does the rest for every app: the focus goes in, stays, and comes back to what had it. A window itself takes the focus, not its first button, so that a key held down presses nothing. When a pressed button goes away with its message, `cmds.focus_if_lost` names the next place. When it is only switched off, with `v.disabled`, the browser drops the focus, so the host remembers the place and gives it back. Screen readers hear about the work through one line that is always in the page (`studio/aloud.blood`), because the conversation as a live region would read every step.
 
 **A look that someone chose is a CSS rule at the end of `app/style.css`.** The browser sends an element's keys and classes, and values for six properties. The server checks them and writes the rule (`studio/look.blood`, `cli/look.blood`). For every element of a kind the rule names the class. For a single one it names the keys from the page's root down, because they lead to one element and need no change to the code. A new text, order or class leaves such a rule alone. When a model renames, moves or wraps the element, the rule finds nothing. So a comment above the rules and the guide ask it to change them along. The preview tries the same rule through one message, which `vein/host.js` takes only in a preview.
 

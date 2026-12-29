@@ -50,6 +50,7 @@
 <li><strong>Reading the answer too early.</strong> <code>cmds.list(...)</code> returns at once and <code>cmds.reply</code> is still the old one. Use the reply only in the message that you gave the command.</li>
 <li><strong>Not looking at <code>cmds.reply.ok()</code>.</strong> When it is false, <code>cmds.reply.body</code> is a sentence for the person, not JSON.</li>
 <li><strong>Hiding a button instead of choosing a rule.</strong> Anyone can ask the server directly. The table&#39;s rule in <code>app.data()</code> is what protects a row.</li>
+<li><strong>Making a button only look switched off.</strong> A class or <code>v.aria(&quot;disabled&quot;, &quot;true&quot;)</code> leaves it working. <code>v.disabled(m.saving)</code> before the button switches it off, and before <code>v.form</code> it stops Enter.</li>
 <li><strong>Putting a private table in <code>row_pages</code>.</strong> The sitemap is for everyone, so the checks refuse a table that not everyone may read. Write a row&#39;s text into an address with <code>vein.to_part</code>, and read it with <code>vein.from_part</code>.</li>
 <li><strong><code>.Team</code> with <code>.Open</code> accounts.</strong> Anyone who signs up then reads and changes everything. A team needs <code>.Closed</code>.</li>
 <li><strong>Leaving files open beside closed rows.</strong> Without <code>files: .Rows</code> whoever has a file&#39;s address can open it, also when its table is <code>.Private</code> or has to be paid for.</li>

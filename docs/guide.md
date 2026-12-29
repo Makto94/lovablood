@@ -55,7 +55,9 @@ Every element takes a `key` that is unique among its siblings, then a CSS class 
 - `v.el(tag, key, class) { mut v => ... }` holds other elements. `v.text(tag, key, class, text)` holds only text.
 - `v.button(key, class, label, msg)`, `v.toggle(key, class, label, is_on, msg)`, `v.press(key, class, spoken_label, msg) { mut v => ... }` for a button with other content.
 - `v.field(key, class, kind, label, value, { move s => .Typed(s) })`, where `kind` is an HTML input type. `v.area(key, class, label, value, send)`. `v.select(key, class, label, value, [("a", "A")], send)`.
-- `v.form(key, class, msg) { mut v => ... }`: Enter sends `msg`.
+- `v.form(key, class, msg) { mut v => ... }`: Enter in any of its fields sends `msg`. Only `v.button`, `v.toggle` and `v.press` send a message; a `v.text("button", ...)` does nothing and never sends the form.
+- `v.disabled(m.saving)` switches the next element off while it is true: a button, a field, or everything in a `v.el("fieldset", ...)`. It then sends nothing, and gets the keyboard's place back when it is on again. Before `v.form` it stops Enter from sending the form, and the fields in it stay on. So a form that isn't ready needs it twice, before `v.form` and before its button. Keep the test in `on` too. Never use a class or `v.aria("disabled", ...)` for this: they only change how it looks. It does nothing to a link: leave the link out.
+- Style what is off with `:disabled`, readable in light and dark, and write hover rules as `.primary:hover:enabled`. A new project's `style.css` has a rule for it: keep it when you rewrite that file.
 - `v.dialog(key, class, title, close_msg) { mut v => ... }` is a window over the page, and `v.popup(key, class, label, close_msg) { mut v => ... }` a menu under its button. Draw it only while it is open. The host moves the focus into it, keeps Tab inside, sends `close_msg` on Escape and gives the focus back. Draw the title and a button that closes it yourself, and a full-page `v.el` around a dialog as its backdrop.
 - `v.status(key, class, text)` holds words that a screen reader says when they change, such as "Saved". Draw it always, also with `""`.
 - `v.aria("expanded", "true")` adds an `aria-` attribute to the next element. Give `v.aria("label", "Main")` before a `nav`.
@@ -76,7 +78,7 @@ There is no JavaScript and there are no event handlers. State lives in `Model`; 
 - The first page is drawn before either answer is there, also on the server. Draw something that is true without it, such as the list without a date, never a made-up day. In a test, set the answer: `c.reply = vein.Reply { status: 200, body: "4" }`, or `std.json.encode(vein.Moment { date: "2026-12-27" })`, and call `on` with your message.
 - If `cmds.now` isn't among this project's functions, the project is older: say that pressing "See what changes" in Lovablood brings it up to date.
 - `cmds.focus(key)` moves the keyboard's focus, for example to the field that needs an answer. `cmds.focus_if_lost(key)` does it only when the button that was pressed went away, such as after a row was deleted.
-- If `v.dialog`, `v.status` or `cmds.focus` isn't among this project's functions, the project is older, as with `cmds.now`.
+- If `v.dialog`, `v.status`, `v.disabled` or `cmds.focus` isn't among this project's functions, the project is older, as with `cmds.now`.
 - `cmds.fetch(method, url, body, .Answered)` calls a public HTTP API that allows cross-origin requests. Look at `cmds.reply.status`; it is 0 when there was no answer. Never put a secret in an app; use a service, below.
 
 ## Pages
