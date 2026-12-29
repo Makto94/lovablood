@@ -1,0 +1,77 @@
+/// The app of tests/disabled.mjs: everything that can be switched off, and a line that says what was sent.
+namespace app
+
+pub const TITLE: str = "Switches"
+
+pub fn data() -> vein.Data { vein.Data {} }
+
+@derive(Eq)
+pub enum Msg { Switch, Sent(str), Typed(str), Save, Remove, Saved, Removed, Window(bool) }
+
+pub struct Model { pub off: bool = false, pub saving: bool = false, pub gone: bool = false, pub window: bool = false, pub sent: str = "", pub text: str = "kept" }
+
+pub fn start(mut _m: Model, mut _cmds: vein.Cmds<Msg>) {}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "") { mut v =>
+        v.text("h1", "title", "", TITLE)
+        v.text("p", "sent", "", "Sent:${m.sent}")
+        v.button("switch", "", "Switch", .Switch)
+        // It stays on. Two fields, and two buttons that send no message.
+        v.form("ready", "", .Sent("ready")) { mut v =>
+            v.field("one", "", "text", "One", m.text, { move s => .Typed(s) })
+            v.field("two", "", "email", "Two", "", { move s => .Typed(s) })
+            v.text("button", "plain", "", "Plain")
+            v.el("button", "drawn", "") { mut v => v.text("b", "b", "", "Drawn") }
+        }
+        v.disabled(m.off)
+        v.form("unready", "", .Sent("unready")) { mut v =>
+            v.field("line", "", "text", "Line", m.text, { move s => .Typed(s) })
+            v.area("lines", "", "Lines", m.text, { move s => .Typed(s) })
+            v.disabled(m.off)
+            v.button("button", "primary", "Button", .Sent("button"))
+            v.disabled(m.off)
+            v.toggle("toggle", "", "Toggle", false, .Sent("toggle"))
+        }
+        v.disabled(m.off)
+        v.press("press", "primary", "", .Sent("press")) { mut v => v.text("span", "words", "", "Press") }
+        v.disabled(m.off)
+        v.field("field", "", "text", "Field", m.text, { move s => .Typed(s) })
+        v.disabled(m.off)
+        v.area("area", "", "Area", m.text, { move s => .Typed(s) })
+        v.disabled(m.off)
+        v.select("select", "", "Select", "a", [("a", "A"), ("b", "B")], { move s => .Sent(s) })
+        v.disabled(m.off)
+        v.el("fieldset", "set", "") { mut v => v.button("inside", "", "Inside", .Sent("inside")) }
+        v.button("open", "", "Open", .Window(true))
+        saves(m, mut v)
+        v.button("after", "", "After", .Sent("after"))
+        if m.window {
+            v.dialog("window", "", "Window", .Window(false)) { mut v =>
+                v.button("first", "", "First", .Sent("first"))
+                saves(m, mut v)
+                v.button("last", "", "Last", .Sent("last"))
+            }
+        }
+    }
+}
+
+/// Off while something is being saved. "Remove" is gone afterwards.
+priv fn saves(m: Model, mut v: vein.View<Msg>) {
+    v.disabled(m.saving)
+    v.button("save", "", if m.saving { "Saving" } else { "Save" }, .Save)
+    if !m.gone { v.disabled(m.saving); v.button("remove", "", "Remove", .Remove) }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Switch => m.off = !m.off
+        .Sent(what) => m.sent.push(" $what")
+        .Typed(text) => m.text = text
+        .Save => { m.sent.push(" save"); m.saving = true; cmds.after(600, .Saved) }
+        .Remove => { m.saving = true; cmds.after(600, .Removed) }
+        .Saved => m.saving = false
+        .Removed => { m.saving = false; m.gone = true; cmds.focus_if_lost("title") }
+        .Window(open) => m.window = open
+    }
+}

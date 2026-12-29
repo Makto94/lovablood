@@ -41,7 +41,7 @@ function send(kind, index, status = 0, text = '') {
 }
 
 function step() {
-  const had = root.contains(document.activeElement) && document.activeElement !== root ? document.activeElement : null
+  const had = root.contains(document.activeElement) && document.activeElement !== root ? document.activeElement : held
   morph(root, signed(read((p, n) => wasm.vein_html(session, p, n))))
   settle(had)
   // What is watched first, so that a list which the same message asked for counts as watched.
@@ -61,6 +61,13 @@ function signed(html) {
 // Whatever opens takes the focus, and gives it back when it is gone.
 const over = []
 let lost = false
+// What had the focus when it was switched off. The browser takes the focus away then, and `settle` gives it back
+// once it is on again, unless the person went elsewhere meanwhile, also to the page around a preview.
+let held = null
+const letGo = () => { held = null }
+addEventListener('focusin', letGo)
+addEventListener('pointerdown', letGo, true)
+if (parent !== window) addEventListener('blur', letGo)
 function settle(had) {
   let back = had
   for (const w of over.splice(0).reverse()) {
@@ -71,8 +78,9 @@ function settle(had) {
   for (const node of fresh) over.push({ node, from: back })
   if (fresh.length) back = fresh.at(-1)
   // An element that only moved lost the focus too.
-  if (back?.isConnected && document.activeElement !== back) back.focus()
+  if (back?.isConnected && document.activeElement !== back) back.focus({ preventScroll: back === held })
   lost = !!had && !back?.isConnected
+  held = back?.isConnected && back.matches(':disabled') ? back : null
 }
 const reachable = 'a[href], button, input, select, textarea, summary, iframe, [tabindex]:not([tabindex="-1"])'
 addEventListener('keydown', e => {
@@ -82,7 +90,14 @@ addEventListener('keydown', e => {
   if (!top || picking || e.isComposing) return
   if (e.key === 'Escape') { e.preventDefault(); send(0, top.dataset.close) }
   if (e.key !== 'Tab') return
-  const stops = [...top.querySelectorAll(reachable)].filter(n => !n.disabled && (n.checkVisibility?.() ?? true)), now = document.activeElement
+  const stops = [...top.querySelectorAll(reachable)].filter(n => !n.matches(':disabled') && (n.checkVisibility?.() ?? true)), now = document.activeElement
+  // From a button that is off for now, Tab goes on from its place.
+  if (!top.contains(now) && top.contains(held)) {
+    const from = n => held.compareDocumentPosition(n), after = stops.find(n => from(n) & 4), before = stops.findLast(n => from(n) & 2)
+    e.preventDefault()
+    ;(e.shiftKey ? before ?? stops.at(-1) : after ?? stops[0])?.focus()
+    return
+  }
   const end = e.shiftKey ? stops[0] : stops.at(-1)
   if (top.contains(now) && now !== end && !(e.shiftKey && now === top)) return
   e.preventDefault()
@@ -315,7 +330,7 @@ async function run(c) {
 root.addEventListener('click', e => {
   if (picking) return
   const t = e.target.closest('[data-click]')
-  if (t && !t.disabled) send(0, t.dataset.click)
+  if (t && !t.matches(':disabled')) send(0, t.dataset.click)
 })
 const input = e => { const t = e.target.closest('[data-input]'); if (t && t.tagName !== 'IFRAME' && !t.dataset.files) send(1, t.dataset.input, 0, t.value) }
 root.addEventListener('input', input)
@@ -324,6 +339,7 @@ root.addEventListener('input', input)
 let uploads = 0
 const zone = node => (node.closest?.('form') ?? root).querySelector('[data-files]') ?? root.querySelector('[data-files]')
 async function upload(to, list) {
+  if (to.querySelector('input').matches(':disabled')) return
   const url = to.dataset.files, kinds = to.querySelector('input').accept.split(',').map(s => s.trim()).filter(Boolean)
   const fits = f => !kinds.length || kinds.some(k => k.startsWith('.') ? f.name.toLowerCase().endsWith(k) : k.endsWith('/*') ? f.type.startsWith(k.slice(0, -1)) : f.type === k)
   for (const file of [...list].filter(fits)) {
@@ -368,7 +384,7 @@ function listen(key) {
   ear.onend = () => { listening = null; tell({}) }
   try { ear.start(); tell({}) } catch { listening = null; tell({ problem: 'start' }) }
 }
-root.addEventListener('click', e => { const b = !picking && e.target.closest('[data-voice]'); if (b) listen(b.dataset.key) })
+root.addEventListener('click', e => { const b = !picking && e.target.closest('[data-voice]:enabled'); if (b) listen(b.dataset.key) })
 root.addEventListener('change', e => {
   const to = e.target.type === 'file' && e.target.closest('[data-files]')
   if (to) { upload(to, [...e.target.files]); e.target.value = '' }
@@ -385,9 +401,11 @@ addEventListener('drop', e => {
   const to = carries(e) && zone(e.target)
   if (to) { e.preventDefault(); upload(to, e.dataTransfer.files) }
 })
-root.addEventListener('submit', e => { e.preventDefault(); send(0, e.target.dataset.submit) })
+// A form that is switched off has no message to send.
+root.addEventListener('submit', e => { e.preventDefault(); if (e.target.dataset.submit) send(0, e.target.dataset.submit) })
+// Browsers send a form with two fields only through a submit button, and Vein draws none. Enter opens a choice of files or colors.
 root.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.tagName === 'TEXTAREA' && e.target.form) {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches('textarea:enabled, input:enabled:not([type=file], [type=color])') && e.target.form) {
     e.preventDefault()
     e.target.form.requestSubmit()
   }
@@ -443,8 +461,13 @@ addEventListener('click', e => {
   e.preventDefault()
   e.stopPropagation()
   const node = e.target.closest?.('[data-key]')
-  if (node) pick(node)
+  if (node && !isOff(e.target)) pick(node)
 }, true)
+// Browsers send no click for a button or field that is switched off, but they do say where the pointer went down and up.
+const isOff = node => !!node.closest?.(':disabled')
+let pressed = null
+addEventListener('pointerdown', e => { pressed = picking && e.button === 0 && isOff(e.target) ? e.target.closest('[data-key]') : null }, true)
+addEventListener('pointerup', e => { if (picking && pressed && pressed === e.target.closest?.('[data-key]')) pick(pressed) }, true)
 addEventListener('keydown', e => {
   if (!picking || !['ArrowUp', 'ArrowDown', 'Enter', 'Escape'].includes(e.key)) return
   e.preventDefault()
