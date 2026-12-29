@@ -1,0 +1,60 @@
+/// SerumUI Button and Card ported to Vein.
+/// Copy this file and the SerumUI block in `style.css` into any Lovablood `app/` folder.
+namespace app
+
+@derive(Copy, Eq)
+pub enum ButtonKind { Primary, Secondary, Ghost, Danger }
+
+@derive(Copy, Eq)
+pub enum ButtonSize { Sm, Md, Lg }
+
+@derive(Copy)
+pub struct ButtonSpec {
+    pub kind: ButtonKind = .Secondary
+    pub size: ButtonSize = .Md
+    pub disabled: bool = false
+    pub fill: bool = false
+}
+
+/// CSS class list for a SerumUI button.
+pub fn button_class(spec: ButtonSpec) -> str {
+    let kind = match spec.kind {
+        .Primary => "srm-btn-primary"
+        .Secondary => "srm-btn-secondary"
+        .Ghost => "srm-btn-ghost"
+        .Danger => "srm-btn-danger"
+    }
+    let size = match spec.size {
+        .Sm => "srm-btn-sm"
+        .Md => "srm-btn-md"
+        .Lg => "srm-btn-lg"
+    }
+    let fill = if spec.fill { " srm-btn-fill" } else { "" }
+    let disabled = if spec.disabled { " srm-btn-disabled" } else { "" }
+    "srm-btn $kind $size$fill$disabled"
+}
+
+/// SerumUI push button. Disabled buttons render with `aria-disabled="true"` and no click handler.
+pub fn srm_button<Msg>(mut v: vein.View<Msg>, key: str, label: str, spec: ButtonSpec, move msg: Msg) {
+    let cls = button_class(spec)
+    if spec.disabled {
+        let _ = move msg
+        v.aria("disabled", "true")
+        v.text("button", key, cls, label)
+        return
+    }
+    v.button(key, cls, label, move msg)
+}
+
+/// Hairline-bordered surface container with an optional title and subtitle header.
+pub fn srm_card<Msg>(mut v: vein.View<Msg>, key: str, title: str, subtitle: str, body: (mut vein.View<Msg>) -> ()) {
+    v.el("section", key, "srm-card") { mut v =>
+        if title.len() > 0 || subtitle.len() > 0 {
+            v.el("header", "header", "srm-card-header") { mut v =>
+                if title.len() > 0 { v.text("h2", "title", "srm-card-title", title) }
+                if subtitle.len() > 0 { v.text("p", "subtitle", "srm-card-subtitle", subtitle) }
+            }
+        }
+        v.el("div", "body", "srm-card-body") { mut v => body(mut v) }
+    }
+}
