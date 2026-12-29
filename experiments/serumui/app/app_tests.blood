@@ -1,0 +1,48 @@
+namespace app
+
+test "pressing a button increments count and records label" {
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Pressed("Primary"), mut c)
+    assert m.count == 1
+    assert m.last_label == "Primary"
+    on(mut m, .Pressed("Danger"), mut c)
+    assert m.count == 2
+    assert m.last_label == "Danger"
+}
+
+test "reset clears press count" {
+    let m = Model { count: 3, last_label: "Ghost" }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Reset, mut c)
+    assert m.count == 0
+    assert m.last_label == "Reset"
+}
+
+test "button_class includes kind, size, fill, and disabled modifiers" {
+    assert button_class(ButtonSpec { kind: .Primary }) == "srm-btn srm-btn-primary srm-btn-md"
+    assert button_class(ButtonSpec { kind: .Danger, size: .Lg, fill: true, disabled: true }) == "srm-btn srm-btn-danger srm-btn-lg srm-btn-fill srm-btn-disabled"
+}
+
+test "draw shows button kinds, card content, and inert disabled button" {
+    let m = Model {}
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains("Live state")
+    assert v.out.contains("srm-card")
+    assert v.out.contains("srm-btn-primary")
+    assert v.out.contains("srm-btn-secondary")
+    assert v.out.contains("srm-btn-ghost")
+    assert v.out.contains("srm-btn-danger")
+    assert v.out.contains("<button data-key=\"btn-disabled-primary\" class=\"srm-btn srm-btn-primary srm-btn-md srm-btn-disabled\" aria-disabled=\"true\">Disabled primary</button>")
+    assert v.out.contains("<button data-key=\"btn-disabled-secondary\" class=\"srm-btn srm-btn-secondary srm-btn-md srm-btn-disabled\" aria-disabled=\"true\">Disabled secondary</button>")
+    assert v.clicks.len() == 9
+}
+
+test "disabled button registers no click handler" {
+    let v = vein.View.new<Msg>()
+    srm_button(mut v, "off", "Unavailable", ButtonSpec { kind: .Primary, disabled: true }, .Pressed("Never"))
+    assert v.clicks.len() == 0
+    assert !v.out.contains("data-click")
+    assert v.out.contains("aria-disabled=\"true\"")
+}

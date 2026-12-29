@@ -1,0 +1,77 @@
+/// Small demo of SerumUI's CrimsonNocturne palette, Button, and Card drawn with Vein.
+namespace app
+
+pub const TITLE: str = "SerumUI in Vein"
+
+pub fn data() -> vein.Data { vein.Data {} }
+
+@derive(Eq)
+pub enum Msg { Pressed(str), Reset }
+
+pub struct Model {
+    pub count: u64 = 0
+    pub last_label: str = "None yet"
+}
+
+pub fn start(mut _m: Model, mut _cmds: vein.Cmds<Msg>) {}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.describe("SerumUI CrimsonNocturne palette, Button, and Card rendered with Vein.")
+    v.el("main", "page", "page") { mut v =>
+        v.el("header", "hero", "hero") { mut v =>
+            v.text("h1", "title", "title", "SerumUI in Vein")
+            v.text("p", "lead", "lead", "CrimsonNocturne palette, Button, and Card ported from pkg/ui to HTML and CSS.")
+        }
+
+        srm_card(mut v, "state-card", "Live state", "Press any enabled button to update this card.") { mut v =>
+            v.el("div", "metrics", "metrics") { mut v =>
+                v.el("div", "count-box", "metric") { mut v =>
+                    v.text("span", "count-label", "metric-label", "Presses")
+                    v.text("span", "count-value", "metric-value", "${m.count}")
+                }
+                v.el("div", "last-box", "metric") { mut v =>
+                    v.text("span", "last-label", "metric-label", "Last pressed")
+                    v.text("span", "last-value", "metric-value", m.last_label)
+                }
+            }
+            v.el("div", "card-actions", "btn-row") { mut v =>
+                srm_button(mut v, "card-primary", "Trigger action", ButtonSpec { kind: .Primary }, .Pressed("Card action"))
+                srm_button(mut v, "card-reset", "Reset", ButtonSpec { kind: .Ghost }, .Reset)
+            }
+        }
+
+        srm_card(mut v, "buttons-card", "Button kinds", "Primary, Secondary, Ghost, Danger, and disabled states.") { mut v =>
+            v.el("div", "kinds", "btn-row") { mut v =>
+                srm_button(mut v, "btn-primary", "Primary", ButtonSpec { kind: .Primary }, .Pressed("Primary"))
+                srm_button(mut v, "btn-secondary", "Secondary", ButtonSpec { kind: .Secondary }, .Pressed("Secondary"))
+                srm_button(mut v, "btn-ghost", "Ghost", ButtonSpec { kind: .Ghost }, .Pressed("Ghost"))
+                srm_button(mut v, "btn-danger", "Danger", ButtonSpec { kind: .Danger }, .Pressed("Danger"))
+            }
+            v.el("div", "sizes", "btn-row") { mut v =>
+                srm_button(mut v, "btn-sm", "Small", ButtonSpec { kind: .Secondary, size: .Sm }, .Pressed("Small"))
+                srm_button(mut v, "btn-md", "Medium", ButtonSpec { kind: .Secondary, size: .Md }, .Pressed("Medium"))
+                srm_button(mut v, "btn-lg", "Large", ButtonSpec { kind: .Secondary, size: .Lg }, .Pressed("Large"))
+            }
+            v.el("div", "disabled-row", "btn-row") { mut v =>
+                srm_button(mut v, "btn-disabled-primary", "Disabled primary", ButtonSpec { kind: .Primary, disabled: true }, .Pressed("Should not fire"))
+                srm_button(mut v, "btn-disabled-secondary", "Disabled secondary", ButtonSpec { kind: .Secondary, disabled: true }, .Pressed("Should not fire"))
+            }
+        }
+
+        let announcement = if m.count == 0 { "" } else { "Pressed ${m.last_label}. Total presses: ${m.count}." }
+        v.status("status", "srm-status", announcement)
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut _cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Pressed(label) => {
+            m.count += 1
+            m.last_label = label
+        }
+        .Reset => {
+            m.count = 0
+            m.last_label = "Reset"
+        }
+    }
+}
