@@ -1,0 +1,310 @@
+/// What a careful person would still change in an app that already works: the marks of code and design that
+/// nobody looked at. These are plain rules that give the same answer each time, and none asks a model. They
+/// never cost anyone a working app: it is recorded first, and what they find goes back to the model after that.
+namespace lovablood
+
+/// How often findings go back to the model in one turn. Each time costs the person tokens.
+pub const MAX_POLISH: u64 = 2
+
+/// A finding. `key` stays the same when the line moves, so that old ones can be told from new ones.
+@derive(std.Json, Eq)
+pub struct Rough { pub key: str = "", pub text: str = "" }
+
+/// Under this word, in a comment, a model writes that the person wanted something that is otherwise a habit.
+pub const ASKED: str = "asked:"
+
+priv fn rough(key: str, text: str) -> Rough { Rough { key: key.clone(), text: text.clone() } }
+
+/// Tailwind's indigo and violet, which show up by themselves, are the reason for the rule about purple.
+priv fn style_values(r: CssRule, at: str, vars: Vec<(str, str)>, mut out: Vec<Rough>) {
+    let who = "$at:${r.line} ${short(r.selector, 60)}"
+    for d in r.values {
+        let v = d.1.lower()
+        if d.0 == "transition" || d.0 == "transition-property" {
+            for part in v.split(",") {
+                let first = part.trim().split(" ")[0]
+                let bare = first.len() > 0 && (first[0..1] == "." || std.text.is_ascii_digit(first.byte(0)))
+                if first == "all" || (d.0 == "transition" && bare && !v.contains("(")) {
+                    out.push(rough("all ${r.selector}", "$who: the transition moves every property. Name the ones that should move, such as transform or background-color."))
+                    break
+                }
+            }
+        }
+        if d.0 == "font-size" { if px_of(v) is .Some(n) { if n < 12.0 { out.push(rough("small ${r.selector}", "$who: text of ${d.1} is too small to read. Use 12px at the very least, and 16px for anything that people read.")) } } }
+    }
+    let paint = if r.value("background-color").len() > 0 { r.value("background-color") } else { r.value("background") }
+    if color_of(r.value("color"), vars) is .Some(ink) {
+        if color_of(paint, vars) is .Some(behind) {
+            let size = px_of(r.value("font-size")) ?? 16.0
+            let has = contrast(ink, behind)
+            let wants: f64 = if size >= 24.0 { 3.0 } else { 4.5 }
+            // A control that is off may be faint.
+            if has < wants && !r.selector.contains("disabled") {
+                out.push(rough("contrast ${r.selector}", "$who: ${r.value("color")} on $paint has a contrast of ${std.text.fmt_f64_fixed(has, 1)} to 1. It needs ${std.text.fmt_f64_fixed(wants, 1)}."))
+            }
+        }
+    }
+}
+
+/// What gives a page away as made by a machine. The person may want any of these, and then says so.
+priv fn style_habits(r: CssRule, at: str, vars: Vec<(str, str)>, mut out: Vec<Rough>) {
+    if r.note.contains(ASKED) { return }
+    let who = "$at:${r.line} ${short(r.selector, 60)}"
+    for d in r.values {
+        let v = d.1.lower()
+        if d.0.ends_with("background-clip") && v == "text" { out.push(rough("gradient text ${r.selector}", "$who: text filled with a gradient. Use one color, and let size or weight carry it.")) }
+        if d.0.ends_with("backdrop-filter") && v.contains("blur") { out.push(rough("glass ${r.selector}", "$who: blurred glass. Give the surface a plain background.")) }
+        if (d.0 == "border-left" || d.0 == "border-right") && (px_of(v.split(" ")[0]) ?? 0.0) >= 3.0 && !v.contains("transparent") && !r.selector.contains("quote") {
+            out.push(rough("stripe ${r.selector}", "$who: a colored stripe down one side of a box. Show the difference with words, weight or the order of things."))
+        }
+        if v.contains("gradient(") {
+            for word in v.replace("(", " ").replace(")", " ").replace(",", " ").split(" ") {
+                let name = if word.starts_with("--") { "var($word)" } else { word.clone() }
+                if color_of(name, vars) is .Some(c) { if is_purple(c) { out.push(rough("purple ${r.selector}", "$who: a purple gradient, the look of every generated page. Choose colors that belong to this subject.")); break } }
+            }
+        }
+    }
+}
+
+/// The classes that a selector names.
+priv fn classes_in(selector: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let b = std.bytes.of_str(selector)
+    let i: u64 = 0
+    while i < b.len() {
+        let end = i + 1
+        while end < b.len() && (std.text.is_ascii_alnum(b[end]) || b[end] == '-' || b[end] == '_') { end += 1 }
+        if b[i] == '.' && end > i + 1 && !std.text.is_ascii_digit(b[i + 1]) { out.push(selector[i + 1..end].clone()) }
+        i = end
+    }
+    out
+}
+
+priv fn in_word(b: u8) -> bool { std.text.is_ascii_alnum(b) || b == '-' || b == '_' }
+
+/// Whether the code writes this class, whole or put together, as in `"w-$n"`.
+priv fn is_used(code: str, class: str) -> bool {
+    let b = std.bytes.of_str(code)
+    let from: u64 = 0
+    loop {
+        let at = std.text.find_from(code, class, from) catch { _ => break }
+        let end = at + class.len()
+        if (at == 0 || !in_word(b[at - 1])) && (end >= b.len() || !in_word(b[end])) { return true }
+        from = end
+    }
+    let dash = class.rfind("-") ?? return false
+    code.contains("${class[0..dash + 1]}$$")
+}
+
+/// What is rough in the style. `code` is all of the app's own code without its tests.
+pub fn rough_style(at: str, css: str, code: str) -> Vec<Rough> {
+    let out: Vec<Rough> = []
+    let rules = css_rules(css)
+    let vars: Vec<(str, str)> = []
+    for r in rules { if r.selector == ":root" && r.inside.len() == 0 { for d in r.values { if d.0.starts_with("--") { vars.push(d.clone()) } } } }
+    let (sizes, corners, unused) = (Vec<str>.new(), Vec<str>.new(), Vec<str>.new())
+    let (moves, calm, hides_focus, shows_focus) = (false, false, false, false)
+    for r in rules {
+        if r.inside.contains("prefers-reduced-motion") { calm = true }
+        if r.inside.contains("keyframes") { continue }
+        // What the person chose by pointing at an element is theirs.
+        if r.selector.starts_with("#app") { continue }
+        style_values(r, at, vars, mut out)
+        style_habits(r, at, vars, mut out)
+        if r.value("animation").len() > 0 || r.value("animation-name").len() > 0 || r.value("transition").contains("transform") { moves = true }
+        let outline = r.value("outline")
+        if outline == "none" || outline == "0" { hides_focus = true }
+        else if r.selector.contains(":focus") { shows_focus = true }
+        for d in r.values {
+            if d.0 == "font-size" && !sizes.contains(d.1) { sizes.push(d.1.clone()) }
+            if d.0 == "border-radius" && !d.1.contains("%") && !d.1.contains("999") && !d.1.contains(" ") && d.1 != "0" && !corners.contains(d.1) { corners.push(d.1.clone()) }
+        }
+        for c in classes_in(r.selector) { if c != "on" && c != "no-voice" && !unused.contains(c) && !is_used(code, c) { unused.push(c.clone()) } }
+    }
+    if hides_focus && !shows_focus { out.push(rough("focus", "$at: the outline is taken away and nothing takes its place, so nobody who uses a keyboard sees where they are. Add a clear :focus-visible.")) }
+    if moves && !calm { out.push(rough("calm", "$at: things move, and there is no @media (prefers-reduced-motion: reduce) that stops them for people who asked their computer for that.")) }
+    if sizes.len() > 9 { out.push(rough("sizes", "$at: ${sizes.len()} different font sizes (${std.text.join(sizes, ", ")}). Choose about five and use only those.")) }
+    if corners.len() > 5 { out.push(rough("corners", "$at: ${corners.len()} different corner sizes (${std.text.join(corners, ", ")}). Choose two or three and use only those.")) }
+    for c in unused { out.push(rough("class $c", "$at: no element has the class $c. Delete its rules.")) }
+    cream_serif(at, rules, vars, mut out)
+    out
+}
+
+/// Cream paper under a serif headline. One of the two alone is a choice like any other.
+priv fn cream_serif(at: str, rules: Vec<CssRule>, vars: Vec<(str, str)>, mut out: Vec<Rough>) {
+    let (cream, serif) = (false, false)
+    for r in rules {
+        if r.note.contains(ASKED) { continue }
+        let names = r.selector.split(",").map({ s => s.trim() })
+        let page = names.contains("body") || names.contains("html")
+        let paint = if r.value("background-color").len() > 0 { r.value("background-color") } else { r.value("background") }
+        if page { if color_of(paint, vars) is .Some(c) { if is_cream(c) { cream = true } } }
+        if page || names.contains("h1") {
+            let font = "${r.value("font")} ${r.value("font-family")}".lower()
+            for v in vars { if font.contains("var(${v.0})") { font.push(" ${v.1.lower()}") } }
+            if font.replace("sans-serif", "").contains("serif") || font.contains("georgia") { serif = true }
+        }
+    }
+    if cream && serif { out.push(rough("cream", "$at: cream paper with a serif headline, which most generated pages have. Choose a background and a typeface that this subject calls for.")) }
+}
+
+/// Words that stand where the real ones should be.
+const FILLERS: Vec<str> = ["lorem ipsum", "not implemented", "coming soon", "placeholder text", "your text here"]
+
+/// Words that sell a page instead of saying what it does.
+const SALES: Vec<str> = ["supercharge", "unleash", "seamless", "effortless", "elevate your", "game-changing", "revolutionize", "cutting-edge", "take your"]
+
+/// The first letter that is a colored picture, or an empty text.
+priv fn emoji_in(s: str) -> str {
+    for c in s.chars() { if c >= 127744 && c <= 129791 || c == 10024 || c == 9889 || c == 11088 || c == 9989 || c == 10060 { return std.text.from_scalar(c) } }
+    ""
+}
+
+priv fn names_word(low: str, word: str) -> bool {
+    let at = low.find(word) ?? return false
+    let b = std.bytes.of_str(low)
+    let end = at + word.len()
+    (at == 0 || !in_word(b[at - 1])) && (word.contains("-") || end >= b.len() || !std.text.is_ascii_alnum(b[end]) || word == "seamless" || word == "effortless" || word == "revolutionize")
+}
+
+/// What is rough in one file of the app's code. Tests may say what they like.
+pub fn rough_code(at: str, code: str) -> Vec<Rough> {
+    let out: Vec<Rough> = []
+    let lines = code.lines()
+    let (began, name) = (0u64, "")
+    // Messages that do nothing when they arrive, as `.Name => {}`.
+    let idle: Vec<str> = []
+    for l in lines {
+        let t = l.trim()
+        if !t.starts_with(".") || !t.replace(" ", "").ends_with("=>{}") { continue }
+        let heads = t[0..t.find("=>") ?? 0].clone()
+        for one in heads.split("|") { idle.push(one.trim().split("(")[0].clone()) }
+    }
+    for i in 0..lines.len() {
+        let l = lines[i]
+        let n = i + 1
+        let low = l.lower()
+        let wanted = low.contains(ASKED) || (i > 0 && lines[i - 1].trim().starts_with("//") && lines[i - 1].lower().contains(ASKED))
+        if !l.starts_with(" ") && l.contains("fn ") && l.ends_with("{") { began = n; name = named(l) }
+        if l == "}" && began > 0 {
+            if n - began > 90 { out.push(rough("long $name", "$at:$began: $name has ${n - began} lines. Split it by what the parts do.")) }
+            began = 0
+        }
+        if !wanted {
+            for w in FILLERS { if names_word(low, w) { out.push(rough("filler $w", "$at:$n: \"$w\" stands where something real should be. Build it, or leave it out and say so in your last message.")) } }
+            // In capitals only: an app may well be about a todo list.
+            for w in ["TODO", "FIXME"] { if names_word(l, w) { out.push(rough("filler $w", "$at:$n: $w. Do it now, or leave it out and say so in your last message.")) } }
+            let drawn = l.contains("\"") && !l.trim().starts_with("//")
+            if drawn { for w in SALES { if names_word(low, w) { out.push(rough("sales $w", "$at:$n: \"$w\" sells instead of telling. Say plainly what it does.")) } } }
+            let e = if drawn { emoji_in(l) } else { "" }
+            if e.len() > 0 { out.push(rough("emoji $e", "$at:$n: $e as decoration. Use words, or a simple inline SVG through v.trusted.")) }
+        }
+        if low.contains(".link(") && low.contains(", \"#\",") { out.push(rough("nowhere $l", "$at:$n: this link leads nowhere. Give it a place to go, or remove it.")) }
+        for x in idle {
+            let pressed = l.contains(".button(") || l.contains(".press(") || l.contains(".toggle(") || l.contains(".hold(")
+            if pressed && (l.contains(", $x)") || l.contains(", $x(")) { out.push(rough("idle $x", "$at:$n: pressing this sends $x, and nothing happens then. Make it work, or remove it.")) }
+        }
+    }
+    copied(at, lines, mut out)
+    out
+}
+
+/// The name in a line that starts a function. A bracket may also stand before it, as in a test's title.
+priv fn named(l: str) -> str {
+    let rest = l[(l.find("fn ") ?? 0) + 3..l.len()]
+    rest[0..rest.find("(") ?? rest.len()].clone()
+}
+
+/// How many lines have to be the same before they count as copied.
+const RUN: u64 = 8
+
+/// Lines that are there twice.
+priv fn copied(at: str, lines: Vec<str>, mut out: Vec<Rough>) {
+    let (text, where_at) = (Vec<str>.new(), Vec<u64>.new())
+    for i in 0..lines.len() { if lines[i].trim().len() > 0 { text.push(lines[i].trim()); where_at.push(i + 1) } }
+    if text.len() < RUN * 2 { return }
+    let seen: Map<str, u64> = Map.new()
+    for i in 0..text.len() - RUN + 1 {
+        let piece = std.text.join(text[i..i + RUN].to_vec(), "\n")
+        // Mostly closing braces isn't a copy of anything.
+        if piece.len() < 160 { continue }
+        if seen.get_cloned(piece) is .Some(first) {
+            if i >= first + RUN { out.push(rough("copy ${short(text[i], 60)}", "$at:${where_at[i]}: these lines are the same as from line ${where_at[first]}. Write one function and call it twice.")); return }
+        } else { seen.insert(piece, i) }
+    }
+}
+
+/// The names in an app that the rest of its project calls.
+const CALLED: Vec<str> = ["app.TITLE", "app.data", "app.Msg", "app.Model", "app.start", "app.draw", "app.on"]
+
+/// What the compiler says about code that does nothing: names that nobody reads, functions that nobody calls, and
+/// tests that check nothing. Its other advice isn't about an app.
+pub fn rough_lint(said: str) -> Vec<Rough> {
+    let out: Vec<Rough> = []
+    let dead = false
+    for l in said.lines() {
+        if l.starts_with("dead (") { dead = true; continue }
+        if !l.starts_with("  ") { dead = false }
+        if dead && l.starts_with("  app.") && l.contains("  app/") {
+            let name = l.trim().split(" ")[0]
+            if CALLED.contains(name) { continue }
+            out.push(rough("dead $name", "${l.trim().split("  ")[1].split(" ")[0]}: nothing uses $name. Delete it."))
+        }
+        if !l.starts_with("app/") { continue }
+        let what = if l.contains("lint[unused_local]") { "unused" } else if l.contains("lint[assertless_test]") { "no assert" } else { continue }
+        let end = l.find(" | fix:") ?? l.len()
+        let at = l.find("): ") ?? continue
+        if at + 3 >= end { continue }
+        // Where it is belongs to the finding: the same name in another function is a new one.
+        let from = (l.find("] (") ?? at) + 3
+        let place = if from < at { l[from..at].clone() } else { "" }
+        out.push(rough("$what $place ${l[at + 3..end]}", "${l[0..l.find(": ") ?? 0]}: ${l[at + 3..end]}."))
+    }
+    out
+}
+
+/// Everything rough in the app as its files are now. Only an app that passed its checks is worth asking about.
+pub fn roughness(dir: str) -> Vec<Rough> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let out: Vec<Rough> = []
+    if kind_at(dir) != .App { return out }
+    let all = ""
+    let own_files = files(dir).filter({ f => writable(f) })
+    for f in own_files {
+        if !f.ends_with(".blood") || f.ends_with("_tests.blood") { continue }
+        let code = read_or(std.path.join(dir, f), "")
+        for x in rough_code(f, code) { out.push(x.clone()) }
+        all.push(code)
+    }
+    for f in own_files { if f.ends_with(".css") { for x in rough_style(f, read_or(std.path.join(dir, f), ""), all) { out.push(x.clone()) } } }
+    let r = blood_in(dir, false, ["lint", "--dead"])
+    for x in rough_lint("${r.out}\n${r.err}") { out.push(x.clone()) }
+    out
+}
+
+/// Remembers what was rough before a change, so that nobody is asked to tidy up what they didn't touch. The
+/// blank app that every project starts as needs no look.
+pub fn note_rough(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let old = if versions(dir).len() > 1 { roughness(dir) } else { [] }
+    std.sys.write_text(own(dir, "rough.json"), std.json.encode(old)) ?? ()
+}
+
+/// The findings that weren't there before.
+pub fn only_new(now: Vec<Rough>, old: Vec<Rough>) -> Vec<Rough> {
+    let out: Vec<Rough> = []
+    for x in now { if !old.any({ o => o.key == x.key }) && !out.any({ o => o.key == x.key }) { out.push(x.clone()) } }
+    // One or two forgotten style rules harm nobody, and asking a model again costs more than they do.
+    if out.len() < 3 && !out.any({ x => !x.key.starts_with("class ") }) { out.clear() }
+    out
+}
+
+/// What this change made rough, against what `note_rough` saw.
+pub fn new_roughness(dir: str) -> Vec<Rough> needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    only_new(roughness(dir), std.json.decode<Vec<Rough>>(read_or(own(dir, "rough.json"), "[]")) ?? [])
+}
+
+/// The findings in words for a model.
+pub fn polish_words(list: Vec<Rough>) -> str {
+    let out = ""
+    for x in list { out.push("- ${x.text}\n") }
+    "The app works. These things still look like nobody read it over:\n\n${clip(out, 6_000)}\nFix them and change nothing else that people see. If the person asked for one of them in their own words, keep it, and put a comment with \"$ASKED\" and those words inside that CSS rule or above that line of code. Don't write that for anything they didn't ask for."
+}

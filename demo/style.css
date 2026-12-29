@@ -30,3 +30,4 @@ button { cursor: pointer; }
 .ranking li::before { content: counter(r); color: var(--soft); display: inline-block; width: 2em; }
 .after { display: flex; flex-wrap: wrap; gap: 10px; }
 @media (max-width: 520px) { .ring { grid-template-columns: 1fr; justify-items: stretch; } .or { justify-self: center; margin: -22px 0; } .fighter { min-height: 180px; } }
+@media (prefers-reduced-motion: reduce) { .fighter { transition: none; } .fighter:hover { transform: none; } }

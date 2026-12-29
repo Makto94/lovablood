@@ -70,6 +70,8 @@ test "a full class takes nobody" {
 const file = (path, content) => ({ tool: 'write_file', input: { path, content } })
 const model = await fakeModel([
   file('app/app_tests.blood', 'namespace app\n\ntest "it has a name" { assert TITLE == "Studio classes" }\n'), file('app/app.blood', plain), { text: 'Done.' },
+  // Its functions for the checks aren't used yet, which goes back to the model once.
+  { text: 'They are for the next change.' },
   file('app/app.blood', reaches), { text: 'Done.' },
   file('app/app.blood', blind), file('app/app_tests.blood', tests), { text: 'Done.' },
   file('app/app.blood', source), { text: 'Classes can be full now.' },

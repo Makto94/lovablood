@@ -21,7 +21,7 @@ pub struct DraftPicture { pub path: str, pub from: str }
 pub struct Draft { pub base: str = "", pub by: str = "", pub title: str = "", pub files: Vec<SourceFile> = [], pub pictures: Vec<DraftPicture> = [] }
 
 @derive(std.Json)
-pub struct Outcome { pub ok: bool, pub report: str }
+pub struct Outcome { pub ok: bool, pub report: str, pub rough: bool = false }
 
 priv fn draft_path(dir: str) -> str { own(dir, "draft.json") }
 
@@ -153,10 +153,12 @@ pub fn start_draft(dir: str, by: str, title: str, files: Vec<SourceFile>, pictur
 /// The worker's side: the draft becomes a version, or the app stays as it was and the draft stays too.
 pub fn settle_draft(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
     let .Some(d) = draft_of(dir) else { return }
+    note_rough(dir)
     for f in files(dir) { if writable(f) && !d.files.any({ x => x.path == f }) { std.sys.Fs.remove(std.path.join(dir, f)) ?? () } }
     for f in d.files { if writable(f.path) { std.sys.write_text(std.path.join(dir, f.path), f.text) ?? () } }
     let wrong = place_pictures(dir, d.pictures)
     let p = if wrong.len() > 0 { Proof { ok: false, report: wrong } } else { prove(dir) }
+    let left = if p.ok { new_roughness(dir) } else { [] }
     if p.ok {
         settle(dir, d.title, p, "${d.by}, over MCP")
         drop_draft(dir)
@@ -166,5 +168,5 @@ pub fn settle_draft(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, 
         // A proof that failed after the build has already replaced the preview.
         if p.report.starts_with("app.data()") { let _ = prove(dir) }
     }
-    std.sys.write_text(outcome_path(dir), std.json.encode(Outcome { ok: p.ok, report: p.report.clone() })) ?? ()
+    std.sys.write_text(outcome_path(dir), std.json.encode(Outcome { ok: p.ok, report: if left.len() > 0 { polish_words(left) } else { p.report.clone() }, rough: left.len() > 0 })) ?? ()
 }

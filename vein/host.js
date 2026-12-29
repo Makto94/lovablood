@@ -137,6 +137,7 @@ function patch(have, want) {
   if (have.nodeType !== 1) { if (have.data !== want.data) have.data = want.data; return }
   // Whether a <details> is open is up to the reader, so a redraw leaves it alone. Without its tabindex a heading would lose the focus.
   const stays = a => a.name === 'open' && have.localName === 'details' || a.name === 'tabindex' && have === document.activeElement
+    || ['style', 'data-dragging'].includes(a.name) && 'feel' in have.dataset || ['data-holding', 'data-armed'].includes(a.name) && 'hold' in have.dataset
   for (const a of [...have.attributes]) if (!want.hasAttribute(a.name) && !stays(a)) have.removeAttribute(a.name)
   for (const a of want.attributes) if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value)
   if (have.tagName === 'TEXTAREA') { if (have.value !== want.value) have.value = want.value; return }
@@ -332,6 +333,96 @@ root.addEventListener('click', e => {
   const t = e.target.closest('[data-click]')
   if (t && !t.matches(':disabled')) send(0, t.dataset.click)
 })
+
+// Hold to confirm. The message goes only after the whole time, and letting go earlier takes it back.
+const HOLD = 900
+let holding = null
+function release() {
+  if (!holding) return
+  clearTimeout(holding.timer)
+  delete holding.node.dataset.holding
+  holding = null
+}
+function hold(node) {
+  release()
+  node.dataset.holding = ''
+  holding = { node, timer: setTimeout(() => { release(); if (node.isConnected && node.matches(':enabled')) send(0, node.dataset.hold) }, HOLD) }
+}
+const holds = e => !picking && e.target.closest?.('[data-hold]:enabled')
+root.addEventListener('pointerdown', e => { const b = !e.button && holds(e); if (b) hold(b) })
+root.addEventListener('pointerout', e => { if (holding && !holding.node.contains(e.relatedTarget)) release() })
+root.addEventListener('contextmenu', e => { if (holds(e)) e.preventDefault() })
+for (const what of ['pointerup', 'pointercancel', 'keyup', 'blur']) addEventListener(what, release)
+root.addEventListener('keydown', e => {
+  const b = (e.key === 'Enter' || e.key === ' ') && holds(e)
+  if (!b) return
+  // Without this the key would also press the button.
+  e.preventDefault()
+  if (!e.repeat) hold(b)
+})
+// Firefox presses the button when Space comes up, whatever keydown said.
+root.addEventListener('keyup', e => { if (e.key === ' ' && !picking && e.target.closest?.('[data-hold]')) e.preventDefault() })
+// A screen reader presses without a pointer or a key, and can't hold: there the second press counts.
+root.addEventListener('click', e => {
+  const b = !e.detail && holds(e)
+  if (!b) return
+  if ('armed' in b.dataset) { delete b.dataset.armed; send(0, b.dataset.hold); return }
+  b.dataset.armed = ''
+  setTimeout(() => delete b.dataset.armed, 5000)
+})
+
+// What `feel` asks for. The host says where the pointer is, and the app's style decides what that looks like.
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+const put = (node, vars) => { for (const name in vars) node.style.setProperty('--' + name, vars[name]) }
+let leaning = null, dragged = null
+function rest() { if (leaning) put(leaning.node, { x: 0, y: 0 }); leaning = null }
+addEventListener('pointermove', e => {
+  if (e.pointerType !== 'mouse' || picking || calm.matches) return
+  const REACH = 28, near = b => e.clientX > b.left - REACH && e.clientX < b.right + REACH && e.clientY > b.top - REACH && e.clientY < b.bottom + REACH
+  // The place is measured once, before it leans, or it would run after itself.
+  if (leaning && !(leaning.node.isConnected && near(leaning.box))) rest()
+  if (!leaning) for (const node of root.querySelectorAll('[data-feel="lean"]')) { const box = node.getBoundingClientRect(); if (near(box)) { leaning = { node, box }; break } }
+  if (!leaning) return
+  const { node, box } = leaning, part = (at, from, size) => Math.max(-1, Math.min(1, (at - from - size / 2) / (size / 2 + REACH))).toFixed(3)
+  put(node, { x: part(e.clientX, box.left, box.width), y: part(e.clientY, box.top, box.height) })
+}, { passive: true })
+document.documentElement.addEventListener('pointerleave', rest)
+addEventListener('scroll', rest, { capture: true, passive: true })
+
+root.addEventListener('pointerdown', e => {
+  const node = !picking && !e.button && e.target.closest('[data-feel="drag"]')
+  if (!node) return
+  e.preventDefault()
+  node.setPointerCapture(e.pointerId)
+  const now = name => parseFloat(node.style.getPropertyValue('--' + name)) || 0, box = node.getBoundingClientRect(), all = node.parentElement.getBoundingClientRect()
+  // It stays inside its container, so nobody can lose it.
+  const x = now('x'), y = now('y'), within = (to, low, high) => Math.max(low, Math.min(Math.max(low, high), to))
+  dragged = { node, id: e.pointerId, last: e.clientX, speed: 0, to: p => put(node, {
+    x: within(x + p.clientX - e.clientX, x + all.left - box.left, x + all.right - box.right) + 'px',
+    y: within(y + p.clientY - e.clientY, y + all.top - box.top, y + all.bottom - box.bottom) + 'px' }) }
+  node.dataset.dragging = ''
+  requestAnimationFrame(swing)
+})
+// The faster it goes, the further it hangs back. Held still, it comes upright again.
+function swing() {
+  if (!dragged) return
+  dragged.speed *= 0.86
+  put(dragged.node, { tilt: (calm.matches ? 0 : Math.max(-24, Math.min(24, dragged.speed * 1.4))).toFixed(2) + 'deg' })
+  requestAnimationFrame(swing)
+}
+addEventListener('pointermove', e => {
+  if (e.pointerId !== dragged?.id) return
+  dragged.speed += (e.clientX - dragged.last) * 0.25
+  dragged.last = e.clientX
+  dragged.to(e)
+})
+for (const what of ['pointerup', 'pointercancel']) addEventListener(what, e => {
+  if (e.pointerId !== dragged?.id) return
+  put(dragged.node, { tilt: '0deg' })
+  delete dragged.node.dataset.dragging
+  dragged = null
+})
+
 const input = e => { const t = e.target.closest('[data-input]'); if (t && t.tagName !== 'IFRAME' && !t.dataset.files) send(1, t.dataset.input, 0, t.value) }
 root.addEventListener('input', input)
 

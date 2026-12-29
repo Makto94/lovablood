@@ -1,0 +1,119 @@
+/* Every move is short, starts at once and moves only what it is about. Copy the part you need and give it your
+   own colors. --spring overshoots a little and settles; --out starts fast and ends soft. */
+:root {
+  --ink: #18222d; --soft: #55616e; --line: #d3dae1; --paper: #ffffff; --fill: #e9eef3; --accent: #1f5fd1; --stop: #b3261e;
+  --out: cubic-bezier(.2, .8, .2, 1);
+  --spring: linear(0, .32 8%, .78 18%, 1.07 30%, 1.1 38%, 1.02 54%, .985 66%, 1);
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.5 system-ui, sans-serif; }
+p { margin: 0; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; touch-action: manipulation; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.page { max-width: 820px; margin: 0 auto; padding: 56px 24px 96px; }
+.top { display: flex; align-items: center; gap: 10px; }
+h1 { flex: 1; font-size: 34px; line-height: 1.15; letter-spacing: -.02em; margin: 0; }
+h2 { font-size: 17px; margin: 0; }
+.intro { color: var(--soft); max-width: 52ch; margin: 10px 0 28px; }
+.moves { list-style: none; margin: 0; padding: 0; }
+.move { display: grid; grid-template-columns: 1fr 340px; gap: 24px; align-items: center; min-height: 112px; padding: 16px 0; border-top: 1px solid var(--line); }
+.move p { color: var(--soft); }
+.try { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.plain, .hold, .lean, .send { min-height: 46px; padding: 0 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); font-weight: 600; }
+
+/* Switch that stretches. The knob has a left and a right edge. The one in front moves at once, the other later. */
+.switch { position: relative; min-height: 46px; padding: 0 0 0 66px; border: 0; background: none; font-weight: 600; }
+.switch::before { content: ""; position: absolute; left: 0; top: 8px; width: 54px; height: 30px; border-radius: 999px; background: #6b7784; transition: background-color .25s; }
+.switch::after { content: ""; position: absolute; top: 12px; height: 22px; left: 4px; right: calc(100% - 26px); border-radius: 999px; background: #fff; transition: left .18s var(--out), right .42s var(--spring); }
+.switch.on::before { background: var(--accent); }
+.switch.on::after { left: 28px; right: calc(100% - 50px); transition: right .18s var(--out), left .42s var(--spring); }
+
+/* Hold to delete. The time is the host's: v.hold sends its message after 0.9 seconds. Letting go drains faster. */
+.hold { position: relative; overflow: hidden; border-color: var(--stop); color: var(--stop); user-select: none; -webkit-touch-callout: none; }
+.hold::before { content: ""; position: absolute; inset: 0; background: var(--stop); clip-path: inset(0 100% 0 0); transition: clip-path .3s var(--out); }
+.hold span { position: relative; transition: color .2s; }
+.hold[data-holding]::before { clip-path: inset(0); transition: clip-path .9s linear; }
+.hold[data-holding] span { color: #fff; transition: color .2s .3s; }
+/* A screen reader pressed once. */
+.hold[data-armed] { outline: 3px solid var(--stop); outline-offset: 3px; }
+
+/* Button that leans. v.feel("lean") sets --x and --y from -1 to 1. The words go twice as far. */
+.lean { background: var(--ink); border-color: var(--ink); color: #fff; }
+.lean, .lean span { display: inline-block; transform: translate(calc(var(--x, 0) * 7px), calc(var(--y, 0) * 7px)); transition: transform .35s var(--spring); }
+
+/* Gliding tabs. As with the switch, and .back turns the order around. Three tabs of the same width. */
+.spans { display: grid; gap: 8px; width: 100%; }
+.tabs { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); padding: 4px; border-radius: 12px; background: var(--fill); }
+.tabs::before { content: ""; position: absolute; top: 4px; bottom: 4px; left: calc(4px + var(--at) * (100% - 8px) / 3); right: calc(4px + (2 - var(--at)) * (100% - 8px) / 3); border-radius: 8px; background: var(--paper); box-shadow: 0 1px 3px #18222d40; transition: right .2s var(--out), left .45s var(--out); }
+.tabs.back::before { transition: left .2s var(--out), right .45s var(--out); }
+.at-0 { --at: 0; } .at-1 { --at: 1; } .at-2 { --at: 2; }
+.tab { position: relative; min-height: 40px; border: 0; background: none; color: var(--soft); font-weight: 600; }
+.tab.on { color: var(--ink); }
+
+/* Shimmer that reveals. One edge crosses the box: behind it the words are uncovered, before it the bars still are. */
+.note { position: relative; flex: 1 1 200px; min-height: 52px; }
+.bars { position: absolute; inset: 0; display: grid; align-content: space-evenly; }
+.bars span { height: 14px; border-radius: 8px; background: linear-gradient(100deg, #dbe2e9 35%, #f6f8fa 50%, #dbe2e9 65%) 100% 0 / 300% 100%; animation: shimmer 1.2s linear infinite; }
+.bars span + span { width: 62%; }
+.arrived p, .arrived .bars { -webkit-mask: linear-gradient(100deg, #000 45%, #0000 55%) 100% 0 / 300% 100% no-repeat; mask: linear-gradient(100deg, #000 45%, #0000 55%) 100% 0 / 300% 100% no-repeat; animation: uncover .8s var(--out) forwards; }
+.arrived .bars { -webkit-mask-image: linear-gradient(100deg, #0000 45%, #000 55%); mask-image: linear-gradient(100deg, #0000 45%, #000 55%); }
+@keyframes shimmer { to { background-position: 0 0; } }
+@keyframes uncover { to { -webkit-mask-position: 0 0; mask-position: 0 0; } }
+
+/* Button that counts. The same button all the time: it gets thin, its words leave, and the fill says how far it is. */
+.send { position: relative; overflow: hidden; width: 210px; border-color: var(--accent); background: var(--accent); color: #fff; transition: min-height .35s var(--out), height .35s var(--out), background-color .35s, border-color .35s; height: 46px; }
+.send::before { content: ""; position: absolute; inset: 0; background: var(--accent); transform: scaleX(0); transform-origin: left; }
+.send span { position: relative; white-space: nowrap; transition: opacity .15s; }
+.send.working { min-height: 10px; height: 10px; padding: 0; border-color: var(--fill); background: var(--fill); cursor: default; }
+.send.working span { opacity: 0; }
+.send.working::before { transform: scaleX(var(--done)); transition: transform .5s var(--out); }
+.done-0 { --done: 0; } .done-1 { --done: .2; } .done-2 { --done: .4; } .done-3 { --done: .6; } .done-4 { --done: .8; } .done-5 { --done: 1; }
+.progress { color: var(--soft); font-variant-numeric: tabular-nums; }
+
+/* Menu with an origin. The corner beside the button is where it grows from. */
+.order { position: relative; }
+.menu { position: absolute; z-index: 2; top: calc(100% + 6px); right: 0; display: grid; min-width: 160px; padding: 6px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 10px 30px #18222d29; transform-origin: calc(100% - 36px) -6px; animation: grow .28s var(--spring); }
+.menu:focus { outline: 0; }
+.menu button { min-height: 42px; padding: 0 12px; border: 0; border-radius: 8px; background: none; text-align: left; }
+.menu button:hover { background: var(--fill); }
+@keyframes grow { from { transform: scale(.3); opacity: 0; } }
+
+/* Search that unrolls. The field is always there, but only the open one can be reached with Tab. */
+.find { display: flex; align-items: center; width: 46px; height: 46px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; transition: width .4s var(--out); }
+.find.open { width: 230px; }
+.find:focus-within { outline: 3px solid var(--accent); outline-offset: 3px; }
+.glass { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border: 0; background: none; outline: 0; transition: transform .4s var(--out); }
+.open .glass { transform: translateX(-3px) scale(.86); }
+.find input { flex: 1; min-width: 0; padding: 0 12px 0 0; border: 0; outline: 0; background: none; visibility: hidden; opacity: 0; transform: translateX(14px); transition: opacity .25s, transform .4s var(--out), visibility 0s .4s; }
+.find.open input { visibility: visible; opacity: 1; transform: none; transition: opacity .25s .1s, transform .4s var(--out), visibility 0s; }
+
+/* Drag that swings. v.feel("drag") sets the way in --x and --y and the swing in --tilt. It hangs from its top. */
+.bubble { display: grid; place-items: center; min-height: 52px; padding: 0 20px; border-radius: 999px 999px 999px 8px; background: #ffd84a; font-weight: 600; cursor: grab; user-select: none; touch-action: none; transform-origin: 50% 0; transform: translate(var(--x, 0), var(--y, 0)) rotate(var(--tilt, 0deg)); transition: transform .7s var(--spring); }
+.bubble[data-dragging] { cursor: grabbing; transition: none; }
+
+/* Heart that fills. The water rises, while the wave swings from side to side, less each time. */
+.heart { padding: 8px; border: 0; background: none; line-height: 0; }
+.rim { fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; transition: stroke .3s .2s; }
+.water { fill: #d3203f; transform: translate(0, 32px); transition: transform .35s ease-in; }
+.full .rim { stroke: #d3203f; }
+.full .water { transform: translate(0, -8px); animation: slosh 1.5s ease-out; }
+@keyframes slosh {
+  0% { transform: translate(-14px, 32px); }
+  35% { transform: translate(12px, 9px) rotate(9deg); }
+  55% { transform: translate(-9px, 4px) rotate(-7deg); }
+  72% { transform: translate(6px, 0) rotate(4deg); }
+  87% { transform: translate(-3px, -4px) rotate(-2deg); }
+  100% { transform: translate(0, -8px); }
+}
+
+@media (max-width: 720px) {
+  .top { flex-wrap: wrap; } h1 { flex-basis: 100%; }
+  .move { grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 20px 0; }
+}
+/* The result is the same, it only gets there at once. Holding still takes its time: that is what makes it safe. */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; transition-delay: 0s !important; }
+  .hold[data-holding]::before { transition-duration: .9s !important; }
+}

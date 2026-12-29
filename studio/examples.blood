@@ -22,6 +22,7 @@ pub const EXAMPLES: Vec<Example> = [
     Example { id: "assistant", name: "Letter explainer", about: "Claude says what a hard letter wants", needs: "Needs an Anthropic key for the answers", first: "Add yourself under More, Users, and sign in with the password it shows. For the answers, enter your Anthropic key under More, Secrets. Each answer costs you a little." }
     Example { id: "tip-splitter", name: "Tip splitter", about: "What each person pays, with the tip", first: "Type a bill to see what each person pays." }
     Example { id: "habits", name: "Daily habits", about: "A list that starts over each day, and picks one for you", first: "Add a few habits. They stay in this browser." }
+    Example { id: "motion", name: "Ten small moves", about: "Buttons, tabs and menus that answer your hand", first: "Try each one. Then ask your model for one of them in an app of your own." }
 ]
 
 pub fn example(id: str) -> Option<Example> {

@@ -57,6 +57,7 @@ const scenes = {
     await p.locator('figure img').evaluate(i => i.decode())
   },
   classes: async p => { await enter(p, 'kim@example.com'); await p.getByText('Membership, $90 a month').waitFor() },
+  motion: async p => { await press(p, 'Quiet hours'); await press(p, 'Week'); await p.clock.runFor(2000) },
   // Without a key there is no answer, so the picture shows none.
   assistant: async (p, id) => {
     const made = await (await post(`/api/p/${id}/data/preview`, { op: 'add-user', email: 'ana@example.com' })).json()
