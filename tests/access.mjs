@@ -59,7 +59,18 @@ async function contrast(where) {
   const before = await now()
   const found = await page.evaluate(() => {
     const out = [], colors = s => [...s.matchAll(/rgba?\(([^)]*)\)/g)].map(m => m[1].split(/[ ,/]+/).map(Number))
+    // The part of a box that a scrolling list around it shows. What is behind the rest belongs to something else.
+    const seen = (n, r) => {
+      let [left, top, right, bottom] = [r.left, r.top, r.right, r.bottom]
+      for (let p = n.parentElement; p; p = p.parentElement) {
+        if (getComputedStyle(p).overflowY === 'visible') continue
+        const b = p.getBoundingClientRect()
+        left = Math.max(left, b.left); top = Math.max(top, b.top); right = Math.min(right, b.right); bottom = Math.min(bottom, b.bottom)
+      }
+      return new DOMRect(left, top, Math.max(0, right - left), Math.max(0, bottom - top))
+    }
     const add = (n, what, r, color, need, icon) => {
+      r = seen(n, r)
       if (r.width < 2 || r.height < 2 || r.top < 0 || r.left < 0 || r.bottom > innerHeight || r.right > innerWidth) return
       const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
       if (!top || !(n.contains(top) || top.contains(n) || n.closest('.card')?.contains(top) || top.matches('.source, .attach input'))) return
