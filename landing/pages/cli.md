@@ -35,4 +35,9 @@ For a branch, a tag or a commit instead of the newest release, name it in `LOVAB
 
 A copy that is newer than the newest release isn't moved back to it. `lob update` says so, builds the same copy again, and shows how to take the release.
 
-It isn't on npm, PyPI or Homebrew yet.
+With Node 18 or newer, [the npm package](https://www.npmjs.com/package/lovablood) runs the same installer, and then every command above:
+
+    npx lovablood install
+    npx lovablood
+
+It isn't on PyPI or Homebrew yet.
