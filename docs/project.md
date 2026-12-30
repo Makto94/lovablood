@@ -39,4 +39,4 @@ An update to the current server and view layer also has a line `Starter:`. Lovab
     ./build.sh
     cd dist && ./server 8080
 
-It needs Blood 0.0.25, Clang 16 or newer and `wasm-ld`. The project's own `README.md` lists the server's settings.
+Once it is built, `blood run server` in the project's folder starts it too, with data of its own in `data`. It needs Blood 0.0.25, Clang 16 or newer and `wasm-ld`. The project's own `README.md` lists the server's settings.
