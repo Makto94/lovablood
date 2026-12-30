@@ -5,6 +5,8 @@ It is written in [Blood](https://blood-lang.org) 0.0.25 and doesn't need Lovablo
     ./build.sh
     cd dist && ./server 8080
 
+Once it is built, `blood run server` in this folder starts it too.
+
 | Folder | What it is |
 |---|---|
 | `app/` | The app: its state, screens, rules, tests, style and pictures |
@@ -13,7 +15,7 @@ It is written in [Blood](https://blood-lang.org) 0.0.25 and doesn't need Lovablo
 | `heart/` | What the server keeps: tables, accounts, files and calls to other services |
 | `server/` | The program that serves the app |
 
-`data()` in `app/app.blood` says what the server keeps and who may see it. Started like this, the server listens on this computer only and keeps everything in the folder `data`: copy that folder to back it up. `./server --public` listens on every address at `$PORT`, for a container behind HTTPS. The `Dockerfile` runs it that way.
+`data()` in `app/app.blood` says what the server keeps and who may see it. Started like this, the server listens on this computer only and keeps everything in the folder `data`, in the folder it is started from: copy that folder to back it up. So `cd dist && ./server` keeps it in `dist/data`, and `blood run server` in `data` beside `dist`. The two don't share anything, unless `HEART_DIR` names one folder for both. Git ignores both. `./server --public` listens on every address at `$PORT`, for a container behind HTTPS. The `Dockerfile` runs it that way.
 
 | Variable | What it does |
 |---|---|

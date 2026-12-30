@@ -7,7 +7,7 @@ This is a web app written in [Blood](https://blood-lang.org) 0.0.25, made with L
 - How apps are written, with all view and data functions: https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/prompts/guide.md. Where that page says `blood_lookup` and `blood_guide`, use the two commands below.
 - What AI models get wrong in Blood: https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/docs/mistakes.md. Example apps: https://raw.githubusercontent.com/adirbenyossef/lovablood/HEAD/examples/README.md.
 - Don't guess names. `blood show vein.View.button` and `blood map --sig 'std.text.*'` print real signatures, and `blood guide language` explains the language.
-- Check with `blood check` and `blood test`. Build with `./build.sh`, then run `cd dist && ./server 8080`.
+- Check with `blood check` and `blood test`. Build with `./build.sh`, then run `cd dist && ./server 8080`, or `blood run server` here.
 - Pictures go into `app/pictures/` (PNG, JPEG, GIF or WebP, named with letters, digits and dashes). Their address in the code is `"pictures/logo.png"`, without a slash in front. `icon.png`, square and at least 192 by 192 pixels, becomes the icon on a phone's home screen. Without it the icon is the first letter of `TITLE` on the color `--accent` in `style.css`.
 - `data()` says what the server keeps and who may see it, and the server enforces it. A table's `check` is a function of the app that can refuse a row there. Never put a secret in the code.
 

@@ -1,5 +1,6 @@
 // A picture that someone attaches becomes part of the app: in the preview, in its versions, in the
-// exported server at every address, and in a project file that someone else opens.
+// exported server at every address, and in a project file that someone else opens. The exported server
+// also finds its files from the project's own folder.
 //   node tests/pictures.mjs [FOLDER FOR SCREENSHOTS]
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
@@ -8,7 +9,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
-import { cleanUp, freePort } from './suite.mjs'
+import { blood, cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -213,6 +214,55 @@ try {
   assert.deepEqual([open.status, open.headers.get('content-type'), open.headers.get('x-content-type-options')], [200, 'image/png', 'nosniff'])
   assert.deepEqual(Buffer.from(await open.arrayBuffer()), red)
   console.log('ok  the exported server shows the picture at every address, without Lovablood')
+
+  // The way an editor's Run button starts it: at the root of the project, after one build.
+  const top = join(home, 'own'), program = join(top, 'dist/server')
+  const begin = async (cwd, command, ...args) => {
+    const on = await freePort(), child = spawn(command, [...args, String(on)], { cwd, stdio: ['ignore', 'ignore', 'pipe'] })
+    const s = { url: `http://localhost:${on}`, said: '' }
+    child.stderr.on('data', d => s.said += d)
+    apps.push(child)
+    // `blood run` may compile first.
+    for (let i = 0; i < 1200 && child.exitCode === null; i++) { try { await fetch(s.url); return s } catch { await new Promise(r => setTimeout(r, 100)) } }
+    assert.fail('the server did not start: ' + s.said)
+  }
+  const text = async (s, path) => { const a = await fetch(s.url + path); return [a.status, await a.text()] }
+  const root_run = await begin(top, blood, 'run', 'server', '--')
+  await page.goto(root_run.url)
+  await page.getByRole('heading', { name: 'Page /' }).waitFor()
+  assert.equal(await width(page), 90)
+  assert.equal(await page.locator('.logo').evaluate(e => getComputedStyle(e).width), '120px', 'the page has no style')
+  // Without the browser's part the link would load a new page, and forget this.
+  await page.evaluate(() => { window.still = true })
+  await page.getByRole('link', { name: 'Rye' }).click()
+  await page.getByRole('heading', { name: 'Page /bread/rye' }).waitFor()
+  assert.equal(await page.evaluate(() => window.still), true, 'the browser part does not run')
+  assert.equal((await fetch(root_run.url + '/app.wasm')).headers.get('content-type'), 'application/wasm')
+  assert.doesNotMatch(root_run.said, /build\.sh/)
+
+  const place = (name, files) => { for (const [f, body] of Object.entries(files)) { mkdirSync(join(home, name, f, '..'), { recursive: true }); writeFileSync(join(home, name, f), body) } return join(home, name) }
+  const both = await begin(place('both', { 'public/app.wasm': 'near', 'public/style.css': 'near', 'dist/public/app.wasm': 'far', 'dist/public/style.css': 'far' }), program)
+  assert.deepEqual([await text(both, '/style.css'), await text(both, '/app.wasm')], [[200, 'near'], [200, 'near']])
+  assert.doesNotMatch(both.said, /build\.sh/)
+  // A `public` without the browser's part is no build.
+  const half = await begin(place('half', { 'public/style.css': 'near', 'dist/public/app.wasm': 'far', 'dist/public/style.css': 'far' }), program)
+  assert.deepEqual(await text(half, '/style.css'), [200, 'far'])
+  for (const [name, files] of [['none', { 'notes.txt': '' }], ['empty', { 'public/notes.txt': '' }]]) {
+    const s = await begin(place(name, files), program)
+    assert.match(s.said, /Run \.\/build\.sh first/, name)
+    const [status, body] = await text(s, '/')
+    assert.equal(status, 200, 'it no longer starts without a build'); assert.match(body, /Page \//)
+    assert.equal((await text(s, '/app.wasm'))[0], 404)
+  }
+
+  // What the server keeps stays on this computer, whichever folder it was started from.
+  place('own', { 'data/log/1': 'private', 'dist/data/log/1': 'private' })
+  const git = (...a) => execFileSync('git', a, { cwd: top, encoding: 'utf8' })
+  git('init', '-q'); git('add', '-A')
+  assert.deepEqual(git('ls-files').split('\n').filter(f => /(^|\/)(data|dist)\//.test(f)), [])
+  const left_out = readFileSync(join(top, '.dockerignore'), 'utf8').split('\n')
+  for (const f of ['data', 'dist', '.lovablood']) assert.ok(left_out.includes(f), f + ' goes into the container build')
+  console.log("ok  after one build the server also runs from the project's own folder, and says when there is no build")
 
   // The same project with things in it that must not come along.
   const work = join(home, 'work', id), pictures = join(work, 'app/pictures')
