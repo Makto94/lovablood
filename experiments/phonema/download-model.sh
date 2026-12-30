@@ -13,9 +13,10 @@ Usage:
   ./experiments/phonema/download-model.sh <model> [--yes]
 
 Available models (all MIT licensed, saved into experiments/phonema/models/):
-  small-q5_1  ggml-small-q5_1.bin       181.3 MiB (190.1 MB)  Multilingual (99 langs, recommended incl. Hebrew)
-  tiny        ggml-tiny.bin              74.1 MiB (77.7 MB)   Multilingual (99 langs, fastest, lower accuracy)
-  hnf2-qat    ggml-small-qat-hnf2.phnz   86.7 MiB (90.9 MB)   2.5-bit QAT (EN/ES/FR/IT Latin script; transliterates Hebrew)
+  small-q5_1  ggml-small-q5_1.bin                181.3 MiB (190.1 MB)  Multilingual (99 langs, highest accuracy incl. Hebrew)
+  hnf2-qat-v2 ggml-small-qat-hnf2-v2-q5emb.phnz   93.4 MiB ( 98.0 MB)  2.5-bit QAT v2 (multilingual + native Hebrew, -46% size vs zstd q5_1)
+  tiny        ggml-tiny.bin                       74.1 MiB ( 77.7 MB)  Multilingual (99 langs, fastest, lower accuracy)
+  hnf2-qat    ggml-small-qat-hnf2.phnz            86.7 MiB ( 90.9 MB)  2.5-bit QAT v1 (EN/ES/FR/IT Latin script; transliterates Hebrew)
 
 Nothing downloads without your confirmation unless --yes (or -y) is passed.
 EOF
@@ -51,6 +52,12 @@ case "$MODEL" in
     SIZE="74.1 MiB (77,691,713 bytes)"
     SHA256="be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21"
     URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny.bin"
+    ;;
+  hnf2-qat-v2)
+    FILE="ggml-small-qat-hnf2-v2-q5emb.phnz"
+    SIZE="93.4 MiB (97,962,641 bytes)"
+    SHA256="30e9de1e9e3dfa3eead9a4f03dadac0b8bf6cc21c8ac8adda01990e4c2b645ae"
+    URL="https://huggingface.co/Tomd7/whisper-small-phonema-hnf2-qat/resolve/da498552614c379af560da7496c2d157a6e9cc5c/ggml-small-qat-hnf2-v2-q5emb.phnz"
     ;;
   hnf2-qat)
     FILE="ggml-small-qat-hnf2.phnz"

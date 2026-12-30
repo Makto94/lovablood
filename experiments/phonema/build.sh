@@ -7,10 +7,10 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 
 if [ -n "${BLOOD:-}" ]; then
   BLOOD_BIN="$BLOOD"
-elif command -v blood >/dev/null 2>&1; then
-  BLOOD_BIN="blood"
 elif [ -x "$HOME/.blood/toolchains/v0.0.28/blood" ]; then
   BLOOD_BIN="$HOME/.blood/toolchains/v0.0.28/blood"
+elif command -v blood >/dev/null 2>&1; then
+  BLOOD_BIN="blood"
 else
   BLOOD_BIN="blood"
 fi

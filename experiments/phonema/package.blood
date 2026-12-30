@@ -2,7 +2,7 @@ Package {
     name: "phonema_demo"
     entry: "phonema_demo.main"
     deps: [
-        Dep { name: "phonema", source: .Git { url: "https://github.com/tedin7/phonema.git", tag: "v0.2.0" }, caps: [.Scheduler] }
+        Dep { name: "phonema", source: .Git { url: "https://github.com/tedin7/phonema.git", tag: "v0.3.0" }, caps: [.Scheduler] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]
 }

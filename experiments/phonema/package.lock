@@ -23,9 +23,9 @@ Lock {
       name: "phonema"
       url: "https://github.com/tedin7/phonema.git"
       version: "0.1.0"
-      ref: "refs/tags/v0.2.0"
-      commit: "04dd4c6c61973760dd181fbfd95dfe23d162d043"
-      hash: "blake3:949e1efde7ebf813ae8f26b9602133538cab1d2922203f0ef408f5c898eb7f89"
+      ref: "refs/tags/v0.3.0"
+      commit: "92667410cb0139b5e0c77557cc3fa52a5e2eea19"
+      hash: "blake3:96a1cf0777ecc5345e8b52da391c98a167bca563eaee49d98532b6d1c753938b"
       caps: [.Scheduler]
     }
     LockedDep {

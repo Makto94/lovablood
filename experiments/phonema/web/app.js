@@ -38,7 +38,7 @@
   let activeController = null;
   let timedOut = false;
   let hasUserEdits = false;
-  let lastAutoBoxValue = "";
+  let lastPureAutoValue = ""; // string when box holds only auto-filled transcripts; null once user edits are preserved
   const langNames = new Map();
 
   function setStatus(message, kind = "") {
@@ -309,22 +309,33 @@
 
       const words = ((data && data.text) || "").trim();
       const effectiveLang = (data && data.detected_lang) || langSelect.value || "";
-      const sep = SPACELESS_LANGS.has(effectiveLang) ? "" : " ";
       const currentBox = promptBox.value;
       const existingTrimmed = currentBox.trim();
-      if (currentBox !== lastAutoBoxValue && existingTrimmed.length > 0) {
+      if (lastPureAutoValue === null && existingTrimmed.length > 0) {
+        hasUserEdits = true;
+      } else if (lastPureAutoValue !== null && currentBox !== lastPureAutoValue && existingTrimmed.length > 0) {
         hasUserEdits = true;
       }
       const preservedEdits = !appendMode.checked && hasUserEdits && existingTrimmed.length > 0;
       const shouldAppend = (appendMode.checked || hasUserEdits) && existingTrimmed.length > 0;
       if (shouldAppend) {
         if (words) {
-          promptBox.value = `${existingTrimmed}${sep}${words}`;
+          const prevChar = existingTrimmed[existingTrimmed.length - 1] || "";
+          const prevIsAscii = /^[\x00-\x7F]$/.test(prevChar);
+          const needNoSpace = SPACELESS_LANGS.has(effectiveLang) && !prevIsAscii;
+          const sepToUse = /\s$/.test(currentBox) ? "" : (needNoSpace ? "" : " ");
+          if (typeof promptBox.setRangeText === "function") {
+            promptBox.setRangeText(`${sepToUse}${words}`, currentBox.length, currentBox.length, "preserve");
+          } else {
+            promptBox.value = `${currentBox}${sepToUse}${words}`;
+          }
         }
+        lastPureAutoValue = hasUserEdits ? null : promptBox.value;
       } else {
         promptBox.value = words;
+        hasUserEdits = false;
+        lastPureAutoValue = promptBox.value;
       }
-      lastAutoBoxValue = promptBox.value;
       if (document.activeElement !== promptBox) {
         promptBox.focus();
       }
@@ -337,8 +348,8 @@
 
       if (words.length === 0) {
         setStatus(
-          preservedEdits
-            ? "Finished with empty text; kept your edits in the box."
+          shouldAppend
+            ? "Finished with empty text; kept your existing text in the box."
             : "Finished, but Phonema returned empty text for this clip.",
           "ok",
         );
@@ -358,7 +369,7 @@
         if (timedOut) {
           setStatus("Transcription timed out after 120 s.", "error");
         } else {
-          setStatus("Transcription cancelled.");
+          setStatus("Stopped waiting in this browser. The server may still be finishing the previous clip, so a new run may wait behind it.");
         }
       } else {
         setStatus("Could not reach the local server on 127.0.0.1.", "error");
@@ -414,13 +425,21 @@
   });
 
   promptBox.addEventListener("input", () => {
-    hasUserEdits = promptBox.value.trim().length > 0;
+    const val = promptBox.value;
+    if (val.trim().length === 0) {
+      hasUserEdits = false;
+      lastPureAutoValue = "";
+    } else if (lastPureAutoValue !== null && val === lastPureAutoValue) {
+      hasUserEdits = false;
+    } else {
+      hasUserEdits = true;
+    }
   });
 
   clearBtn.addEventListener("click", () => {
     promptBox.value = "";
     hasUserEdits = false;
-    lastAutoBoxValue = "";
+    lastPureAutoValue = "";
     promptBox.focus();
     setStatus("Cleared.");
   });
