@@ -71,6 +71,7 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | Who may see and change what, and two servers on one set of data | `starter/heart/heart_tests.blood` |
 | Lovablood builds on a clean Ubuntu 24.04 | By hand, in a container |
 | Installing and updating from a release: before the first one, the newest one, a copy newer than it, a chosen branch, tag or commit, and GitHub not answering or limiting requests | `tests/lob.sh`, which downloads from a stand-in for GitHub with a git repository behind it. There is no real release yet, so GitHub's own answers about one have not been seen |
+| `scripts/prepare.sh` and `scripts/check.sh` as GitHub runs them | By hand on 2026-12-30, as an ordinary user in a clean Ubuntu 24.04 container, from a clone without history. Every suite passed there, in five parts of 4 to 9 minutes, four of them after a fix in the suite itself, which had needed Claude Code or a stricter umask without saying so. `tests/claude_code.mjs` is skipped there, because Claude Code isn't installed |
 | `lob` and `lob doctor` | `tests/lob.sh`, with stand-ins for Docker and the network, and by hand on Linux |
 | `install.sh`: install, update, uninstall, and what it says when something is missing | By hand: on a clean Ubuntu 24.04 container, and through Docker on Linux with stand-ins for a Mac's `uname` and `open` |
 
@@ -83,6 +84,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - **The real GitHub.** The commands follow `gh`'s own help and source, but nobody has signed in there from the window, and no project has been sent there yet.
 - **What watching a table costs on Cloud Run.** The prices in [the guide](../prompts/guide.md) are calculated from Google's price list, and nobody has compared them with a bill. That needs a published app.
 - **Resend, Stripe and a real domain.** The requests follow their documentation, but none of the three has answered one yet.
+- **The checks on GitHub.** `.github/workflows/checks.yml` has not run there yet: its first pull request will be the first time. What its runners need for a sandbox, a rule for AppArmor in `scripts/prepare.sh`, was only read by AppArmor's own parser, on a computer without AppArmor.
 - **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. On 2026-12-27 it started and built one app inside Docker Desktop on an Intel Mac; the other tests of the image ran on Linux x86-64. Apple silicon hasn't been tried.
 - **Signing in to a real connector.** It follows the MCP authorization specification of 2026-07-28, but no real server has been signed in to yet, and it has not been tried in Docker. No real server has read the client ID metadata document either.
 - **The home screen on a real phone.** Neither Android nor an iPhone has been tried. The icon and the manifest follow the documentation of [Chrome](https://web.dev/articles/install-criteria) and [WebKit](https://webkit.org/blog/12445/new-webkit-features-in-safari-15-4/), and only Chromium on Linux has checked them.

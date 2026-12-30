@@ -11,7 +11,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
-import { cleanUp, endAll, freePort } from './suite.mjs'
+import { cleanUp, endAll, freePort, pathWithClaude } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -57,7 +57,7 @@ const until = async (what, test, limit = 1200) => { for (let i = 0; i < limit; i
 let projects, server
 async function serve(which) {
   if (server) { const gone = new Promise(r => server.once('exit', r)); server.kill('SIGKILL'); await gone }
-  server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, HOME: person, LOVABLOOD_HOME: projects, XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_LOCAL_URL: model.url, LOVABLOOD_SHARE: which.share }, stdio: ['ignore', 'ignore', 'inherit'] })
+  server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, PATH: pathWithClaude(home), HOME: person, LOVABLOOD_HOME: projects, XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_LOCAL_URL: model.url, LOVABLOOD_SHARE: which.share }, stdio: ['ignore', 'ignore', 'inherit'] })
   await until('the server', () => fetch(at).then(() => true, () => false))
 }
 const post = (path, body = '', headers = { 'x-lovablood': '1' }) => fetch(at + path, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) })

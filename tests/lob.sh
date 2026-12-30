@@ -1,5 +1,5 @@
 #!/bin/bash
-# "lob" and the installer's part in it, with stand-ins for docker and the network. Needs only Bash and git.
+# "lob" and the installer's part in it, with stand-ins for docker and the network. Needs only Bash, git and Node.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -159,4 +159,18 @@ scripts/docker.sh start | grep -q "Lovablood is running"
 
 # In Docker the program compiles before the documents are copied, so that updating those stays quick.
 [ "$(grep -n '^RUN scripts/compile.sh' Dockerfile | cut -d: -f1)" -lt "$(grep -n '^COPY \. \.' Dockerfile | cut -d: -f1)" ]
+
+# The parts of scripts/check.sh together are every suite once, and a new file in tests/ is one by itself.
+mkdir -p "$T/c/scripts" "$T/c/tests"; cp scripts/check.sh "$T/c/scripts/"; cp tests/*.mjs "$T/c/tests/"; touch "$T/c/tests/brand_new.mjs"
+[ "$(for n in 1 2 3 4 5; do "$T/c/scripts/check.sh" list $n 5; done | LC_ALL=C sort)" = "$("$T/c/scripts/check.sh" list | LC_ALL=C sort)" ]
+"$T/c/scripts/check.sh" list | grep -qx tests/brand_new.mjs
+for f in tests/*.mjs; do
+  case $f in tests/suite.mjs|tests/fake_bucket.mjs|tests/fake_model.mjs|tests/example_pictures.mjs|tests/site.mjs|tests/site_server.mjs) wants=0 ;; *) wants=1 ;; esac
+  [ "$("$T/c/scripts/check.sh" list | grep -cx "$f")" = $wants ] || { echo "FAILED: $f is in no part, or shouldn't be"; exit 1; }
+done
+# A suite that fails is named, and the ones after it still run.
+rm "$T/c/tests/"*; for f in a b c; do echo "console.log('ran $f'); process.exitCode = '$f' === 'b' ? 1 : 0" >"$T/c/tests/$f.mjs"; done
+printf '#!/bin/sh\n' >"$T/c/scripts/build.sh"; chmod +x "$T/c/scripts/build.sh"
+if out=$("$T/c/scripts/check.sh" suites 2>&1); then echo "FAILED: a failed suite passed"; exit 1; fi
+[[ "$out" == *"tests/b.mjs FAILED"*"ran c"*"Failed: tests/b.mjs."* ]]
 echo "ok: lob"

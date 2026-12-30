@@ -1,7 +1,7 @@
 // What every suite shares: the pinned toolchain, a free port, and a cleanup that leaves nothing running.
 // In the Lab: never, because it is a part of other suites
 import { execFileSync } from 'node:child_process'
-import { realpathSync, rmSync } from 'node:fs'
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -12,6 +12,14 @@ export const blood = realpathSync(execFileSync('sh', ['-c', 'command -v "$0"', n
 export const toolchain = dirname(blood)
 // A suite that passes `process.env` on passes these on too.
 Object.assign(process.env, { BLOOD: blood, BLOOD_TOOLCHAIN: 'local', LOVABLOOD_TOOLCHAIN: toolchain })
+
+/// A PATH with a Claude Code that is only there and never answers, for what the studio offers only when this computer has an AI.
+export function pathWithClaude(home) {
+  const bin = join(home, 'only-there')
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(bin, 'claude'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+  return `${bin}:${process.env.PATH}`
+}
 
 const taken = new Set()
 /// A port nobody listens on. The range is below the ones systems give to outgoing connections, and

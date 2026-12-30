@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
-import { cleanUp, freePort } from './suite.mjs'
+import { cleanUp, freePort, pathWithClaude } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -58,7 +58,8 @@ const model = await fakeModel([
 ])
 const port = await freePort()
 const at = `http://localhost:${port}`
-const env = { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home, LOVABLOOD_LOCAL_URL: model.url }
+// The form for a planned request needs an AI on this computer.
+const env = { ...process.env, PATH: pathWithClaude(home), LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home, LOVABLOOD_LOCAL_URL: model.url }
 const start = () => spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...env, TZ: 'UTC' }, stdio: ['ignore', 'ignore', 'inherit'] })
 let server = start()
 const post = (path, body, headers = { 'x-lovablood': '1' }) => fetch(at + path, { method: 'POST', headers, body: JSON.stringify(body) })
@@ -114,7 +115,7 @@ try {
   await shot('automations')
   const [shown] = await (await post('/api/automations', { op: 'list' })).json()
   await post('/api/automations', { op: 'remove', id: shown.id })
-  // The same one again, with the stand-in instead of the AI this computer has.
+  // The same one again, with the scripted model instead of that AI.
   const [a] = await (await post('/api/automations', { op: 'add', new: { ...shown, provider: 'local', model: 'scripted' } })).json()
   await page.getByLabel('What should it do?').fill('Look at the colors')
   await page.getByLabel('How often').selectOption('week')
