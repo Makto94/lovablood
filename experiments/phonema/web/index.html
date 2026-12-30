@@ -49,9 +49,12 @@
         <button id="transcribe-btn" class="btn btn-primary" type="button" disabled>
           Transcribe locally
         </button>
+        <button id="cancel-btn" class="btn btn-secondary" type="button" hidden>
+          Cancel
+        </button>
       </div>
 
-      <p id="status-line" class="status-line" role="status" aria-live="polite"></p>
+      <p id="status-line" class="status-line" dir="auto" role="status" aria-live="polite"></p>
     </section>
 
     <section class="card" aria-labelledby="prompt-heading">
@@ -81,7 +84,7 @@
       </div>
 
       <dl id="run-stats" class="stats" hidden>
-        <div><dt>Language</dt><dd id="stat-lang">—</dd></div>
+        <div><dt>Language</dt><dd id="stat-lang" dir="auto">—</dd></div>
         <div><dt>Clip</dt><dd id="stat-clip">—</dd></div>
         <div><dt>Transcribe</dt><dd id="stat-time">—</dd></div>
         <div><dt>Model</dt><dd id="stat-model">—</dd></div>

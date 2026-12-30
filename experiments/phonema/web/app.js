@@ -6,6 +6,8 @@
   const CSRF_HEADER = "x-phonema-demo";
   const CT_RAW_PCM = "application/x-phonema-pcm-f32";
   const COMMON_LANGS = ["en", "he", "it", "es", "fr", "de", "ar", "pt", "ru", "uk", "hi", "ja", "zh", "ko"];
+  const SPACELESS_LANGS = new Set(["zh", "ja", "th", "lo", "km", "my", "bo"]);
+  const TRANSCRIBE_TIMEOUT_MS = 120000;
 
   const badge = document.getElementById("model-badge");
   const badgeText = document.getElementById("model-badge-text");
@@ -17,6 +19,7 @@
   const dzSub = document.getElementById("dropzone-sub");
   const langSelect = document.getElementById("lang-select");
   const transcribeBtn = document.getElementById("transcribe-btn");
+  const cancelBtn = document.getElementById("cancel-btn");
   const statusLine = document.getElementById("status-line");
   const promptBox = document.getElementById("prompt-box");
   const appendMode = document.getElementById("append-mode");
@@ -32,6 +35,11 @@
   let modelReady = false;
   let busy = false;
   let decodeSeq = 0;
+  let activeController = null;
+  let timedOut = false;
+  let hasUserEdits = false;
+  let lastAutoBoxValue = "";
+  const langNames = new Map();
 
   function setStatus(message, kind = "") {
     statusLine.textContent = message;
@@ -68,8 +76,20 @@
       && v[8] === 0x57 && v[9] === 0x41 && v[10] === 0x56 && v[11] === 0x45;
   }
 
+  function formatLangLabel(code) {
+    if (!code) return "—";
+    const name = langNames.get(code);
+    return name ? `${name} (${code})` : code;
+  }
+
   function populateLanguages(langs) {
     if (!Array.isArray(langs) || langs.length === 0) return;
+    langNames.clear();
+    for (const item of langs) {
+      if (item && item.code && item.name) {
+        langNames.set(item.code, item.name);
+      }
+    }
     const prev = langSelect.value || "auto";
     langSelect.textContent = "";
 
@@ -120,6 +140,8 @@
     transcribeBtn.disabled = busy || !preparedPayload;
     transcribeBtn.textContent = busy ? "Transcribing locally…" : "Transcribe locally";
     transcribeBtn.setAttribute("aria-busy", busy ? "true" : "false");
+    cancelBtn.hidden = !busy;
+    cancelBtn.disabled = !busy;
     promptBox.setAttribute("aria-busy", busy ? "true" : "false");
     clipInput.disabled = busy;
     langSelect.disabled = busy;
@@ -247,6 +269,13 @@
 
   async function runTranscribe() {
     if (!preparedPayload || busy) return;
+    const controller = new AbortController();
+    activeController = controller;
+    timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, TRANSCRIBE_TIMEOUT_MS);
     busy = true;
     updateControls();
     setStatus("Transcribing locally on your CPU…");
@@ -260,6 +289,7 @@
           [CSRF_HEADER]: "1",
         },
         body: preparedPayload.body,
+        signal: controller.signal,
       });
       const rawText = await res.text();
       let data = null;
@@ -278,28 +308,65 @@
       }
 
       const words = ((data && data.text) || "").trim();
-      if (appendMode.checked && promptBox.value.trim().length > 0) {
-        promptBox.value = words ? `${promptBox.value.trim()} ${words}` : promptBox.value;
+      const effectiveLang = (data && data.detected_lang) || langSelect.value || "";
+      const sep = SPACELESS_LANGS.has(effectiveLang) ? "" : " ";
+      const currentBox = promptBox.value;
+      const existingTrimmed = currentBox.trim();
+      if (currentBox !== lastAutoBoxValue && existingTrimmed.length > 0) {
+        hasUserEdits = true;
+      }
+      const preservedEdits = !appendMode.checked && hasUserEdits && existingTrimmed.length > 0;
+      const shouldAppend = (appendMode.checked || hasUserEdits) && existingTrimmed.length > 0;
+      if (shouldAppend) {
+        if (words) {
+          promptBox.value = `${existingTrimmed}${sep}${words}`;
+        }
       } else {
         promptBox.value = words;
       }
-      promptBox.focus();
+      lastAutoBoxValue = promptBox.value;
+      if (document.activeElement !== promptBox) {
+        promptBox.focus();
+      }
 
-      statLang.textContent = (data && data.detected_lang) || "—";
+      statLang.textContent = formatLangLabel(data && data.detected_lang);
       statClip.textContent = formatMs((data && data.duration_ms) || 0);
       statTime.textContent = formatMs((data && data.transcribe_ms) || 0);
       statModel.textContent = (data && data.model_name) || "—";
       runStats.hidden = false;
 
-      setStatus(
-        words.length > 0
-          ? `Done in ${formatMs((data && data.transcribe_ms) || 0)}. Review and edit the text below.`
-          : "Finished, but Phonema returned empty text for this clip.",
-        "ok",
-      );
-    } catch {
-      setStatus("Could not reach the local server on 127.0.0.1.", "error");
+      if (words.length === 0) {
+        setStatus(
+          preservedEdits
+            ? "Finished with empty text; kept your edits in the box."
+            : "Finished, but Phonema returned empty text for this clip.",
+          "ok",
+        );
+      } else if (preservedEdits) {
+        setStatus(
+          `Done in ${formatMs((data && data.transcribe_ms) || 0)}. Kept your edits and appended the new transcript.`,
+          "ok",
+        );
+      } else {
+        setStatus(
+          `Done in ${formatMs((data && data.transcribe_ms) || 0)}. Review and edit the text below.`,
+          "ok",
+        );
+      }
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        if (timedOut) {
+          setStatus("Transcription timed out after 120 s.", "error");
+        } else {
+          setStatus("Transcription cancelled.");
+        }
+      } else {
+        setStatus("Could not reach the local server on 127.0.0.1.", "error");
+      }
     } finally {
+      clearTimeout(timer);
+      activeController = null;
+      timedOut = false;
       busy = false;
       updateControls();
     }
@@ -331,6 +398,10 @@
 
   transcribeBtn.addEventListener("click", runTranscribe);
 
+  cancelBtn.addEventListener("click", () => {
+    if (activeController) activeController.abort();
+  });
+
   copyBtn.addEventListener("click", async () => {
     if (!promptBox.value) return;
     try {
@@ -342,8 +413,14 @@
     }
   });
 
+  promptBox.addEventListener("input", () => {
+    hasUserEdits = promptBox.value.trim().length > 0;
+  });
+
   clearBtn.addEventListener("click", () => {
     promptBox.value = "";
+    hasUserEdits = false;
+    lastAutoBoxValue = "";
     promptBox.focus();
     setStatus("Cleared.");
   });

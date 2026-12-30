@@ -247,7 +247,7 @@ test "missing model reports status, 99 languages, and refuses transcription clea
         assert st.languages.len() == 99
         assert st.missing_hint.contains("--model")
         let pcm: Vec<f32> = [0.0, 0.0, 0.0, 0.0]
-        match Engine.transcribe(pcm.view_of(), 1, "en") {
+        match Engine.transcribe(pcm.view_of(), 1, "en", true) {
             .Missing(hint) => assert hint.contains("download-model.sh")
             _ => assert false
         }
@@ -289,4 +289,55 @@ test "loopback host, origin, fetch-site, and url-decoded query guards" {
     assert query_param("lang=he&x=1", "lang") == .Some("he")
     assert query_param("lang=%65%6e", "lang") == .Some("en")
     assert query_param("foo=bar", "lang") == .None
+
+    assert parse_timestamps_param("")
+    assert parse_timestamps_param("lang=en")
+    assert parse_timestamps_param("timestamps=1")
+    assert parse_timestamps_param("timestamps=true")
+    assert !parse_timestamps_param("timestamps=0")
+    assert !parse_timestamps_param("timestamps=false")
+    assert !parse_timestamps_param("lang=he&timestamps=FALSE")
+}
+
+test "normalize_lang maps standard ISO aliases and preserves yue/unknown codes" {
+    assert normalize_lang("") == "auto"
+    assert normalize_lang("  EN ") == "en"
+    assert normalize_lang("iw") == "he"
+    assert normalize_lang("IW") == "he"
+    assert normalize_lang("jv") == "jw"
+    assert normalize_lang("fil") == "tl"
+    assert normalize_lang("nb") == "no"
+    assert normalize_lang("in") == "id"
+    assert normalize_lang("cmn") == "zh"
+    assert normalize_lang("yue") == "yue"
+    assert normalize_lang("xx-unknown") == "xx-unknown"
+}
+
+test "TranscribeReply serializes segments across Hebrew, Arabic, CJK, Devanagari, and Tibetan" {
+    let segs: Vec<SegmentReply> = [
+        SegmentReply { start_ms: 0, end_ms: 1200, text: "שלום עולם API" },
+        SegmentReply { start_ms: 1200, end_ms: 2400, text: "مرحبا بالعالم" },
+        SegmentReply { start_ms: 2400, end_ms: 3600, text: "你好世界 日本語" },
+        SegmentReply { start_ms: 3600, end_ms: 4800, text: "नमस्ते दुनिया" },
+        SegmentReply { start_ms: 4800, end_ms: 6000, text: "བཀྲ་ཤིས་བདེ་ལེགས།" },
+    ]
+    let reply = TranscribeReply {
+        text: "שלום עולם API مرحبا بالعالم 你好世界 日本語 नमस्ते दुनिया བཀྲ་ཤིས་བདེ་ལེགས།",
+        detected_lang: "he",
+        duration_ms: 6000,
+        transcribe_ms: 420,
+        load_ms: 110,
+        model_name: "test.bin",
+        samples: 96000,
+        segments: move segs,
+    }
+    let encoded = std.json.encode(reply)
+    assert encoded.contains("\"segments\":[")
+    assert encoded.contains("\"start_ms\":1200")
+    assert encoded.contains("\"end_ms\":6000")
+    assert encoded.contains("שלום עולם API")
+    assert encoded.contains("مرحبا بالعالم")
+    assert encoded.contains("你好世界 日本語")
+    assert encoded.contains("नमस्ते दुनिया")
+    assert encoded.contains("བཀྲ་ཤིས་བདེ་ལེགས།")
 }

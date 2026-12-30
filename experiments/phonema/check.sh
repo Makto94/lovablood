@@ -1,6 +1,6 @@
 #!/bin/sh
 # Reproducible end-to-end check that runs WITHOUT any Whisper model or Python.
-# Needs only Blood 0.0.25, curl, and standard POSIX tools (dd, printf, grep).
+# Needs only Blood 0.0.28, curl, and standard POSIX tools (dd, printf, grep).
 # Verifies Blood unit tests, missing-model UX/refusal, valid clip decoding in memory,
 # zero disk writes, wrong-format/oversized rejections, and 127.0.0.1 Host/Origin/CSRF guards.
 set -eu
@@ -9,8 +9,10 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 
 if [ -n "${BLOOD:-}" ]; then
   BLOOD_BIN="$BLOOD"
-elif [ -x "$HOME/.blood/toolchains/v0.0.25/blood" ]; then
-  BLOOD_BIN="$HOME/.blood/toolchains/v0.0.25/blood"
+elif command -v blood >/dev/null 2>&1; then
+  BLOOD_BIN="blood"
+elif [ -x "$HOME/.blood/toolchains/v0.0.28/blood" ]; then
+  BLOOD_BIN="$HOME/.blood/toolchains/v0.0.28/blood"
 else
   BLOOD_BIN="blood"
 fi
@@ -112,6 +114,8 @@ grep -q '"ready":false' "$TMP/status.json"
 grep -q 'download-model.sh' "$TMP/status.json"
 grep -q '"code":"en"' "$TMP/status.json"
 grep -q '"code":"he"' "$TMP/status.json"
+curl -fsS -D "$TMP/status.headers" -o /dev/null "http://127.0.0.1:$PORT/api/status"
+grep -qi "content-type:.*application/json; charset=utf-8" "$TMP/status.headers"
 CODE=$(curl -sS -o /dev/null -w '%{http_code}' -H "Host: localhost:$PORT" "http://127.0.0.1:$PORT/api/status")
 [ "$CODE" = "200" ] || { echo "FAIL: expected 200 for Host: localhost:$PORT, got $CODE"; exit 1; }
 
@@ -126,13 +130,14 @@ grep -q '"samples":16000' "$TMP/check.json"
 grep -q '"duration_ms":1000' "$TMP/check.json"
 
 echo "==> Checking POST /api/transcribe without a model returns 503 missing_model"
-CODE=$(curl -sS -o "$TMP/missing.json" -w '%{http_code}' \
-  -X POST "http://127.0.0.1:$PORT/api/transcribe?lang=en" \
+CODE=$(curl -sS -D "$TMP/missing.headers" -o "$TMP/missing.json" -w '%{http_code}' \
+  -X POST "http://127.0.0.1:$PORT/api/transcribe?lang=en&timestamps=0" \
   -H "Content-Type: audio/wav" \
   -H "x-phonema-demo: 1" \
   --data-binary "@$TMP/valid_1s.wav")
 [ "$CODE" = "503" ] || { echo "FAIL: expected 503 when no model loaded, got $CODE"; cat "$TMP/missing.json"; exit 1; }
 grep -q '"code":"missing_model"' "$TMP/missing.json"
+grep -qi "content-type:.*application/json; charset=utf-8" "$TMP/missing.headers"
 
 echo "==> Checking POST /api/transcribe rejects wrong format (400), >30s clip (400), and >12 MB body (413)"
 CODE=$(curl -sS -o "$TMP/badfmt.json" -w '%{http_code}' \

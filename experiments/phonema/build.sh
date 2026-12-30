@@ -1,14 +1,16 @@
 #!/bin/sh
 # Checks, tests, and builds the standalone Phonema voice-to-prompt demo.
-# Needs Blood 0.0.25 (https://blood-lang.org) and clang 16+. No model or AI key is needed.
+# Needs Blood 0.0.28 (https://blood-lang.org) and clang 16+. No model or AI key is needed.
 set -eu
 CDPATH=
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
 if [ -n "${BLOOD:-}" ]; then
   BLOOD_BIN="$BLOOD"
-elif [ -x "$HOME/.blood/toolchains/v0.0.25/blood" ]; then
-  BLOOD_BIN="$HOME/.blood/toolchains/v0.0.25/blood"
+elif command -v blood >/dev/null 2>&1; then
+  BLOOD_BIN="blood"
+elif [ -x "$HOME/.blood/toolchains/v0.0.28/blood" ]; then
+  BLOOD_BIN="$HOME/.blood/toolchains/v0.0.28/blood"
 else
   BLOOD_BIN="blood"
 fi

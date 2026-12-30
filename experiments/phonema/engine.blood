@@ -41,6 +41,13 @@ pub struct CheckClipReply {
 }
 
 @derive(std.Json)
+pub struct SegmentReply {
+    pub start_ms: u64
+    pub end_ms: u64
+    pub text: str
+}
+
+@derive(std.Json)
 pub struct TranscribeReply {
     pub text: str
     pub detected_lang: str
@@ -49,6 +56,7 @@ pub struct TranscribeReply {
     pub load_ms: u64
     pub model_name: str
     pub samples: u64
+    pub segments: Vec<SegmentReply>
 }
 
 @derive(std.Json)
@@ -68,7 +76,7 @@ pub enum RunOutcome {
 
 pub service Engine {
     fn status() -> StatusReply
-    fn transcribe(pcm16k: [f32], duration_ms: u64, lang: str) -> RunOutcome
+    fn transcribe(pcm16k: [f32], duration_ms: u64, lang: str, timestamps: bool) -> RunOutcome
 }
 
 priv fn capitalize_words(s: str) -> str {
@@ -133,7 +141,7 @@ pub layer MissingEngine(hint: str): Engine {
             languages: supported_languages(phonema.LANG_COUNT_V2, true),
         }
     }
-    fn transcribe(_pcm16k: [f32], _duration_ms: u64, _lang: str) -> RunOutcome {
+    fn transcribe(_pcm16k: [f32], _duration_ms: u64, _lang: str, _timestamps: bool) -> RunOutcome {
         .Missing(hint.clone())
     }
 }
@@ -152,7 +160,16 @@ pub fn describe_phonema_error(err: phonema.Error) -> str {
 
 pub fn normalize_lang(raw: str) -> str {
     let trimmed = raw.trim().lower()
-    if trimmed.len() == 0 { "auto" } else { trimmed }
+    if trimmed.len() == 0 { return "auto" }
+    match trimmed {
+        "iw" => "he"
+        "jv" => "jw"
+        "fil" => "tl"
+        "nb" => "no"
+        "in" => "id"
+        "cmn" => "zh"
+        _ => trimmed
+    }
 }
 
 pub layer LoadedEngine(
@@ -177,7 +194,7 @@ pub layer LoadedEngine(
         }
     }
 
-    fn transcribe(pcm16k: [f32], duration_ms: u64, lang: str) -> RunOutcome {
+    fn transcribe(pcm16k: [f32], duration_ms: u64, lang: str, timestamps: bool) -> RunOutcome {
         let (_, acquired) = busy.compare_exchange(0, 1, .Acquire, .Relaxed)
         if !acquired {
             return .Busy
@@ -186,6 +203,7 @@ pub layer LoadedEngine(
 
         let opts = phonema.TranscribeOptions.default()
         opts.lang = normalize_lang(lang)
+        opts.timestamps = timestamps
         opts.dynamic_audio_ctx = dynamic_audio_ctx
         let t0 = std.perf.now_ns()
         let res = phonema.transcribe_par(model, pcm16k, opts) catch {
@@ -193,6 +211,14 @@ pub layer LoadedEngine(
             err => return .Failed(describe_phonema_error(err))
         }
         let elapsed_ms = (std.perf.now_ns() - t0) / 1_000_000
+        let segments = Vec.with_capacity<SegmentReply>(res.segments.len())
+        for seg in res.segments {
+            segments.push(SegmentReply {
+                start_ms: seg.start_ms,
+                end_ms: seg.end_ms,
+                text: seg.text.trim(),
+            })
+        }
         .Ok(TranscribeReply {
             text: res.text.trim(),
             detected_lang: res.detected_lang,
@@ -201,6 +227,7 @@ pub layer LoadedEngine(
             load_ms,
             model_name: model_name.clone(),
             samples: pcm16k.len(),
+            segments: move segments,
         })
     }
 }
