@@ -1,6 +1,7 @@
 // A model on this computer, played by a stand-in that answers as Ollama 0.40.26 did: what Lovablood says when
 // Ollama isn't there, has another model, or gives it too little room, and a tool call that comes as text.
 //   node tests/local.mjs
+// In the Lab: after a change to cli/agent, cli/local, cli/provider
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { mkdtempSync, readFileSync } from 'node:fs'

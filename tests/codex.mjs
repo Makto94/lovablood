@@ -3,6 +3,7 @@
 // does, so this proves that the two programs understand each other, not that a model does.
 // Its home folder is a new one, it has no sign-in, and its way to the internet is closed.
 //   node tests/codex.mjs
+// In the Lab: never, because it needs Codex itself
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
