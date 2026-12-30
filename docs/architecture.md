@@ -134,7 +134,7 @@ A backup (`cli/backup.blood`) is one file: a line that names its form, a line of
 | `bwrap`, `sandbox-exec` | A mature boundary for untrusted code |
 | Perl, a few lines | What Blood can't do yet: a session of its own, a time limit for a whole group of processes, and carrying connections into a sandbox |
 | `tests/*.mjs` | Development only: driving a real browser |
-| `scripts/reference.mjs`, `scripts/measure.mjs` | Development only: writing the API reference, and [measuring how often a request works](measure.md) |
+| `scripts/reference.mjs`, `scripts/measure.mjs`, `scripts/orca.mjs` | Development only: writing the API reference, [measuring how often a request works](measure.md), and printing what the screen reader Orca says in the studio |
 | `tests/suite.mjs` | What those suites share: the toolchain, free ports, and a cleanup that ends every process they started |
 
 ## Security

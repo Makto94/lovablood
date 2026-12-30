@@ -157,7 +157,7 @@ test "a window has a name and says how it closes, and a menu isn't a window" {
     assert v.clicks.get_cloned(1) == .Some(TMsg.Got) && v.clicks.get_cloned(2) == .Some(TMsg.Loaded)
     assert v.out.contains("role=\"group\" aria-label=\"More\"") && v.out.count("aria-modal") == 1
     v.status("said", "", "")
-    assert v.out.ends_with("<div data-key=\"said\" role=\"status\"></div>")
+    assert v.out.ends_with("<div data-key=\"said\" aria-live=\"polite\" aria-atomic=\"true\"></div>")
 }
 
 test "a table is watched once, with its last message" {

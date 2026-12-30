@@ -48,6 +48,8 @@ function step() {
   const all = JSON.parse(read((p, n) => wasm.vein_cmds(session, p, n)))
   for (const c of all) if (c.op === 'watch') watch(c.a, Number(c.b))
   for (const c of all) run(c)
+  // What had the focus is gone, such as a button that was pressed. An open window keeps the focus even then.
+  if (lost && over.length) focusOn(over.at(-1).node)
 }
 
 // A picture or a link in a preview sends neither a cookie nor a header, so there the address of an uploaded
@@ -319,7 +321,12 @@ async function run(c) {
   } else if (c.op === 'zone') queueMicrotask(() => answer(200, Intl.DateTimeFormat().resolvedOptions().timeZone ?? ''))
   else if (c.op === 'now') queueMicrotask(() => answer(200, JSON.stringify(moment())))
   else if (c.op === 'random') queueMicrotask(() => answer(200, String(random(BigInt(c.a), BigInt(c.b)))))
-  else if (c.op === 'post') root.querySelector(`iframe[data-key="${CSS.escape(c.a)}"]`)?.contentWindow?.postMessage(c.b, '*')
+  else if (c.op === 'post') {
+    const frame = root.querySelector(`iframe[data-key="${CSS.escape(c.a)}"]`)
+    // The arrow keys go to the app then. A frame that nobody has used yet can't take the focus by itself.
+    if (c.b === 'pick:on') frame?.focus()
+    frame?.contentWindow?.postMessage(c.b, '*')
+  }
   else if (c.op === 'copy') {
     try { await navigator.clipboard.writeText(c.a); answer(200, '') } catch { answer(0, '') }
   }
@@ -512,7 +519,17 @@ const chain = node => {
   return keys
 }
 // Tells the parent page where the arrow keys are, because the outline can only be seen.
-const say = node => parent.postMessage(JSON.stringify({ vein: 'mark', keys: chain(node), tag: node.tagName.toLowerCase(), text: node.textContent.trim().slice(0, 80) }), '*')
+// Screen readers keep the arrow keys for reading, except in an application. So the app is one while someone points.
+function pointing(on) {
+  picking = on
+  if (!on) { for (const a of ['role', 'aria-label', 'tabindex', 'style']) root.removeAttribute(a); mark(null); return }
+  root.role = 'application'
+  root.ariaLabel = 'Up and down go through the app, Enter selects, Escape stops'
+  root.tabIndex = -1
+  root.style.outline = 'none'
+  root.focus({ preventScroll: true })
+}
+const say = node => parent.postMessage(JSON.stringify({ vein: 'mark', keys: chain(node), tag: node.tagName.toLowerCase(), text: (node.innerText ?? node.textContent).trim().replace(/\s+/g, ' ').slice(0, 80) }), '*')
 function pick(node) {
   const text = node.children.length ? '' : node.textContent, s = getComputedStyle(node)
   const same = node.classList.length ? root.querySelectorAll([...node.classList].map(c => '.' + CSS.escape(c)).join('')).length : 0
@@ -534,7 +551,7 @@ function mark(node) {
 }
 addEventListener('message', e => {
   if (e.source === parent && parent !== window) {
-    if (e.data === 'pick:on') { picking = true; focus() }
+    if (e.data === 'pick:on') pointing(true)
     // CSS that Lovablood tries before it is saved. Only a preview takes it, never an app on a site of its own.
     if (!real && typeof e.data === 'string' && e.data.startsWith('look:')) {
       look ??= document.head.appendChild(document.createElement('style'))
@@ -542,7 +559,7 @@ addEventListener('message', e => {
     }
     if (typeof e.data === 'string' && e.data.startsWith('go:')) go(e.data.slice(3))
     if (e.data === 'audit') parent.postMessage(JSON.stringify({ vein: 'audit', audit: audit() }), '*')
-    if (e.data === 'pick:off') { picking = false; mark(null) }
+    if (e.data === 'pick:off') pointing(false)
     return
   }
   for (const f of root.querySelectorAll('iframe[data-input]'))

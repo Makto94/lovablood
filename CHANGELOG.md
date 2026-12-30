@@ -44,6 +44,7 @@ Until this is released, the installer and `lob update` take the newest code.
 **Around it**
 
 - Use it with the keyboard alone. A screen reader hears when the work starts, ends or fails, and text and fields have more contrast in light and dark.
+- With a screen reader, an element in the preview can be selected with the arrow keys, versions and choices have clear names, and the words of a window are said when they change.
 - Connectors to MCP servers, and automations at a time you choose.
 - Claude Code, Cursor and other agents can build apps with Lovablood over MCP.
 - Codex makes and changes apps without asking before every call, also with `codex exec`.

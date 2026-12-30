@@ -45,7 +45,8 @@ priv fn shelf(m: Model, mut v: vein.View<Msg>) {
             if m.at.id.len() == 0 { side_item("all-projects", "grid", "Projects", m.browse && m.pages.open.len() == 0, .Browse(true), mut v) }
             side_item("connectors-item", "plug", "Connectors", m.pages.open == "connectors", .Page(.Open("connectors")), mut v)
             side_item("automations-item", "clock", "Automations", m.pages.open == "automations", .Page(.Open("automations")), mut v)
-            side_item("models-item", "spark", "Models", false, .ShowModels(true), mut v)
+            // It opens a window, so it is never the place that someone is at.
+            v.button("models-item", "side-item i i-spark", "Models", .ShowModels(true))
         }
         if m.home.projects.len() > 0 {
             v.text("h2", "projects-title", "", "Projects")
@@ -91,6 +92,8 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
                 }
             }
         }
+        // The hint changes when work starts and ends, which the live region says already.
+        if m.at.id.len() > 0 { v.aria("label", "Your request") }
         v.area("draft", "draft", hint, m.draft, { move s => .Draft(s) })
         v.el("div", "row", "row") { mut v =>
             v.el("span", "plus-spot", "spot") { mut v =>
@@ -244,6 +247,7 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
                 }
             }
             v.el("span", "who-end", "who-end") { mut v =>
+                v.aria("pressed", if m.pane == .More && m.section == "versions" { "true" } else { "false" })
                 v.press("history", "bare", "History", .Section("versions")) { mut v => icon("history", mut v) }
                 if !alone { v.press("hide-talk", "bare", if m.talk_hidden { "Show the conversation" } else { "Hide the conversation" }, .ShowTalk) { mut v => icon("panel", mut v) } }
             }
@@ -266,7 +270,8 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
 }
 
 priv fn stage_bar(m: Model, mut v: vein.View<Msg>) {
-    v.el("header", "bar", "bar") { mut v =>
+    // The page's banner is the bar with the project's name. A second one would only sound the same.
+    v.el("div", "bar", "bar") { mut v =>
         if m.pane == .Details {
             v.button("back", "pill i i-back", if m.at.lab.on { "Back to the change" } else { "Back to preview" }, .ShowPane(.Preview))
             let r = m.turn_range()
@@ -398,7 +403,7 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
                         v.text("p", "why", "", if m.signin.signed_in { "Claude Code wasn't signed in. It is now." } else { "Claude Code isn't signed in here yet." })
                         if i == last_signin && !m.signin.signed_in { v.button("signin", "pill blood", "Sign in", .ShowSignIn(true)) }
                     }
-                } else if e.kind == "version" { v.button("e$i", class, e.text, .ShowDetails(turn)) }
+                } else if e.kind == "version" { v.aria("label", "Version: ${e.text}"); v.button("e$i", class, e.text, .ShowDetails(turn)) }
                 else {
                     if e.files.len() > 0 {
                         v.el("div", "files$i", "sent-files") { mut v =>
@@ -465,8 +470,9 @@ priv fn question(m: Model, q: Question, mut v: vein.View<Msg>) {
                 v.press("option-${o.label}", if o.label == now { "option on" } else { "option" }, "", .Pick(o.label.clone())) { mut v =>
                     v.trusted("<i class=\"dot\" aria-hidden=\"true\"></i>")
                     v.el("span", "words", "") { mut v =>
-                        v.text("strong", "label", "", o.label)
-                        if o.label == q.pick && !approval { v.text("em", "tag", "", "Lovablood's pick") }
+                        // Read as one name, so the words need the spaces that the layout shows.
+                        v.text("strong", "label", "", "${o.label} ")
+                        if o.label == q.pick && !approval { v.text("em", "tag", "", "Lovablood's pick ") }
                         v.text("span", "about", "", o.about)
                     }
                 }
@@ -720,6 +726,7 @@ priv fn shared_files(m: Model, mut v: vein.View<Msg>) {
                 v.trusted("<a class=\"open\" href=\"$url\" target=\"_blank\" rel=\"noopener\">")
                 v.text("span", "label", "", shown_name(f))
                 v.trusted("</a>")
+                v.aria("description", shown_name(f))
                 v.button("ask-about", "pill", "Use in a request", .AskAbout(f.clone()))
                 v.press("remove", "bare", "Delete ${shown_name(f)}", .RemoveFile(f.clone())) { mut v => icon("close", mut v) }
             }
@@ -799,8 +806,9 @@ priv fn history(m: Model, mut v: vein.View<Msg>) {
                     v.trusted("<i class=\"bead\" aria-hidden=\"true\"></i>")
                     v.text("strong", "title", "", x.title)
                     v.aria("expanded", if m.changes_of == x.sha { "true" } else { "false" })
+                    v.aria("description", x.title)
                     v.button("changes", "quiet", if m.changes_of == x.sha { "Hide changes" } else { "Changes" }, .ShowChanges(x.sha.clone()))
-                    if i > 0 { v.button("restore", "quiet", "Restore", .Restore(x.sha.clone())) } else { v.text("span", "now", "now", "Now") }
+                    if i > 0 { v.aria("description", x.title); v.button("restore", "quiet", "Restore", .Restore(x.sha.clone())) } else { v.text("span", "now", "now", "Now") }
                 }
                 if m.changes_of == x.sha { patch(m, mut v) }
             }
@@ -858,8 +866,10 @@ priv fn signin(m: Model, mut v: vein.View<Msg>) {
                 v.text("p", "about", "hint", if s.container { "Lovablood runs in a Docker container on your computer. It can't see the sign-in you already have outside, so it needs one of its own, once." } else { "Lovablood builds with your own Claude plan, through the Claude Code on this computer." })
                 let problem = if m.signin_note.len() > 0 { m.signin_note.clone() } else { s.note.clone() }
                 note(problem, mut v)
-                if s.working && m.signin_sent { v.text("p", "checking", "hint", "Checking the code...") }
-                else if s.working && s.link.len() > 0 {
+                let asking = s.working && s.link.len() == 0
+                let words = if !s.working { "" } else if m.signin_sent { "Checking the code..." } else if asking { "Asking Claude Code for a link..." } else { "The link is ready." }
+                v.status("progress", if !s.working { "no-note" } else if m.signin_sent || asking { "hint" } else { "unseen" }, words)
+                if s.working && !m.signin_sent && !asking {
                     v.el("ol", "steps", "steps") { mut v =>
                         v.el("li", "one", "") { mut v =>
                             v.link("open-claude", "pill blood", s.link, "Open Claude's sign-in page")
@@ -872,8 +882,7 @@ priv fn signin(m: Model, mut v: vein.View<Msg>) {
                             }
                         }
                     }
-                } else if s.working { v.text("p", "asking", "hint", "Asking Claude Code for a link...") }
-                else { v.button("new-link", "pill blood", if problem.len() > 0 { "Get a new link" } else { "Start" }, .SignInStep("start")) }
+                } else if !s.working { v.button("new-link", "pill blood", if problem.len() > 0 { "Get a new link" } else { "Start" }, .SignInStep("start")) }
                 v.el("details", "terminal", "terminal") { mut v =>
                     v.text("summary", "t", "", "Or do it in a terminal")
                     v.el("div", "command", "row") { mut v =>
@@ -903,10 +912,11 @@ priv fn publish(m: Model, mut v: vein.View<Msg>) {
     v.el("div", "publish-back", "back corner") { mut v =>
         v.dialog("publish-box", "models", "Put it on your Google Cloud", .ShowPublish(false)) { mut v =>
             v.text("h2", "publish-title", "", "Put it on your Google Cloud")
+            let known_problem = m.cloud_loaded && m.cloud.problem.len() > 0
+// The window is read when it opens, with this line in it. What comes after it is said by itself.
             if !m.cloud_loaded { v.text("p", "looking", "hint", "Looking for your Google Cloud sign-in...") }
-            else if m.cloud.problem.len() > 0 { v.text("p", "cloud-problem", "note", m.cloud.problem) }
-            else {
-                v.text("p", "who", "hint", "Signed in as ${m.cloud.account}")
+            v.status("cloud-state", if !m.cloud_loaded { "no-note" } else if known_problem { "note" } else { "hint" }, if !m.cloud_loaded { "" } else if known_problem { m.cloud.problem.clone() } else { "Signed in as ${m.cloud.account}" })
+            if m.cloud_loaded && !known_problem {
                 v.text("label", "project-label", "", "Google Cloud project")
                 v.aria("label", "Google Cloud project, the project's id")
                 v.field("cloud-project", "", "text", "The project's id", m.cloud.project, { move s => .CloudProject(s) })
