@@ -1302,6 +1302,17 @@ An update to the current server and view layer also has a line `Starter:`. Lovab
 
 Once it is built, `blood run server` in the project's folder starts it too, with data of its own in `data`. It needs Blood 0.0.25, Clang 16 or newer and `wasm-ld`. The project's own `README.md` lists the server's settings.
 
+## Edit it in Fleam
+
+[Fleam](https://github.com/anartz/Blood-Ide) is a code editor for Blood, made by someone else. It is not part of Lovablood.
+
+1. In Lovablood, press Share and then "Download the project". Unpack the file.
+2. [Download Fleam](https://github.com/anartz/Blood-Ide#download). Its current version comes with Blood 0.0.26, which refuses a project made for 0.0.25. So, in your unpacked copy, change `toolchain` in `workspace.blood` to `"0.0.26"` and run `blood pkg update` with Blood 0.0.26.
+3. Open the folder in Fleam and run `./build.sh` once in its terminal. It needs Clang 16 or newer and `wasm-ld`.
+4. Press F5 and open `http://localhost:8080`.
+
+A breakpoint stops in the server's code, not in what runs in the browser. Fleam's author tried an exported app this way on Linux, before `blood run server` found the build by itself ([issue 81](https://github.com/adirbenyossef/lovablood/issues/81)). Lovablood itself still builds with 0.0.25, so keep the copy apart from the project in Lovablood.
+
 ---
 
 Source: docs/support.md
