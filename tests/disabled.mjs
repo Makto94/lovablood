@@ -137,8 +137,8 @@ try {
   await inside('switch').click()
   for (const [k, name] of [['button', 'button'], ['words', 'words'], ['press', 'press'], ['field', 'field'], ['inside', 'inside'], ['switch', 'switch']]) {
     await studio.getByRole('button', { name: 'Select', exact: true }).click()
-    // The preview takes the focus once it has heard of it.
-    await until(() => studio.evaluate(() => document.activeElement.dataset.key === 'preview'), 'the preview selects')
+    // The preview has the focus before it hears of it, and a click in between belongs to the app.
+    await app.locator('#app[role=application]').waitFor()
     await inside(k).click({ force: true, position: k === 'words' ? undefined : { x: 3, y: 3 } })
     await studio.getByText(`Selected: ${name}`, { exact: true }).waitFor()
     await studio.getByRole('button', { name: 'Clear', exact: true }).click()

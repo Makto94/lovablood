@@ -69,6 +69,7 @@ try {
   ok('the app works in the preview')
 
   await page.getByRole('button', { name: 'Select', exact: true }).click()
+  await app.locator('#app[role=application]').waitFor()
   await app.getByText("Can't decide?").click()
   await page.getByText('Selected: title').waitFor()
   await page.getByLabel('New text').fill('Still can\'t decide?')

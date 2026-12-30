@@ -82,7 +82,9 @@ mkdirSync(join(share, 'pkgs/pack-one'), { recursive: true })
 writeFileSync(join(share, 'pkgs/package.lock'), files['package.lock']); writeFileSync(join(share, 'COMMIT'), 'small\n')
 execFileSync('tar', ['-czf', join(share, 'source.tar.gz'), '-C', source, '.gitignore', ...readdirSync(source).filter(f => f[0] !== '.')])
 
-const env = { ...process.env, HOME: person, LOVABLOOD_HOME: projects, XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_LOCAL_URL: model.url, LOVABLOOD_SHARE: share, ANTHROPIC_API_KEY: KEY }
+// Playwright looks for its browsers in the home folder, and the person of this suite has an empty one.
+const browsers = process.env.PLAYWRIGHT_BROWSERS_PATH ?? chromium.executablePath().replace(/\/chromium-\d+\/.*/, '')
+const env = { ...process.env, HOME: person, PLAYWRIGHT_BROWSERS_PATH: browsers, LOVABLOOD_HOME: projects, XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_LOCAL_URL: model.url, LOVABLOOD_SHARE: share, ANTHROPIC_API_KEY: KEY }
 let server = spawn(join(root, 'dist/lovablood'), [String(port)], { env, stdio: ['ignore', 'ignore', 'inherit'] })
 const started = [server]
 const until = async (what, test, limit = 1200) => { for (let i = 0; i < limit; i++) { if (await test()) return; await new Promise(r => setTimeout(r, 100)) } assert.fail('waited too long: ' + what) }
