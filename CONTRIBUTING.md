@@ -33,8 +33,12 @@ For maintainers. The installer and `lob update` take the newest release from the
 2. In [CHANGELOG.md](CHANGELOG.md), put the version and the date above what it brings, such as `## 0.2.0, 2027-01-31`. For the first release, also delete the sentence there that says the installer takes the newest code.
 3. Run `scripts/check.sh`, and merge.
 4. On GitHub, [draft a release](https://github.com/adirbenyossef/lovablood/releases/new) from that commit of `main`. The tag is `v` and the number, `v0.2.0`: the installer ignores any other form. Paste the version's part of the changelog, and publish it as the latest release, not as a pre-release.
-5. If `install.sh` changed since the site was last published, run `scripts/landing.sh` and publish `dist/landing` to `gh-pages`. Everyone installs with the copy there.
-6. Install it with the line from the README, and see that `lob version` names the release.
-7. The npm package is separate: `npm publish` in `npm/`.
+5. Wait until [the workflow "Image"](https://github.com/adirbenyossef/lovablood/actions/workflows/image.yml) is done. It builds the release for both kinds of computer and publishes that as `ghcr.io/adirbenyossef/lovablood:0.2.0`. Until then, and if it fails, everyone with Docker builds the release on their own computer, as before.
+   - The first time only: a new package can start out private, and then nobody else can download it. Open it from [your packages](https://github.com/adirbenyossef?tab=packages), and under Package settings, Change visibility, make it public. [GitHub doesn't let you take that back.](https://docs.github.com/en/packages/learn-github-packages/configuring-a-packages-access-control-and-visibility)
+   - Look at it as a stranger: `docker logout ghcr.io`, then `docker pull ghcr.io/adirbenyossef/lovablood:0.2.0`.
+   - Never give an image to a release by hand, and don't add Claude Code to one: [it isn't ours to pass on](docs/architecture.md#decisions).
+6. If `install.sh` changed since the site was last published, run `scripts/landing.sh` and publish `dist/landing` to `gh-pages`. Everyone installs with the copy there.
+7. Install it with the line from the README, and see that `lob version` names the release. On a Mac, or with `--docker`, it says "Downloading the ready image".
+8. The npm package is separate: `npm publish` in `npm/`.
 
 To take a release back, delete it or make an older one the latest. The next `lob update` then goes back to that one, and says so.

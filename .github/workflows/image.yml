@@ -1,0 +1,43 @@
+# Publishes the Docker image of a release, so that installing it doesn't compile for minutes: see scripts/publish.sh.
+# Only a release starts this. A pull request or a push never does, and nobody can start it by hand.
+name: Image
+on:
+  release: { types: [published] }
+permissions:
+  contents: read
+jobs:
+  build:
+    name: ${{ matrix.on }}
+    strategy:
+      matrix:
+        # The compiler runs for minutes, so each kind of computer builds its own.
+        on: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.on }}
+    timeout-minutes: 60
+    permissions: { contents: read, packages: write }
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: scripts/publish.sh build "$TAG"
+      # Only now, so that no step of the build is signed in.
+      - env: { TOKEN: "${{ github.token }}" }
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          scripts/publish.sh push "$TAG"
+  # The version's own name appears last, when both are there. Until then, people build on their computer.
+  join:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: { contents: read, packages: write }
+    env:
+      TAG: ${{ github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - env: { TOKEN: "${{ github.token }}" }
+        run: |
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          scripts/publish.sh join "$TAG"

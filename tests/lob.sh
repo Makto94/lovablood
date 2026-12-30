@@ -12,7 +12,9 @@ cat >"$T/bin/docker" <<'END'
 #!/bin/sh
 case "$1 $2" in
   "info "*) [ ! -e "$T/docker-off" ] ;;
-  "image inspect") [ ! -e "$T/no-image" ] ;;
+  "image inspect") case "$*" in *revision*) cat "$T/made-from" ;; *) [ ! -e "$T/no-image" ] ;; esac ;;
+  "pull "*) echo "pull $2" >>"$T/did"; [ ! -e "$T/no-pull" ] ;;
+  "build "*) shift; echo "build $*" >>"$T/did"; case "$*" in *" -") cat >"$T/on-top"; [ ! -e "$T/no-tools-today" ] ;; esac ;;
   "ps -q") [ -e "$T/stopped" ] || echo c1 ;;
   "ps -aq") [ -e "$T/none" ] || echo c1 ;;
   "run "*) echo "$*" >>"$T/ran"; case "$*" in *4601*) [ ! -e "$T/port-taken" ] ;; esac ;;
@@ -156,6 +158,83 @@ scripts/docker.sh start | grep -q "Lovablood is running"
 rm "$T/ran"; touch "$T/port-taken"
 scripts/docker.sh start | grep -q "Lovablood is running"
 [ "$(wc -l <"$T/ran")" = 2 ] && ! tail -n 1 "$T/ran" | grep -q 4601
+
+# The ready image of a release: only for files that are exactly that release. The stand-in for docker says what it did.
+IMAGE=ghcr.io/adirbenyossef/lovablood:9.0.0
+READY="pull $IMAGE
+build -t lovablood -"
+HERE="build -t lovablood ."
+S=$T/src
+fresh() {
+  rm -rf "$S"; mkdir -p "$S/scripts"; cp scripts/image.sh scripts/docker.sh "$S/scripts/"; cp .gitignore "$S/"; echo code >"$S/file"
+  if [ "$1" = clone ]; then
+    git init -q "$S"; git -C "$S" add .; git -C "$S" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false commit -qm one
+    git -C "$S" rev-parse HEAD >"$T/made-from"
+    [ -z "${2:-}" ] || git -C "$S" tag "$2"
+  else
+    echo "$OLD" | tee "$T/made-from" >"$S/COMMIT"; [ -z "${2:-}" ] || echo "$2" >"$S/RELEASE"
+    "$S/scripts/image.sh" seal
+  fi
+}
+# Making the image does $1 and says $2.
+makes() {
+  local out
+  rm -f "$T/did"
+  out=$("$S/scripts/image.sh" 2>&1 </dev/null) || { echo "FAILED: image.sh: $out"; exit 1; }
+  if [ "$(cat "$T/did")" != "$1" ] || [[ "$out" != *"$2"* ]] || { [ -z "$2" ] && [ -n "$out" ]; }; then
+    printf 'FAILED: image.sh wanted "%s" and "%s", did "%s" and said:\n%s\n' "$1" "$2" "$(cat "$T/did")" "$out"; exit 1
+  fi
+}
+for kind in clone download; do
+  # Not a release: built here as always, and not a word about it.
+  fresh $kind; makes "$HERE" ""
+  fresh $kind v9.0.0; makes "$READY" "ready image of Lovablood v9.0.0"
+  grep -qx "FROM $IMAGE" "$T/on-top" && grep -q add-tools.sh "$T/on-top"
+  # What a build or a Mac leaves behind changes nothing.
+  mkdir -p "$S/dist"; touch "$S/dist/x" "$S/.DS_Store"; makes "$READY" "ready image"
+  # Somebody's own change stays, whatever it is, and nothing is downloaded.
+  echo mine >>"$S/file"; makes "$HERE" "was changed, so it is built here"
+  fresh $kind v9.0.0; echo mine >"$S/new file"; makes "$HERE" "was changed"
+  fresh $kind v9.0.0; rm "$S/file"; makes "$HERE" "was changed"
+  fresh $kind v9.0.0; chmod +x "$S/file"; makes "$HERE" "was changed"
+  # No image yet, one that was made from other code, or the makers of the tools not answering.
+  fresh $kind v9.0.0; touch "$T/no-pull"; makes "pull $IMAGE
+$HERE" "can't be used, so Lovablood is built here"; rm "$T/no-pull"
+  echo "$NEW" >"$T/made-from"; makes "pull $IMAGE
+$HERE" "can't be used"
+  fresh $kind v9.0.0; touch "$T/no-tools-today"; makes "$READY
+$HERE" "can't be used"; rm "$T/no-tools-today"
+done
+rm "$S/SUMS"; makes "$HERE" "was changed"
+# Git was told to overlook these.
+fresh clone v9.0.0; echo '/hidden' >>"$S/.git/info/exclude"; echo mine >"$S/hidden"; makes "$HERE" "was changed"
+fresh clone v9.0.0; echo mine >>"$S/file"; git -C "$S" update-index --assume-unchanged file; makes "$HERE" "was changed"
+# "docker.sh update" and a first start go the same way, and "mcp" keeps its output for the protocol.
+fresh clone v9.0.0; touch "$T/stopped" "$T/none"
+rm -f "$T/did"; "$S/scripts/docker.sh" update >/dev/null; [ "$(cat "$T/did")" = "$READY" ]
+touch "$T/no-image"; rm -f "$T/did"; "$S/scripts/docker.sh" start >/dev/null; [ "$(cat "$T/did")" = "$READY" ]
+rm -f "$T/did"; [ -z "$("$S/scripts/docker.sh" mcp 2>/dev/null)" ]; [ "$(cat "$T/did")" = "$READY" ]
+rm "$T/no-image"
+
+# The installer does too. Code without a release, or from before there were images, is built as it always was.
+fresh clone; rm -rf "$T/repo"; mv "$S" "$T/repo"; R=$(git -C "$T/repo" rev-parse HEAD)
+installs() {
+  local out
+  rm -rf "$D"; rm -f "$T/did"
+  out=$(bash -c 'source "$T/install.sh"; need_docker() { :; }; install_docker' 2>&1) || { echo "FAILED: the installer: $out"; exit 1; }
+  if [[ "$(cat "$T/did")" != $1 ]] || [[ "$out" != *"$2"* ]]; then printf 'FAILED: the installer did "%s" and said:\n%s\n' "$(cat "$T/did")" "$out"; exit 1; fi
+}
+AS_ALWAYS="build -t lovablood $HOME/.local/share/lovablood.*/code"
+rm "$T/release"; installs "$AS_ALWAYS" "Building it in Docker. The first time takes several minutes"
+git -C "$T/repo" tag v9.0.0; echo v9.0.0 >"$T/release"; echo "$R" >"$T/made-from"
+installs "$READY" "ready image of Lovablood v9.0.0"
+[ "$(cat "$D/COMMIT")" = "$R" ]
+# The installed copy still knows that it is the release, and notices a change.
+rm "$T/did"; "$D/scripts/docker.sh" update >/dev/null; [ "$(cat "$T/did")" = "$READY" ]
+rm "$T/did"; echo mine >>"$D/file"; "$D/scripts/docker.sh" update >/dev/null; [ "$(cat "$T/did")" = "$HERE" ]
+git -C "$T/repo" rm -q scripts/image.sh; R=$(cd "$T" && save older); git -C "$T/repo" tag -f v9.0.0 >/dev/null
+installs "$AS_ALWAYS" "Building it in Docker"
+rm "$T/release" "$T/stopped" "$T/none"
 
 # In Docker the program compiles before the documents are copied, so that updating those stays quick.
 [ "$(grep -n '^RUN scripts/compile.sh' Dockerfile | cut -d: -f1)" -lt "$(grep -n '^COPY \. \.' Dockerfile | cut -d: -f1)" ]

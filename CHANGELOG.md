@@ -51,4 +51,4 @@ Until this is released, the installer and `lob update` take the newest code.
 - Codex makes and changes apps without asking before every call, also with `codex exec`.
 - They can also copy an app, attach PDFs and text files, and ask you to open a git address or to send an app to GitHub.
 - Change Lovablood itself, and try the change in a second copy. The browser tests that fit it run there when you ask, without internet. After an update, your change moves to the new source.
-- One line installs it on Linux, and on a Mac with Docker. `lob doctor` finds what is wrong.
+- One line installs it on Linux, and on a Mac with Docker, where a release comes ready-made instead of compiling for minutes. `lob doctor` finds what is wrong.

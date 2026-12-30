@@ -121,6 +121,10 @@ A backup (`cli/backup.blood`) is one file: a line that names its form, a line of
 
 **The app declares, the server enforces.** A model writes no access checks, because a forgotten check looks like working code. It chooses one of six rules by name, and can add the prices that open the table.
 
+**A release's image is only half of what runs.** `scripts/publish.sh` puts into it what may be passed on: Ubuntu's packages, `gh` and Blood, which are both under the MIT license, and Lovablood, compiled. `scripts/image.sh` downloads it and adds Claude Code and Google's `gcloud` on your computer, from their makers. Claude Code is [© Anthropic, all rights reserved](https://github.com/anthropics/claude-code/blob/main/LICENSE.md), and [having it preinstalled in a product](https://code.claude.com/docs/en/legal-and-compliance) means agreeing to Anthropic's commercial terms, which is not for this project to do for others. Google's is under the Apache license "unless otherwise specified by an alternate license file", says the `LICENSE` file in its package, and holds parts by many others, so it stays out too.
+
+**A ready image never replaces your own changes.** It is used only when the files are exactly a release. In a git clone, the commit has the release's tag and git sees no change. In what `install.sh` downloaded, every file still has the checksum that it wrote to `SUMS`. The image then has to name the same commit. In every other case, Docker builds what is in the folder.
+
 ## What isn't Blood
 
 | What | Why |

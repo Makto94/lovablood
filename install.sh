@@ -212,8 +212,14 @@ add_to_path() {
 install_docker() {
   need_docker
   download
-  say "Building it in Docker. The first time takes several minutes"
-  docker build -t lovablood "$WORK/code" </dev/null || die "Docker could not build it. The reason is above."
+  # A release has a ready image. Code from before there were any has no script for it.
+  if [ -s "$WORK/code/RELEASE" ] && [ -x "$WORK/code/scripts/image.sh" ]; then
+    "$WORK/code/scripts/image.sh" seal
+    "$WORK/code/scripts/image.sh" </dev/null || die "Docker could not build it. The reason is above."
+  else
+    say "Building it in Docker. The first time takes several minutes"
+    docker build -t lovablood "$WORK/code" </dev/null || die "Docker could not build it. The reason is above."
+  fi
   put_in_place
   write_command
   # A running copy is still the old version.

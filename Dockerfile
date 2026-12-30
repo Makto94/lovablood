@@ -1,23 +1,30 @@
 # Lovablood in a Linux container, for computers that Blood has no compiler for, such as Intel Macs.
-# scripts/docker.sh builds and starts it.
-FROM ubuntu:24.04
+# scripts/docker.sh builds and starts it. A release also publishes a part of it: see scripts/image.sh.
+#   docker build .                              all of it
+#   docker build --build-arg UNDER=system .     only what may be passed on: without Claude Code and Google's program
+ARG UNDER=complete
+
+FROM ubuntu:24.04 AS system
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    bubblewrap ca-certificates clang curl git gnupg lld perl procps tzdata tzdata-legacy
-# Google's own package, for Publish.
-RUN curl -fsSL https://packages.cloud.google.com/apt/doc/apt-key.gpg | gpg --dearmor -o /usr/share/keyrings/cloud.google.gpg \
- && echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" > /etc/apt/sources.list.d/google-cloud-sdk.list \
- && apt-get update && apt-get install -y --no-install-recommends google-cloud-cli
-# GitHub's own package, for Send to GitHub.
+    bubblewrap ca-certificates clang curl git gnupg lld perl procps tzdata tzdata-legacy \
+ && rm -rf /var/lib/apt/lists/*
+# GitHub's own package, for Send to GitHub, with its license, which the package leaves out.
 RUN curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /usr/share/keyrings/githubcli-archive-keyring.gpg \
  && echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" > /etc/apt/sources.list.d/github-cli.list \
- && apt-get update && apt-get install -y --no-install-recommends gh
+ && apt-get update && apt-get install -y --no-install-recommends gh && rm -rf /var/lib/apt/lists/* \
+ && mkdir -p /usr/share/doc/gh && curl -fsSL "https://raw.githubusercontent.com/cli/cli/v$(dpkg-query -Wf '${Version}' gh)/LICENSE" -o /usr/share/doc/gh/LICENSE
 RUN useradd --create-home --uid 1001 lovablood
-
 # Tools live in /opt, so that the home folder holds only what is yours: projects and sign-ins.
 # Each step opens its own files to the user: one chmod at the end would copy them all into a new layer.
 ENV HOME=/opt PATH=/opt/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-RUN curl -fsSL https://claude.ai/install.sh | bash && chmod -R a+rX /opt
 WORKDIR /opt/lovablood
+
+# Google's own package, for Publish, and Claude Code. They come before Lovablood, so that an update of it skips this.
+FROM system AS complete
+COPY scripts/add-tools.sh scripts/
+RUN scripts/add-tools.sh
+
+FROM ${UNDER}
 COPY scripts/install-blood.sh scripts/
 RUN scripts/install-blood.sh && chmod -R a+rX /opt/.blood
 # Only what is compiled, so that an update of anything else skips this step.
