@@ -206,6 +206,8 @@ $HERE" "can't be used"
 $HERE" "can't be used"; rm "$T/no-tools-today"
 done
 rm "$S/SUMS"; makes "$HERE" "was changed"
+# Without a commit here there is nothing to compare: an image that names none isn't a match.
+fresh download v9.0.0; rm "$S/COMMIT"; echo >"$T/made-from"; makes "$HERE" "doesn't say which commit"
 # Git was told to overlook these.
 fresh clone v9.0.0; echo '/hidden' >>"$S/.git/info/exclude"; echo mine >"$S/hidden"; makes "$HERE" "was changed"
 fresh clone v9.0.0; echo mine >>"$S/file"; git -C "$S" update-index --assume-unchanged file; makes "$HERE" "was changed"

@@ -44,6 +44,7 @@ untouched() {
 # The published image and, on top, what it may not contain: see scripts/add-tools.sh.
 download() {
   image=$IMAGES:${TAG#v}
+  [ -n "$COMMIT" ] || { echo "This copy doesn't say which commit it comes from"; return 1; }
   echo "Downloading the ready image of Lovablood $TAG"
   docker pull "$image" || return 1
   # A tag is only a name. The commit inside says whether it was made from these files.
