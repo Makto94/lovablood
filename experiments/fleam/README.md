@@ -8,4 +8,6 @@
     ./build.sh
     cd dist && ./server 8080
 
+After one `./build.sh`, `blood run server` in the project's folder starts the same app, which is what an editor's Run button does.
+
 It needs Blood 0.0.25, clang 16 or newer and `wasm-ld`. What it does, how the points work and Open-Meteo's terms are in `app/README.md` inside the ZIP.
