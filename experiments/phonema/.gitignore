@@ -1,0 +1,9 @@
+.blood/
+dist/
+models/
+*.bin
+*.phnz
+*.wav
+*.mp3
+*.ogg
+*.flac

@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phonema local voice-to-prompt demo</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="page">
+    <header class="head">
+      <div class="brand">
+        <span class="drop" aria-hidden="true"></span>
+        <h1>Phonema local demo</h1>
+      </div>
+      <div id="model-badge" class="badge badge-wait" role="status">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="model-badge-text">Checking local server…</span>
+      </div>
+    </header>
+
+    <section id="missing-box" class="banner" hidden>
+      <strong>Model needed for transcription</strong>
+      <p id="missing-hint"></p>
+    </section>
+
+    <section class="card" aria-labelledby="clip-heading">
+      <div class="card-head">
+        <h2 id="clip-heading">1. Pick a short audio clip</h2>
+        <span class="meta">Up to 30 s · stays on 127.0.0.1</span>
+      </div>
+
+      <label id="dropzone" class="dropzone" for="clip-input">
+        <input id="clip-input" type="file" accept="audio/*,.wav,.mp3,.ogg,.flac,.m4a,.webm">
+        <span class="dz-title" id="dropzone-title">Choose an audio file or drop it here</span>
+        <span class="dz-sub" id="dropzone-sub">Decoded in your browser to 16 kHz mono PCM · never written to disk</span>
+      </label>
+
+      <div class="controls">
+        <label class="field" for="lang-select">
+          <span>Language</span>
+          <select id="lang-select">
+            <option value="auto">Auto-detect</option>
+            <option value="en">English (en)</option>
+            <option value="he">Hebrew (he)</option>
+            <option value="it">Italian (it)</option>
+            <option value="es">Spanish (es)</option>
+            <option value="fr">French (fr)</option>
+            <option value="de">German (de)</option>
+            <option value="ar">Arabic (ar)</option>
+            <option value="ru">Russian (ru)</option>
+            <option value="ja">Japanese (ja)</option>
+            <option value="zh">Chinese (zh)</option>
+          </select>
+        </label>
+
+        <button id="transcribe-btn" class="btn btn-primary" type="button" disabled>
+          Transcribe locally
+        </button>
+      </div>
+
+      <p id="status-line" class="status-line" role="status" aria-live="polite"></p>
+    </section>
+
+    <section class="card" aria-labelledby="prompt-heading">
+      <div class="card-head">
+        <h2 id="prompt-heading">2. Edit your prompt</h2>
+        <span class="meta">Local only · nothing is sent</span>
+      </div>
+
+      <textarea
+        id="prompt-box"
+        class="prompt-box"
+        dir="auto"
+        rows="5"
+        aria-label="Editable transcript"
+        placeholder="Pick a clip above. The transcript lands here so you can review and fix any words yourself."
+      ></textarea>
+
+      <div class="prompt-foot">
+        <label class="check">
+          <input id="append-mode" type="checkbox">
+          <span>Append to existing text</span>
+        </label>
+        <div class="actions">
+          <button id="copy-btn" class="btn btn-secondary" type="button">Copy</button>
+          <button id="clear-btn" class="btn btn-secondary" type="button">Clear</button>
+        </div>
+      </div>
+
+      <dl id="run-stats" class="stats" hidden>
+        <div><dt>Language</dt><dd id="stat-lang">—</dd></div>
+        <div><dt>Clip</dt><dd id="stat-clip">—</dd></div>
+        <div><dt>Transcribe</dt><dd id="stat-time">—</dd></div>
+        <div><dt>Model</dt><dd id="stat-model">—</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <script src="/app.js"></script>
+</body>
+</html>
