@@ -8,11 +8,15 @@
 <p>For Cursor, Claude Desktop, and other clients that take JSON, use the full path, because these apps often don&#39;t know your shell&#39;s <code>PATH</code>:</p>
 <pre tabindex="0"><code>{ &quot;mcpServers&quot;: { &quot;lovablood&quot;: { &quot;command&quot;: &quot;/Users/you/.local/bin/lovablood&quot;, &quot;args&quot;: [&quot;mcp&quot;] } } }
 </code></pre>
-<p>For Codex, in <code>~/.codex/config.toml</code>:</p>
+<p>For Codex:</p>
+<pre tabindex="0"><code>codex mcp add lovablood -- ~/.local/bin/lovablood mcp
+</code></pre>
+<p>That writes the same as this in <code>~/.codex/config.toml</code>:</p>
 <pre tabindex="0"><code>[mcp_servers.lovablood]
 command = &quot;/Users/you/.local/bin/lovablood&quot;
 args = [&quot;mcp&quot;]
 </code></pre>
+<p>More about <a href="#codex">Codex</a> is below.</p>
 <p>Built from source instead? The command is <code>dist/lovablood mcp</code>, or <code>scripts/docker.sh mcp</code> for Docker.</p>
 <p>Restart the client if the tools don&#39;t show up. Then ask your agent: <em>&quot;Make me a tip splitter with Lovablood.&quot;</em></p>
 <h2 id="an-app-in-three-calls">An app in three calls</h2>
@@ -102,6 +106,24 @@ lovablood use change_app - &lt; change.json              # long input from a fil
 <p>An agent never sees or sets the value of a secret or a provider&#39;s key. You type those in the studio, where you also delete a project, add connectors, connect Resend for emails, Stripe for payments and a domain, and see the Security checks. An app&#39;s emails and prices are part of its code, so an agent can write them.</p>
 <p>This holds for an agent that has only these tools. An agent that can also run commands on your computer can do whatever you can, with or without Lovablood.</p>
 <p>Reading a published app&#39;s data doesn&#39;t wait for you, and what is read goes to your agent&#39;s AI provider. Keep that in mind when the data is about other people.</p>
+<h2 id="codex">Codex</h2>
+<ul>
+<li>Its time limits are fine as they are in 0.180.0: 30 seconds to start, and 300 for a call. Lovablood answers within about 45. If you set <code>tool_timeout_sec</code> yourself, keep it above 60. After a call that took too long, <code>app_status</code> still says how the work ended.</li>
+<li>Codex makes and changes apps, restores versions, and asks to publish or to send to GitHub without a question of its own. The tools that can delete or stop something, use your AI provider or open an address need your yes in Codex too. <code>codex exec</code> can&#39;t ask, so it refuses those: <code>app_data</code>, <code>ask_lovablood</code>, <code>stop_work</code>, <code>automations</code>, <code>unpublish_app</code> and <code>open_git</code>. To allow one of them anyway:</li>
+</ul>
+<pre tabindex="0"><code>[mcp_servers.lovablood.tools.app_data]
+approval_mode = &quot;approve&quot;
+</code></pre>
+<ul>
+<li>Codex passes only a few variables of your shell on. <code>LOVABLOOD_PORT</code> and others go into its settings:</li>
+</ul>
+<pre tabindex="0"><code>[mcp_servers.lovablood.env]
+LOVABLOOD_PORT = &quot;4700&quot;
+</code></pre>
+<ul>
+<li>It shows a model about 10,000 tokens of an answer and cuts the rest out of the middle. The guide just fits, if it is read by itself.</li>
+<li>Its models call tools from a script, which can read a picture from the disk and pass its bytes on. So a picture costs no tokens there, and the 20 KB above don&#39;t matter.</li>
+</ul>
 <h2 id="good-to-know">Good to know</h2>
 <ul>
 <li>The studio opens with the agent if it isn&#39;t running, and closes with it. Set <code>LOVABLOOD_PORT</code> if port 4600 is taken.</li>
