@@ -23,6 +23,7 @@ node tests/access.mjs
 node tests/question.mjs
 node tests/files.mjs
 node tests/pictures.mjs
+node tests/local.mjs
 node tests/search.mjs
 node tests/share.mjs
 node tests/git.mjs

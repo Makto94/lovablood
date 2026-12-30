@@ -14,6 +14,7 @@ Until this is released, the installer and `lob update` take the newest code.
 - After an app works, plain rules read its code and its look for what careless work leaves behind: text that is hard to read, controls that do nothing, copied code, purple gradients. What they find goes back to the model, twice at most, and you keep the working version in the meantime. If you want one of these, say so and it stays.
 - Ten small moves to try and to ask for, such as holding a button to delete, as a finished app on the first page.
 - Use Claude Code with your own sign-in, an API key, or a model on your own computer.
+- A model in Ollama is checked before it starts. If it is missing, can't use tools or can read too little at once, Lovablood says what to change.
 - Attach pictures, PDFs and text files. A picture can become part of the app.
 - Ask a question while it works, stop it, or send a failed request again.
 - Start from a finished example. They need no AI.

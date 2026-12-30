@@ -3,11 +3,14 @@
 // In the Lab: never, because it is a part of other suites
 import { createServer } from 'node:http'
 
-export function fakeModel(script) {
+// With `ollama`, it also answers at Ollama's own addresses, as 0.40.26 did on 2026-12-30, and cuts a long
+// request as silently: { models: { name: { capabilities, most } }, context, calls: [] }.
+export function fakeModel(script, ollama) {
   const seen = []
   const server = createServer(async (req, res) => {
     let raw = ''
     for await (const c of req) raw += c
+    if (ollama && req.url.startsWith('/api/')) { ollamaSays(ollama, req.url, raw ? JSON.parse(raw) : {}, res); return }
     if (!raw) { res.writeHead(404).end('{}'); return }
     const body = JSON.parse(raw)
     const anthropic = /\/messages(\?|$)/.test(req.url)
@@ -20,6 +23,10 @@ export function fakeModel(script) {
     if (next.hang) return
     if (next.wait) await new Promise(r => setTimeout(r, next.wait))
     if (next.status) { res.writeHead(next.status).end(JSON.stringify({ error: { message: next.message ?? '' } })); return }
+    const card = ollama?.models[body.model]
+    if (ollama && !card) { res.writeHead(404).end(JSON.stringify({ error: { message: `model '${body.model}' not found`, type: 'not_found_error' } })); return }
+    if (card && !card.capabilities.includes('vision') && raw.includes('"image_url"')) { res.writeHead(400).end(JSON.stringify({ error: { message: 'Multimodal data provided, but model does not support multimodal requests.' } })); return }
+    const tokens = !ollama ? 10 : raw.length / 3.25 > ollama.context ? ollama.context / 2 + 2 : Math.round(raw.length / 3.25)
     const id = 'call_' + seen.length
     res.setHeader('content-type', 'application/json')
     if (anthropic) {
@@ -33,10 +40,23 @@ export function fakeModel(script) {
     } else {
       const message = { role: 'assistant', content: next.text ?? null }
       if (next.tool) message.tool_calls = [{ id, type: 'function', function: { name: next.tool, arguments: JSON.stringify(next.input ?? {}) } }]
-      res.end(JSON.stringify({ choices: [{ finish_reason: next.tool ? 'tool_calls' : 'stop', message }], usage: { prompt_tokens: 10, completion_tokens: 5 } }))
+      res.end(JSON.stringify({ choices: [{ finish_reason: next.cut ? 'length' : next.tool ? 'tool_calls' : 'stop', message }], usage: { prompt_tokens: tokens, completion_tokens: 5 } }))
     }
   })
   return new Promise(done => server.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${server.address().port}`, seen, script, close: () => { server.closeAllConnections(); server.close() } })))
+}
+
+function ollamaSays(o, url, body, res) {
+  o.calls?.push(url)
+  const say = (status, value) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(value))
+  const card = o.models[body.model]
+  if (url === '/api/version') return say(200, { version: '0.40.26' })
+  if (url === '/api/tags') return say(200, { models: Object.keys(o.models).map(name => ({ name, model: name })) })
+  if (url === '/api/ps') return say(200, { models: o.loaded ? [{ name: o.loaded, model: o.loaded, context_length: o.context }] : [] })
+  if (!card) return say(404, { error: `model '${body.model}' not found` })
+  if (url === '/api/show') return say(200, { capabilities: card.capabilities, model_info: { 'general.architecture': 'qwen2', 'qwen2.context_length': card.most ?? 32768 } })
+  o.loaded = body.model
+  say(200, { model: body.model, response: '', done: true, done_reason: 'load' })
 }
 
 function stream(res, model, content, stop) {

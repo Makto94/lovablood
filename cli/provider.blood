@@ -4,6 +4,9 @@
 /// Requests go through `curl`, because Blood's own TLS is unaudited before 1.0.
 namespace lovablood
 
+/// The provider that runs on this computer and needs no key.
+pub const LOCAL: str = "local"
+
 @derive(Copy, Eq)
 pub enum Format { Anthropic, Chat }
 
@@ -25,7 +28,7 @@ pub fn providers() -> Vec<Provider> {
         Provider { id: "openai", label: "OpenAI", format: .Chat, base: "https://api.openai.com/v1", key_env: "OPENAI_API_KEY", model: "", needs_key: true }
         Provider { id: "gemini", label: "Google Gemini", format: .Chat, base: "https://generativelanguage.googleapis.com/v1beta/openai", key_env: "GEMINI_API_KEY", model: "", needs_key: true }
         Provider { id: "openrouter", label: "OpenRouter", format: .Chat, base: "https://openrouter.ai/api/v1", key_env: "OPENROUTER_API_KEY", model: "", needs_key: true }
-        Provider { id: "local", label: "Local model", format: .Chat, base: "http://localhost:11434/v1", key_env: "LOVABLOOD_LOCAL_KEY", model: "", needs_key: false }
+        Provider { id: LOCAL, label: "Local model", format: .Chat, base: "http://localhost:11434/v1", key_env: "LOVABLOOD_LOCAL_KEY", model: "", needs_key: false }
     ]
 }
 
@@ -189,28 +192,38 @@ pub fn explain(p: Provider, status: u64, body: str) -> str {
     let detail = match std.json.decode<std.json.Value>(body) ?? std.json.Value.Null {
         .Object { .. } => {
             let v = std.json.decode<std.json.Value>(body) ?? std.json.Value.Null
-            short(at_str(v.get("error") ?? std.json.Value.Null, "message"), 300)
+            // Ollama's own addresses give the reason as a plain text.
+            let said = at_str(v, "error")
+            short(if said.len() > 0 { said } else { at_str(v.get("error") ?? std.json.Value.Null, "message") }, 300)
         }
         _ => ""
     }
     let what = if status == 401 || status == 403 { "${p.label} refused the key. Check it in the model menu." }
         else if status == 404 { "${p.label} doesn't know this model or address." }
         else if status == 429 { "${p.label} says you reached a rate or spending limit." }
+        else if status == TOO_LONG { "${p.label} took longer than ${p.patience() / 60} minutes, so I stopped waiting. Send it again, or try a faster model." }
+        else if status == 0 && p.id == LOCAL { "Nothing answers at ${p.base}. Start Ollama, or the server you use for models, and send this again." }
         else if status == 0 { "${p.label} can't be reached at ${p.base}." }
         else { "${p.label} answered with error $status." }
     if detail.len() > 0 { "$what It said: $detail" } else { what }
 }
+
+/// How many seconds an answer may take. A computer without a graphics card can read a first request for
+/// a quarter of an hour before it writes a word.
+pub fn Provider.patience(p: Provider) -> u64 { if p.id == LOCAL { 3600 } else { 900 } }
 
 /// Sends one request, retrying what is worth retrying.
 pub fn ask(p: Provider, key: str, body: str, scratch: str) -> Answer
     needs { std.sys.Process, std.sys.Fs, std.sys.Clock }
     fails { ProviderError }
 {
+    let path = match p.format { .Anthropic => "/messages", .Chat => "/chat/completions" }
     let wait: u64 = 2
     for attempt in 0..4u64 {
-        let (status, text) = post(p, key, body, scratch)
+        let (status, text) = send(p, key, "${p.base}$path", body, scratch, p.patience())
         if status == 200 { return parse_answer(p, text)? }
-        let again = status == 0 || status == 408 || status == 429 || status >= 500
+        // What took too long on this computer isn't sent again: three more of those are hours.
+        let again = status == 0 || (status == TOO_LONG && p.id != LOCAL) || status == 408 || status == 429 || status >= 500
         if !again || attempt == 3 { fail ProviderError { message: explain(p, status, text) } }
         std.sys.Clock.sleep(std.time.seconds(wait.to_i64()))
         wait = wait * 3
@@ -218,18 +231,28 @@ pub fn ask(p: Provider, key: str, body: str, scratch: str) -> Answer
     fail ProviderError { message: "${p.label} did not answer." }
 }
 
-/// One POST. The key reaches curl on its standard input, so it is in no argument list and no file.
-priv fn post(p: Provider, key: str, body: str, scratch: str) -> (u64, str) needs { std.sys.Process, std.sys.Fs } {
+/// What `send` gives when the time was up. No server answers with this number.
+pub const TOO_LONG: u64 = 1
+
+/// One request to `url`, a GET when there is no body. The key reaches curl on its standard input, so it is in no
+/// argument list and no file. Status 0 means that nobody answered.
+pub fn send(p: Provider, key: str, url: str, body: str, scratch: str, seconds: u64) -> (u64, str) needs { std.sys.Process, std.sys.Fs } {
     try {
-        std.sys.write_text(scratch, body)?
+        let args: Vec<str> = ["curl", "-sS", "--max-time", "$seconds", "--proto", "=https,http", "-w", "\n%{http_code}", "-K", "-"]
+        if body.len() > 0 {
+            std.sys.write_text(scratch, body)?
+            args.push("--data-binary")
+            args.push("@$scratch")
+        }
         defer std.sys.Fs.remove(scratch) ?? ()
-        let path = match p.format { .Anthropic => "/messages", .Chat => "/chat/completions" }
-        let cmd = std.sys.argv_command(["curl", "-sS", "--max-time", "900", "--proto", "=https,http", "-w", "\n%{http_code}", "--data-binary", "@$scratch", "-K", "-", "${p.base}$path"])
-        std.sys.timeout(mut cmd, 910_000_000_000)
+        args.push(url.clone())
+        let cmd = std.sys.argv_command(args)
+        std.sys.timeout(mut cmd, (seconds + 10) * 1_000_000_000)
         let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
         let sent = try { c.write_all(curl_config(p, key))?; true } catch { std.sys.IoError { .. } => false }
         let o = std.sys.IoChild.close(move c)?
         if !sent { return (0, "") }
+        if o.status == (std.sys.Exit.Code { code: 28 }) { return (TOO_LONG, "") }
         let cut = o.stdout.rfind("\n") ?? return (0, "")
         let status = std.num.parse_u64(o.stdout[cut + 1..o.stdout.len()].trim()) ?? 0
         (status, o.stdout[0..cut].clone())

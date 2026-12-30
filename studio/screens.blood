@@ -836,7 +836,7 @@ priv fn models(m: Model, mut v: vein.View<Msg>) {
                 } else if s.id == "claude-code" {
                     v.text("p", "claude-hint", "hint", if !s.ready { "Claude Code isn't installed on this computer. Install it and reload this page." } else if m.needs_signin() { "Uses your Claude plan through Claude Code. No key needed. It isn't signed in here yet." } else { "Uses your Claude plan through Claude Code, with its own sign-in. No key needed. A model is opus, sonnet, haiku or a full name." })
                     if s.ready && m.needs_signin() { v.button("models-signin", "pill", "Sign in", .ShowSignIn(true)) }
-                } else { v.text("p", "local-hint", "hint", "Runs through Ollama or any OpenAI-compatible server on this computer. The model must support tool use.") }
+                } else { v.text("p", "local-hint", "hint", "Runs through Ollama or any OpenAI-compatible server on this computer. The model must support tools. In Ollama, set the context length to 32k or more. The command ollama list shows the exact names.") }
             }
             v.button("done", "pill dark", "Done", .ShowModels(false))
         }

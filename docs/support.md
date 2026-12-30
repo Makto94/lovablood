@@ -18,6 +18,7 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | Changing the color, size, spacing and corners of an element, or of every one with its class: tried in the preview, dropped, saved as a version, also with the keyboard alone, and still there after a scripted model changed the app. Values and properties that aren't allowed | `tests/look.mjs`, in Chromium |
 | The studio with the keyboard alone: from an idea to the finished app, selecting and changing an element, restoring a version, every screen, and windows and menus that take the focus, keep it, close with Escape and give it back. The start, the end and a failure of the work are announced once. Names of controls, a visible focus at each stop, and the contrast of texts, icons and the edges of fields, in light and dark, measured in what the browser painted | `tests/access.mjs`, in Chromium with a scripted model, on a computer screen and, for two screens, at phone width. It reads the accessibility tree and the text of the live region. What a real screen reader says is in the next row. Not looked at there: the windows for signing in to Claude Code and for updating a project, which are made the same way, the publishing window with a Google Cloud sign-in, and the screens of a published app and of Lovablood's own source |
 | The same path with a real screen reader: Orca 46.1 on Ubuntu 24.04, in Chrome for Testing 159 with a window and real key presses, on 2026-12-30, with a scripted model. From an idea to the finished app, a question, selecting an element and changing its text, restoring a version, a failure, the screens under More in an app that keeps no data, the windows for models, sharing, publishing and deleting, the menus, and an app in the preview with a window, a menu, a status and a button that is off while it saves | `scripts/orca.mjs` runs such a walk. An AI agent read Orca's speech as text, from its log. Nobody who uses a screen reader has heard it, and a report from someone who does is still wanted. Two things are left. When a window opens, Orca reads its title and text, but often says nothing at the first Tab in it. When a window closes, Orca often says nothing, though the focus is back on the button that opened it. Orca wasn't used with the sign-in to Claude Code, a published app, screens with data in them, or on a phone, and NVDA, JAWS, VoiceOver and TalkBack weren't tried at all |
+| A model in Ollama: not running, not installed, without tools, without pictures, a context that is too short or full, a tool call written as text, a broken one, an answer without an end, and one that changes nothing | `tests/local.mjs`, with a stand-in that answers as the real one did. With the real Ollama too, except a model without tools, the reply to a broken call and the stop of an endless answer: see [Models on this computer](#models-on-this-computer) |
 | Questions that don't stop the work, and the timeline | `tests/question.mjs`, with a scripted model |
 | Sending a failed or stopped request again, with its files and the model chosen now | `tests/files.mjs`, with a scripted model |
 | Attached pictures, PDFs and text files | `tests/files.mjs`, and through the real Claude Code in `tests/claude_code.mjs`. A PDF needs Claude Code or Anthropic. |
@@ -89,7 +90,24 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - **`install.sh` from start to end on a real Mac.** On an Intel Mac with Docker Desktop it built Lovablood, then failed to start it because an old container still had the name. That is fixed, and tested on Linux only.
 - **macOS without Docker.** The code is there, including a `sandbox-exec` sandbox, but nobody has run it on a Mac.
 - **A real model in Codex, and any model in Cursor.** Whether they build a good app with these tools, and understand a step that waits, is not known. Claude Desktop has not been connected at all. It has no Linux version.
-- OpenAI, Gemini, OpenRouter and Ollama have not been called for real.
+- OpenAI, Gemini and OpenRouter have not been called for real. Ollama has: see below.
+
+## Models on this computer
+
+On 2026-12-30 Lovablood talked to a real Ollama for the first time: 0.40.26 on Linux x86-64, without a graphics card, with two processor threads at the lowest priority while other work ran. The connection works. **Neither of the two small models built an app**, and nobody has tried a larger one.
+
+| Asked for | qwen2.5-coder:3b (1.9 GB) | qwen3.5:2b (2.7 GB) |
+|---|---|---|
+| A tip calculator | No working version in four tries. Once it was stopped after 24 minutes. Twice it only ran the checks and then described an app, once as finished: 37,793 tokens in, 144 out. Once it wrote the app as broken JSON, 18,876 in, 729 out; Lovablood now sends that back to the model | No working version. It wrote one file in 19 minutes, closer to Rust than to Blood, and was stopped after 24 |
+| A page from an attached sketch | It can't see pictures, and Lovablood says so | It read the sketch correctly and wrote three files. Two checks failed, and then the 32,768 tokens were full: 212,121 in, 5,302 out |
+| Another title for the finished Tip splitter example | No working version in three tries. The first was stopped after 24 minutes, still reading. The second changed nothing: 42,225 in, 1,231 out. The third wrote the whole app again with a mistake that the checks refused, and was stopped after 24 minutes | It changed the title correctly in 90 seconds, then added a test that isn't Blood, and hadn't repaired it after 20 minutes |
+
+- A first request takes about 19,000 tokens. Reading them took between 6 and 21 minutes here, and once more than 24. Ollama keeps them in memory, so later requests started much sooner.
+- Ollama's own context length on a computer like this is 4,096 tokens. It cut the 18,875 tokens of the first request to 2,050 and said so only in its log. No field of its OpenAI-compatible address changes that. So Lovablood asks Ollama for the length first, and doesn't send what wouldn't fit. [How to raise it](studio.md#what-only-the-person-can-do).
+- When an answer outgrows the context, Ollama drops the beginning and lets the model write on without an end. Lovablood therefore limits each answer to 8,000 tokens, or less when less is free.
+- qwen2.5-coder writes its tool calls as text. Lovablood makes them when they end the answer, alone or in a code block, and nothing else is there but a sentence before the block.
+- Stop ends the work in Ollama too.
+- These checks before the start work with Ollama only. Another server on this computer is used without them, and none has been tried.
 
 ## Known limits
 
