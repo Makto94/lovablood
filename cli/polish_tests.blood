@@ -92,6 +92,15 @@ test "the compiler's advice is taken where it is about an app" {
     assert r[0].text.starts_with("app/app.blood:160:1: test `app.empty` has no visible check")
 }
 
+test "a class that the code puts together is used" {
+    let css = ".w0 { margin: 0 } .w20 { margin: 0 } .s2 { margin: 0 } .c-high { margin: 0 } .big-row { margin: 0 } .gone { margin: 0 } .cards { margin: 0 }"
+    let code = "\"fill w$${std.num.min(20, got * 20 / of)}\"\n\"swatch s$$k\"\n\"level c-$${sure.0.lower()}\"\n\"$${if on { \"big\" } else { size }}-row\"\n\"$${n}s ago\""
+    assert keys(rough_style("app/style.css", css, code)) == "class gone,class cards"
+    assert keys(rough_style("app/style.css", ".big-row { margin: 0 } .big { margin: 0 }", "\"$$size-row\"")) == "class big"
+    // Cut off in the middle, as a file that is still being written.
+    assert keys(rough_style("app/style.css", ".a { margin: 0 }", "\"$${b")) == "class a"
+}
+
 test "nobody is asked to tidy up what was there before" {
     let old = rough_style("app/style.css", ".a { transition: all 1s }", "\"a\"")
     let now = rough_style("app/style.css", "\n\n.a { transition: all 1s }\n.a { font-size: 9px }", "\"a\"")
