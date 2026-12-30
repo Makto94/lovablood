@@ -2,11 +2,19 @@
 ///
 /// The model is optional: when omitted, [[MissingEngine]] is provided so the demo starts cleanly
 /// and explains what is missing without downloading anything automatically. When a model path is
-/// provided, [[LoadedEngine]] holds the parsed [[phonema.WhisperModel]] in memory across requests
-/// and runs parallel inference via caller-provided `std.tasks.Tasks` (`std.tasks.PoolTasks`).
+/// provided, [[LoadedEngine]] holds the parsed [[phonema.WhisperModel]] in memory across requests,
+/// guards against overlapping CPU transcriptions with an atomic single-flight lock, and runs
+/// parallel inference via caller-provided `std.tasks.Tasks` (`std.tasks.PoolTasks`).
 namespace phonema_demo
 
-pub const DEFAULT_MISSING_HINT: str = "No model loaded. Restart with --model PATH (or PHONEMA_MODEL=PATH), or fetch one explicitly with ./experiments/phonema/download-model.sh."
+pub const DEFAULT_MISSING_HINT: str = "Start with --model PATH (or PHONEMA_MODEL=PATH), or fetch one explicitly with ./experiments/phonema/download-model.sh."
+pub const MAX_MODEL_BYTES: u64 = 2_147_483_648
+
+@derive(std.Json)
+pub struct LangOption {
+    pub code: str
+    pub name: str
+}
 
 @derive(std.Json)
 pub struct StatusReply {
@@ -15,8 +23,10 @@ pub struct StatusReply {
     pub model_bytes: u64
     pub load_ms: u64
     pub max_seconds: u64
+    pub dynamic_audio_ctx: bool
     pub phonema_version: str
     pub missing_hint: str
+    pub languages: Vec<LangOption>
 }
 
 @derive(std.Json)
@@ -51,6 +61,7 @@ pub struct ErrorReply {
 pub enum RunOutcome {
     Ok(TranscribeReply)
     Missing(str)
+    Busy
     BadLanguage(str)
     Failed(str)
 }
@@ -58,6 +69,54 @@ pub enum RunOutcome {
 pub service Engine {
     fn status() -> StatusReply
     fn transcribe(pcm16k: [f32], duration_ms: u64, lang: str) -> RunOutcome
+}
+
+priv fn capitalize_words(s: str) -> str {
+    let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    let out = ""
+    let first_word = true
+    for w in s.split(" ") {
+        if w.len() == 0 { continue }
+        if !first_word { out.push(" ") }
+        first_word = false
+        let b = std.bytes.of_str(w)
+        let first = b[0]
+        if first >= 'a' && first <= 'z' {
+            let idx = (first - 'a').to_u64()
+            out.push(upper[idx..idx + 1])
+            if w.len() > 1 { out.push(w[1..w.len()]) }
+        } else {
+            out.push(w)
+        }
+    }
+    out
+}
+
+pub fn supported_languages(count: u64, is_multilingual: bool) -> Vec<LangOption> {
+    if !is_multilingual {
+        return [LangOption { code: "en", name: "English" }]
+    }
+    let limit = if count > phonema.LANG_COUNT_V3 { phonema.LANG_COUNT_V3 } else { count }
+    let out = Vec.with_capacity<LangOption>(limit)
+    for i in 0..limit {
+        if phonema.lang_code(i) is .Some(code) {
+            let raw_name = phonema.lang_name_by_id(i) ?? code.clone()
+            out.push(LangOption { code: move code, name: capitalize_words(raw_name) })
+        }
+    }
+    out
+}
+
+pub fn format_hex_u32(v: u32) -> str {
+    let digits = "0123456789abcdef"
+    let out = "0x"
+    let i: u64 = 8
+    while i > 0 {
+        i -= 1
+        let nib = ((v.to_u64() >> (i * 4)) & 0xf)
+        out.push(digits[nib..nib + 1])
+    }
+    out
 }
 
 pub layer MissingEngine(hint: str): Engine {
@@ -68,8 +127,10 @@ pub layer MissingEngine(hint: str): Engine {
             model_bytes: 0,
             load_ms: 0,
             max_seconds: MAX_SECONDS,
+            dynamic_audio_ctx: true,
             phonema_version: phonema.VERSION.clone(),
             missing_hint: hint.clone(),
+            languages: supported_languages(phonema.LANG_COUNT_V2, true),
         }
     }
     fn transcribe(_pcm16k: [f32], _duration_ms: u64, _lang: str) -> RunOutcome {
@@ -79,13 +140,13 @@ pub layer MissingEngine(hint: str): Engine {
 
 pub fn describe_phonema_error(err: phonema.Error) -> str {
     match err {
-        .InvalidMagic { found } => "Invalid GGML/Phonema model header (magic 0x${found})."
+        .InvalidMagic { found } => "Invalid GGML/Phonema model header (magic ${format_hex_u32(found)})."
         .Truncated { need, have } => "Model file is truncated (needed $need bytes, found $have)."
         .UnsupportedTensorType { ftype, name } => "Unsupported tensor type $ftype in $name."
         .MissingTensor { name } => "Model is missing required tensor $name."
         .InvalidShape { name, expected } => "Unexpected tensor shape for $name (expected $expected)."
         .InvalidModel { reason } => "Invalid Whisper model: $reason."
-        .UnknownLanguage { code } => "Unknown Whisper language code '$code'."
+        .UnknownLanguage { code } => "Unknown Whisper language code '${clip_text(code, 32)}'."
     }
 }
 
@@ -99,6 +160,8 @@ pub layer LoadedEngine(
     model_name: str,
     model_bytes: u64,
     load_ms: u64,
+    dynamic_audio_ctx: bool,
+    move busy: std.sync.Atomic<u64>,
 ): Engine needs { std.tasks.Tasks } {
     fn status() -> StatusReply {
         StatusReply {
@@ -107,17 +170,26 @@ pub layer LoadedEngine(
             model_bytes,
             load_ms,
             max_seconds: MAX_SECONDS,
+            dynamic_audio_ctx,
             phonema_version: phonema.VERSION.clone(),
             missing_hint: "",
+            languages: supported_languages(model.tokens.num_languages, model.tokens.is_multilingual),
         }
     }
 
     fn transcribe(pcm16k: [f32], duration_ms: u64, lang: str) -> RunOutcome {
+        let (_, acquired) = busy.compare_exchange(0, 1, .Acquire, .Relaxed)
+        if !acquired {
+            return .Busy
+        }
+        defer busy.store(0, .Release)
+
         let opts = phonema.TranscribeOptions.default()
         opts.lang = normalize_lang(lang)
+        opts.dynamic_audio_ctx = dynamic_audio_ctx
         let t0 = std.perf.now_ns()
         let res = phonema.transcribe_par(model, pcm16k, opts) catch {
-            phonema.Error.UnknownLanguage { code } => return .BadLanguage("Unknown language code '$code'. Use 'auto', 'en', 'he', or another Whisper ISO code.")
+            phonema.Error.UnknownLanguage { code } => return .BadLanguage("Unknown language code '${clip_text(code, 32)}'. Use 'auto' or a supported Whisper ISO code.")
             err => return .Failed(describe_phonema_error(err))
         }
         let elapsed_ms = (std.perf.now_ns() - t0) / 1_000_000
@@ -155,20 +227,27 @@ pub fn describe_load_error(err: LoadError) -> str {
 }
 
 pub fn basename_of(path: str) -> str {
-    let parts = path.split("/")
-    if parts.len() == 0 { return path.clone() }
+    let cleaned = path.replace("\\", "/")
+    while cleaned.len() > 1 && cleaned.ends_with("/") {
+        cleaned = cleaned[0..cleaned.len() - 1].clone()
+    }
+    let parts = cleaned.split("/")
+    if parts.len() == 0 { return cleaned }
     let last = parts[parts.len() - 1]
-    if last.len() == 0 { path.clone() } else { last.clone() }
+    if last.len() == 0 { cleaned } else { last.clone() }
 }
 
 pub fn load_model_from_path(path: str) -> LoadedModel needs { std.sys.Fs } fails { LoadError } {
-    if !(std.sys.Fs.exists(path) ?? false) {
-        fail .NotFound { path: path.clone() }
-    }
     let t0 = std.perf.now_ns()
-    let bytes = std.sys.Fs.read(path) catch {
-        err => fail .ReadFailed { path: path.clone(), detail: "${err}" }
+    let buf = std.sys.Fs.read_regular_bounded_nofollow(path, MAX_MODEL_BYTES) catch {
+        err => {
+            if err.kind == .NotFound {
+                fail .NotFound { path: path.clone() }
+            }
+            fail .ReadFailed { path: path.clone(), detail: "${err}" }
+        }
     }
+    let bytes = std.bytes.Bytes.into_vec(move buf)
     let size_bytes = bytes.len()
     let model = phonema.load_model(move bytes) catch {
         err => fail .InvalidModel { path: path.clone(), detail: describe_phonema_error(err) }

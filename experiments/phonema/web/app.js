@@ -1,8 +1,11 @@
 (() => {
   const TARGET_RATE = 16000;
   const MAX_SECONDS = 30;
+  const MAX_SAMPLES = TARGET_RATE * MAX_SECONDS;
+  const MAX_CLIP_BYTES = 12000000;
   const CSRF_HEADER = "x-phonema-demo";
   const CT_RAW_PCM = "application/x-phonema-pcm-f32";
+  const COMMON_LANGS = ["en", "he", "it", "es", "fr", "de", "ar", "pt", "ru", "uk", "hi", "ja", "zh", "ko"];
 
   const badge = document.getElementById("model-badge");
   const badgeText = document.getElementById("model-badge-text");
@@ -25,9 +28,10 @@
   const statTime = document.getElementById("stat-time");
   const statModel = document.getElementById("stat-model");
 
-  let selectedFile = null;
   let preparedPayload = null; // { body: ArrayBuffer, contentType: string, summary: string }
+  let modelReady = false;
   let busy = false;
+  let decodeSeq = 0;
 
   function setStatus(message, kind = "") {
     statusLine.textContent = message;
@@ -57,27 +61,88 @@
     return `${(ms / 1000).toFixed(2)} s`;
   }
 
-  function updateButton() {
+  function isRiffWave(buf) {
+    if (buf.byteLength < 12) return false;
+    const v = new Uint8Array(buf, 0, 12);
+    return v[0] === 0x52 && v[1] === 0x49 && v[2] === 0x46 && v[3] === 0x46
+      && v[8] === 0x57 && v[9] === 0x41 && v[10] === 0x56 && v[11] === 0x45;
+  }
+
+  function populateLanguages(langs) {
+    if (!Array.isArray(langs) || langs.length === 0) return;
+    const prev = langSelect.value || "auto";
+    langSelect.textContent = "";
+
+    const autoOpt = document.createElement("option");
+    autoOpt.value = "auto";
+    autoOpt.textContent = "Auto-detect";
+    langSelect.appendChild(autoOpt);
+
+    if (langs.length === 1) {
+      const opt = document.createElement("option");
+      opt.value = langs[0].code;
+      opt.textContent = `${langs[0].name} (${langs[0].code})`;
+      langSelect.appendChild(opt);
+      langSelect.value = prev === langs[0].code ? prev : "auto";
+      return;
+    }
+
+    const byCode = new Map(langs.map((l) => [l.code, l]));
+    const commonGroup = document.createElement("optgroup");
+    commonGroup.label = "Common";
+    for (const code of COMMON_LANGS) {
+      const item = byCode.get(code);
+      if (!item) continue;
+      const opt = document.createElement("option");
+      opt.value = item.code;
+      opt.textContent = `${item.name} (${item.code})`;
+      commonGroup.appendChild(opt);
+    }
+    if (commonGroup.childElementCount > 0) {
+      langSelect.appendChild(commonGroup);
+    }
+
+    const allGroup = document.createElement("optgroup");
+    allGroup.label = `All Whisper languages (${langs.length})`;
+    const sorted = [...langs].sort((a, b) => a.name.localeCompare(b.name));
+    for (const item of sorted) {
+      const opt = document.createElement("option");
+      opt.value = item.code;
+      opt.textContent = `${item.name} (${item.code})`;
+      allGroup.appendChild(opt);
+    }
+    langSelect.appendChild(allGroup);
+
+    langSelect.value = byCode.has(prev) ? prev : "auto";
+  }
+
+  function updateControls() {
     transcribeBtn.disabled = busy || !preparedPayload;
     transcribeBtn.textContent = busy ? "Transcribing locally…" : "Transcribe locally";
+    transcribeBtn.setAttribute("aria-busy", busy ? "true" : "false");
+    promptBox.setAttribute("aria-busy", busy ? "true" : "false");
+    clipInput.disabled = busy;
+    langSelect.disabled = busy;
   }
 
   async function refreshStatus() {
     try {
       const res = await fetch("/api/status", { cache: "no-store" });
       const data = await res.json();
-      if (data.ready) {
+      populateLanguages(data.languages);
+      modelReady = Boolean(data.ready);
+      if (modelReady) {
         badge.className = "badge badge-ok";
         badgeText.textContent = `Model ready · ${data.model_name} (${formatMiB(data.model_bytes)})`;
         missingBox.hidden = true;
       } else {
         badge.className = "badge badge-missing";
         badgeText.textContent = "No model loaded";
-        missingHint.textContent = "";
         renderHint(missingHint, data.missing_hint || "Start the demo with --model PATH to transcribe clips.");
         missingBox.hidden = false;
       }
     } catch {
+      modelReady = false;
       badge.className = "badge badge-missing";
       badgeText.textContent = "Local server unreachable";
       setStatus("Could not reach the local server on 127.0.0.1.", "error");
@@ -85,6 +150,12 @@
   }
 
   async function decodeInBrowser(file) {
+    if (file.size === 0) {
+      throw new Error("The selected file is empty.");
+    }
+    if (file.size > MAX_CLIP_BYTES * 4) {
+      throw new Error("File is too large for a short 30 s clip.");
+    }
     const rawBuf = await file.arrayBuffer();
     if (rawBuf.byteLength === 0) {
       throw new Error("The selected file is empty.");
@@ -94,14 +165,18 @@
     const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
 
     if (AudioCtx && OfflineCtx) {
-      const ctx = new AudioCtx();
+      let ctx = null;
       try {
+        ctx = new AudioCtx();
         const decoded = await ctx.decodeAudioData(rawBuf.slice(0));
-        if (decoded.duration > MAX_SECONDS + 0.05) {
-          throw new Error(`Clip is ${decoded.duration.toFixed(1)} s long; the limit is ${MAX_SECONDS} s.`);
+        if (!(decoded.duration > 0)) {
+          throw new Error("The audio clip is empty.");
         }
-        const targetFrames = Math.max(1, Math.round(decoded.duration * TARGET_RATE));
-        const offline = new OfflineCtx(1, targetFrames, TARGET_RATE);
+        const targetFrames = Math.round(decoded.duration * TARGET_RATE);
+        if (targetFrames > MAX_SAMPLES) {
+          throw new Error(`Clip is ${decoded.duration.toFixed(2)} s long; the limit is ${MAX_SECONDS} s.`);
+        }
+        const offline = new OfflineCtx(1, Math.max(1, targetFrames), TARGET_RATE);
         const src = offline.createBufferSource();
         src.buffer = decoded;
         src.connect(offline.destination);
@@ -116,49 +191,61 @@
           summary: `${decoded.duration.toFixed(2)}\u00a0s · resampled in browser to 16\u00a0kHz mono`,
         };
       } catch (err) {
-        if (err && typeof err.message === "string" && err.message.includes("limit is")) {
+        if (err && typeof err.message === "string" && (err.message.includes("limit is") || err.message.includes("empty"))) {
           throw err;
         }
-        // Fall back to sending raw bytes so the local Blood server can decode WAV or return a structured 400.
+        // Only fall back to sending raw bytes if the file is a RIFF/WAVE clip within the upload cap.
       } finally {
-        await ctx.close().catch(() => {});
+        if (ctx) await ctx.close().catch(() => {});
       }
     }
 
-    const lower = (file.name || "").toLowerCase();
-    const contentType = file.type || (lower.endsWith(".wav") ? "audio/wav" : "application/octet-stream");
-    return {
-      body: rawBuf,
-      contentType,
-      summary: `${(rawBuf.byteLength / 1024).toFixed(1)}\u00a0KB · ready to decode locally`,
-    };
+    if (isRiffWave(rawBuf)) {
+      if (rawBuf.byteLength > MAX_CLIP_BYTES) {
+        throw new Error(`WAV file exceeds the ${MAX_CLIP_BYTES / 1000000} MB in-memory upload limit.`);
+      }
+      return {
+        body: rawBuf,
+        contentType: "audio/wav",
+        summary: `${(rawBuf.byteLength / 1024).toFixed(1)}\u00a0KB WAV · ready to decode locally`,
+      };
+    }
+
+    throw new Error("Unsupported or unreadable audio file. Pick a short WAV, MP3, OGG, FLAC, M4A, or WebM clip.");
   }
 
   async function handleFile(file) {
-    if (!file) return;
-    selectedFile = file;
+    if (!file || busy) return;
+    const seq = ++decodeSeq;
     preparedPayload = null;
-    updateButton();
+    updateControls();
     dzTitle.textContent = file.name;
     dzSub.textContent = "Decoding locally in your browser…";
     setStatus("Decoding clip in memory…");
 
     try {
-      preparedPayload = await decodeInBrowser(file);
-      dzSub.textContent = preparedPayload.summary;
-      setStatus("Ready. Click “Transcribe locally” to turn this clip into editable text.");
+      const payload = await decodeInBrowser(file);
+      if (seq !== decodeSeq) return;
+      preparedPayload = payload;
+      dzSub.textContent = payload.summary;
+      setStatus(
+        modelReady
+          ? "Ready. Click “Transcribe locally” to turn this clip into editable text."
+          : "Clip decoded locally. Start the server with --model PATH to transcribe.",
+      );
     } catch (err) {
+      if (seq !== decodeSeq) return;
       preparedPayload = null;
       dzSub.textContent = "Pick another clip (up to 30 s)";
       setStatus(err instanceof Error ? err.message : "Could not read that audio file.", "error");
     }
-    updateButton();
+    updateControls();
   }
 
   async function runTranscribe() {
     if (!preparedPayload || busy) return;
     busy = true;
-    updateButton();
+    updateControls();
     setStatus("Transcribing locally on your CPU…");
 
     try {
@@ -171,14 +258,23 @@
         },
         body: preparedPayload.body,
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data = null;
+      try {
+        data = rawText ? JSON.parse(rawText) : null;
+      } catch {
+        data = null;
+      }
+
       if (!res.ok) {
-        const detail = data.hint ? `${data.error} ${data.hint}` : (data.error || `Server returned ${res.status}`);
+        const detail = data
+          ? (data.hint || data.error || `Server returned ${res.status}.`)
+          : `Server returned HTTP ${res.status}${rawText ? `: ${rawText.slice(0, 120)}` : "."}`;
         setStatus(detail, "error");
         return;
       }
 
-      const words = (data.text || "").trim();
+      const words = ((data && data.text) || "").trim();
       if (appendMode.checked && promptBox.value.trim().length > 0) {
         promptBox.value = words ? `${promptBox.value.trim()} ${words}` : promptBox.value;
       } else {
@@ -186,15 +282,15 @@
       }
       promptBox.focus();
 
-      statLang.textContent = data.detected_lang || "—";
-      statClip.textContent = formatMs(data.duration_ms || 0);
-      statTime.textContent = formatMs(data.transcribe_ms || 0);
-      statModel.textContent = data.model_name || "—";
+      statLang.textContent = (data && data.detected_lang) || "—";
+      statClip.textContent = formatMs((data && data.duration_ms) || 0);
+      statTime.textContent = formatMs((data && data.transcribe_ms) || 0);
+      statModel.textContent = (data && data.model_name) || "—";
       runStats.hidden = false;
 
       setStatus(
         words.length > 0
-          ? `Done in ${formatMs(data.transcribe_ms || 0)}. Review and edit the text below.`
+          ? `Done in ${formatMs((data && data.transcribe_ms) || 0)}. Review and edit the text below.`
           : "Finished, but Phonema returned empty text for this clip.",
         "ok",
       );
@@ -202,16 +298,18 @@
       setStatus("Could not reach the local server on 127.0.0.1.", "error");
     } finally {
       busy = false;
-      updateButton();
+      updateControls();
     }
   }
 
   clipInput.addEventListener("change", () => {
     const file = clipInput.files && clipInput.files[0];
+    clipInput.value = "";
     if (file) handleFile(file);
   });
 
   dropzone.addEventListener("dragover", (e) => {
+    if (busy) return;
     e.preventDefault();
     dropzone.classList.add("is-over");
   });
@@ -223,6 +321,7 @@
   dropzone.addEventListener("drop", (e) => {
     e.preventDefault();
     dropzone.classList.remove("is-over");
+    if (busy) return;
     const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
     if (file) handleFile(file);
   });

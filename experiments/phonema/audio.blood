@@ -2,7 +2,8 @@
 ///
 /// Accepts either:
 /// - RIFF/WAVE (`audio/wav`): PCM 8/16/24/32-bit signed int or IEEE 32-bit float
-///   (including `WAVE_FORMAT_EXTENSIBLE`), mono or multi-channel, resampled to 16 kHz mono `f32`.
+///   (including `WAVE_FORMAT_EXTENSIBLE` with full SubFormat GUID verification),
+///   mono or multi-channel, downmixed and anti-aliased resampled to 16 kHz mono `f32`.
 /// - Raw 16 kHz mono little-endian `f32` PCM (`application/x-phonema-pcm-f32`), produced directly
 ///   by the browser's `AudioContext` / `OfflineAudioContext` for any browser-decodable audio clip.
 ///
@@ -26,10 +27,22 @@ pub enum AudioError {
     NonFiniteSample { index: u64 }
 }
 
+pub fn clip_text(s: str, max_bytes: u64) -> str {
+    if s.len() <= max_bytes { return s.clone() }
+    "${s[0..s.floor_char_boundary(max_bytes)]}..."
+}
+
 pub fn describe_audio_error(err: AudioError) -> str {
     match err {
         .Empty => "The audio clip is empty."
-        .TooLong { duration_ms, max_ms } => "Clip is ${duration_ms / 1000}.${(duration_ms % 1000) / 100}s long; the limit is ${max_ms / 1000}s."
+        .TooLong { duration_ms, max_ms } => {
+            // Ceiling to hundredths so 30.001s never rounds down to "30.00s".
+            let hundredths = (duration_ms + 9) / 10
+            let secs = hundredths / 100
+            let frac = hundredths % 100
+            let frac_str = if frac < 10 { "0$frac" } else { "$frac" }
+            "Clip is ${secs}.${frac_str}s long; the limit is ${max_ms / 1000}s."
+        }
         .InvalidFormat { reason } => reason.clone()
         .UnsupportedWav { reason } => reason.clone()
         .NonFiniteSample { index } => "Audio contains an invalid floating-point sample at index $index."
@@ -80,11 +93,36 @@ priv fn is_riff_wav(b: [u8]) -> bool {
         && fourcc_eq(b, 8, 'W', 'A', 'V', 'E')
 }
 
-priv fn clamp_sample(x: f32) -> f32 {
-    if x < -1.0 { -1.0 } else if x > 1.0 { 1.0 } else { x }
+/// Validates bytes 2..16 of the standard KSDATAFORMAT_SUBTYPE GUID:
+/// `0000XXXX-0000-0010-8000-00AA00389B71` (little-endian: `00 00 00 00 10 00 80 00 00 aa 00 38 9b 71`).
+priv fn is_standard_wav_subformat_guid_tail(b: [u8], guid_off: u64) -> bool {
+    if guid_off + 16 > b.len() { return false }
+    b[guid_off + 2] == 0x00u8
+        && b[guid_off + 3] == 0x00u8
+        && b[guid_off + 4] == 0x00u8
+        && b[guid_off + 5] == 0x00u8
+        && b[guid_off + 6] == 0x10u8
+        && b[guid_off + 7] == 0x00u8
+        && b[guid_off + 8] == 0x80u8
+        && b[guid_off + 9] == 0x00u8
+        && b[guid_off + 10] == 0x00u8
+        && b[guid_off + 11] == 0xaau8
+        && b[guid_off + 12] == 0x00u8
+        && b[guid_off + 13] == 0x38u8
+        && b[guid_off + 14] == 0x9bu8
+        && b[guid_off + 15] == 0x71u8
 }
 
-priv fn normalize_content_type(ct: str) -> str {
+priv fn clamp_sample(x: f32) -> f32 {
+    if !(x >= -1.0) { -1.0 } else if !(x <= 1.0) { 1.0 } else { x }
+}
+
+priv fn duration_ms_of(frames: u64, rate: u64) -> u64 {
+    if rate == 0 { return 0 }
+    (frames / rate) * 1000 + ((frames % rate) * 1000) / rate
+}
+
+priv fn media_type_base(ct: str) -> str {
     let base = try {
         let idx = ct.find(";")?
         ct[0..idx].trim()
@@ -97,9 +135,16 @@ pub fn decode_clip(bytes: [u8], content_type: str) -> DecodedClip fails { AudioE
     if bytes.len() == 0 {
         fail .Empty
     }
-    let ct = normalize_content_type(content_type)
-    if ct == CT_RAW_PCM_F32 {
+    if bytes.len() > MAX_CLIP_BYTES {
+        fail .InvalidFormat { reason: "Clip exceeds the ${MAX_CLIP_BYTES / 1_000_000} MB in-memory upload limit." }
+    }
+    let trimmed_ct = content_type.trim().lower()
+    if trimmed_ct == CT_RAW_PCM_F32 {
         return decode_pcm_f32_16k(bytes)?
+    }
+    let ct = media_type_base(content_type)
+    if ct == CT_RAW_PCM_F32 {
+        fail .InvalidFormat { reason: "Raw f32 PCM content-type must be exactly '$CT_RAW_PCM_F32' without extra parameters." }
     }
     if ct == "audio/wav" || ct == "audio/x-wav" || ct == "audio/wave" || ct == "audio/vnd.wave" {
         return decode_wav(bytes)?
@@ -107,8 +152,9 @@ pub fn decode_clip(bytes: [u8], content_type: str) -> DecodedClip fails { AudioE
     if (ct.len() == 0 || ct == "application/octet-stream") && is_riff_wav(bytes) {
         return decode_wav(bytes)?
     }
+    let shown = clip_text(ct, 48)
     fail .InvalidFormat {
-        reason: "Unsupported audio format ($ct). Send a WAV clip (audio/wav) or 16 kHz mono f32 PCM ($CT_RAW_PCM_F32). The local page decodes other browser-supported clips (MP3, OGG, FLAC, M4A, WebM) in your browser."
+        reason: "Unsupported audio format ($shown). Send a WAV clip (audio/wav) or 16 kHz mono f32 PCM ($CT_RAW_PCM_F32). The local page decodes other browser-supported clips (MP3, OGG, FLAC, M4A, WebM) in your browser."
     }
 }
 
@@ -117,11 +163,14 @@ pub fn decode_pcm_f32_16k(bytes: [u8]) -> DecodedClip fails { AudioError } {
     if bytes.len() == 0 {
         fail .Empty
     }
+    if bytes.len() > MAX_CLIP_BYTES {
+        fail .InvalidFormat { reason: "Clip exceeds the ${MAX_CLIP_BYTES / 1_000_000} MB in-memory upload limit." }
+    }
     if bytes.len() % 4 != 0 {
         fail .InvalidFormat { reason: "Raw 16 kHz f32 PCM length must be a multiple of 4 bytes." }
     }
     let n_samples = bytes.len() / 4
-    let duration_ms = (n_samples * 1000) / TARGET_SAMPLE_RATE
+    let duration_ms = duration_ms_of(n_samples, TARGET_SAMPLE_RATE)
     if n_samples > MAX_SAMPLES {
         fail .TooLong { duration_ms, max_ms: MAX_DURATION_MS }
     }
@@ -150,12 +199,15 @@ pub fn decode_pcm_f32_16k(bytes: [u8]) -> DecodedClip fails { AudioError } {
 /// Uses a tent (triangular) anti-aliasing filter when downsampling to prevent
 /// high-frequency aliasing into the speech band, and linear interpolation when upsampling.
 pub fn resample_linear_to_16k(mono: [f32], src_rate: u64) -> Vec<f32> {
-    if src_rate == TARGET_SAMPLE_RATE || mono.len() == 0 {
+    if src_rate == 0 || mono.len() == 0 {
+        return []
+    }
+    if src_rate == TARGET_SAMPLE_RATE {
         let copy = Vec.with_capacity<f32>(mono.len())
         for i in 0..mono.len() { copy.push(mono[i]) }
         return copy
     }
-    let out_len = (mono.len() * TARGET_SAMPLE_RATE) / src_rate
+    let out_len = (mono.len() / src_rate) * TARGET_SAMPLE_RATE + ((mono.len() % src_rate) * TARGET_SAMPLE_RATE) / src_rate
     if out_len == 0 {
         return []
     }
@@ -210,6 +262,9 @@ pub fn decode_wav(bytes: [u8]) -> DecodedClip fails { AudioError } {
     if bytes.len() == 0 {
         fail .Empty
     }
+    if bytes.len() > MAX_CLIP_BYTES {
+        fail .InvalidFormat { reason: "WAV clip exceeds the ${MAX_CLIP_BYTES / 1_000_000} MB in-memory upload limit." }
+    }
     if !is_riff_wav(bytes) {
         fail .InvalidFormat { reason: "Expected a RIFF/WAVE audio file." }
     }
@@ -229,11 +284,10 @@ pub fn decode_wav(bytes: [u8]) -> DecodedClip fails { AudioError } {
     while pos + 8 <= bytes.len() {
         let chunk_len = read_u32_le(bytes, pos + 4)
         let payload = pos + 8
-        let avail = if payload <= bytes.len() { bytes.len() - payload } else { 0 }
-        let usable = if chunk_len <= avail { chunk_len } else { avail }
+        let avail = bytes.len() - payload
 
         if fourcc_eq(bytes, pos, 'f', 'm', 't', ' ') {
-            if usable < 16 {
+            if chunk_len > avail || chunk_len < 16 {
                 fail .InvalidFormat { reason: "Truncated WAV fmt chunk." }
             }
             let raw_tag = read_u16_le(bytes, payload)
@@ -242,8 +296,12 @@ pub fn decode_wav(bytes: [u8]) -> DecodedClip fails { AudioError } {
             block_align = read_u16_le(bytes, payload + 12)
             bits_per_sample = read_u16_le(bytes, payload + 14)
             if raw_tag == 65534 {
-                if usable < 40 {
+                if chunk_len < 40 {
                     fail .UnsupportedWav { reason: "Truncated WAVE_FORMAT_EXTENSIBLE header." }
+                }
+                let cb_size = read_u16_le(bytes, payload + 16)
+                if cb_size < 22 || !is_standard_wav_subformat_guid_tail(bytes, payload + 24) {
+                    fail .UnsupportedWav { reason: "Unsupported WAVE_FORMAT_EXTENSIBLE SubFormat GUID." }
                 }
                 format_tag = read_u16_le(bytes, payload + 24)
             } else {
@@ -251,14 +309,19 @@ pub fn decode_wav(bytes: [u8]) -> DecodedClip fails { AudioError } {
             }
             has_fmt = true
         } else if fourcc_eq(bytes, pos, 'd', 'a', 't', 'a') {
+            if chunk_len > avail {
+                fail .InvalidFormat { reason: "Truncated WAV data chunk." }
+            }
             data_off = payload
-            data_len = usable
+            data_len = chunk_len
             has_data = true
-            break
         }
 
+        if has_fmt && has_data {
+            break
+        }
         let step = chunk_len + (chunk_len % 2)
-        if step > bytes.len() - payload {
+        if step > avail {
             break
         }
         pos = payload + step
@@ -291,16 +354,15 @@ pub fn decode_wav(bytes: [u8]) -> DecodedClip fails { AudioError } {
 
     let bytes_per_sample = bits_per_sample / 8
     let min_align = channels * bytes_per_sample
-    let frame_stride = if block_align >= min_align { block_align } else { min_align }
-    if frame_stride == 0 {
-        fail .InvalidFormat { reason: "WAV block alignment is zero." }
+    if block_align == 0 || block_align < min_align {
+        fail .InvalidFormat { reason: "Invalid WAV block alignment $block_align (expected at least $min_align)." }
     }
 
-    let total_frames = data_len / frame_stride
+    let total_frames = data_len / block_align
     if total_frames == 0 {
         fail .Empty
     }
-    let duration_ms = (total_frames * 1000) / sample_rate
+    let duration_ms = duration_ms_of(total_frames, sample_rate)
     if total_frames > MAX_SECONDS * sample_rate {
         fail .TooLong { duration_ms, max_ms: MAX_DURATION_MS }
     }
@@ -308,7 +370,7 @@ pub fn decode_wav(bytes: [u8]) -> DecodedClip fails { AudioError } {
     let mono = Vec.with_capacity<f32>(total_frames)
     let inv_ch: f32 = 1.0 / channels.to_f32()
     for f in 0..total_frames {
-        let foff = data_off + f * frame_stride
+        let foff = data_off + f * block_align
         let acc: f32 = 0.0
         for ch in 0..channels {
             let soff = foff + ch * bytes_per_sample
@@ -316,6 +378,9 @@ pub fn decode_wav(bytes: [u8]) -> DecodedClip fails { AudioError } {
                 let v = std.f32.from_bits(read_u32_le(bytes, soff).to_u32())
                 if !std.f32.is_finite(v) {
                     fail .NonFiniteSample { index: f * channels + ch }
+                }
+                if v < -10.0 || v > 10.0 {
+                    fail .InvalidFormat { reason: "WAV IEEE float sample out of expected audio range at index ${f * channels + ch}." }
                 }
                 v
             } else if bits_per_sample == 8 {
@@ -336,7 +401,7 @@ pub fn decode_wav(bytes: [u8]) -> DecodedClip fails { AudioError } {
     if pcm16k.len() == 0 {
         fail .Empty
     }
-    let out_ms = (pcm16k.len() * 1000) / TARGET_SAMPLE_RATE
+    let out_ms = duration_ms_of(pcm16k.len(), TARGET_SAMPLE_RATE)
     DecodedClip {
         pcm16k: move pcm16k,
         duration_ms: out_ms,
