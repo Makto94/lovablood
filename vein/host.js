@@ -4,6 +4,10 @@ const enc = new TextEncoder(), dec = new TextDecoder()
 const base = new URL('.', import.meta.url)
 const root = document.getElementById('app')
 const memory = new Map()
+// The server drew the page, so it can be pressed before the app below is here. Such a press waits for it, once for each button.
+// Links and forms are left alone: the browser has followed or sent them by itself.
+const early = new Set(), wait = e => { const b = e.target.closest?.('button[type=button][data-click]:enabled'); if (b) early.add(b) }
+root.addEventListener('click', wait)
 
 const { instance } = await WebAssembly.instantiateStreaming(fetch(new URL('app.wasm', base)), {})
 const wasm = instance.exports
@@ -613,6 +617,8 @@ function audit() {
 }
 
 step()
+root.removeEventListener('click', wait)
+for (const b of early) if (b.isConnected) b.click()
 count(cameFrom())
 askForJobs()
 if (parent !== window) parent.postMessage(JSON.stringify({ vein: 'ready' }), '*')

@@ -54,6 +54,21 @@ try {
   assert.deepEqual(offered.map(c => c.name).sort(), ['duel', ...names].sort(), 'the first page offers other examples')
   const card = Object.fromEntries(offered.map(c => [c.name, c]))
 
+  // The server's drawing of the page is there first, and what answers a press comes later. A second press in between
+  // would close again what the first one opened.
+  const slow = await browser.newPage({ viewport: { width: 1280, height: 800 } })
+  slow.setDefaultTimeout(15000)
+  let bring
+  const held = new Promise(done => bring = done)
+  await slow.route('**/app.wasm', async r => { await held; await r.continue() })
+  await slow.goto(at)
+  await slow.getByRole('button', { name: 'Browse all', exact: true }).dblclick()
+  assert.equal(await slow.getByRole('button', { name: 'Close', exact: true }).count(), 0, 'the page was not waiting')
+  bring()
+  await slow.getByRole('button', { name: 'Close', exact: true }).waitFor()
+  await slow.close()
+  console.log('ok  a press before the page has loaded waits for it, and counts once')
+
   // One press, without a model: the preview shows, and the app is the project's first real version.
   const prove = async name => {
     const page = await studioPage()
