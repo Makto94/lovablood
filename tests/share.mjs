@@ -56,6 +56,8 @@ try {
   await press('Back to the preview'); await press('Share')
   await page.getByRole('dialog').waitFor()
   await shot('share')
+  assert.match(await page.getByRole('link', { name: 'See how' }).getAttribute('href'), /docs\/project\.md#edit-it-in-fleam$/)
+  assert.match(readFileSync(join(root, 'docs/project.md'), 'utf8'), /^## Edit it in Fleam$/m)
   const [download] = await Promise.all([page.waitForEvent('download'), press('Download the project')])
   const file = join(home, 'duel.tar.gz')
   await download.saveAs(file)

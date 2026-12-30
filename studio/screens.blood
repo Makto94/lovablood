@@ -745,6 +745,10 @@ priv fn share(m: Model, mut v: vein.View<Msg>) {
             v.text("h3", "h-file", "", "The project")
             v.text("p", "about", "hint", "One file with all the code. Someone else can open it in their own Lovablood and keep building. Your conversation, attached files and keys are not in it.")
             v.button("download", "pill i i-down", "Download the project", .Export)
+            v.el("p", "editor", "hint") { mut v =>
+                v.text("span", "editor-how", "", "To edit the code yourself, unpack it and open the folder in Fleam, a code editor for Blood. ")
+                v.link("editor-link", "", "https://github.com/adirbenyossef/lovablood/blob/main/docs/project.md#edit-it-in-fleam", "See how")
+            }
             v.el("div", "share-end", "row") { mut v =>
                 v.text("span", "gap", "", "")
                 v.button("share-done", "pill dark", "Done", .ShowShare(false))

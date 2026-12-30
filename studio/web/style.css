@@ -88,7 +88,7 @@ svg { display: block; }
 .more-arrow { color: var(--ink); }
 .more-arrow::after { content: "\2192" / ""; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.hint { color: var(--soft); } .hint a { color: inherit; text-decoration: underline; } .section .prove { margin-top: 10px; }
+.hint { color: var(--soft); } .hint a { color: inherit; text-decoration: underline; } [data-key=editor-link] { white-space: nowrap; } .section .prove { margin-top: 10px; }
 .note { margin: 10px 0; padding: 10px 14px; border-radius: 14px; background: var(--wash); }
 .note[role=status], [data-key=problem] { font-weight: 500; }
 .seg { display: inline-flex; padding: 0; border: 1px solid var(--line); border-radius: 99px; background: var(--chrome); }
