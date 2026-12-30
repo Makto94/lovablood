@@ -16,13 +16,19 @@ For Cursor, Claude Desktop, and other clients that take JSON, use the full path,
 { "mcpServers": { "lovablood": { "command": "/Users/you/.local/bin/lovablood", "args": ["mcp"] } } }
 ```
 
-For Codex, in `~/.codex/config.toml`:
+For Codex:
+
+    codex mcp add lovablood -- ~/.local/bin/lovablood mcp
+
+That writes the same as this in `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.lovablood]
 command = "/Users/you/.local/bin/lovablood"
 args = ["mcp"]
 ```
+
+More about [Codex](#codex) is below.
 
 Built from source instead? The command is `dist/lovablood mcp`, or `scripts/docker.sh mcp` for Docker.
 
@@ -141,6 +147,26 @@ An agent never sees or sets the value of a secret or a provider's key. You type 
 This holds for an agent that has only these tools. An agent that can also run commands on your computer can do whatever you can, with or without Lovablood.
 
 Reading a published app's data doesn't wait for you, and what is read goes to your agent's AI provider. Keep that in mind when the data is about other people.
+
+## Codex
+
+- Its time limits are fine as they are in 0.180.0: 30 seconds to start, and 300 for a call. Lovablood answers within about 45. If you set `tool_timeout_sec` yourself, keep it above 60. After a call that took too long, `app_status` still says how the work ended.
+- Codex makes and changes apps, restores versions, and asks to publish or to send to GitHub without a question of its own. The tools that can delete or stop something, use your AI provider or open an address need your yes in Codex too. `codex exec` can't ask, so it refuses those: `app_data`, `ask_lovablood`, `stop_work`, `automations`, `unpublish_app` and `open_git`. To allow one of them anyway:
+
+```toml
+[mcp_servers.lovablood.tools.app_data]
+approval_mode = "approve"
+```
+
+- Codex passes only a few variables of your shell on. `LOVABLOOD_PORT` and others go into its settings:
+
+```toml
+[mcp_servers.lovablood.env]
+LOVABLOOD_PORT = "4700"
+```
+
+- It shows a model about 10,000 tokens of an answer and cuts the rest out of the middle. The guide just fits, if it is read by itself.
+- Its models call tools from a script, which can read a picture from the disk and pass its bytes on. So a picture costs no tokens there, and the 20 KB above don't matter.
 
 ## Good to know
 

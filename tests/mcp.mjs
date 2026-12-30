@@ -148,6 +148,9 @@ try {
   console.log('ok  both forms of the protocol, and the documented tools')
 
   assert.match((await agent.use('blood_guide')).text, /What an app is[\s\S]*Blood language reference/)
+  // Codex cuts the middle out of an answer of more than 10,000 tokens, which it counts as four bytes each.
+  const whole = Buffer.byteLength(JSON.stringify((await agent.ask('tools/call', { name: 'blood_guide', arguments: {} })).result.content))
+  assert.ok(whole < 39_500, `the guide is ${whole} bytes, too long for Codex`)
   assert.ok((await agent.use('blood_guide', { topic: 'testing' })).ok)
   for (const [topic, holds] of [['mistakes', /mut v => /], ['functions', /cmds\.insert\(/], ['examples', /tip-splitter/], ['studio', /Allow it once/], ['by-example', /test "sorting"/], ['notes', /app\/app_tests\.blood[\s\S]*app\/style\.css/]]) {
     const page = await agent.use('blood_guide', { topic })

@@ -50,3 +50,4 @@ node tests/checks.mjs
 node tests/signin.mjs
 node tests/measure.mjs
 if command -v claude >/dev/null; then node tests/claude_code.mjs; else echo "skipped: Claude Code is not installed"; fi
+if command -v codex >/dev/null; then node tests/codex.mjs; else echo "skipped: Codex is not installed"; fi

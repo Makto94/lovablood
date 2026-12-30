@@ -1,4 +1,4 @@
-// A stand-in for a model provider: it plays scripted answers in both wire formats and records what
+// A stand-in for a model provider: it plays scripted answers in three wire formats and records what
 // it was sent. It proves the harness, not the quality of any model.
 // In the Lab: never, because it is a part of other suites
 import { createServer } from 'node:http'
@@ -28,6 +28,8 @@ export function fakeModel(script) {
       if (next.tool) content.push({ type: 'tool_use', id, name: next.tool, input: next.input ?? {} })
       if (body.stream) { stream(res, body.model, content, next.tool ? 'tool_use' : 'end_turn'); return }
       res.end(JSON.stringify({ role: 'assistant', content, stop_reason: next.tool ? 'tool_use' : 'end_turn', usage: { input_tokens: 10, output_tokens: 5 } }))
+    } else if (req.url.endsWith('/responses')) {
+      responses(res, 'resp_' + seen.length, id, next)
     } else {
       const message = { role: 'assistant', content: next.text ?? null }
       if (next.tool) message.tool_calls = [{ id, type: 'function', function: { name: next.tool, arguments: JSON.stringify(next.input ?? {}) } }]
@@ -48,5 +50,18 @@ function stream(res, model, content, stop) {
   })
   send('message_delta', { delta: { stop_reason: stop, stop_sequence: null }, usage: { output_tokens: 5 } })
   send('message_stop', {})
+  res.end()
+}
+
+// OpenAI's Responses format, which Codex speaks. `code` is a script for its own tool `exec`.
+function responses(res, response, call_id, { text, tool, namespace, input, code }) {
+  const item = code ? { type: 'custom_tool_call', id: 'ctc_' + call_id, call_id, name: 'exec', input: code }
+    : tool ? { type: 'function_call', id: 'fc_' + call_id, call_id, name: tool, namespace, arguments: JSON.stringify(input ?? {}) }
+    : { type: 'message', id: 'msg_' + call_id, role: 'assistant', content: [{ type: 'output_text', text }] }
+  res.setHeader('content-type', 'text/event-stream')
+  const send = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`)
+  send('response.created', { response: { id: response } })
+  send('response.output_item.done', { output_index: 0, item })
+  send('response.completed', { response: { id: response, usage: { input_tokens: 10, input_tokens_details: null, output_tokens: 5, output_tokens_details: null, total_tokens: 15 } } })
   res.end()
 }

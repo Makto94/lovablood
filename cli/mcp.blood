@@ -17,7 +17,7 @@ pub struct Offer { pub name: str, pub about: str, pub fields: str, pub required:
 
 pub fn offers() -> Vec<Offer> {
     [
-        Offer { name: "blood_guide", about: "Start here. Without a topic: how to write a Lovablood app, with the rules, the view and data functions, and the language in short. Then read mistakes: what AI models get wrong in Blood. Other topics: functions (every view and data function), examples (complete apps, each with a topic of its own name), motion (ten small moves to copy, such as holding a button to delete), studio (what the person sees, to guide them). From the compiler: language, ownership, effects, traps, testing, std, style.", fields: r#""topic":{"type":"string"}"#, required: "", reads: true }
+        Offer { name: "blood_guide", about: "Start here. Without a topic: how to write a Lovablood app, with the rules, the view and data functions, and the language in short. Then read mistakes: what AI models get wrong in Blood. Other topics: functions (every view and data function), examples (complete apps, each with a topic of its own name), motion (ten small moves to copy, such as holding a button to delete), studio (what the person sees, to guide them). From the compiler: language, ownership, effects, traps, testing, std, style. Read one answer at a time: some clients cut what is longer than the guide.", fields: r#""topic":{"type":"string"}"#, required: "", reads: true }
         Offer { name: "blood_lookup", about: "Look up real signatures and docs in the installed compiler, for example std.text.split, 'std.num.*' or 'vein.View.*'.", fields: "$APP,${r#""query":{"type":"string"}"#}", required: "app,query", reads: true }
         Offer { name: "list_apps", about: "Every app, newest first, the AI providers that ask_lovablood can use, and what this computer still needs.", fields: "", required: "", reads: true }
         Offer { name: "create_app", about: "Make a new blank app that already builds. Returns its id and its files.", fields: r#""name":{"type":"string","description":"A few words, shown to the person"}"#, required: "name", reads: false }
@@ -38,11 +38,19 @@ pub fn offers() -> Vec<Offer> {
     ]
 }
 
+/// These lose nothing: they add an app or a version, or only put a question to the person. A client may
+/// take silence for "destructive", as Codex does: it then asks before every call, and `codex exec`, where
+/// nobody can answer, refuses it. The other tools that change something stay silent, so that it does ask.
+priv fn loses_nothing(name: str) -> bool {
+    let list: Vec<str> = ["create_app", "copy_app", "change_app", "restore_version", "send_to_github", "publish_app"]
+    list.contains(name)
+}
+
 /// Only `open_git` reaches a place that the agent names.
 priv fn listing(o: Offer) -> str {
     let need: Vec<str> = []
     if o.required.len() > 0 { for x in o.required.split(",") { need.push(std.json.encode(x)) } }
-    "{\"name\":\"${o.name}\",\"description\":${std.json.encode(o.about)},\"inputSchema\":{\"type\":\"object\",\"properties\":{${o.fields}},\"required\":[${std.text.join(need, ",")}]},\"annotations\":{\"readOnlyHint\":${o.reads},\"openWorldHint\":${o.name == "open_git"}}}"
+    "{\"name\":\"${o.name}\",\"description\":${std.json.encode(o.about)},\"inputSchema\":{\"type\":\"object\",\"properties\":{${o.fields}},\"required\":[${std.text.join(need, ",")}]},\"annotations\":{\"readOnlyHint\":${o.reads},${if loses_nothing(o.name) { "\"destructiveHint\":false," } else { "" }}\"openWorldHint\":${o.name == "open_git"}}}"
 }
 
 priv fn yes(v: std.json.Value, key: str) -> bool { part(v, key).as_bool() ?? false }

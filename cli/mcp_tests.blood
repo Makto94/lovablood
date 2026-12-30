@@ -35,4 +35,14 @@ test "every tool describes its input as an object" {
     }
 }
 
+test "only a tool that loses nothing says so" {
+    let gentle: Vec<str> = []
+    for o in offers() {
+        let v = std.json.decode<std.json.Value>(listing(o))?
+        if part(part(v, "annotations"), "destructiveHint").as_bool() is .Some(says) { assert !says && !o.reads; gentle.push(o.name.clone()) }
+    }
+    // Not app_data, which deletes rows, stop_work and automations, which end something, or ask_lovablood, which costs money.
+    assert std.text.join(gentle, " ") == "create_app copy_app change_app restore_version send_to_github publish_app"
+}
+
 priv fn at_text(v: std.json.Value) -> str { match v { .Str(s) => s.clone(), _ => "" } }

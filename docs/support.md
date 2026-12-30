@@ -9,6 +9,8 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
 | Build, repair, plan, stop, restore, edit a file, edit a text | `tests/harness.mjs`, with a scripted model |
 | Anthropic and OpenAI-compatible request formats | The same, against a stand-in server |
 | Claude Code through `claude -p` | `tests/claude_code.mjs`: the real program 2.1.358, against a stand-in API |
+| Codex connected to `lovablood mcp` with the setup from [agents.md](agents.md#codex) | `tests/codex.mjs`: the real program 0.180.0 on Linux, on 2026-12-30, against a stand-in for OpenAI's API. No real model took part: a script decided every call. All tools came through with their descriptions and inputs. It read the guide, made an app with a picture, got a failure, sent the fix, and got Publish back as waiting for the person. By hand, with a compiler slowed down by a minute: Codex waited, and `app_status` had the result. Its window, where it asks before some tools, has not been tried |
+| Cursor's command line program connected to `lovablood mcp` | By hand: version 2026.12.29 on Linux, on 2026-12-30, without an account. With the JSON from [agents.md](agents.md) in `~/.cursor/mcp.json` it listed all 18 tools with the names of their inputs. Anything more needs a sign-in, so no tool was called. The Cursor app has not been tried |
 | Signing in to Claude Code from the window, and sending the request again | `tests/signin.mjs`, with a stand-in for `claude`. The real program, in the container, gave its link and refused a wrong code. Whether someone has finished a real sign-in this way isn't recorded |
 | Measuring how often a request ends in a working app: the table, repairs, tokens, the question before it starts, and stopping | `tests/measure.mjs`, with a scripted model, and through the real Claude Code against a stand-in API. No real model has been [measured](measure.md) yet |
 | The interface, the preview, selecting, phone width | `tests/browser.mjs`, in Chromium |
@@ -85,7 +87,7 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - **A real screen reader.** Nobody has used the studio with NVDA, JAWS, VoiceOver, TalkBack or Orca yet. The tests check what the browser tells such a program, not what it says. Reports from people who use one are welcome in [issue 58](https://github.com/adirbenyossef/lovablood/issues/58).
 - **`install.sh` from start to end on a real Mac.** On an Intel Mac with Docker Desktop it built Lovablood, then failed to start it because an old container still had the name. That is fixed, and tested on Linux only.
 - **macOS without Docker.** The code is there, including a `sandbox-exec` sandbox, but nobody has run it on a Mac.
-- Cursor, Codex and Claude Desktop have not been connected yet. They use the same protocol as the clients above.
+- **A real model in Codex, and any model in Cursor.** Whether they build a good app with these tools, and understand a step that waits, is not known. Claude Desktop has not been connected at all. It has no Linux version.
 - OpenAI, Gemini, OpenRouter and Ollama have not been called for real.
 
 ## Known limits
