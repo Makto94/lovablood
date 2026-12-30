@@ -46,7 +46,7 @@ pub fn left_on_github(s: Sent) -> str {
 /// Whether Lovablood puts `path` into a project itself. Anything else was added by hand.
 pub fn belongs(path: str) -> bool {
     if writable(path) || is_app_picture(path) || path == "app/package.blood" { return true }
-    for f in ["Dockerfile", "README.md", "AGENTS.md", "build.sh", "package.lock", "workspace.blood", ".gitignore"] { if path == f { return true } }
+    for f in ["Dockerfile", "README.md", "AGENTS.md", "build.sh", "package.lock", "workspace.blood", ".gitignore", ".dockerignore"] { if path == f { return true } }
     for folder in ["vein/", "heart/", "server/", "web/"] {
         let name = path.strip_prefix(folder) ?? continue
         return !name.contains("/") && !name.starts_with(".") && (name.ends_with(".blood") || name == "host.js")

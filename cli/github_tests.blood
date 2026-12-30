@@ -8,7 +8,7 @@ test "a repository name can't become an option, a path or another address" {
 }
 
 test "only what Lovablood makes counts as part of a project" {
-    for mine in ["app/app.blood", "app/package.blood", "app/style.css", "app/pictures/logo.png", "vein/host.js", "heart/mail.blood", "build.sh", ".gitignore"] { assert belongs(mine) }
+    for mine in ["app/app.blood", "app/package.blood", "app/style.css", "app/pictures/logo.png", "vein/host.js", "heart/mail.blood", "build.sh", ".gitignore", ".dockerignore"] { assert belongs(mine) }
     for other in [".env", "notes.txt", "app/.env", "app/run.sh", "web/key.pem", "vein/more/a.blood", ".lovablood/events.jsonl", "app/pictures/x.svg"] { assert !belongs(other) }
 }
 

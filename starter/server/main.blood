@@ -1,4 +1,4 @@
-/// Serves the app from the folder that holds `public`.
+/// Serves the app from the folder that holds `public`, or from the project's own folder after `./build.sh`.
 ///
 /// `./server [PORT]` listens on this computer only. `./server --public` listens on every address at
 /// `$$PORT`, for a container behind HTTPS. What the app keeps goes into a folder, `data` unless
@@ -44,15 +44,25 @@ priv fn safe(s: str) -> str {
     out
 }
 
+/// Where the built files can be, from the folder that this is started in. The first is beside the program
+/// in `dist` and in a container, the second is what `./build.sh` fills, seen from the project's own folder.
+const PLACES: Vec<str> = ["public", "dist/public"]
+
+/// The folder with a whole build, or nothing. The browser's part tells, because no app works without it.
+priv fn built() -> Option<str> needs { std.sys.Fs } {
+    for place in PLACES { if std.sys.Fs.exists("$place/app.wasm") ?? false { return .Some(place.clone()) } }
+    .None
+}
+
 /// What a phone's home screen gets: the manifest, and the icons that were drawn. `side` is the size of
 /// the app's own picture for it. With one, nothing is drawn.
 struct Home { manifest: str, side: u64, icons: Vec<(str, Vec<u8>)> }
 
-/// Drawn once, when the server starts. It takes some thousandths of a second.
-priv fn home() -> Home needs { std.sys.Fs } {
-    let css = std.sys.Fs.read_text("public/style.css") catch { _ => "" }
+/// Drawn once, when the server starts. It takes some thousandths of a second. `files` is from [[built]].
+priv fn home(files: str) -> Home needs { std.sys.Fs } {
+    let css = std.sys.Fs.read_text("$files/style.css") catch { _ => "" }
     let color = heart.main_color(css)
-    let own = std.sys.Fs.read("public/pictures/${heart.ICON_PICTURE}") catch { _ => [] }
+    let own = std.sys.Fs.read("$files/pictures/${heart.ICON_PICTURE}") catch { _ => [] }
     let side = heart.icon_side(own.view_of())
     let icons: Vec<(str, Vec<u8>)> = []
     if side == 0 { for size in heart.ICON_SIZES { icons.push(("$size.png", heart.draw_icon(app.TITLE, color, size))) } }
@@ -112,8 +122,8 @@ priv fn for_assistants(site: str) -> str {
     out
 }
 
-priv fn asset(path: str, kind: str) -> http.Response needs { std.sys.Fs } {
-    let bytes = std.sys.Fs.read("public/$path") catch { _ => return http.Response.text(404, "missing public/$path") }
+priv fn asset(files: str, path: str, kind: str) -> http.Response needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read("$files/$path") catch { _ => return http.Response.text(404, "missing $files/$path") }
     http.Response.bytes(200, move bytes).with_content_type(kind)
 }
 
@@ -132,9 +142,9 @@ priv fn picture_kind(name: str) -> Option<str> {
 }
 
 /// A file of `app/pictures`, or nothing: the app may have a page of its own below `/pictures/`.
-priv fn picture(name: str) -> Option<http.Response> needs { std.sys.Fs } {
+priv fn picture(files: str, name: str) -> Option<http.Response> needs { std.sys.Fs } {
     let kind = picture_kind(name) ?? return .None
-    let bytes = std.sys.Fs.read("public/pictures/$name") catch { _ => return .None }
+    let bytes = std.sys.Fs.read("$files/pictures/$name") catch { _ => return .None }
     .Some(http.Response.bytes(200, move bytes).with_content_type(kind).with_header("x-content-type-options", "nosniff").with_header("cache-control", "public, max-age=600"))
 }
 
@@ -159,7 +169,7 @@ const SITEMAP: u32 = 5
 const MANIFEST: u32 = 9009
 const ICON: u32 = 9010
 
-layer Site(public: bool, home: Home): http.App needs { std.sys.Fs } {
+layer Site(public: bool, files: str, home: Home): http.App needs { std.sys.Fs } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", 0)?
         b.add(.Get, "/app.wasm", 1)?
@@ -182,14 +192,14 @@ layer Site(public: bool, home: Home): http.App needs { std.sys.Fs } {
         }
         match req.route_id {
             0 => http.Response.html(200, html.Html.raw_trusted(page("/", site, home.side) ?? ""))
-            1 => asset("app.wasm", "application/wasm")
-            2 => asset("host.js", "text/javascript")
+            1 => asset(files, "app.wasm", "application/wasm")
+            2 => asset(files, "host.js", "text/javascript")
             4 => http.Response.text(200, robots(site))
             6 => if app.data().hidden { http.Response.text(404, "") } else { http.Response.text(200, for_assistants(site)) }
-            7 => picture(req.param(0) ?? "") ?? page_or_nothing(req, site, home.side)
+            7 => picture(files, req.param(0) ?? "") ?? page_or_nothing(req, site, home.side)
             MANIFEST => http.Response.text(200, home.manifest.clone()).with_content_type("application/manifest+json").with_header("x-content-type-options", "nosniff")
             ICON => icon(req.param(0) ?? "", home.icons) ?? page_or_nothing(req, site, home.side)
-            _ => asset("style.css", "text/css")
+            _ => asset(files, "style.css", "text/css")
         }
     }
 }
@@ -257,8 +267,12 @@ priv fn run(port: u64, public: bool) -> u8
     let kept = std.json.decode<heart.Kept>(given) catch { _ => { std.sys.Stdio.eprintln("HEART_SECRETS isn't valid JSON"); return 1 } }
     let db = heart.new_store()
     defer std.sync.Shared.release_mutex(move db)
+    let found = built()
+    // It serves on: the pages, the data and the jobs work without these files, and a container that starts today still does.
+    if found is .None { std.sys.Stdio.eprintln("The app isn't built here, so its pages have no style and nothing in them works. Run ./build.sh first, then start this again.") }
+    let files = found ?? "public"
     std.sys.Stdio.eprintln("Running at http://localhost:$port")
-    let ended = provide { Site(public, home()), heart.WithData, Desk(db, kept, public), Rounds(db, kept) } { heart.serve(port.to_u16(), if public { 0 } else { http.LOOPBACK }) }
+    let ended = provide { Site(public, files, home(files)), heart.WithData, Desk(db, kept, public), Rounds(db, kept) } { heart.serve(port.to_u16(), if public { 0 } else { http.LOOPBACK }) }
     if !ended { std.sys.Stdio.eprintln("could not start on port $port") }
     if ended { 0 } else { 1 }
 }
