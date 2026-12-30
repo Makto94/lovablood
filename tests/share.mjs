@@ -1,5 +1,6 @@
 // Files, speech, and handing a project to someone else. No model is involved: the example is built in.
 //   node tests/share.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/files, cli/project, cli/server
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'

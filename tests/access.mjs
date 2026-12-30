@@ -1,6 +1,7 @@
 // The studio with the keyboard alone and as a screen reader is told about it: names, focus, windows,
 // announcements and contrast, in light and dark. No real screen reader takes part. The model is scripted.
 //   node tests/access.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to studio/screens, studio/aloud, studio/lab, studio/web/style.css, vein/view, vein/host.js
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

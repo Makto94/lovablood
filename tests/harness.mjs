@@ -1,6 +1,7 @@
 // Runs the real program against a scripted model: building, repairing, planning, stopping, restoring
 // and exporting, and the limits that keep other sites, project code and the model where they belong.
 //   node tests/harness.mjs
+// In the Lab: after every change
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs'

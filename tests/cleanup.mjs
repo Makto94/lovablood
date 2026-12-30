@@ -1,6 +1,7 @@
 // What the suites share in tests/suite.mjs: a cleanup that leaves nothing running and touches nobody
 // else's work, a failure that keeps its own words, and the toolchain. It needs no build and no browser.
 //   node tests/cleanup.mjs
+// In the Lab: after a change to tests/
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -63,5 +64,14 @@ for (const f of readdirSync(here).filter(f => f.endsWith('.mjs') && !['suite.mjs
   if (!text.includes('mkdtempSync(join(tmpdir()')) continue
   assert.ok(text.includes('await cleanUp(home, ') && !/rmSync\(home,|process\.pid %|\.blood\/toolchains/.test(text), f + ' has its own start-up or cleanup: use tests/suite.mjs')
 }
+// The Lab runs the suites that fit a change by this line (cli/suites.blood), and names in it that lead nowhere fit nothing.
+const root = join(here, '..'), all = d => readdirSync(d, { withFileTypes: true }).flatMap(f => ['.git', 'dist', 'node_modules'].includes(f.name) ? [] : f.isDirectory() ? all(join(d, f.name)) : [join(d, f.name).slice(root.length + 1)])
+const paths = all(root)
+for (const f of readdirSync(here).filter(f => f.endsWith('.mjs'))) {
+  const says = readFileSync(join(here, f), 'utf8').match(/^\/\/ In the Lab: (?:after every change|never, because \S.*[^.]|after a change to (\S+(?:, \S+)*))$/m)
+  assert.ok(says, f + ' has no line that says when the Lab runs it, such as "// In the Lab: after a change to cli/csv, studio/data"')
+  for (const start of says[1]?.split(', ') ?? []) assert.ok(paths.some(p => p.startsWith(start)), `${f} is for ${start}, and no file begins with that`)
+}
+console.log('ok  every file here says after which changes the Lab runs it')
 assert.notEqual(await freePort(), await freePort())
 console.log('ok  every suite uses the pinned toolchain or the one BLOOD names, a free port, and this cleanup')

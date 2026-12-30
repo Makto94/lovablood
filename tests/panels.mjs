@@ -1,6 +1,7 @@
 // The Database, Users, Storage and Secrets screens on the preview's data, under the umask that many
 // Linux users have. The model is scripted. tests/data.mjs covers the server behind them.
 //   node tests/panels.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/backup, cli/csv, cli/data, studio/accounts, studio/backup, studio/csv, studio/data
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'

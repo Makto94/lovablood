@@ -1,4 +1,5 @@
 // What every suite shares: the pinned toolchain, a free port, and a cleanup that leaves nothing running.
+// In the Lab: never, because it is a part of other suites
 import { execFileSync } from 'node:child_process'
 import { realpathSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'

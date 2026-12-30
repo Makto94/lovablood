@@ -1,6 +1,7 @@
 // Runs a real, installed Claude Code through `claude -p` against a scripted API on this computer.
 // Its home folder is a new one and its sign-in is made up, so nothing reaches Anthropic.
 //   node tests/claude_code.mjs
+// In the Lab: never, because it needs Claude Code itself
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'

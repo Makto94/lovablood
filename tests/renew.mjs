@@ -2,6 +2,7 @@
 // what a person changed by hand, the way back, and an app whose code doesn't fit any more.
 // The earlier starter is the present one with a few edits, made here.
 //   node tests/renew.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/renew, starter/, studio/renew, vein/
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'

@@ -1,5 +1,6 @@
 // A model asks two questions while it works, and the answers reach it. The model is scripted.
 //   node tests/question.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/agent, cli/project, studio/screens, studio/studio
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

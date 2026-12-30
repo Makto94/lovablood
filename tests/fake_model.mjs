@@ -1,5 +1,6 @@
 // A stand-in for a model provider: it plays scripted answers in both wire formats and records what
 // it was sent. It proves the harness, not the quality of any model.
+// In the Lab: never, because it is a part of other suites
 import { createServer } from 'node:http'
 
 export function fakeModel(script) {

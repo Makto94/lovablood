@@ -1,6 +1,7 @@
 // What an app switches off with `v.disabled`: it sends nothing, the keyboard's place comes back, it can
 // still be selected in the preview, and it looks switched off. The model is scripted.
 //   node tests/disabled.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to starter/app/style.css, vein/host.js, vein/view
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

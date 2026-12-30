@@ -47,5 +47,5 @@ Until this is released, the installer and `lob update` take the newest code.
 - Connectors to MCP servers, and automations at a time you choose.
 - Claude Code, Cursor and other agents can build apps with Lovablood over MCP.
 - They can also copy an app, attach PDFs and text files, and ask you to open a git address or to send an app to GitHub.
-- Change Lovablood itself, and try the change in a second copy. After an update, your change moves to the new source.
+- Change Lovablood itself, and try the change in a second copy. The browser tests that fit it run there when you ask, without internet. After an update, your change moves to the new source.
 - One line installs it on Linux, and on a Mac with Docker. `lob doctor` finds what is wrong.

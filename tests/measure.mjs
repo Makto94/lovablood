@@ -1,6 +1,7 @@
 // scripts/measure.mjs against a scripted model: the table it writes, the question before it spends
 // anything, and how it ends. When Claude Code is installed, one app is also built through the real one.
 //   node tests/measure.mjs
+// In the Lab: after a change to scripts/measure.mjs
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs'

@@ -2,6 +2,7 @@
 // a page that picks, pastes and drops them. A failed or stopped request is sent again with its files.
 // The model is scripted.
 //   node tests/files.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/files, cli/provider, studio/screens
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

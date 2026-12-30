@@ -25,6 +25,7 @@ pub fn tell_aloud(mut m: Model, worked: bool) {
 priv fn how_it_went(m: Model) -> str {
     let kind = if m.outcome() is .Some(e) { e.kind.clone() } else { "" }
     if kind == "fail" { "That didn't work. The reason is at the end of the conversation." }
+    else if kind == "suites" { m.at.lab.suites.outcome() }
     else if kind == "stop" { "The work was stopped." }
     else if m.latest() != m.aloud.version { "Finished. The app has a new version." }
     else if kind == "plan" { "Finished. There is a plan at the end of the conversation." }

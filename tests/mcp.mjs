@@ -2,6 +2,7 @@
 // for steps that only the person can start. gcloud, gh and the published app are stand-ins, and one
 // git server on this computer plays the open internet and GitHub.
 //   node tests/mcp.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/approvals, cli/connectors, cli/mcp, cli/opening, docs/agents.md, prompts/guide.md
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'

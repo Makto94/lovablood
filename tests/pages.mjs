@@ -1,6 +1,7 @@
 // Connectors and Automations: tools from an MCP server reach the model with their limits, and a
 // planned request goes out by itself. The model and the MCP servers are stand-ins.
 //   node tests/pages.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/automations, cli/connectors, studio/pages
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
@@ -74,6 +75,8 @@ try {
   for (const url of ['http://example.com/mcp', 'file:///etc/passwd', 'https://x\n']) assert.equal((await post('/api/connectors', { op: 'add', url })).status, 400)
   assert.equal((await post('/api/connectors', { op: 'add', url: tools + '/moved', token: TOKEN })).status, 409)
   assert.equal(calls.length, 0, 'a redirect was followed with the token')
+  // Automations need a model. This one is there also where Claude Code isn't installed. A preview has no storage.
+  await page.addInitScript(() => { try { localStorage.setItem('vein:choice', 'local scripted') } catch {} })
   await page.goto(at)
   await press('Connectors')
   await page.getByText('DeepWiki', { exact: true }).waitFor()

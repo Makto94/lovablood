@@ -59,13 +59,24 @@ priv const TRIAL_START: str = r#"set -eu; umask 022; mkdir -p /trial/projects; c
 rm -rf /tmp/dist/share/seed-db /tmp/dist/share/pkgs; ln -s /pkgs /tmp/dist/share/pkgs; [ ! -d /seed ] || ln -s /seed /tmp/dist/share/seed-db
 exec perl -e "$1" in "$2" "$3" /tmp/dist/lovablood "$2""#
 
-/// The sandbox of a trial. `share` holds the running Lovablood's first cache.
-pub fn trial_args(dir: str, toolchain: str, share: str, inside: Vec<str>) -> Vec<str> {
+/// What code that uses the last build gets, for a trial and for the suites: that build with its packages, and the
+/// running Lovablood's first cache from `share`. All of it is read-only.
+pub fn copy_args(dir: str, toolchain: str, share: str) -> Vec<str> {
     let a = box_args(toolchain)
+    for x in ["--ro-bind", own(dir, "pkgs"), "/pkgs", "--ro-bind-try", std.path.join(share, "seed-db"), "/seed", "--ro-bind", own(dir, "work"), "/work"] { a.push(x.clone()) }
+    a
+}
+
+/// Whether apps can be built in there: each is built in a sandbox inside this one. Some systems don't allow that,
+/// for example to root.
+pub const NESTED: Vec<str> = ["bwrap", "--unshare-all", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", "/proc", "true"]
+
+/// The sandbox of a trial.
+pub fn trial_args(dir: str, toolchain: str, share: str, inside: Vec<str>) -> Vec<str> {
+    let a = copy_args(dir, toolchain, share)
     for x in [
         "--setenv", "HOME", "/trial", "--setenv", "XDG_CONFIG_HOME", "/trial/config", "--setenv", "LOVABLOOD_HOME", "/trial/projects", "--setenv", "LOVABLOOD_TOOLCHAIN", "/toolchain"
-        "--ro-bind", own(dir, "pkgs"), "/pkgs", "--ro-bind-try", std.path.join(share, "seed-db"), "/seed"
-        "--ro-bind", own(dir, "work"), "/work", "--bind", own(dir, "trial"), "/trial"
+        "--bind", own(dir, "trial"), "/trial"
         "--chdir", "/tmp", "prlimit", "--fsize=1073741824", "--data=8589934592", "--core=0"
     ] { a.push(x.clone()) }
     for x in inside { a.push(x.clone()) }
@@ -101,9 +112,7 @@ pub fn start_trial(dir: str, port: u64) -> str needs { std.sys.Fs, std.sys.Proce
     if !is_built(dir) { return "The latest version isn't built yet. Build it again first." }
     stop_trial(dir)
     let share = share_dir()
-    // Apps are built in a sandbox inside this one. Some systems don't allow that, for example to root.
-    let nested: Vec<str> = ["bwrap", "--unshare-all", "--ro-bind", "/usr", "/usr", "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64", "--proc", "/proc", "true"]
-    let builds = run(clean(trial_args(dir, toolchain_dir(), share, nested)), "", 20).ok
+    let builds = run(clean(trial_args(dir, toolchain_dir(), share, NESTED)), "", 20).ok
     let where_to = ports(port)
     // `$PPID` is this server.
     let script = "perl -e 'use POSIX; setsid(); exec @ARGV' env -i PATH=/usr/bin:/bin perl -e \"$$0\" out \"$$PPID\" \"$$@\" >trial.log 2>&1 </dev/null & echo $$!"

@@ -3,6 +3,7 @@
 // by_example_tests.blood runs as the tests of a blank app, with `lovablood use`.
 //   node tests/examples.mjs
 // The pictures come from tests/example_pictures.mjs.
+// In the Lab: after a change to cli/opening, examples/, studio/examples, vein/
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

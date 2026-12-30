@@ -1,5 +1,6 @@
 // Uses the interface in a real browser, from the first screen to a running, edited app.
 //   node tests/browser.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after every change
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

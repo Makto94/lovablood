@@ -38,6 +38,7 @@ node tests/remove.mjs
 node tests/renew.mjs
 node tests/lab.mjs
 node tests/lab_move.mjs
+node tests/lab_suites.mjs
 node tests/mcp.mjs
 node tests/examples.mjs
 node tests/data.mjs

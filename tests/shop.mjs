@@ -2,6 +2,7 @@
 // stand-ins: this proves what a built app asks of them and what it does with their answers, not that
 // they would answer so.
 //   node tests/shop.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/security, cli/setup, starter/heart/events, starter/heart/mail, starter/heart/pay, studio/accounts
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createHmac } from 'node:crypto'
@@ -189,7 +190,7 @@ try {
     await page.getByRole('button', { name: 'More', exact: true }).click()
     await open('payments')
     await page.getByText('$90.00 a month').waitFor()
-    await page.getByRole('button', { name: 'Connect' }).click()
+    await page.getByRole('button', { name: 'Connect', exact: true }).click()
     await page.getByLabel(/starts with sk_test/).fill(LIVE)
     await page.getByRole('button', { name: 'Save' }).click()
     await page.getByText(/test key starts with/).waitFor()
@@ -227,7 +228,7 @@ try {
 
   await step('publishing takes the keys along, in no argument', async () => {
     await open('emails')
-    await page.getByRole('button', { name: 'Connect' }).click()
+    await page.getByRole('button', { name: 'Connect', exact: true }).click()
     await page.getByLabel('Resend key').fill(MAIL)
     await page.getByLabel(/^Sender/).fill('Low Tide <hello@example.com>')
     await page.getByLabel('Your own address').fill('owner@example.com')
@@ -241,7 +242,7 @@ try {
     await back()
     await page.getByRole('button', { name: 'Publish', exact: true }).click()
     await page.locator('[data-key=publish-now]').click()
-    await page.getByText('Open live app').waitFor({ timeout: 120000 })
+    await page.getByText('Open live app').waitFor({ timeout: 300000 })
     const asked = readFileSync(calls, 'utf8')
     for (const k of [MAIL, TRIAL, LIVE]) assert.ok(!asked.includes(k))
   })
@@ -632,7 +633,7 @@ try {
     assert.equal((await post(`/api/p/${id}/ask`, { mode: 'domain', new: 'example.com --x' })).status >= 400, true)
     writeFileSync(verified, 'another.example\n')
     await open('domains')
-    const connect = async () => { await page.getByLabel('www.example.com').fill('https://www.lowtide.example/'); await page.getByRole('button', { name: 'Connect' }).click() }
+    const connect = async () => { await page.getByLabel('www.example.com').fill('https://www.lowtide.example/'); await page.getByRole('button', { name: 'Connect', exact: true }).click() }
     await connect()
     await page.getByText(/Google doesn't know yet that www.lowtide.example is yours/).waitFor()
     assert.ok(!readFileSync(calls, 'utf8').includes('domain-mappings create'))

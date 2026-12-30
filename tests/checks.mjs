@@ -2,6 +2,7 @@
 // published app with two servers on one bucket. Google Cloud is played by a stand-in. It also prints
 // how long an insert takes with a check and without one.
 //   node tests/checks.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/checks, starter/heart/check, starter/web/check, vein/check
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'

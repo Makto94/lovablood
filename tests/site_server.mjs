@@ -1,5 +1,6 @@
 // landing/server/site.js over the built site: MCP in both forms, /ask, and Markdown for whoever asks for it.
 // Run scripts/landing.sh first.
+// In the Lab: never, because the website has to be built first, with a film that is not in the source
 import assert from 'node:assert/strict'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { extname, join } from 'node:path'

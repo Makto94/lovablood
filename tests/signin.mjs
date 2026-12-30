@@ -1,5 +1,6 @@
 // Signing in to Claude Code from the window, with a stand-in for the `claude` program.
 //   node tests/signin.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/claude_code, cli/signin
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

@@ -1,6 +1,7 @@
 // What happens after an app works: what is still rough goes back to the model, without putting the working
 // version at risk. Then the ten small moves of examples/motion, which the model copies from. The model is scripted.
 //   node tests/polish.mjs
+// In the Lab: after a change to cli/polish, examples/motion/
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

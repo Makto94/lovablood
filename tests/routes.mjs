@@ -1,5 +1,6 @@
 // An app with several pages: the page menu over the preview, and real addresses once it is exported.
 //   node tests/routes.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to starter/heart/sitemap, starter/server/, starter/web/web, studio/reach, vein/app, vein/host.js
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createRequire } from 'node:module'

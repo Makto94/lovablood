@@ -2,6 +2,7 @@
 // Google Cloud and Resend are played by stand-ins. Nothing waits for a real day to pass: the test writes
 // into the bucket that a job was due. The clock itself is tested in starter/heart/jobs_tests.blood.
 //   node tests/jobs.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/timer, starter/heart/curl, starter/heart/jobs, starter/heart/mail, starter/heart/times, vein/data
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
@@ -184,7 +185,7 @@ try {
   })
 
   await step('the publish window says what will be deleted, and what the timer adds', async () => {
-    const button = page.getByRole('button', { name: 'Connect' })
+    const button = page.getByRole('button', { name: 'Connect', exact: true })
     await button.click()
     await page.getByLabel('Resend key').fill(MAIL)
     await page.getByLabel(/^Sender/).fill('Steps <hello@example.com>')

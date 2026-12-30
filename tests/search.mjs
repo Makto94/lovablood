@@ -1,6 +1,7 @@
 // The search inside files in the Code view: what reaches git, what is left out, the limit, answers
 // that come late, a result that opens its line, unsaved text, and all of it with the keyboard alone.
 //   node tests/search.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/search, studio/search
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

@@ -1,6 +1,7 @@
 // Makes the pictures of the examples that the first page shows, examples/*/picture.png, from the apps
 // themselves. Not a test: run it after a change to how an example looks, look at the pictures and commit them.
 //   scripts/build.sh && node tests/example_pictures.mjs
+// In the Lab: never, because it makes pictures and tests nothing
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

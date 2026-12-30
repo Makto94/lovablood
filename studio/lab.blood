@@ -29,8 +29,11 @@ pub struct Lab {
     pub stuck: bool = false
     pub places: Vec<Place> = []
     pub report: str = ""
-    /// The checks that can't run in the sandbox.
+    /// The checks that nobody has run on the latest version.
     pub not_run: str = ""
+    /// The longer tests that fit the change, and what the last run of them came to on this version.
+    pub fit: Vec<str> = []
+    pub suites: Suites = Suites {}
     pub changed: Vec<Touched> = []
     /// Whether the latest version is built, so that it can be tried.
     pub ready: bool = false
@@ -46,8 +49,8 @@ pub struct Lab {
 }
 
 @derive(Eq)
-/// `Move(true)` lets the chosen model fit the change to the newer source.
-pub enum LabMsg { Open, DiffLoaded(str), Try, Stop, Build, Move(bool), Answered }
+/// `Move(true)` lets the chosen model fit the change to the newer source, and `Fix` asks it about a suite that failed.
+pub enum LabMsg { Open, DiffLoaded(str), Try, Stop, Build, Move(bool), Suites, Fix(str), Answered }
 
 /// What the Lab's screen has loaded: the difference, and the version it belongs to.
 pub struct Bench { pub diff: str = "", pub of: str = "", pub busy: bool = false }
@@ -72,6 +75,24 @@ pub fn on_lab(mut m: Model, move what: LabMsg, mut cmds: vein.Cmds<Msg>) {
             let a = Ask { mode: "move", pick: m.at.versions[0].sha.clone() }
             if fit { a.provider = m.source.clone(); a.model = m.model.trim() }
             cmds.fetch("POST", "/api/p/${m.at.id}/lab/move", std.json.encode(a), .Lab(.Answered))
+        }
+        .Suites => {
+            if m.bench.busy || m.at.running || m.at.versions.len() == 0 { return }
+            m.bench.busy = true
+            m.note = ""
+            cmds.fetch("POST", "/api/p/${m.at.id}/lab/suites", std.json.encode(Ask { mode: "suites", pick: m.at.versions[0].sha.clone() }), .Lab(.Answered))
+        }
+        .Fix(name) => {
+            if m.bench.busy || m.at.running { return }
+            if !m.can_build() { m.models_open = true; return }
+            if m.needs_signin() { open_signin(mut m, mut cmds); return }
+            for r in m.at.lab.suites.ran {
+                if r.name != name { continue }
+                m.bench.busy = true
+                m.note = ""
+                cmds.fetch("POST", "/api/p/${m.at.id}/ask", std.json.encode(Ask { mode: "build", text: suite_request(r), provider: m.source.clone(), model: m.model.trim() }), .Lab(.Answered))
+                return
+            }
         }
         .Answered => {
             m.bench.busy = false
@@ -133,6 +154,8 @@ priv fn lab_pane(m: Model, mut v: vein.View<Msg>) {
             }
         }
         v.text("p", "lab-not-run", "hint", "Passed: types, the Blood tests and the build. Not run: ${l.not_run}. Lovablood sends the patch nowhere and installs nothing: read it, then use it with git apply.")
+        longer(m, mut v)
+        v.text("h2", "diff-title", "", "The change")
         diff_lines(m.bench.diff, mut v)
     }
 }

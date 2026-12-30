@@ -1,6 +1,7 @@
 // An exported app on a phone's home screen, as far as a computer can tell: the manifest, the icon, and
 // Chromium's own checks of both. Whether a phone does the same isn't tested here.
 //   node tests/phone.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to starter/heart/icon, starter/server/, starter/web/web
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

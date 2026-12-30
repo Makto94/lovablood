@@ -1,0 +1,67 @@
+namespace studio
+
+priv fn tried(l: Lab) -> Model {
+    let m = ready()
+    m.loaded = true
+    m.at = Project { id: "lovablood", name: "Lovablood", versions: [Version { sha: "b", title: "Two" }], lab: l.clone() }
+    m.at.lab.on = true
+    m.at.lab.changed = [Touched { path: "cli/x.blood" }]
+    m
+}
+
+priv fn seen(m: Model) -> str {
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    v.out
+}
+
+test "the longer tests that fit are named and wait for a press" {
+    let page = seen(tried(Lab { fit: ["harness", "look"], ready: true }))
+    assert page.contains("Run these 2 tests") && page.contains("harness, look") && !page.contains("Left out")
+    assert !seen(tried(Lab { fit: ["look"] })).contains("Run this test") && seen(tried(Lab { fit: ["look"] })).contains("Build this version first")
+    assert !seen(tried(Lab { ready: true })).contains("Longer tests")
+}
+
+test "a run says what passed, what failed with its last lines, and what was left out" {
+    let s = Suites { of: "b", done: true, ran: [SuiteRun { name: "harness", end: "passed", ms: 32000 }, SuiteRun { name: "look", end: "failed", ms: 9000, words: "Error: <b>" }], left: [LeftOut { why: "Never here, because it needs npm", names: ["npm"] }] }
+    let m = tried(Lab { fit: ["harness", "look"], ready: true, suites: s })
+    let page = seen(m)
+    for x in ["32s", "Error: &lt;b&gt;", "Ask a model to fix look", "Never here, because it needs npm: npm", "Run them again"] { assert page.contains(x) }
+    assert !page.contains("fix harness") && !page.contains("stopped before its end")
+    m.model = ""
+    assert seen(m).contains("Connect a model to fix look")
+    m.at.running = true
+    assert !seen(m).contains("to fix look") && !seen(m).contains("Run them again")
+}
+
+test "a run that goes on or was stopped says where it is" {
+    let m = tried(Lab { fit: ["a", "b"], ready: true, suites: Suites { of: "b", going: "a", waiting: ["b"] } })
+    m.at.running = true
+    assert seen(m).contains("running") && seen(m).contains("waiting") && !seen(m).contains("stopped before its end")
+    m.at.running = false
+    assert seen(m).contains("This run was stopped before its end.") && seen(m).contains("not run")
+}
+
+test "a press runs the version on screen once, and only a press for a model sends it the lines" {
+    let m = tried(Lab { fit: ["look"], ready: true, suites: Suites { of: "b", done: true, ran: [SuiteRun { name: "look", end: "time", words: "last words" }] } })
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Lab(.Suites), mut c)
+    on(mut m, .Lab(.Suites), mut c)
+    assert c.wire.len() == 1 && c.wire[0].b == "/api/p/lovablood/lab/suites" && !c.wire[0].c.contains("last words")
+    assert (std.json.decode<Ask>(c.wire[0].c) ?? Ask {}).pick == "b"
+    m.bench.busy = false
+    on(mut m, .Lab(.Fix("other")), mut c)
+    assert c.wire.len() == 1
+    on(mut m, .Lab(.Fix("look")), mut c)
+    let a = std.json.decode<Ask>(c.wire[1].c) ?? Ask {}
+    assert c.wire[1].b == "/api/p/lovablood/ask" && a.mode == "build" && a.text.contains("last words") && a.text.contains("took too long")
+}
+
+test "the end is said once, with how many failed" {
+    let m = tried(Lab { suites: Suites { of: "b", done: true, ran: [SuiteRun { end: "passed" }, SuiteRun { end: "failed" }] } })
+    m.at.events = [Event { kind: "user", text: "Run" }, Event { kind: "suites", text: "x" }]
+    tell_aloud(mut m, true)
+    assert m.aloud.said == "1 of 2 longer tests failed. The Lab shows their last lines."
+    assert (Suites { ran: [SuiteRun { end: "passed" }] }).outcome() == "The longer test that ran passed."
+    assert (Suites {}).outcome().contains("None of the longer tests could run here")
+}

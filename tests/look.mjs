@@ -1,6 +1,7 @@
 // Changing the color, size and spacing of an element by pointing at it, with the mouse and with the
 // keyboard alone, and what a later change by a model leaves of it. The model is scripted.
 //   node tests/look.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/look, studio/look, studio/paint
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

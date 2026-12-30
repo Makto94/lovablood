@@ -3,6 +3,7 @@
 // its keys, the change moves to a newer source, and the installation stays as it was. The model is a script.
 // It builds Lovablood three times.
 //   node tests/lab.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: never, because it builds Lovablood itself three times, with sandboxes inside one another
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'

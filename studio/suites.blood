@@ -1,0 +1,91 @@
+/// The longer tests of a change to Lovablood: the suites in `tests/*.mjs` that fit it. Which ran, how each
+/// ended, and which were left out and why.
+namespace studio
+
+/// One suite that ran. `end` is passed, failed, time or memory. `words` is its last output, or what one that passed
+/// says that it skipped.
+@derive(std.Json)
+pub struct SuiteRun { pub name: str = "", pub end: str = "", pub ms: u64 = 0, pub words: str = "" }
+
+/// Suites that didn't run, for one reason.
+@derive(std.Json)
+pub struct LeftOut { pub why: str, pub names: Vec<str> = [] }
+
+/// A run on the version `of`. While it goes on, `going` runs and `waiting` come after it. One that was
+/// stopped keeps both and is never `done`.
+@derive(std.Json)
+pub struct Suites {
+    pub of: str = ""
+    pub ran: Vec<SuiteRun> = []
+    pub going: str = ""
+    pub waiting: Vec<str> = []
+    pub left: Vec<LeftOut> = []
+    pub done: bool = false
+}
+
+pub fn SuiteRun.how(r: SuiteRun) -> str { match r.end { "time" => "took too long", "memory" => "used too much memory", "passed" => if r.words.len() > 0 { "passed in part" } else { "passed" }, _ => r.end.clone() } }
+
+/// How a run ended, in one line. It is also what a screen reader says.
+pub fn Suites.outcome(s: Suites) -> str {
+    if s.ran.len() == 0 { return "None of the longer tests could run here. The Lab says why." }
+    let good: u64 = 0
+    for r in s.ran { if r.end == "passed" { good += 1 } }
+    if good == s.ran.len() { return if good == 1 { "The longer test that ran passed." } else { "All $good longer tests that ran passed." } }
+    "${s.ran.len() - good} of ${s.ran.len()} longer tests failed. The Lab shows their last lines."
+}
+
+/// What a model is asked about a suite that failed.
+pub fn suite_request(r: SuiteRun) -> str {
+    "tests/${r.name}.mjs doesn't pass with this change: it ${r.how()}. Find out why. Fix the change if it broke something. Change the test only where it checks what the change is meant to do differently.\n\nIts last lines:\n\n${r.words}"
+}
+
+priv fn longer(m: Model, mut v: vein.View<Msg>) {
+    let l = m.at.lab
+    let s = l.suites
+    if l.fit.len() == 0 { return }
+    v.aria("label", "Longer tests")
+    v.el("section", "suites", "suites") { mut v =>
+        v.text("h2", "suites-title", "", "Longer tests")
+        if s.of.len() == 0 { v.text("p", "suites-about", "hint", "${l.fit.len()} of the tests with a server and a browser fit this change: ${std.text.join(l.fit, ", ")}. They take some minutes and run in a sandbox without internet, keys or your files.") }
+        else {
+            if !s.done && !m.at.running { v.text("p", "suites-cut", "note", "This run was stopped before its end.") }
+            v.el("ul", "ran", "ran") { mut v =>
+                for r in s.ran { v.el("li", r.name, "") { mut v => ended_suite(m, r, mut v) } }
+                if s.going.len() > 0 { waits(s.going, if m.at.running { "running" } else { "stopped" }, mut v) }
+                for w in s.waiting { waits(w, if m.at.running { "waiting" } else { "not run" }, mut v) }
+            }
+            if s.left.len() > 0 {
+                v.text("h3", "left-title", "", "Left out")
+                v.el("ul", "left", "left-out") { mut v => for i in 0..s.left.len() { v.text("li", "l$i", "hint", "${s.left[i].why}: ${std.text.join(s.left[i].names, ", ")}") } }
+            }
+        }
+        if m.at.running { return }
+        v.el("div", "suites-row", "row") { mut v =>
+            if l.ready { v.button("suites-run", "pill", if m.bench.busy { "Starting..." } else if s.of.len() > 0 { "Run them again" } else if l.fit.len() == 1 { "Run this test" } else { "Run these ${l.fit.len()} tests" }, .Lab(.Suites)) }
+            else { v.text("span", "suites-first", "hint", "Build this version first.") }
+        }
+    }
+}
+
+priv fn waits(name: str, how: str, mut v: vein.View<Msg>) {
+    v.el("li", name, "") { mut v => v.el("p", "line", "ran-line") { mut v =>
+        v.text("code", "name", "", name)
+        v.text("span", "how", "hint", how)
+    } }
+}
+
+priv fn ended_suite(m: Model, r: SuiteRun, mut v: vein.View<Msg>) {
+    let good = r.end == "passed"
+    v.el("p", "line", "ran-line") { mut v =>
+        v.text("code", "name", "", r.name)
+        v.text("span", "how", if good { "add" } else { "del" }, r.how())
+        v.text("span", "took", "hint", clock(r.ms))
+    }
+    if good { if r.words.len() > 0 { v.text("p", "skipped", "hint", r.words) }; return }
+    if r.words.len() > 0 { v.text("pre", "words", "diff", r.words) }
+    if m.at.running { return }
+    v.el("div", "fix-row", "row") { mut v =>
+        v.button("fix", "pill", if m.can_build() { "Ask a model to fix ${r.name}" } else { "Connect a model to fix ${r.name}" }, .Lab(.Fix(r.name.clone())))
+        if m.can_build() { v.text("span", "fix-cost", "hint", "${m.model} gets these lines. That uses your account, like every request.") }
+    }
+}

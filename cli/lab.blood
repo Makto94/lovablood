@@ -275,9 +275,6 @@ pub fn lab_origin(commit: str) -> str {
     "commit $clean, with changes that were not committed"
 }
 
-/// What the checks here can't say, for the patch and the screen.
-pub const NOT_RUN: str = "tests/*.mjs, tests/lob.sh, scripts/landing.sh and scripts/reference.mjs, which need Node, a browser or the network"
-
 /// The patch file. The words before the first `diff --git` are for people: git skips them.
 pub fn lab_patch(dir: str) -> http.Response needs { std.sys.Fs, std.sys.Process } {
     if touched(dir).len() == 0 { return http.Response.text(409, "Nothing has changed yet, so there is no patch.") }
@@ -285,9 +282,12 @@ pub fn lab_patch(dir: str) -> http.Response needs { std.sys.Fs, std.sys.Process 
     if !write_diff(dir, to) { return http.Response.text(409, "The patch could not be made.") }
     let diff = std.sys.Fs.read(to) catch { _ => return http.Response.text(409, "The patch could not be made.") }
     let info = lab_info(dir)
+    let l = studio.Lab {}
+    show_suites(dir, mut l)
+    let ran = suites_ran(l.suites)
     let head = "A change to Lovablood, made in its Lab. Read it before you use it.\n\n"
     head.push("Made for: ${lab_origin(info.commit)}\nThat source is git's tree ${git(dir, ["rev-parse", "${info.base}^{tree}"]).out.trim()}. This shows the tree of a checkout: git rev-parse HEAD^{tree}\nTo use it, in a clean checkout of that: git apply lovablood.patch\n")
-    head.push("Passed in the sandbox: types and ownership, the Blood tests, the build\nDid not run: $NOT_RUN\n\nVersions, newest first:\n")
+    head.push("Passed in the sandbox: types and ownership, the Blood tests, the build${if ran.len() > 0 { "\nThe suites in tests/ that ran there: $ran" } else { "" }}\nDid not run: ${l.not_run}\n\nVersions, newest first:\n")
     for v in versions(dir) { if v.sha != info.base && v.sha != lab_began(dir).base && v.title != NEW_SOURCE { head.push("* ${v.title}\n") } }
     head.push("\n")
     let all: std.bytes.Bytes = std.bytes.Bytes.new()
@@ -300,8 +300,9 @@ pub fn lab_patch(dir: str) -> http.Response needs { std.sys.Fs, std.sys.Process 
 pub fn lab_view(dir: str) -> studio.Lab needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     if kind_at(dir) != .Lab { return studio.Lab {} }
     let info = lab_info(dir)
-    let l = studio.Lab { on: true, origin: lab_origin(info.commit), not_run: NOT_RUN, changed: touched(dir), ready: is_built(dir) }
+    let l = studio.Lab { on: true, origin: lab_origin(info.commit), changed: touched(dir), ready: is_built(dir) }
     show_trial(dir, mut l)
     show_move(dir, mut l)
+    show_suites(dir, mut l)
     l
 }
