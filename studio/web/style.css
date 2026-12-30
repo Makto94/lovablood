@@ -90,7 +90,7 @@ svg { display: block; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .hint { color: var(--soft); } .hint a { color: inherit; text-decoration: underline; } [data-key=editor-link] { white-space: nowrap; } .section .prove { margin-top: 10px; }
 .note { margin: 10px 0; padding: 10px 14px; border-radius: 14px; background: var(--wash); }
-.note[role=status], [data-key=problem] { font-weight: 500; }
+.note[aria-live], [data-key=problem] { font-weight: 500; }
 .seg { display: inline-flex; padding: 0; border: 1px solid var(--line); border-radius: 99px; background: var(--chrome); }
 .seg button { min-height: 33px; padding: 0 13px; border: 1px solid transparent; border-radius: 99px; margin: -1px; color: var(--soft); }
 .seg .on { background: var(--card); border-color: var(--off); color: var(--ink); font-weight: 500; }
@@ -442,6 +442,7 @@ button.option:hover { background: var(--chrome); }
 .lab-door { margin-top: 14px; text-align: center; } .lab { overflow: auto; } .lab h2 { margin-top: 22px; font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
 .lab .hint { margin-top: 8px; max-width: 760px; } .lab .diff { max-height: none; margin-top: 14px; } .trial { margin-top: 14px; } .trial .row { flex-wrap: wrap; justify-content: flex-start; gap: 8px; } .trial a.pill { text-decoration: none; } .trial .row .hint { margin: 0; overflow-wrap: anywhere; }
 #app .newer { margin-bottom: 26px; } .newer .row { margin-top: 14px; } .apart { margin: 10px 0 0; padding: 0; list-style: none; } .apart li { margin-top: 16px; } .apart strong { overflow-wrap: anywhere; } #app .apart .hint { margin: 6px 0 4px; } .apart .diff { max-height: 260px; margin: 0; }
+.suites .row { justify-content: flex-start; flex-wrap: wrap; gap: 8px; margin-top: 12px; } .suites .row .hint { margin: 0; } .ran, .left-out { margin: 10px 0 0; padding: 0; list-style: none; } .ran li { padding: 5px 0; } .ran-line { display: flex; gap: 12px; margin: 0; } .ran-line .name { flex: 1; min-width: 0; overflow-wrap: anywhere; } #app .ran-line .hint { margin: 0; } .ran .add { color: var(--good); } .ran .del { color: var(--red); } .suites .ran .diff { display: flex; flex-direction: column-reverse; max-height: 260px; margin: 6px 0 0; } .suites h3 { margin: 16px 0 0; font-size: 15px; font-weight: 600; }
 .touched { margin: 10px 0 0; padding: 0; list-style: none; } .touched li { display: flex; gap: 12px; padding: 5px 0; } .touched code { flex: 1; min-width: 0; overflow-wrap: anywhere; } .touched .add { color: var(--good); } .touched .del { color: var(--red); }
 .left { list-style: none; } #app .models .left { padding: 0; } .left li { margin: 6px 0; } .left b { display: block; font-weight: 500; overflow-wrap: anywhere; user-select: all; } .left .hint, .left .note { font-size: 14px; } .left .note { margin: 4px 0; overflow-wrap: anywhere; }
 /* The bar is wider than a phone, so it scrolls. Otherwise its ends would lie on each other. */

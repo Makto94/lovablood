@@ -1,6 +1,7 @@
 // Duplicating and deleting a project: what a copy has, what it must not have, what goes, what stays,
 // and when deleting is refused. The bundled example is built, so no model is needed.
 //   node tests/remove.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/leftovers, cli/project, cli/remove
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

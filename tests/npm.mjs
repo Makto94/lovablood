@@ -1,6 +1,7 @@
 // The npm package as someone gets it: packed, installed in an empty folder, and used with the Lovablood
 // that scripts/build.sh made.
 //   node tests/npm.mjs
+// In the Lab: never, because it needs npm
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs'

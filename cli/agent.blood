@@ -217,6 +217,7 @@ pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.
     else if t.mode == "undomain" { let _ = drop_domain(dir, t.new) }
     else if t.mode == "renew" { renew(dir, t) }
     else if t.mode == "move" { move_change(dir, t) }
+    else if t.mode == "suites" { run_suites(dir, t) }
     else if t.mode == "draft" { settle_draft(dir) }
     else if t.mode == "live" { change_live(dir, t.text) }
     else if t.mode == "rebuild" {
@@ -248,8 +249,15 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
     let .Some(p) = provider(t.provider) else { log(dir, "fail", "Choose a model first.", false); return }
     if !ready(p) { log(dir, "fail", "${p.label} needs a key. Add it in the model menu.", false); return }
     let model = if t.model.len() > 0 { t.model.clone() } else { p.model.clone() }
-    if model.len() == 0 { log(dir, "fail", "Name the ${p.label} model to use in the model menu.", false); return }
     let key = key_of(p)
+    let (room, most) = (0u64, 0u64)
+    if p.id == LOCAL {
+        let found = look_at_local(dir, p, key, model, t.files.any({ n => studio.is_picture(n) }))
+        if found.why.len() > 0 { log(dir, "fail", found.why, false); return }
+        room = found.room
+        most = found.most
+    }
+    if model.len() == 0 { log(dir, "fail", "Name the ${p.label} model to use in the model menu.", false); return }
     let writes = t.mode == "build"
     let system = system_prompt(dir)
     // The transcript only ever grows, and each model reads its own: providers refuse edited histories.
@@ -271,27 +279,44 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
     // Pictures add up, and providers refuse very large requests. The files hold what matters by then.
     let size: u64 = 0
     for x in messages { size += x.len() }
-    if size > 20_000_000 {
+    let asked = message_with(dir, p.format, request_text(dir, t), t.files) catch { ProviderError { message } => { log(dir, "fail", message, false); return } }
+    messages.push(asked.clone())
+    // A model on this computer reads far less at once, so its conversation begins again much sooner. A quarter stays free for the work.
+    if size > 20_000_000 || (saved > 0 && room > 0 && needed(request_body(p, model, system, offered, messages)) > room - room / 4) {
         let _ = run(["mv", record.clone(), "$record.old"], "", 10)
-        messages.clear()
+        messages = [asked]
         saved = 0
     }
-    messages.push(message_with(dir, p.format, request_text(dir, t), t.files) catch { ProviderError { message } => { log(dir, "fail", message, false); return } })
     if writes { note_rough(dir) }
     let title = t.text.clone()
-    let (repairs, polished) = (0u64, 0u64)
+    let (repairs, polished, cuts) = (0u64, 0u64, 0u64)
+    // What the last request took by the model's own count, and by `needed`.
+    let (counted, size_then) = (0u64, 0u64)
     let spent_in: u64 = 0
     let spent_out: u64 = 0
     let last: Proof = Proof { ok: true, report: "" }
     let error = "This took more steps than one turn allows. Say \"continue\" to go on."
     for _step in 0..kind.steps() {
-        let a = ask(p, key, request_body(p, model, system, offered, messages), own(dir, "request.json")) catch {
+        let body = request_body(p, model, system, offered, messages)
+        let size_now = needed(body)
+        if room > 0 {
+            let left = answer_room(room, expected(size_now, counted, size_then))
+            if left == 0 { error = outgrown(model, room, most); break }
+            body = limited(body, left)
+        }
+        let a = ask(p, key, body, own(dir, "request.json")) catch {
             ProviderError { message } => { error = message; break }
         }
+        counted = a.tokens_in
+        size_then = size_now
         spent_in += a.tokens_in
         spent_out += a.tokens_out
+        let written = if p.id == LOCAL && a.calls.len() == 0 { written_calls(a.text, offered) } else { Written {} }
+        if written.calls.len() > 0 { take_written_calls(mut a, written, "written_${messages.len()}") }
         if a.refused { error = "The model declined this request."; break }
         if a.cut_off {
+            cuts += 1
+            if p.id == LOCAL && cuts > MAX_CUTS { error = "$model wrote on without coming to an end, so I stopped it. Ask for something smaller, or choose another model."; break }
             messages.push(user_message("Your last answer was too long and was dropped. Continue in smaller pieces, with several files or edits."))
             continue
         }
@@ -301,6 +326,13 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
             let results: Vec<(str, bool)> = []
             for c in a.calls { results.push(use_tool(dir, c, writes)) }
             for m in result_messages(p, a.calls, results) { messages.push(m.clone()) }
+            continue
+        }
+        if written.broken.len() > 0 {
+            if repairs >= MAX_REPAIRS { error = "$model kept writing steps that can't be read. Choose another model: small ones often can't do this."; break }
+            repairs += 1
+            log(dir, "step", "Asking $model to repeat a step that came out broken ($repairs of $MAX_REPAIRS)", true)
+            messages.push(user_message(broken_words(written.broken)))
             continue
         }
         let news = new_answers(dir)
@@ -335,7 +367,9 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
         if writes && files_changed(dir) { settle(dir, title, prove(dir), model) }
     } else {
         for i in saved..messages.len() { append(record, "${messages[i]}\n") }
+        let idle = writes && p.id == LOCAL && last.ok && polished == 0 && !files_changed(dir)
         if writes { settle(dir, title, last, model) }
+        if idle { say_idle(dir, model) }
     }
     if spent_in + spent_out > 0 { log(dir, "usage", "${grouped(spent_in)} tokens in, ${grouped(spent_out)} out, $model", true) }
 }

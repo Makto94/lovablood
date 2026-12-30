@@ -1,0 +1,271 @@
+/// The suites in `tests/*.mjs` that fit a change to Lovablood, run when the person presses for them.
+///
+/// They start a server, a scripted model and a browser, and build apps. All of it stays in one sandbox whose
+/// only network is its own loopback. Node, Playwright and Chromium come from this computer when they are
+/// there, read-only, and nothing is downloaded. What is missing is said, with the suites that need it.
+///
+/// Which suites fit is written in the suites: one line that begins with `// In the Lab: `. So a new suite
+/// brings its own, and there is no list to keep. `tests/cleanup.mjs` fails when a file has no such line.
+namespace lovablood
+
+const SUITE_LINE: str = "// In the Lab: "
+const SUITE_ALWAYS: str = "after every change"
+const SUITE_AFTER: str = "after a change to "
+const SUITE_NEVER: str = "never, because "
+
+/// The longest suite takes about four minutes on a busy computer with four cores.
+const SUITE_SECONDS: u64 = 600
+/// For all programs of a suite together. The largest use that was seen is 1.5 GB.
+const SUITE_MEGABYTES: u64 = 4096
+/// How much of a suite's last output is kept.
+const SUITE_BYTES: u64 = 4000
+
+/// A suite as its source tells it: its line, and whether it needs a browser or starts Lovablood.
+pub struct Suite { name: str, says: str = "", browser: bool = false, starts: bool = false }
+
+/// Whether the suite `name` belongs to a change of these files: always, when one of them begins with a name in
+/// its line, or when the suite itself changed.
+pub fn suite_fits(name: str, says: str, changed: Vec<str>) -> bool {
+    if says.starts_with(SUITE_NEVER) { return false }
+    if says == SUITE_ALWAYS || changed.contains("tests/$name.mjs") { return true }
+    let list = says.strip_prefix(SUITE_AFTER) ?? return false
+    for start in list.split(", ") { if start.len() > 0 && changed.any({ f => f.starts_with(start) }) { return true } }
+    false
+}
+
+/// Why a suite with this line doesn't belong to a change.
+pub fn why_not(says: str) -> str {
+    if says.starts_with(SUITE_NEVER) { "Never here, because ${says[SUITE_NEVER.len()..says.len()]}" }
+    else if says == SUITE_ALWAYS || says.starts_with(SUITE_AFTER) { "For other changes" }
+    else { "Without a line that says which changes it is for" }
+}
+
+/// The suites in what `git grep` found in the tests of one version.
+pub fn read_suites(files: Vec<str>, found: str) -> Vec<Suite> {
+    let out: Vec<Suite> = []
+    for f in files {
+        let name = (f.strip_prefix("tests/") ?? continue).strip_suffix(".mjs") ?? continue
+        if name.len() > 0 && name.len() < 60 && !name.starts_with("-") && std.bytes.of_str(name).all({ b => std.text.is_ascii_alnum(b) || b == '_' || b == '-' }) { out.push(Suite { name: name.clone() }) }
+    }
+    for line in found.lines() {
+        let p = (line.strip_prefix("HEAD:tests/") ?? continue).splitn(".mjs:", 2)
+        if p.len() != 2 { continue }
+        for i in 0..out.len() {
+            if out[i].name != p[0] { continue }
+            if p[1].starts_with(SUITE_LINE) { if out[i].says.len() == 0 { out[i].says = p[1][SUITE_LINE.len()..p[1].len()].trim() } }
+            else if p[1].contains("'playwright'") { out[i].browser = true }
+            else { out[i].starts = true }
+        }
+    }
+    out
+}
+
+/// The suites of the latest version. They are only read here, from git.
+priv fn suites_of(dir: str) -> Vec<Suite> needs { std.sys.Process } {
+    let files = git(dir, ["ls-tree", "--name-only", "HEAD", "tests/"]).out.lines()
+    read_suites(files, git(dir, ["grep", "--no-color", "-I", "-F", "-e", SUITE_LINE.clone(), "-e", "'playwright'", "-e", "dist/lovablood", "HEAD", "--", "tests/*.mjs"]).out)
+}
+
+priv fn fitting(dir: str) -> Vec<Suite> needs { std.sys.Fs, std.sys.Process } {
+    let changed = [t.path.clone() for t in touched(dir)]
+    let out: Vec<Suite> = []
+    if changed.len() == 0 { return out }
+    for s in suites_of(dir) { if suite_fits(s.name, s.says, changed) { out.push(Suite { name: s.name.clone(), says: s.says.clone(), browser: s.browser, starts: s.starts }) } }
+    out
+}
+
+// What this computer has
+
+/// Where Node and Playwright's two packages and browsers are. What isn't there is empty.
+@derive(std.Json)
+pub struct TestTools { node: str = "", major: u64 = 0, playwright: str = "", core: str = "", browsers: str = "" }
+
+/// Asks the person's own Node. It looks in the usual places for global packages and above the installation, never
+/// in the project, because a model can write there. The folder of browsers must not hold the home folder.
+priv const FIND_TOOLS: str = r#"const { dirname, join } = require('path'), fs = require('fs'), { createRequire } = require('module')
+const node = fs.realpathSync(process.execPath), out = { node, major: parseInt(process.versions.node) }
+try {
+  const from = [...process.argv.slice(1), join(dirname(node), '../lib')]
+  const playwright = fs.realpathSync(dirname(require.resolve('playwright/package.json', { paths: from })))
+  const own = createRequire(join(playwright, 'package.json')), core = fs.realpathSync(dirname(own.resolve('playwright-core/package.json')))
+  Object.assign(out, { playwright, core })
+  const at = own('playwright-core').chromium.executablePath().match(/^(.+)\/chromium-(\d+)\//)
+  const home = fs.realpathSync(require('os').homedir()) + '/'
+  if (at && fs.existsSync(`${at[1]}/chromium_headless_shell-${at[2]}`) && !home.startsWith(fs.realpathSync(at[1]) + '/')) out.browsers = at[1]
+} catch {}
+console.log(JSON.stringify(out))"#
+
+priv fn find_tools() -> TestTools needs { std.sys.Process, std.sys.Env } {
+    let r = run(["node", "-e", FIND_TOOLS, "--", share_dir(), env_or("HOME", "/"), "/usr/local/lib", "/usr/lib"], "/", 30)
+    std.json.decode<TestTools>(r.out.trim()) catch { _ => TestTools {} }
+}
+
+/// Why `s` can't run with what is here, or an empty text. `nests` is whether a sandbox starts inside a sandbox.
+pub fn suite_misses(s: Suite, t: TestTools, nests: bool) -> str {
+    if t.node.len() == 0 { return "Node isn't installed here" }
+    if t.major < 22 { return "They need Node 22, and Node ${t.major} is installed here" }
+    if s.browser && t.playwright.len() == 0 { return "Playwright isn't installed here" }
+    if s.browser && t.browsers.len() == 0 { return "Playwright's Chromium isn't installed here" }
+    if s.starts && !nests { return "This system allows no sandbox inside another one, for example to root" }
+    ""
+}
+
+// The sandbox
+
+/// Runs inside, first: a whole checkout with its build that the suite may write to, and names for this computer
+/// and its user. The first cache is linked in. An exported app takes its packages from the home folder, and Blood wants
+/// to write there. What it compiled stays for the next suite of the same run.
+priv const SUITE_START: str = r#"set -eu; umask 022; mkdir -p /etc; echo '127.0.0.1 localhost' >/etc/hosts
+echo "lovablood:x:$(id -u):$(id -g)::$HOME:/bin/sh" >/etc/passwd
+[ -d "$HOME/.cache/blood/v1/pkgs" ] || { mkdir -p "$HOME/.cache/blood/v1"; cp -R /pkgs "$HOME/.cache/blood/v1/pkgs"; }
+cp -R /work /tmp/source; cd /tmp/source; rm -rf dist/share/seed-db; [ ! -d /seed ] || ln -s /seed dist/share/seed-db
+exec node "tests/$1.mjs""#
+
+/// The sandbox of a suite: that of a second copy with this computer's Node, Playwright and Chromium, read-only. It can
+/// write only to its two folders in `suite`: `tmp`, which is emptied before each suite, and `home`, which goes with the
+/// run. They are on the disk, so that files take no memory.
+pub fn suite_args(dir: str, toolchain: str, share: str, t: TestTools, inside: Vec<str>) -> Vec<str> {
+    let a = copy_args(dir, toolchain, share)
+    for x in [
+        "--bind", own(dir, "suite/tmp"), "/tmp", "--bind", own(dir, "suite/home"), "/home/lovablood", "--ro-bind-try", "/etc/fonts", "/etc/fonts"
+        "--setenv", "HOME", "/home/lovablood", "--setenv", "PATH", "/node:/toolchain:/usr/bin:/bin", "--setenv", "BLOOD", "/toolchain/blood"
+        // Where a person who works on Lovablood has it.
+        "--ro-bind", toolchain.clone(), "/home/lovablood/.blood/toolchains/v$BLOOD_VERSION"
+        "--ro-bind", t.node.clone(), "/node/node"
+    ] { a.push(x.clone()) }
+    if t.playwright.len() > 0 {
+        for x in ["--setenv", "NODE_PATH", "/modules/node_modules", "--ro-bind", t.playwright.clone(), "/modules/node_modules/playwright", "--ro-bind", t.core.clone(), "/modules/node_modules/playwright-core"] { a.push(x.clone()) }
+    }
+    if t.browsers.len() > 0 { for x in ["--setenv", "PLAYWRIGHT_BROWSERS_PATH", t.browsers.clone(), "--ro-bind", t.browsers.clone(), t.browsers.clone()] { a.push(x.clone()) } }
+    for x in ["--chdir", "/tmp", "prlimit", "--fsize=1073741824", "--data=8589934592", "--core=0"] { a.push(x.clone()) }
+    for x in inside { a.push(x.clone()) }
+    a
+}
+
+/// Runs a sandbox with limits, from outside it: seconds, megabytes and the bytes of its last output. The memory is what
+/// all its programs have for themselves or share among each other. It also ends a suite when the computer has nearly
+/// none left. It prints how the suite ended, and then that output.
+priv const SUITE_WATCH: str = r#"use strict; use IO::Select; use POSIX ();
+my ($seconds, $most, $keep) = splice @ARGV, 0, 3;
+pipe my $from, my $to or die;
+defined(my $pid = fork) or die;
+if (!$pid) { close $from; open STDIN, "<", "/dev/null"; open STDOUT, ">&", $to; open STDERR, ">&", $to; exec @ARGV; POSIX::_exit(127) }
+close $to;
+my ($out, $why, $next, $end) = ("", "", 0, time + $seconds);
+my $ready = IO::Select->new($from);
+for (;;) {
+  if ($ready->can_read(1)) { sysread $from, my $got, 65536 or last; $out .= $got; $out = substr $out, -$keep if length $out > 2 * $keep }
+  next if time < $next; $next = time + 1;
+  my (%up, %has, $f); my %ours = ($pid => 1); my ($sum, $free) = (0, $most);
+  for my $d (glob "/proc/[0-9]*") {
+    open $f, "<", "$d/status" or next; my $p = substr $d, 6; $has{$p} = 0;
+    while (<$f>) { $up{$p} = $1 if /^PPid:\s+(\d+)/; $has{$p} += $1 if /^Rss(?:Anon|Shmem):\s+(\d+)/ }
+  }
+  for (my $n = 0; $n != keys %ours;) { $n = keys %ours; $ours{$_} = 1 for grep { $ours{$up{$_} || 0} } keys %up }
+  $sum += $has{$_} || 0 for keys %ours;
+  if (open $f, "<", "/proc/meminfo") { while (<$f>) { $free = $1 / 1024 if /^MemAvailable:\s+(\d+)/ } }
+  $why = $sum > $most * 1024 || $free < 256 ? "memory" : time > $end ? "time" : "" and last;
+}
+kill 9, $pid if $why; waitpid $pid, 0;
+$out =~ s/\e\[[\d;]*[A-Za-z]//g; $out =~ s/[^\t\n\x20-\x7e\x80-\xff]//g; $out =~ s/[\x80-\xff]+/?/g unless utf8::decode(my $try = $out);
+if (length $out > $keep) { $out = substr $out, -$keep; $out =~ s/\A[^\n]*\n// or $out =~ s/\A[\x80-\xbf]+// }
+print $why || ($? ? "failed" : "passed"), "\n$out";"#
+
+priv fn watched(dir: str, seconds: u64, sandbox: Vec<str>) -> studio.SuiteRun needs { std.sys.Process, std.sys.Fs } {
+    let made = run(["sh", "-c", r#"rm -rf "$0/tmp"; umask 077; mkdir -p "$0/tmp" "$0/home""#, own(dir, "suite")], "", 60).ok
+    if !made { return studio.SuiteRun { end: "failed", words: "Its folder could not be made." } }
+    let args: Vec<str> = ["perl", "-e", SUITE_WATCH, "--", "$seconds", "$SUITE_MEGABYTES", "$SUITE_BYTES"]
+    for x in sandbox { args.push(x.clone()) }
+    let cmd = std.sys.argv_command(args)
+    // Next to nothing, because the source's code can read it: see blood_in.
+    cmd.env = .Some(["PATH=/usr/bin:/bin"])
+    let r = finish(move cmd, seconds + 60)
+    let p = r.out.splitn("\n", 2)
+    if !r.ok || p.len() != 2 { return studio.SuiteRun { end: "failed", ms: r.ms, words: "It could not be started. ${short(r.err, 300)}" } }
+    studio.SuiteRun { end: p[0].clone(), ms: r.ms, words: if p[0] == "passed" { skipped_part(p[1]) } else { p[1].trim() } }
+}
+
+/// What a suite that passed says that it left out: its lines that begin with `skipped: `.
+pub fn skipped_part(out: str) -> str { std.text.join([l.clone() for l in out.lines() if l.starts_with("skipped: ")], "\n") }
+
+/// Deletes what the suites left. Links in there are deleted, never followed.
+pub fn empty_suite(dir: str) -> bool needs { std.sys.Process } { run(["rm", "-rf", own(dir, "suite")], "", 60).ok }
+
+// The run
+
+/// What the last run came to. The file is written before and after each suite.
+priv fn suites_at(dir: str) -> studio.Suites needs { std.sys.Fs } {
+    std.json.decode<studio.Suites>(read_or(own(dir, "suites.json"), "")) catch { _ => studio.Suites {} }
+}
+
+priv fn keep_suites(dir: str, s: studio.Suites) needs { std.sys.Fs } { std.sys.write_text(own(dir, "suites.json"), std.json.encode(s)) ?? () }
+
+/// The press of the button. Returns why nothing began, or an empty text.
+pub fn suites_start(dir: str, text: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if kind_at(dir) != .Lab { return "Only Lovablood itself has these tests." }
+    let a = std.json.decode<studio.Ask>(text) catch { _ => return "That request isn't valid." }
+    if sandbox() != .Bubblewrap { return "These tests run only in the Linux sandbox." }
+    if running(dir) is .Some(_) { return "Wait for the current work to finish, or stop it." }
+    if a.pick != git(dir, ["rev-parse", "HEAD"]).out.trim() { return "Something changed since you opened this. Look at it again." }
+    if !is_built(dir) { return "The latest version isn't built yet. Build it again first." }
+    if fitting(dir).len() == 0 { return "No test in tests/ fits this change." }
+    log(dir, "user", "Run the longer tests that fit", true)
+    if start(dir, studio.Ask { mode: "suites", pick: a.pick.clone() }) { "" } else { "The worker could not start." }
+}
+
+/// Adds `name` to the ones that were left out for the same reason.
+pub fn leave_out(mut s: studio.Suites, why: str, name: str) {
+    for i in 0..s.left.len() { if s.left[i].why == why { s.left[i].names.push(name.clone()); return } }
+    s.left.push(studio.LeftOut { why: why.clone(), names: [name.clone()] })
+}
+
+/// The worker's part: one suite after another.
+pub fn run_suites(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    if git(dir, ["rev-parse", "HEAD"]).out.trim() != t.pick || !is_built(dir) { log(dir, "fail", "The project changed in the meantime, so no test ran.", false); return }
+    let _ = empty_suite(dir)
+    let (toolchain, share) = (toolchain_dir(), share_dir())
+    let tools = find_tools()
+    let fit = fitting(dir)
+    let nests = tools.node.len() > 0 && fit.any({ s => s.starts }) && watched(dir, 20, suite_args(dir, toolchain, share, tools, NESTED)).end == "passed"
+    let s = studio.Suites { of: t.pick.clone() }
+    for x in fit {
+        let why = suite_misses(x, tools, nests)
+        if why.len() == 0 { s.waiting.push(x.name.clone()) } else { leave_out(mut s, why, x.name) }
+    }
+    for x in suites_of(dir) {
+        if fit.any({ f => f.name == x.name }) { continue }
+        leave_out(mut s, why_not(x.says), x.name)
+    }
+    while s.waiting.len() > 0 {
+        s.going = s.waiting.remove(0) ?? ""
+        keep_suites(dir, s)
+        log(dir, "step", "Running tests/${s.going}.mjs", true)
+        let r = watched(dir, SUITE_SECONDS, suite_args(dir, toolchain, share, tools, ["sh", "-c", SUITE_START, "sh", s.going.clone()]))
+        r.name = s.going.clone()
+        log(dir, "check", "tests/${r.name}.mjs: ${r.how()} in ${r.ms} ms", r.end == "passed")
+        s.ran.push(r)
+        s.going = ""
+    }
+    let _ = empty_suite(dir)
+    s.done = true
+    keep_suites(dir, s)
+    log(dir, "suites", s.outcome(), s.ran.len() > 0 && s.ran.all({ r => r.end == "passed" }))
+}
+
+/// What the studio shows about these tests.
+pub fn show_suites(dir: str, mut l: studio.Lab) needs { std.sys.Fs, std.sys.Process } {
+    l.fit = [s.name.clone() for s in fitting(dir)]
+    let s = suites_at(dir)
+    // Another version has to pass them itself.
+    if s.of.len() > 0 && s.of == git(dir, ["rev-parse", "HEAD"]).out.trim() { l.suites = s }
+    l.not_run = not_run(l.suites)
+}
+
+/// What no check here has run, for the patch and the screen.
+pub fn not_run(s: studio.Suites) -> str {
+    let rest = "tests/lob.sh, scripts/landing.sh and scripts/reference.mjs"
+    if s.ran.len() == 0 { "tests/*.mjs, $rest, which need Node, a browser or the network" } else { "the other suites in tests/*.mjs, $rest" }
+}
+
+/// The suites that ran on this version, for the patch.
+pub fn suites_ran(s: studio.Suites) -> str { std.text.join(["${r.name} (${r.how()})" for r in s.ran], ", ") }

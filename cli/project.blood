@@ -350,6 +350,7 @@ pub fn stop(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
         unlock(dir)
         reset(dir)
         std.sys.Fs.remove(own(dir, "moving.json")) ?? ()
+        let _ = empty_suite(dir)
         log(dir, "stop", "Stopped. The project is back at its latest version.", true)
     }
     std.sys.Fs.remove(own(dir, "run")) ?? ()

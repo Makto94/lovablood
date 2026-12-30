@@ -1,0 +1,67 @@
+namespace lovablood
+
+test "a suite runs when a changed file begins with a name in its line, or when it changed itself" {
+    let line = "after a change to cli/csv, studio/data, examples/"
+    for f in ["cli/csv.blood", "cli/csv_tests.blood", "studio/data.blood", "examples/tips/app.blood", "tests/panels.mjs"] { assert suite_fits("panels", line, [f.clone()]) }
+    for f in ["cli/cs.blood", "docs/cli/csv.md", "examples.md", "tests/panels2.mjs"] { assert !suite_fits("panels", line, [f.clone()]) }
+    assert suite_fits("panels", line, ["README.md", "cli/csv.blood"]) && !suite_fits("panels", line, [])
+    assert suite_fits("harness", "after every change", ["README.md"])
+    assert !suite_fits("npm", "never, because it needs npm", ["tests/npm.mjs"])
+    // A suite that someone just wrote runs, also when its line is missing. An empty name fits nothing.
+    assert suite_fits("new", "", ["tests/new.mjs"]) && !suite_fits("new", "", ["cli/x.blood"]) && !suite_fits("new", "after a change to ", ["cli/x.blood"])
+}
+
+test "why a suite was left out is said once for each reason" {
+    let s = studio.Suites {}
+    for x in [("npm", "never, because it needs npm"), ("look", "after a change to cli/look"), ("odd", ""), ("data", "after a change to cli/data")] { leave_out(mut s, why_not(x.1), x.0) }
+    assert s.left.len() == 3 && s.left[0].why == "Never here, because it needs npm"
+    assert s.left[1].names == ["look", "data"] && s.left[2].names == ["odd"]
+}
+
+test "a suite's own text says what it needs, and only its first line counts" {
+    let all = read_suites(["tests/a.mjs", "tests/b.mjs", "tests/board.blood", "tests/$$(x).mjs", "tests/-e.mjs", "tests/in/c.mjs"], "HEAD:tests/a.mjs:// In the Lab: after every change\nHEAD:tests/a.mjs:const { chromium } = createRequire(import.meta.url)('playwright')\nHEAD:tests/a.mjs:// In the Lab: never, because I say so\nHEAD:tests/b.mjs:spawn(join(root, 'dist/lovablood'))\n")
+    assert all.len() == 2
+    assert all[0].name == "a" && all[0].says == "after every change" && all[0].browser && !all[0].starts
+    assert all[1].name == "b" && all[1].says == "" && !all[1].browser && all[1].starts
+}
+
+test "what is missing on this computer keeps only the suites out that need it" {
+    let page = Suite { name: "a", browser: true, starts: true }
+    let plain = Suite { name: "b" }
+    let t = TestTools {}
+    assert suite_misses(plain, t, true).contains("Node isn't")
+    t = TestTools { node: "/n", major: 18 }
+    assert suite_misses(plain, t, true).contains("Node 22")
+    t.major = 22
+    assert suite_misses(plain, t, false) == "" && suite_misses(page, t, true).contains("Playwright isn't")
+    t.playwright = "/p"
+    assert suite_misses(page, t, true).contains("Chromium")
+    t.browsers = "/b"
+    assert suite_misses(page, t, false).contains("no sandbox inside another") && suite_misses(page, t, true) == ""
+}
+
+test "a suite gets two folders of its own to write to, this computer's tools read-only, and no way out" {
+    let dir = "/home/me/Lovablood/lovablood"
+    let t = TestTools { node: "/opt/n/bin/node", major: 22, playwright: "/home/me/n/playwright", core: "/home/me/n/playwright-core", browsers: "/home/me/.cache/ms-playwright" }
+    let a = suite_args(dir, "/tools", "/share", t, ["true"])
+    let walls = box_args("/tools")
+    for i in 0..walls.len() { assert a[i] == walls[i] }
+    assert a[1] == "--unshare-all" && a.contains("--clearenv") && a.contains("--die-with-parent") && !a.contains("--share-net")
+    let all = std.text.join(a, " ")
+    let writes: u64 = 0
+    for x in a { if x == "--bind" || x == "--bind-try" || x == "--dev-bind" { writes += 1 } }
+    assert writes == 2 && all.contains("--bind $dir/.lovablood/suite/tmp /tmp ") && all.contains("--bind $dir/.lovablood/suite/home /home/lovablood ")
+    for x in ["/opt/n/bin/node /node/node", "/home/me/n/playwright /modules/node_modules/playwright", "/home/me/.cache/ms-playwright /home/me/.cache/ms-playwright", "$dir/.lovablood/work /work"] { assert all.contains("--ro-bind $x ") }
+    assert !suite_args(dir, "/tools", "/share", TestTools { node: "/n", major: 22 }, ["true"]).contains("NODE_PATH")
+}
+
+test "a suite that passed keeps what it says it skipped" {
+    assert skipped_part("ok  one\nskipped: the network\nall passed\n") == "skipped: the network" && skipped_part("ok  nothing skipped: here\n") == ""
+    assert studio.SuiteRun { end: "passed", words: "skipped: x" }.how() == "passed in part"
+}
+
+test "the patch says which suites ran, and that the others didn't" {
+    let s = studio.Suites { ran: [studio.SuiteRun { name: "look", end: "passed" }, studio.SuiteRun { name: "data", end: "time" }] }
+    assert suites_ran(s) == "look (passed), data (took too long)" && not_run(s).starts_with("the other suites in tests/*.mjs")
+    assert not_run(studio.Suites {}).starts_with("tests/*.mjs, tests/lob.sh")
+}

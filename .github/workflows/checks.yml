@@ -1,0 +1,50 @@
+# Runs scripts/check.sh for each pull request and each change of main, in parts beside each other.
+# The code of a pull request runs here, also from a fork. So it gets no secret, and a token that can only read.
+# What is checked is decided in scripts/check.sh, and what that needs in scripts/prepare.sh. A new suite in tests/
+# is found there, so it needs no change here.
+name: Checks
+on:
+  pull_request:
+  push: { branches: [main] }
+permissions:
+  contents: read
+# A newer version of a pull request ends the checks of the one before. On main each change is checked to the end.
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  parts:
+    name: ${{ matrix.part }}
+    # Not ubuntu-latest, which moves to a newer Ubuntu by itself.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      # One failure doesn't hide the others.
+      fail-fast: false
+      matrix:
+        part: [code, suites 1 5, suites 2 5, suites 3 5, suites 4 5, suites 5 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 22, package-manager-cache: false }
+      - id: blood
+        run: echo "version=$(sed -n 's/^VERSION=//p' scripts/install-blood.sh)" >> "$GITHUB_OUTPUT"
+      # A pull request can fill this cache only for itself: main never reads what one wrote.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.blood/toolchains
+          key: blood-${{ steps.blood.outputs.version }}-${{ runner.os }}-${{ runner.arch }}
+      - run: scripts/prepare.sh
+      - run: scripts/check.sh ${{ matrix.part }}
+  # The one name to require before a merge: green only when every part is. It runs also after a failure or a
+  # cancelled part, because GitHub takes a job that was skipped for one that passed.
+  checks:
+    name: All checks
+    if: always()
+    needs: parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env: { PARTS: "${{ needs.parts.result }}" }
+        run: echo "The parts together - $PARTS"; [ "$PARTS" = success ]

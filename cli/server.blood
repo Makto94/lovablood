@@ -210,6 +210,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/p/{id}/lab/stop", 36)?
         b.add(.Post, "/api/p/{id}/lab/build", 37)?
         b.add(.Post, "/api/p/{id}/lab/move", 51)?
+        b.add(.Post, "/api/p/{id}/lab/suites", 60)?
         b.add(.Post, "/api/p/{id}/renew", 38)?
         b.add(.Post, "/api/p/{id}/search", 45)?
         b.add(.Post, "/api/p/{id}/left/delete", 43)?
@@ -377,6 +378,10 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             37 => if kind_at(dir) == .Lab && start(dir, studio.Ask { mode: "rebuild" }) { http.Response.text(200, "") } else { refuse("Wait for the current work to finish, or stop it.") }
             51 => {
                 let wrong = move_start(dir, std.text.from_utf8_lossy(req.body_bytes()))
+                if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
+            }
+            60 => {
+                let wrong = suites_start(dir, std.text.from_utf8_lossy(req.body_bytes()))
                 if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
             }
             38 => {

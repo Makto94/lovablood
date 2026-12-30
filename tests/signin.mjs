@@ -1,5 +1,6 @@
 // Signing in to Claude Code from the window, with a stand-in for the `claude` program.
 //   node tests/signin.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/claude_code, cli/signin
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -59,6 +60,7 @@ try {
   await dialog.getByText("It can't see the sign-in you already have outside").waitFor()
   const link = dialog.getByRole('link', { name: "Open Claude's sign-in page" })
   await link.waitFor()
+  assert.equal(await dialog.locator('[aria-live]', { hasText: 'The link is ready.' }).count(), 1)
   assert.equal(await link.getAttribute('href'), 'https://claude.ai/oauth/authorize?state=made-up')
   await shot('signin')
   await code('bad')
@@ -75,6 +77,7 @@ try {
   await link.waitFor()
   await code('good#code')
   await dialog.getByText("You're signed in.").waitFor()
+  assert.ok(await page.evaluate(() => !!document.activeElement.closest('[role=dialog]')), 'the window lost the focus with the field for the code')
   await shot('signin-done')
   await press('Send my request again')
   await page.getByText('A coffee wheel is a fine idea.').waitFor()

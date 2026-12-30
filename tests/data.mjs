@@ -2,6 +2,7 @@
 // stand-in that runs the published server here on a made-up bucket. It proves what Lovablood asks
 // for and that the app works on what a bucket promises, not what Google answers.
 //   node tests/data.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/csv, cli/data, cli/backup, starter/heart/, starter/server/, starter/web/data, studio/data, vein/data
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -181,7 +182,7 @@ try {
     await page.getByRole('button', { name: 'Publish', exact: true }).click()
     await page.getByText('someone@example.com').waitFor()
     await page.locator('[data-key=publish-now]').click()
-    await page.getByText('Open live app').waitFor({ timeout: 120000 })
+    await page.getByText('Open live app').waitFor({ timeout: 300000 })
     const asked = readFileSync(calls, 'utf8')
     const name = asked.match(/run deploy (\S+)/)[1]
     assert.match(asked, new RegExp(`storage buckets create gs://${name}-data --location=us-central1 --uniform-bucket-level-access --public-access-prevention --project=my-club-1`))

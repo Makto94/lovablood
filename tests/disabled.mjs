@@ -1,6 +1,7 @@
 // What an app switches off with `v.disabled`: it sends nothing, the keyboard's place comes back, it can
 // still be selected in the preview, and it looks switched off. The model is scripted.
 //   node tests/disabled.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to starter/app/style.css, vein/host.js, vein/view
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -136,8 +137,8 @@ try {
   await inside('switch').click()
   for (const [k, name] of [['button', 'button'], ['words', 'words'], ['press', 'press'], ['field', 'field'], ['inside', 'inside'], ['switch', 'switch']]) {
     await studio.getByRole('button', { name: 'Select', exact: true }).click()
-    // The preview takes the focus once it has heard of it.
-    await until(() => studio.evaluate(() => document.activeElement.dataset.key === 'preview'), 'the preview selects')
+    // The preview has the focus before it hears of it, and a click in between belongs to the app.
+    await app.locator('#app[role=application]').waitFor()
     await inside(k).click({ force: true, position: k === 'words' ? undefined : { x: 3, y: 3 } })
     await studio.getByText(`Selected: ${name}`, { exact: true }).waitFor()
     await studio.getByRole('button', { name: 'Clear', exact: true }).click()

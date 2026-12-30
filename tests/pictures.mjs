@@ -2,6 +2,7 @@
 // exported server at every address, and in a project file that someone else opens. The exported server
 // also finds its files from the project's own folder.
 //   node tests/pictures.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/pictures, cli/files, starter/build.sh, starter/server/
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

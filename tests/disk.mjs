@@ -1,6 +1,7 @@
 // The compiler's cache of each project: how much is its own, that nothing one project does there reaches
 // another, and that a cache nobody used for a while goes and comes back. Examples are built, so no model is needed.
 //   node tests/disk.mjs
+// In the Lab: after a change to cli/cache, cli/machine, scripts/seed.sh
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'

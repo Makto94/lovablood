@@ -334,7 +334,9 @@ priv fn View.over<Msg>(mut v: View<Msg>, role: str, key: str, class: str, label:
 /// text, because what appears together with its words often stays unsaid.
 pub fn View.status<Msg>(mut v: View<Msg>, key: str, class: str, s: str) {
     v.open("div", key, class)
-    v.attr("role", "status")
+    // What the role `status` means, without the role: a screen reader would stop at an empty one and say "status bar".
+    v.attr("aria-live", "polite")
+    v.attr("aria-atomic", "true")
     v.out.push(">")
     escape_into(mut v.out, s)
     v.close("div")

@@ -2,6 +2,7 @@
 // model are stand-ins on this computer. The stand-in is strict: a refresh token works once, and using
 // one again ends the whole sign-in, as real servers do.
 //   node tests/oauth.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/connectors, cli/oauth, landing/public/oauth/, studio/pages
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'

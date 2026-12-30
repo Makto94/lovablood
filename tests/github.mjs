@@ -1,6 +1,7 @@
 // Sending a project to GitHub, with a stand-in for `gh` and a git server on this computer that asks
 // for a sign-in. It proves what Lovablood asks for and sends, not what GitHub answers.
 //   node tests/github.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/github, studio/github
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'

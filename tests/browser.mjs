@@ -1,5 +1,6 @@
 // Uses the interface in a real browser, from the first screen to a running, edited app.
 //   node tests/browser.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after every change
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -68,6 +69,7 @@ try {
   ok('the app works in the preview')
 
   await page.getByRole('button', { name: 'Select', exact: true }).click()
+  await app.locator('#app[role=application]').waitFor()
   await app.getByText("Can't decide?").click()
   await page.getByText('Selected: title').waitFor()
   await page.getByLabel('New text').fill('Still can\'t decide?')

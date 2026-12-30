@@ -1,6 +1,7 @@
 // Connectors and Automations: tools from an MCP server reach the model with their limits, and a
 // planned request goes out by itself. The model and the MCP servers are stand-ins.
 //   node tests/pages.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/automations, cli/connectors, studio/pages
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createServer } from 'node:http'
@@ -9,7 +10,7 @@ import { mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
-import { cleanUp, freePort } from './suite.mjs'
+import { cleanUp, freePort, pathWithClaude } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -57,7 +58,8 @@ const model = await fakeModel([
 ])
 const port = await freePort()
 const at = `http://localhost:${port}`
-const env = { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home, LOVABLOOD_LOCAL_URL: model.url }
+// The form for a planned request needs an AI on this computer.
+const env = { ...process.env, PATH: pathWithClaude(home), LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home, LOVABLOOD_LOCAL_URL: model.url }
 const start = () => spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...env, TZ: 'UTC' }, stdio: ['ignore', 'ignore', 'inherit'] })
 let server = start()
 const post = (path, body, headers = { 'x-lovablood': '1' }) => fetch(at + path, { method: 'POST', headers, body: JSON.stringify(body) })
@@ -74,6 +76,8 @@ try {
   for (const url of ['http://example.com/mcp', 'file:///etc/passwd', 'https://x\n']) assert.equal((await post('/api/connectors', { op: 'add', url })).status, 400)
   assert.equal((await post('/api/connectors', { op: 'add', url: tools + '/moved', token: TOKEN })).status, 409)
   assert.equal(calls.length, 0, 'a redirect was followed with the token')
+  // Automations need a model. This one is there also where Claude Code isn't installed. A preview has no storage.
+  await page.addInitScript(() => { try { localStorage.setItem('vein:choice', 'local scripted') } catch {} })
   await page.goto(at)
   await press('Connectors')
   await page.getByText('DeepWiki', { exact: true }).waitFor()
@@ -111,7 +115,7 @@ try {
   await shot('automations')
   const [shown] = await (await post('/api/automations', { op: 'list' })).json()
   await post('/api/automations', { op: 'remove', id: shown.id })
-  // The same one again, with the stand-in instead of the AI this computer has.
+  // The same one again, with the scripted model instead of that AI.
   const [a] = await (await post('/api/automations', { op: 'add', new: { ...shown, provider: 'local', model: 'scripted' } })).json()
   await page.getByLabel('What should it do?').fill('Look at the colors')
   await page.getByLabel('How often').selectOption('week')

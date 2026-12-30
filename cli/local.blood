@@ -1,0 +1,220 @@
+/// A model on this computer. Its server says too little when something doesn't fit: Ollama cuts a request that is
+/// longer than its context length and answers what is left, and minutes go by before anyone sees that.
+/// So Lovablood asks the server first what the model can do, and tells the person what to change.
+///
+/// Only Ollama has these questions, at addresses of its own next to the common one. Any other server is used
+/// without them.
+namespace lovablood
+
+/// The least context length worth setting: the guide alone takes about 19,000 tokens.
+const ROOM: u64 = 32768
+
+/// A picture as tokens, at most. Its bytes say nothing about that.
+const PICTURE_TOKENS: u64 = 2000
+
+/// The least room for an answer, such as an edit, and the most, which a whole file of an app stays under.
+const ANSWER_TOKENS: u64 = 2000
+const LONGEST_ANSWER: u64 = 8000
+
+/// How often an answer may be cut off in one turn. A model that repeats itself would do it again.
+pub const MAX_CUTS: u64 = 2
+
+/// What is known about a model before it is asked. `room` is its context length in tokens, or 0 when nobody knows,
+/// and `most` what it was made for.
+pub struct LocalModel { room: u64 = 0, most: u64 = 0, why: str = "" }
+
+/// Whether `model` can work here, and how much it can read. `why` says what to do when it can't.
+pub fn look_at_local(dir: str, p: Provider, key: str, model: str, pictures: bool) -> LocalModel
+    needs { std.sys.Process, std.sys.Fs, std.sys.Clock }
+{
+    let scratch = own(dir, "request.json")
+    let base = (p.base.strip_suffix("/v1") ?? p.base).clone()
+    let (status, about) = send(p, key, "$base/api/version", "", scratch, 10)
+    if status == 0 || status == TOO_LONG { return LocalModel { why: explain(p, 0, "") } }
+    if status != 200 || at_str(read_json(about), "version").len() == 0 { return LocalModel {} }
+
+    let (found, card) = send(p, key, "$base/api/show", "{\"model\":${std.json.encode(model)}}", scratch, 30)
+    if found != 200 {
+        let (_, list) = send(p, key, "$base/api/tags", "", scratch, 10)
+        return LocalModel { why: not_there(model, names_in(list)) }
+    }
+    let wrong = lacking(model, card, pictures)
+    if wrong.len() > 0 { return LocalModel { why: wrong } }
+
+    // Only a loaded model has a context length, and a request without a prompt does nothing but load it.
+    log(dir, "step", "Getting $model ready on this computer. Without a graphics card, its first answer can take many minutes", true)
+    let (loaded, said) = send(p, key, "$base/api/generate", "{\"model\":${std.json.encode(model)}}", scratch, p.patience())
+    if loaded != 200 { return LocalModel { why: explain(p, loaded, said) } }
+    let (_, now) = send(p, key, "$base/api/ps", "", scratch, 10)
+    let room = room_in(now, model)
+    let most = most_of(card)
+    LocalModel { room, most, why: if room > 0 && room < ROOM { too_small(model, room, most) } else { "" } }
+}
+
+/// The names in Ollama's list of installed models.
+pub fn names_in(list: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for m in items_at(read_json(list), "models") { out.push(at_str(m, "name")) }
+    out
+}
+
+pub fn not_there(model: str, have: Vec<str>) -> str {
+    let first = if model.len() == 0 { "Name the model to use in the model menu." } else { "Ollama doesn't have $model on this computer. Choose another in the model menu, or get it with: ollama pull $model" }
+    if have.len() == 0 { "$first\nOllama has no models yet. Look for one that has tools at ollama.com/search?c=tools" } else { "$first\nIt has: ${std.text.join(have, ", ")}" }
+}
+
+/// Why the model that `card` describes can't do this request, or nothing.
+pub fn lacking(model: str, card: str, pictures: bool) -> str {
+    let can: Vec<str> = []
+    for c in items_at(read_json(card), "capabilities") { if c is .Str(s) { can.push(s.clone()) } }
+    // An older Ollama doesn't say.
+    if can.len() == 0 { return "" }
+    if !can.contains("tools") { return "$model can't use tools, so it can't build an app. Choose one that can, from ollama.com/search?c=tools" }
+    if pictures && !can.contains("vision") { return "$model can't see pictures. Send this again without the picture, or choose a model that has both vision and tools." }
+    ""
+}
+
+/// The context length that a loaded model got. Ollama adds `latest` to a name without a tag.
+pub fn room_in(loaded: str, model: str) -> u64 {
+    for m in items_at(read_json(loaded), "models") {
+        let name = at_str(m, "name")
+        if name == model || name == "$model:latest" { return at_u64(m, "context_length") }
+    }
+    0
+}
+
+/// The longest context the model was made for. The name of that value begins with the model's family.
+pub fn most_of(card: str) -> u64 {
+    let info = read_json(card).get("model_info") ?? return ROOM
+    let family = at_str(info, "general.architecture")
+    let n = at_u64(info, "$family.context_length")
+    if n == 0 { ROOM } else { n }
+}
+
+/// What to change when the guide and the app don't fit.
+pub fn too_small(model: str, room: u64, most: u64) -> str {
+    if most < ROOM { return "$model can read at most ${grouped(most)} tokens at once, and Lovablood needs at least ${grouped(ROOM)}. Choose another model." }
+    "Ollama lets $model read only ${grouped(room)} tokens at once, and Lovablood needs at least ${grouped(ROOM)}. Ollama would cut the request short without a word, so I didn't send it.\n${longer(ROOM)}"
+}
+
+/// What to do when the work on one request has filled the context.
+pub fn outgrown(model: str, room: u64, most: u64) -> str {
+    let first = "This request took more steps than $model can read at once, which is ${grouped(room)} tokens. Ask for something smaller"
+    if most >= room * 2 { "$first, or give it more.\n${longer(room * 2)}" } else { "$first, or choose a model with a longer context." }
+}
+
+priv fn longer(want: u64) -> str {
+    "In the Ollama app, open Settings and move the context length to ${want / 1024}k or more. Without the app, stop Ollama and start it with: OLLAMA_CONTEXT_LENGTH=$want ollama serve\nThen send this again. A longer context takes more memory."
+}
+
+/// About how many tokens a request takes, with room for the answer. Three bytes for a token is a little more than
+/// what real models counted for the guide and an app's code. A picture counts by itself.
+pub fn needed(body: str) -> u64 {
+    let (bytes, pictures) = (0u64, 0u64)
+    let parts = body.split(";base64,")
+    for i in 0..parts.len() {
+        let end = if i == 0 { 0 } else { parts[i].find("\"") ?? 0 }
+        bytes += parts[i].len() - end
+        if i > 0 { pictures += 1 }
+    }
+    bytes / 3 + pictures * PICTURE_TOKENS
+}
+
+/// How long the next request will be, from the model's own count of the one before it when there is one.
+pub fn expected(now: u64, counted: u64, then: u64) -> u64 {
+    if counted == 0 || now < then { now } else { counted + (now - then) }
+}
+
+/// How long the answer to a request of `size` tokens may be, or 0 when the room for one is too small.
+pub fn answer_room(room: u64, size: u64) -> u64 {
+    if size + ANSWER_TOKENS > room { 0 } else { std.num.min(room - size, LONGEST_ANSWER) }
+}
+
+/// The request with a limit for its answer. Without one, Ollama forgets the beginning when the context is full and
+/// lets the model write on for as long as someone listens.
+pub fn limited(body: str, tokens: u64) -> str { "{\"max_tokens\":$tokens,${body[1..body.len()]}" }
+
+/// Calls that a model wrote as its text instead of making them, which some do in Ollama. `before` is what it said
+/// first, and `broken` the tool whose call can't be read. Then none counts.
+pub struct Written { before: str = "", calls: Vec<(str, std.json.Value)> = [], broken: str = "" }
+
+/// Finds written calls at the end of an answer: one or more after each other, bare or in a code block. They count
+/// only when nothing else is there and each names a tool that was offered.
+pub fn written_calls(text: str, offered: Vec<Tool>) -> Written {
+    let (before, block) = last_block(text)
+    let w = Written { before }
+    for part in objects_in(block) {
+        let v = read_json(part)
+        if v is .Null {
+            for x in offered { if part.contains("\"${x.name}\"") && part.contains("\"arguments\"") { w.broken = x.name.clone() } }
+            if w.broken.len() == 0 { return Written {} }
+            continue
+        }
+        let name = at_str(v, "name")
+        let input = v.get("arguments") ?? return Written {}
+        if !(input is .Object { .. }) || !offered.any({ x => x.name == name }) { return Written {} }
+        w.calls.push((name, input))
+    }
+    if w.broken.len() > 0 { w.calls.clear() }
+    w
+}
+
+/// The answer in two: what comes before its code block, and what is in it. The block has to end the answer.
+priv fn last_block(text: str) -> (str, str) {
+    let t = text.trim()
+    if t.starts_with("{") { return ("", t) }
+    let open = t.find("```") ?? return ("", "")
+    let line = t[open..t.len()].find("\n") ?? return ("", "")
+    let start = open + line
+    if !t.ends_with("```") || start > t.len() - 3 { return ("", "") }
+    (t[0..open].trim(), t[start..t.len() - 3].trim())
+}
+
+/// The JSON objects in a text that holds nothing else, or nothing. The last one may be unfinished.
+priv fn objects_in(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let b = std.bytes.of_str(text)
+    let (depth, from) = (0u64, 0u64)
+    let (quoted, skip) = (false, false)
+    for i in 0..b.len() {
+        let c = b[i]
+        if skip { skip = false; continue }
+        if quoted { if c == '\\' { skip = true } else if c == '"' { quoted = false }; continue }
+        if depth == 0 && c != '{' {
+            if c == ' ' || c == '\n' || c == '\r' || c == '\t' || c == ',' { continue }
+            return []
+        }
+        if c == '"' { quoted = true }
+        if c == '{' { if depth == 0 { from = i }; depth += 1 }
+        if c == '}' { depth -= 1; if depth == 0 { out.push(text[from..i + 1].clone()) } }
+    }
+    if depth > 0 { out.push(text[from..text.len()].clone()) }
+    out
+}
+
+/// Makes written calls real ones, in the answer and in what the model reads back.
+pub fn take_written_calls(mut a: Answer, w: Written, id: str) {
+    let made: Vec<str> = []
+    for i in 0..w.calls.len() {
+        let (name, input) = w.calls[i]
+        let one = "${id}_$i"
+        made.push("{\"id\":${std.json.encode(one)},\"type\":\"function\",\"function\":{\"name\":${std.json.encode(name)},\"arguments\":${std.json.encode(input.encode())}}}")
+        a.calls.push(Call { id: one, name: name.clone(), input: input.clone() })
+    }
+    a.raw = "{\"role\":\"assistant\",\"content\":${std.json.encode(w.before)},\"tool_calls\":[${std.text.join(made, ",")}]}"
+    a.text = w.before.clone()
+}
+
+/// What a model hears about a written call that can't be read. Code inside JSON is where they slip, such as with `\$`.
+pub fn broken_words(tool: str) -> str {
+    "Your call of $tool did not run: its JSON can't be read. Make the call again. In a JSON text, a backslash may only stand before \" \\ / b f n r t or u."
+}
+
+/// A small model often stops after it looked around, and the checks of an app that didn't change all pass. That must
+/// not look like finished work.
+pub fn say_idle(dir: str, model: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if versions(dir).len() > 1 { log(dir, "say", "Nothing in the app changed this time.", true) }
+    else { log(dir, "fail", "$model ended without a change to the app. Ask for something smaller, or choose a larger model: small ones often can't write an app.", false) }
+}
+
+priv fn read_json(s: str) -> std.json.Value { std.json.decode<std.json.Value>(s) ?? std.json.Value.Null }

@@ -1,6 +1,8 @@
 // The studio with the keyboard alone and as a screen reader is told about it: names, focus, windows,
-// announcements and contrast, in light and dark. No real screen reader takes part. The model is scripted.
+// announcements and contrast, in light and dark. No real screen reader takes part: scripts/orca.mjs has one.
+// The model is scripted.
 //   node tests/access.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to studio/screens, studio/aloud, studio/lab, studio/web/style.css, vein/view, vein/host.js
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -134,6 +136,9 @@ async function contrast(where) {
 /// What every screen has to pass, in light and dark.
 async function screen(name) {
   const tree = await page.locator('body').ariaSnapshot()
+  // A screen reader stops at an empty one while someone reads down the page, and says only "status bar".
+  if (/^\s*- status$/m.test(tree)) wrong.add(`names, ${name}: an empty status`)
+  assert.ok(await page.getByRole('banner').count() < 2, `${name} has two banners`)
   for (const line of tree.split('\n')) if (/^\s*- (button|link|textbox|searchbox|combobox|spinbutton|checkbox|dialog|heading|navigation|complementary|region|img)\b(?! ")/.test(line) && !/^\s*- (img|heading.*|link|button)\s*:? \S/.test(line)) wrong.add(`names, ${name}: ${line.trim()}`)
   for (const scheme of ['light', 'dark']) { await page.emulateMedia({ colorScheme: scheme }); await contrast(`${name}, ${scheme}`); await shot(`${name}-${scheme}`) }
   await page.emulateMedia({ colorScheme: 'light' })
@@ -235,6 +240,7 @@ try {
   await page.getByRole('button', { name: /Duel example/ }).waitFor()
   await screen('home')
   await around()
+  assert.equal(await page.getByRole('button', { name: 'Models', exact: true }).getAttribute('aria-pressed'), null, 'Models opens a window, and has no state')
   await over('Models')
   await press('Models'); await press('Local model'); await onto("The model's exact name"); await page.keyboard.type('scripted'); await press('Done')
   assert.equal(await focused(), 'Models')
@@ -246,16 +252,34 @@ try {
   await hears('Lovablood has a question')
   assert.ok(await page.locator('.side textarea').evaluate(n => n === document.activeElement), 'the focus did not move to the new box')
   await screen('question')
+  assert.equal(await focused(), 'Your request', 'a name that changes with the hint is read again when work starts and ends')
+  await page.getByRole('button', { name: "One person Lovablood's pick Whoever is holding the phone.", exact: true }).waitFor()
   await press(/^Everyone/, false)
   assert.equal(await page.getByRole('button', { name: /^Everyone/ }).getAttribute('aria-pressed'), 'true')
   await press('Submit', false)
   await hears('Finished.')
-  await app.getByText("Can't decide?").waitFor()
   await later(3000)
   assert.deepEqual(await said(), ['Lovablood is working on it.', 'Lovablood has a question for you, above the box for requests.', 'Finished. The app has a new version.'])
   assert.ok(await focused(), 'the focus went away while the app was built')
   console.log('ok  from an idea to the finished app, and its start, question and end were each said once')
 
+  assert.equal(await focused(), 'Your request')
+  await page.getByRole('button', { name: 'Version: Settle arguments with friends' }).waitFor()
+
+  // The browser doesn't let a frame take the focus by itself before someone was in it, also not with Tab on
+  // the way. Looking into it counts too, so nothing here may do so before the arrow key.
+  await page.getByRole('button', { name: 'Select', exact: true }).focus()
+  await key('Enter')
+  await page.waitForFunction(() => document.activeElement.localName === 'iframe')
+  await later(300)
+  await key('ArrowDown')
+  await hears("page: Can't decide? List your options.")
+  assert.equal(await app.getByRole('application', { name: /Escape stops/ }).count(), 1, 'a screen reader keeps the arrow keys')
+  await key('Escape')
+  await page.getByRole('button', { name: 'Select', exact: true }).waitFor()
+  // Afterwards it is a page again, which a screen reader can read.
+  await app.locator('[role=application]').waitFor({ state: 'detached' })
+  await said()
   await screen('workspace')
   await around()
   await press('Select')
@@ -283,6 +307,8 @@ try {
 
   await said()
   await press('History')
+  assert.equal(await page.getByRole('button', { name: 'History' }).getAttribute('aria-pressed'), 'true')
+  assert.equal(await page.getByRole('button', { name: 'Restore' }).last().getAttribute('aria-description'), 'A blank page')
   await screen('versions')
   await around()
   await press('Restore')
@@ -307,6 +333,15 @@ try {
   console.log('ok  a version was restored, and every screen was opened and looked at')
 
   await over('Share')
+  let look
+  await page.route('**/api/cloud', async r => { await new Promise(done => { look = done }); await r.continue() })
+  await press('Publish')
+  const state = page.locator('[data-key=cloud-state]')
+  assert.equal(await state.getAttribute('aria-live') + await state.textContent(), 'polite')
+  look()
+  await page.waitForFunction(() => document.querySelector('[data-key=cloud-state]').textContent)
+  await key('Escape')
+  await page.unroute('**/api/cloud')
   await over('Publish')
   for (const item of ['Choose the model', 'Send to GitHub', 'Delete']) await over('Duel', item)
   for (const [opener, item] of [['Duel', 'Rename'], ['Build', /^Plan/], ['More options', 'Point at something in the app']]) {

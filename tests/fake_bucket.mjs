@@ -1,4 +1,5 @@
 // Google Cloud Storage and the metadata server, as much of them as a published app uses.
+// In the Lab: never, because it is a part of other suites
 import { createServer } from 'node:http'
 
 // A bucket with the one promise that everything rests on: with ifGenerationMatch=0, a name is made once.

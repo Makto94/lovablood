@@ -2,6 +2,7 @@
 // cookie nor a header, and on the app's own server, asked over HTTP as different people. The model is
 // scripted, and what Stripe said about a subscription is written into the server's data.
 //   node tests/private_files.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to starter/heart/answer, starter/heart/files, starter/heart/serve, starter/web/data
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'

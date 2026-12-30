@@ -1,5 +1,6 @@
 // Opening a project from a git address, against a git server on this computer. No model is involved.
 //   node tests/git.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/clone, cli/opening
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'

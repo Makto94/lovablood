@@ -14,6 +14,7 @@ Until this is released, the installer and `lob update` take the newest code.
 - After an app works, plain rules read its code and its look for what careless work leaves behind: text that is hard to read, controls that do nothing, copied code, purple gradients. What they find goes back to the model, twice at most, and you keep the working version in the meantime. If you want one of these, say so and it stays.
 - Ten small moves to try and to ask for, such as holding a button to delete, as a finished app on the first page.
 - Use Claude Code with your own sign-in, an API key, or a model on your own computer.
+- A model in Ollama is checked before it starts. If it is missing, can't use tools or can read too little at once, Lovablood says what to change.
 - Attach pictures, PDFs and text files. A picture can become part of the app.
 - Ask a question while it works, stop it, or send a failed request again.
 - Start from a finished example. They need no AI.
@@ -25,6 +26,7 @@ Until this is released, the installer and `lob update` take the newest code.
 - Payments and subscriptions through Stripe, refunds, and tables only for people who paid. Stripe can tell the app at once about a refund or an ended subscription.
 - Windows and menus that take the keyboard's focus, close with Escape and give it back.
 - Buttons, fields and forms that are switched off until they are ready, or while something is being saved. Enter now sends a form with more than one field.
+- A press on a button counts also when the page hasn't fully loaded yet.
 - Rules of its own for a new row, such as "this class is full", checked on the server where nobody can go around them.
 - Files that everyone can open, or only the people who may read their row.
 - The visitor's date, random choices, an icon for a phone's home screen, and a page in the sitemap for each row.
@@ -44,8 +46,10 @@ Until this is released, the installer and `lob update` take the newest code.
 **Around it**
 
 - Use it with the keyboard alone. A screen reader hears when the work starts, ends or fails, and text and fields have more contrast in light and dark.
+- With a screen reader, an element in the preview can be selected with the arrow keys, versions and choices have clear names, and the words of a window are said when they change.
 - Connectors to MCP servers, and automations at a time you choose.
 - Claude Code, Cursor and other agents can build apps with Lovablood over MCP.
+- Codex makes and changes apps without asking before every call, also with `codex exec`.
 - They can also copy an app, attach PDFs and text files, and ask you to open a git address or to send an app to GitHub.
-- Change Lovablood itself, and try the change in a second copy. After an update, your change moves to the new source.
-- One line installs it on Linux, and on a Mac with Docker. `lob doctor` finds what is wrong.
+- Change Lovablood itself, and try the change in a second copy. The browser tests that fit it run there when you ask, without internet. After an update, your change moves to the new source.
+- One line installs it on Linux, and on a Mac with Docker, where a release comes ready-made instead of compiling for minutes. `lob doctor` finds what is wrong.

@@ -1,6 +1,7 @@
 // Publishes through a stand-in for gcloud that records its arguments and runs the app here instead.
 // It proves what Lovablood asks Google for, not what Google answers.
 //   node tests/publish.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/leftovers, cli/publish, cli/timer, starter/Dockerfile, studio/leftovers
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'

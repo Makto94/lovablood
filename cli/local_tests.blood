@@ -1,0 +1,90 @@
+namespace lovablood
+
+// Answers of Ollama 0.40.26, shortened.
+const CODER: str = r#"{"details":{"family":"qwen2"},"model_info":{"general.architecture":"qwen2","qwen2.context_length":32768},"capabilities":["completion","tools","insert"]}"#
+const LOADED: str = r#"{"models":[{"name":"qwen2.5-coder:3b","model":"qwen2.5-coder:3b","context_length":4096},{"name":"mine:latest","context_length":65536}]}"#
+
+test "what a local model can't do is said before it starts" {
+    assert lacking("m", CODER, false) == ""
+    assert lacking("m", CODER, true).contains("can't see pictures")
+    assert lacking("m", r#"{"capabilities":["completion","vision"]}"#, true).contains("can't use tools")
+    assert lacking("m", "{}", true) == ""
+}
+
+test "the context length comes from the loaded model, and its limit from the model itself" {
+    assert room_in(LOADED, "qwen2.5-coder:3b") == 4096
+    assert room_in(LOADED, "mine") == 65536
+    assert room_in(LOADED, "other") == 0
+    assert most_of(CODER) == 32768
+    assert too_small("m", 4096, 32768).contains("OLLAMA_CONTEXT_LENGTH=32768 ollama serve")
+    assert too_small("m", 2048, 8192).contains("Choose another model")
+    assert !outgrown("m", 32768, 32768).contains("OLLAMA_CONTEXT_LENGTH")
+    assert outgrown("m", 32768, 262144).contains("OLLAMA_CONTEXT_LENGTH=65536 ollama serve")
+}
+
+test "a picture counts as one picture, not as its bytes" {
+    let bytes = "A".repeat(300_000)
+    let n = needed("{\"content\":[{\"type\":\"image_url\",\"image_url\":{\"url\":\"data:image/png;base64,$bytes\"}},{\"type\":\"text\",\"text\":\"hi\"}]}")
+    assert n > 2000 && n < 2100
+}
+
+test "the model's own count is used as soon as there is one" {
+    assert expected(20_000, 0, 0) == 20_000
+    // The last requests of a real turn: the first estimate alone would have ended it at 33,000.
+    assert expected(33_000, 26_433, 32_000) == 27_433
+}
+
+test "an answer gets a limit that fits, and none is asked for when there is no room" {
+    assert answer_room(32_768, 20_000) == 8000
+    assert answer_room(32_768, 27_433) == 5335
+    assert answer_room(32_768, 31_000) == 0
+    assert answer_room(4096, 20_000) == 0
+    let v = std.json.decode<std.json.Value>(limited("{\"model\":\"m\"}", 8000))?
+    assert at_u64(v, "max_tokens") == 8000 && at_str(v, "model") == "m"
+}
+
+test "calls that a model wrote as its text are made, and nothing else is" {
+    let tools = tools()
+    let plain = r#"{"name": "blood_lookup", "arguments": {"query": "a \"}\" b"}}"#
+    for text in [plain.clone(), "```json\n$plain\n```", "  $plain\n", "Let me look.\n\n```json\n$plain\n```"] {
+        let w = written_calls(text, tools)
+        assert w.calls.len() == 1 && w.broken == ""
+        assert w.calls[0].0 == "blood_lookup" && at_str(w.calls[0].1, "query") == "a \"}\" b"
+        assert w.before == (if text.starts_with("Let") { "Let me look." } else { "" })
+    }
+    // qwen2.5-coder:3b wrote three in one answer.
+    let three = written_calls("$plain\n\n$plain\n\n{\"name\": \"check\", \"arguments\": {}}", tools)
+    assert three.calls.len() == 3 && three.calls[2].0 == "check"
+    for text in ["", "Done.", "```", "``````", "```json\n```", "{", "}", "Like this: $plain", "$plain And so on.", "```json\n$plain\n```\nThat is how.", r#"{"name": "rm", "arguments": {}}"#, r#"{"name": "check", "arguments": "x"}"#, r#"{"name": "check"}"#, "{oops"] {
+        let w = written_calls(text, tools)
+        assert w.calls.len() == 0 && w.broken == ""
+    }
+}
+
+test "when one written call can't be read, none is made and the model hears which" {
+    let tools = tools()
+    // What qwen2.5-coder:3b wrote: a dollar sign needs no backslash in JSON.
+    let bad = r#"{"name": "write_file", "arguments": {"path": "app/app.blood", "content": "\"Bill (\$)\""}}"#
+    for text in [bad.clone(), "```json\n$bad\n```", "{\"name\": \"check\", \"arguments\": {}}\n$bad", bad[0..bad.len() - 1].clone()] {
+        let w = written_calls(text, tools)
+        assert w.broken == "write_file" && w.calls.len() == 0
+    }
+    assert broken_words("write_file").contains("write_file did not run")
+    assert written_calls("Done. $bad", tools).broken == ""
+    assert written_calls(r#"{"arguments": oops}"#, tools).broken == ""
+}
+
+test "a written call becomes a real one in what the model reads back" {
+    let a = Answer { raw: "", text: "x", calls: [], cut_off: false, refused: false, tokens_in: 0, tokens_out: 0 }
+    take_written_calls(mut a, written_calls(r#"{"name": "check", "arguments": {}}"#, tools()), "w")
+    let v = std.json.decode<std.json.Value>(a.raw)?
+    assert a.text == "" && a.calls.len() == 1 && a.calls[0].id == "w_0"
+    assert at_str(items_at(v, "tool_calls")[0], "id") == "w_0"
+}
+
+test "a reason that comes as a plain text is told, and waiting too long isn't called a lost connection" {
+    let .Some(p) = providers().find({ x => x.id == LOCAL }) else { assert false; return }
+    assert explain(p, 500, r#"{"error":"model requires more system memory"}"#).contains("more system memory")
+    assert explain(p, 0, "").contains("Start Ollama")
+    assert explain(p, TOO_LONG, "").contains("60 minutes")
+}

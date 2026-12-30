@@ -1,6 +1,7 @@
 // Apps that show what other people change by themselves: in the preview, and between browsers on the app's own
 // server. It also counts the questions of an open page and measures how long one takes. The model is scripted.
 //   node tests/live.mjs
+// In the Lab: after a change to starter/heart/answer, starter/heart/state, starter/heart/watch, starter/web/data, vein/host.js
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
@@ -152,7 +153,9 @@ try {
     await bob.page.unroute('**/_data/list*')
   })
 
-  await step('after a lost connection the page catches up at once', async () => {
+  // Where there is only this computer, as in the Lab's sandbox, a browser never says that it is back online.
+  if (!await bob.page.evaluate(() => navigator.onLine)) console.log('skipped: a page after a lost connection, because the browser has no network')
+  else await step('after a lost connection the page catches up at once', async () => {
     await bob.context.setOffline(true)
     await add('tasks', 'While Bob was away')
     await sleep(9000)
