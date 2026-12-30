@@ -107,7 +107,7 @@ priv fn resolve_web_dir() -> str needs { std.sys.Fs, std.sys.Process } {
 priv fn run_cli_transcribe(clip_path: str, model_path: str, lang: str, full_ctx: bool) -> u8
     needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
 {
-    let clip_buf = std.sys.Fs.read_regular_bounded_nofollow(clip_path, MAX_CLIP_BYTES) catch {
+    let clip_buf = std.sys.Fs.read_regular_bounded(clip_path, MAX_CLIP_BYTES) catch {
         err => {
             std.sys.Stdio.eprintln("Could not read clip $clip_path: ${err}")
             return 1

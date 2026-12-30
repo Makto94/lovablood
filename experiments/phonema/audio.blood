@@ -117,9 +117,9 @@ priv fn clamp_sample(x: f32) -> f32 {
     if !(x >= -1.0) { -1.0 } else if !(x <= 1.0) { 1.0 } else { x }
 }
 
-priv fn duration_ms_of(frames: u64, rate: u64) -> u64 {
+priv fn duration_ms_ceil(frames: u64, rate: u64) -> u64 {
     if rate == 0 { return 0 }
-    (frames / rate) * 1000 + ((frames % rate) * 1000) / rate
+    (frames / rate) * 1000 + ((frames % rate) * 1000 + rate - 1) / rate
 }
 
 priv fn media_type_base(ct: str) -> str {
@@ -170,10 +170,10 @@ pub fn decode_pcm_f32_16k(bytes: [u8]) -> DecodedClip fails { AudioError } {
         fail .InvalidFormat { reason: "Raw 16 kHz f32 PCM length must be a multiple of 4 bytes." }
     }
     let n_samples = bytes.len() / 4
-    let duration_ms = duration_ms_of(n_samples, TARGET_SAMPLE_RATE)
     if n_samples > MAX_SAMPLES {
-        fail .TooLong { duration_ms, max_ms: MAX_DURATION_MS }
+        fail .TooLong { duration_ms: duration_ms_ceil(n_samples, TARGET_SAMPLE_RATE), max_ms: MAX_DURATION_MS }
     }
+    let duration_ms = (n_samples / TARGET_SAMPLE_RATE) * 1000 + ((n_samples % TARGET_SAMPLE_RATE) * 1000) / TARGET_SAMPLE_RATE
     let out = Vec.with_capacity<f32>(n_samples)
     for i in 0..n_samples {
         let bits = read_u32_le(bytes, i * 4).to_u32()
@@ -362,9 +362,8 @@ pub fn decode_wav(bytes: [u8]) -> DecodedClip fails { AudioError } {
     if total_frames == 0 {
         fail .Empty
     }
-    let duration_ms = duration_ms_of(total_frames, sample_rate)
     if total_frames > MAX_SECONDS * sample_rate {
-        fail .TooLong { duration_ms, max_ms: MAX_DURATION_MS }
+        fail .TooLong { duration_ms: duration_ms_ceil(total_frames, sample_rate), max_ms: MAX_DURATION_MS }
     }
 
     let mono = Vec.with_capacity<f32>(total_frames)
@@ -401,7 +400,7 @@ pub fn decode_wav(bytes: [u8]) -> DecodedClip fails { AudioError } {
     if pcm16k.len() == 0 {
         fail .Empty
     }
-    let out_ms = duration_ms_of(pcm16k.len(), TARGET_SAMPLE_RATE)
+    let out_ms = (pcm16k.len() / TARGET_SAMPLE_RATE) * 1000 + ((pcm16k.len() % TARGET_SAMPLE_RATE) * 1000) / TARGET_SAMPLE_RATE
     DecodedClip {
         pcm16k: move pcm16k,
         duration_ms: out_ms,

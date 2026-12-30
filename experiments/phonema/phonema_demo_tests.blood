@@ -232,11 +232,12 @@ test "reject clips longer than 30 seconds with accurate error message" {
     for _i in 0..(MAX_SAMPLES + 1) * 4 { too_many.push(0) }
     let r = try decode_clip(too_many.view_of(), CT_RAW_PCM_F32)
     match r {
-        .Err(.TooLong { max_ms, .. }) => assert max_ms == 30_000
+        .Err(err) => {
+            let msg = describe_audio_error(err)
+            assert msg == "Clip is 30.01s long; the limit is 30s."
+        }
         _ => assert false
     }
-    let msg = describe_audio_error(.TooLong { duration_ms: 30_001, max_ms: 30_000 })
-    assert msg == "Clip is 30.01s long; the limit is 30s."
 }
 
 test "missing model reports status, 99 languages, and refuses transcription cleanly" {

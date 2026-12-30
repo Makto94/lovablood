@@ -161,42 +161,45 @@
       throw new Error("The selected file is empty.");
     }
 
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
     const OfflineCtx = window.OfflineAudioContext || window.webkitOfflineAudioContext;
 
-    if (AudioCtx && OfflineCtx) {
-      let ctx = null;
+    if (OfflineCtx) {
       try {
-        ctx = new AudioCtx();
-        const decoded = await ctx.decodeAudioData(rawBuf.slice(0));
+        // Decode directly at 16 kHz to avoid double-resampling (e.g. 16 kHz -> 48 kHz -> 16 kHz).
+        const decodeCtx = new OfflineCtx(1, 1, TARGET_RATE);
+        const decoded = await decodeCtx.decodeAudioData(rawBuf.slice(0));
         if (!(decoded.duration > 0)) {
           throw new Error("The audio clip is empty.");
         }
         const targetFrames = Math.round(decoded.duration * TARGET_RATE);
         if (targetFrames > MAX_SAMPLES) {
-          throw new Error(`Clip is ${decoded.duration.toFixed(2)} s long; the limit is ${MAX_SECONDS} s.`);
+          const shown = (Math.ceil(decoded.duration * 100) / 100).toFixed(2);
+          throw new Error(`Clip is ${shown} s long; the limit is ${MAX_SECONDS} s.`);
         }
-        const offline = new OfflineCtx(1, Math.max(1, targetFrames), TARGET_RATE);
-        const src = offline.createBufferSource();
-        src.buffer = decoded;
-        src.connect(offline.destination);
-        src.start(0);
-        const rendered = await offline.startRendering();
-        const mono = rendered.getChannelData(0);
+        let mono;
+        if (decoded.sampleRate === TARGET_RATE && decoded.numberOfChannels === 1) {
+          mono = decoded.getChannelData(0);
+        } else {
+          const offline = new OfflineCtx(1, Math.max(1, targetFrames), TARGET_RATE);
+          const src = offline.createBufferSource();
+          src.buffer = decoded;
+          src.connect(offline.destination);
+          src.start(0);
+          const rendered = await offline.startRendering();
+          mono = rendered.getChannelData(0);
+        }
         const copy = new Float32Array(mono.length);
         copy.set(mono);
         return {
           body: copy.buffer,
           contentType: CT_RAW_PCM,
-          summary: `${decoded.duration.toFixed(2)}\u00a0s · resampled in browser to 16\u00a0kHz mono`,
+          summary: `${decoded.duration.toFixed(2)}\u00a0s · decoded in browser to 16\u00a0kHz mono`,
         };
       } catch (err) {
         if (err && typeof err.message === "string" && (err.message.includes("limit is") || err.message.includes("empty"))) {
           throw err;
         }
         // Only fall back to sending raw bytes if the file is a RIFF/WAVE clip within the upload cap.
-      } finally {
-        if (ctx) await ctx.close().catch(() => {});
       }
     }
 

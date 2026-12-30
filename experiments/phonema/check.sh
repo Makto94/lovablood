@@ -170,7 +170,7 @@ done
 CODE=$(curl -sS -o /dev/null -w '%{http_code}' \
   -X POST "http://127.0.0.1:$PORT/api/transcribe" \
   -H "Content-Type: audio/wav" \
-  -H "x-phonema-demo: " \
+  -H "x-phonema-demo;" \
   --data-binary "@$TMP/valid_1s.wav")
 [ "$CODE" = "403" ] || { echo "FAIL: expected 403 with empty x-phonema-demo header, got $CODE"; exit 1; }
 

@@ -121,7 +121,7 @@ fi
 mkdir -p "$OUT_DIR"
 TMP="$(mktemp "$OUT_DIR/.download.XXXXXX")"
 trap 'rm -f "$TMP"' EXIT
-curl --proto '=https' --tlsv1.2 --connect-timeout 15 -fL --progress-bar "$URL" -o "$TMP"
+curl --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 -fL --progress-bar "$URL" -o "$TMP"
 verify_sha256 "$TMP" "$SHA256"
 mv "$TMP" "$DEST"
 trap - EXIT
