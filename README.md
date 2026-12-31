@@ -66,7 +66,7 @@ Your projects and sign-ins stay in a Docker volume on your computer. `scripts/do
 <details>
 <summary><b>Install by hand, without Docker</b> (Linux, or macOS 15+ on Apple Silicon)</summary>
 
-The macOS way is [not tested yet](docs/support.md). Blood has no compiler for Intel Macs.
+The macOS way has worked for [one person so far](docs/support.md#a-mac-with-apple-silicon). Blood has no compiler for Intel Macs.
 
     # Ubuntu / Debian
     sudo apt install git curl perl procps clang lld bubblewrap tzdata
