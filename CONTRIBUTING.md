@@ -25,6 +25,16 @@ GitHub runs the same `scripts/check.sh` for each pull request, in parts beside e
 
 `scripts/measure.mjs` is different: it builds ten apps with a real model and [measures how often that works](docs/measure.md). It uses your tokens, so no check runs it.
 
+## A new release of Blood
+
+[The workflow "Blood upgrade"](https://github.com/adirbenyossef/lovablood/actions/workflows/blood-upgrade.yml) looks for one each day. It uses [blood-transfuse](https://github.com/jramirez-codes/blood-transfuse), which tries the release on a copy, applies Blood's own migrations and opens a pull request from the branch `blood-transfuse/upgrade`. It never merges. What it can't do is left to a person:
+
+1. On that branch, run `scripts/blood.sh 0.0.29` with the new number. The workflow only moves `workspace.blood` and the root lock, and this moves the rest: the starter, the site, the scripts and the Dockerfiles. Until then the checks fail.
+2. Read the difference, and the advice in the pull request. A sentence about another program, such as Fleam in `docs/project.md`, may have to keep the old number.
+3. Run `scripts/check.sh`, build the Docker image, and add a line to the changelog.
+
+GitHub holds back the checks of a pull request that a workflow opened: a maintainer presses "Approve workflows to run". After someone else has pushed to the branch, the workflow leaves it alone until the pull request is merged or the branch deleted.
+
 ## Making a release
 
 For maintainers. The installer and `lob update` take the newest release from the moment it is on GitHub.
