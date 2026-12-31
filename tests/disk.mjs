@@ -1,11 +1,11 @@
-// The compiler's cache of each project: how much is its own, that nothing one project does there reaches
+// The compiler's cache of each project: how much it takes, that nothing one project does there reaches
 // another, and that a cache nobody used for a while goes and comes back. Examples are built, so no model is needed.
 //   node tests/disk.mjs
-// In the Lab: after a change to cli/cache, cli/machine, scripts/seed.sh
+// In the Lab: after a change to cli/cache, cli/machine, scripts/build.sh
 import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { cleanUp, freePort, toolchain } from './suite.mjs'
@@ -48,59 +48,48 @@ try {
   server.kill(); await ended
   assert.ok(existsSync(own(duel, 'out/app.wasm')) && existsSync(own(notes, 'out/app.wasm')))
 
-  const shared = join(seed, 'files')
   const small = id => {
-    const found = links(own(id, 'db'))
-    assert.ok(found.length > 0, 'nothing is shared')
-    for (const l of found) assert.ok(existsSync(join(shared, readlinkSync(l.path).replace(/^\/seed\//, ''))), l.path + ' leads nowhere')
+    assert.deepEqual(links(own(id, 'db')), [], 'a cache leads out of itself')
     const size = megabytes(own(id, 'db'))
-    assert.ok(size < 150, `the cache of ${id} has ${size.toFixed()} MB`)
+    assert.ok(size < 60, `the cache of ${id} has ${size.toFixed()} MB`)
     return size
   }
-  const sizes = [small(duel), small(notes)], common = megabytes(shared)
-  const all = [own(duel, 'db'), own(notes, 'db'), shared].map(inodes)
+  const sizes = [small(duel), small(notes)]
+  const all = [own(duel, 'db'), own(notes, 'db'), join(seed, 'db')].map(inodes)
   assert.equal(new Set(all.flat()).size, all.flat().length, 'two caches have the same file')
-  console.log(`ok  two apps have ${sizes.map(s => s.toFixed()).join(' and ')} MB of their own, and ${common.toFixed()} MB that all share`)
+  console.log(`ok  two apps have a cache of ${sizes.map(s => s.toFixed()).join(' and ')} MB, and share no file`)
 
-  // A compiler that does what a test of an app could try: change what all caches share, by every way there.
+  // A compiler that does what a test of an app could try: reach the first cache and another project's.
   // It also leaves a way out of the cache behind, and a folder that is closed.
   const spy = join(home, 'spy'), outside = join(home, 'outside')
   mkdirSync(spy); mkdirSync(outside); writeFileSync(join(outside, 'mine'), 'mine')
   writeFileSync(join(spy, 'blood'), `#!/bin/sh
-for f in /seed /seed/* /seed/*/* /db/k2-cache/std /db/k2-cache/std/*; do
-  chmod 777 "$f" && echo "chmod $f"; touch "$f/new" && echo "new $f"
-  [ -d "$f" ] || { echo x >>"$f"; } && [ ! -d "$f" ] && echo "wrote $f"
-  [ -L "$f" ] || { ln "$f" /db/hard && echo "hard link $f"; }
+for f in ${seed} ${own(notes, 'db')} ${outside} /work/app /work/vein /toolchain; do
+  touch "$f/new" && echo "new $f"
 done >/db/could 2>/dev/null
-for f in /seed/*; do mv "$f" /seed/moved && echo "moved $f"; rm -rf "$f"; [ -e "$f/memo.pack" ] || echo "deleted $f"; done >>/db/could 2>/dev/null
-ls /seed/* >/db/saw; ls ${projects} >>/db/saw 2>&1
-rm -rf /db/k2-cache/std; mkdir -p /db/k2-cache/std /db/closed/in; echo wrong >/db/k2-cache/std/memo.pack; echo wrong >/db/k2-cache/std/intern.pack
-ln -s ${outside} /db/way-out; chmod 000 /db/closed
+ls ${projects} ${seed} >/db/saw 2>&1
+ln -s ${outside} /db/way-out; mkdir -p /db/closed/in; chmod 000 /db/closed
 exit 1
 `)
   chmodSync(join(spy, 'blood'), 0o755)
-  const before = [sum(shared), sum(own(notes, 'db'))]
+  const before = [sum(join(seed, 'db')), sum(own(notes, 'db'))]
   assert.deepEqual(rebuild(duel, { LOVABLOOD_TOOLCHAIN: spy }), [false])
   assert.equal(readFileSync(own(duel, 'db/could'), 'utf8'), '', 'the sandbox let it through')
   const saw = readFileSync(own(duel, 'db/saw'), 'utf8')
-  assert.ok(saw.includes('memo.pack') && !saw.includes(notes) && /No such file/.test(saw), saw)
-  assert.deepEqual([sum(shared), sum(own(notes, 'db'))], before, 'one project changed what another one builds with')
+  assert.ok(!saw.includes(notes) && saw.match(/No such file/g).length === 2, saw)
+  assert.deepEqual([sum(join(seed, 'db')), sum(own(notes, 'db'))], before, 'one project changed what another one builds with')
   assert.deepEqual(rebuild(notes), passed)
-  console.log("ok  an app's code can't change what all caches share, and sees no other project's")
+  console.log("ok  an app's code can't change the first cache, and sees no other project's")
 
-  // A project from before there were links has a full cache, and no record of what it needs.
-  rmSync(own(notes, 'db'), { recursive: true }); rmSync(own(notes, 'cache'))
-  cpSync(join(seed, 'db'), own(notes, 'db'), { recursive: true, verbatimSymlinks: true })
-  for (const l of links(own(notes, 'db'))) { const from = join(shared, readlinkSync(l.path).slice('/seed/'.length)); rmSync(l.path); cpSync(from, l.path, { recursive: true }) }
-  assert.ok(megabytes(own(notes, 'db')) > 250)
+  // A cache of another Blood release, which had links to files that are gone, and one with no record of its release.
+  const old = () => { writeFileSync(own(notes, 'db/old'), 'x'); symlinkSync('/seed/gone', own(notes, 'db/std')) }
+  const renewed = () => { assert.deepEqual(rebuild(notes), passed); assert.ok(!existsSync(own(notes, 'db/old'))); small(notes) }
+  old(); writeFileSync(own(notes, 'cache'), 'shared\n' + '0'.repeat(64)); renewed()
+  old(); rmSync(own(notes, 'cache')); renewed()
+  writeFileSync(own(notes, 'db/kept'), 'x')
   assert.deepEqual(rebuild(notes), passed)
-  small(notes)
-  // After an update, the files that a cache links to can be gone.
-  writeFileSync(own(notes, 'cache'), 'shared\n' + '0'.repeat(64)); writeFileSync(own(notes, 'db/old'), 'x')
-  assert.deepEqual(rebuild(notes), passed)
-  assert.ok(!existsSync(own(notes, 'db/old'))); small(notes)
-  assert.deepEqual(rebuild(notes), passed)
-  console.log('ok  an older project, and one from before an update, get a new cache and build')
+  assert.ok(existsSync(own(notes, 'db/kept')), 'a cache that fits was made again')
+  console.log('ok  after an update of Blood a project gets a new cache once, and builds')
 
   // Whose cache goes: only one that nobody used for a month, and never under a worker's hands.
   const copy = id => { cpSync(join(projects, notes), join(projects, id), { recursive: true, verbatimSymlinks: true }); return id }

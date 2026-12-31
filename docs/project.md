@@ -26,7 +26,7 @@ Each version is one commit that passed the type and ownership check, the tests a
 
     Built-with: Lovablood 0.1.0
     Model: Claude Code, over MCP
-    Blood: 0.0.25
+    Blood: 0.0.28
 
 An update to the current server and view layer also has a line `Starter:`. Lovablood reads it at the next update, to tell your changes from its own.
 
@@ -39,18 +39,18 @@ An update to the current server and view layer also has a line `Starter:`. Lovab
     ./build.sh
     cd dist && ./server 8080
 
-Once it is built, `blood run server` in the project's folder starts it too, with data of its own in `data`. It needs Blood 0.0.25, Clang 16 or newer and `wasm-ld`. The project's own `README.md` lists the server's settings.
+Once it is built, `blood run server` in the project's folder starts it too, with data of its own in `data`. It needs Blood 0.0.28, Clang 16 or newer and `wasm-ld`. The project's own `README.md` lists the server's settings.
 
 ## Edit it in Fleam
 
 [Fleam](https://github.com/anartz/Blood-Ide) is a code editor for Blood, made by someone else. It is not part of Lovablood.
 
 1. In Lovablood, press Share and then "Download the project". Unpack the file.
-2. [Download Fleam](https://github.com/anartz/Blood-Ide#download). Version 1.0.8 comes with Blood 0.0.28, which refuses a project made for 0.0.25. So change the unpacked copy, and only that:
+2. [Download Fleam](https://github.com/anartz/Blood-Ide#download), version 1.0.8. It comes with Blood 0.0.28, the same release that new projects are made for. A project from an older Lovablood asks for Blood 0.0.25, which this Fleam refuses. Bring it up to date in Lovablood first, or change the unpacked copy:
    - In `workspace.blood`, set `toolchain` to `"0.0.28"`.
    - In the same file, add `source: .Blood` to each of the three `Grant` lines, for example `Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }`.
    - Run `blood pkg update` with Blood 0.0.28.
 3. Open the folder in Fleam and run `./build.sh` once in its terminal. It needs Clang 16 or newer and `wasm-ld`.
 4. Press F5 and open `http://localhost:8080`.
 
-A breakpoint stops in the server's code, not in what runs in the browser. Fleam's author tried these steps on Linux with an exported app, whose own code needed no change ([issue 81](https://github.com/adirbenyossef/lovablood/issues/81)). Lovablood itself still builds with 0.0.25, so keep the copy apart from the project in Lovablood.
+A breakpoint stops in the server's code, not in what runs in the browser. Fleam's author tried these steps on Linux with an exported app, whose own code needed no change ([issue 81](https://github.com/adirbenyossef/lovablood/issues/81)).

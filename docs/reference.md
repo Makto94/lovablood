@@ -1,6 +1,6 @@
 # Every function an app can call
 
-This page is written by `scripts/reference.mjs` from the source in `vein/`, for Blood 0.0.25. [How to write an app](../prompts/guide.md) explains how the parts fit together.
+This page is written by `scripts/reference.mjs` from the source in `vein/`, for Blood 0.0.28. [How to write an app](../prompts/guide.md) explains how the parts fit together.
 
 In the signatures, `Msg` is the app's own enum, and `move msg: Msg` means that you pass a message such as `.Add`. `send` is a small function that makes a message from text: `{ move s => .Typed(s) }`. `body` is what goes inside an element: `{ mut v => ... }`.
 

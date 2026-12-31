@@ -1,37 +1,25 @@
 /// The compiler's cache of each project. Its code writes there, inside the sandbox, so no other project may read it.
-/// What all have in common is in `share/seed-db/files`, which every sandbox sees read-only as `/seed`, and a cache
-/// only has links to it. `scripts/seed.sh` makes both.
+/// A new one is a copy of `share/seed-db/db`, which a blank app left behind when Lovablood was built.
 namespace lovablood
 
 /// An app that nobody worked on for this long gives its cache back.
 const UNUSED_MS: u64 = 30 * 24 * 3600 * 1000
 
-pub fn shared_files() -> str needs { std.sys.Env, std.sys.Process } { std.path.join(share_dir(), "seed-db/files") }
-
-/// What the links of a new cache need, by name. The names are hashes of what is in the files, so an update that
-/// brings the same files keeps every cache.
-priv fn wanted() -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
-    let out = "shared"
-    for f in std.sys.Fs.list(shared_files()) catch { _ => return out } { out.push("\n${f.name}") }
-    out
-}
-
-/// Whether the project has a cache whose links lead somewhere. A project from before there were links has no
-/// `cache` file, and gets a new, smaller cache.
-priv fn is_ready(dir: str, want: str) -> bool needs { std.sys.Fs } {
-    read_or(own(dir, "cache"), "") == want && (std.sys.Fs.exists(own(dir, "db")) ?? false)
+/// Whether the project has a cache that this release of Blood began. What another one made is of no use to it, and
+/// only takes space. So is the cache of a project from before there was a `cache` file.
+priv fn is_ready(dir: str) -> bool needs { std.sys.Fs } {
+    read_or(own(dir, "cache"), "") == BLOOD_VERSION && (std.sys.Fs.exists(own(dir, "db")) ?? false)
 }
 
 /// Makes the project's cache if there is none that fits. Without it the first build would take longer, and nothing else.
 pub fn ready_cache(dir: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
-    let want = wanted()
-    if is_ready(dir, want) { return }
-    std.sys.Fs.with_lock(own(dir, "cache.lock"), .Exclusive, { => make_cache(dir, want)? })?
+    if is_ready(dir) { return }
+    std.sys.Fs.with_lock(own(dir, "cache.lock"), .Exclusive, { => make_cache(dir)? })?
 }
 
-priv fn make_cache(dir: str, want: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
+priv fn make_cache(dir: str) needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { std.sys.IoError } {
     // Another process may have made it meanwhile.
-    if is_ready(dir, want) { return }
+    if is_ready(dir) { return }
     drop_cache(dir)?
     let db = own(dir, "db")
     // Blood refuses a cache that others can write to.
@@ -43,7 +31,7 @@ priv fn make_cache(dir: str, want: str) needs { std.sys.Fs, std.sys.Env, std.sys
         std.sys.Fs.create_dir_mode(db, 0o755)?
     }
     // Last, so that a cache that was only begun doesn't count.
-    std.sys.write_text(own(dir, "cache"), want)?
+    std.sys.write_text(own(dir, "cache"), BLOOD_VERSION)?
 }
 
 /// Copies the first cache. Where the disk can share unchanged blocks between two files, it does.
