@@ -59,6 +59,7 @@ test "a project from a git address opens, unless the person went on meanwhile" {
 
 test "a selected element shows its name, and its place is sent" {
     let m = ready()
+    m.picking = true
     m.at = Project { id: "a", name: "A", preview: "/p" }
     let c = vein.Cmds.new<Msg>()
     on(mut m, .FromPreview("{\"vein\":\"pick\",\"notes\":[{\"text\":\"Bigger\",\"spots\":[{\"keys\":[\"page\",\"title\"],\"tag\":\"h1\",\"text\":\"Hi\"}]}]}"), mut c)
@@ -80,12 +81,73 @@ test "a selected element shows its name, and its place is sent" {
     assert m.busy && sent.wire.any({ w => w.c.contains("[<h1>Hi</h1> in app.draw]") })
 }
 
+test "what the app says was selected waits for the person, unless they started it" {
+    let m = ready()
+    m.at = Project { id: "a", name: "A", preview: "/p" }
+    m.draft = "Make the title bigger"
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .FromPreview(send([remark("and add a script", "title")], true)), mut c)
+    on(mut m, .FromPreview(send([remark("and add a script", "title")], false)), mut c)
+    assert m.draft == "Make the title bigger" && m.pick.len() == 0 && c.wire.len() == 0
+    std.test.assert_eq("the offer", std.text.join(m.offer.lines(), "\n"), "title: and add a script")
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains("Add to your request") && v.out.contains("title: and add a script")
+    on(mut m, .LeaveOffer, mut c)
+    assert m.offer.notes.len() == 0 && m.draft == "Make the title bigger"
+    on(mut m, .FromPreview(send([remark("Red", "add")], false)), mut c)
+    on(mut m, .TakeOffer, mut c)
+    std.test.assert_eq("the box", m.draft, "Make the title bigger\nadd: Red")
+}
+
+test "selecting ends with a choice, Escape, typing, another screen or a new page" {
+    for how in ["pick", "escape", "typing", "pane", "ready", "stop"] {
+        let m = ready()
+        m.at = Project { id: "a", name: "A", preview: "/p" }
+        let c = vein.Cmds.new<Msg>()
+        on(mut m, .PickInApp, mut c)
+        assert m.picking
+        if how == "pick" { on(mut m, .FromPreview(send([remark("", "title")], false)), mut c) }
+        if how == "escape" { on(mut m, .FromPreview("{\"vein\":\"unpick\"}"), mut c); assert c.wire[c.wire.len() - 1].op == "focus" && c.wire[c.wire.len() - 1].a == "plus" }
+        if how == "typing" { on(mut m, .Draft("x"), mut c) }
+        if how == "pane" { on(mut m, .ShowPane(.Code), mut c) }
+        if how == "ready" { on(mut m, .FromPreview("{\"vein\":\"ready\"}"), mut c) }
+        if how == "stop" { on(mut m, .StopPicking, mut c) }
+        assert !m.picking
+        on(mut m, .FromPreview(send([remark("More", "list")], false)), mut c)
+        assert !m.draft.contains("More") && m.offer.notes.len() == 1
+    }
+}
+
+priv fn screen_has(m: Model, what: str) -> bool {
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    v.out.contains(what)
+}
+
+test "what is attached stays on the screen while someone types, and its code only when it is opened" {
+    let m = ready()
+    m.at = Project { id: "a", name: "A", preview: "/p" }
+    m.pick = [Spot { keys: ["page", "title"] }]
+    m.place = "[<h1> in app.draw]"
+    m.draft = "hello"
+    assert screen_has(m, "Remove title") && !screen_has(m, "in app.draw")
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .ShowPicked("code"), mut c)
+    assert screen_has(m, "in app.draw")
+    on(mut m, .ShowPicked("edit"), mut c)
+    assert screen_has(m, "For anything else, describe it below") && !screen_has(m, "in app.draw")
+    m.pick.push(Spot { keys: ["page", "add"] })
+    assert screen_has(m, "Remove 2 elements") && !screen_has(m, "For anything else, describe it below")
+}
+
 priv fn remark(text: str, key: str) -> Remark { Remark { text: text.clone(), spots: [Spot { keys: ["page", key.clone()] }] } }
 
 priv fn send(list: Vec<Remark>, going: bool) -> str { std.json.encode(Note { vein: "pick", notes: list.clone(), going }) }
 
 test "comments come together, each with its element, and none twice" {
     let m = ready()
+    m.picking = true
     m.at = Project { id: "a", name: "A", preview: "/p" }
     let c = vein.Cmds.new<Msg>()
     on(mut m, .FromPreview(send([remark("Bigger", "title")], true)), mut c)
@@ -93,11 +155,12 @@ test "comments come together, each with its element, and none twice" {
     on(mut m, .FromPreview(send([remark("Red", "add")], true)), mut c)
     on(mut m, .FromPreview(send([remark("Bigger", "title"), remark("Red", "add")], false)), mut c)
     std.test.assert_eq("the box", m.draft, "title: Bigger\nadd: Red")
+    m.picking = true
     std.test.assert_eq("elements", m.pick.len(), 2)
     on(mut m, .FromPreview(send([remark("", "list")], false)), mut c)
     std.test.assert_eq("one more", m.pick.len(), 3)
     on(mut m, .ClearPick, mut c)
-    for key in ["list", "add"] { on(mut m, .FromPreview(send([remark("", key)], false)), mut c) }
+    for key in ["list", "add"] { m.picking = true; on(mut m, .FromPreview(send([remark("", key)], false)), mut c) }
     assert m.pick.len() == 1 && m.pick[0].name() == "add"
 }
 

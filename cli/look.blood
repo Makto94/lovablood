@@ -1,0 +1,39 @@
+/// Saving how an element looks, without a model: ordinary rules at the end of `app/style.css`.
+namespace lovablood
+
+/// Stands once above these rules, for whoever reads the file next. Models read it too.
+pub const LOOK_NOTE: str = "/* Chosen by a person in Lovablood's preview. Keep these rules. When an element's class or data-key changes, change it here too. */"
+
+/// The declarations of a rule that was saved here before and is still as simple, or nothing.
+priv fn simple_rule(line: str, start: str) -> Option<Vec<str>> {
+    let inside = (line.strip_prefix(start) ?? return .None).strip_suffix("; }") ?? return .None
+    for odd in ["{", "}", "(", "\"", "'", "/"] { if inside.contains(odd) { return .None } }
+    .Some(inside.split("; "))
+}
+
+/// The style with this look in it. A rule for the same elements is taken up into the new one, which comes
+/// last, so that the latest choice counts.
+pub fn with_look(css: str, l: studio.Look) -> str {
+    let start = "${l.selector()} { "
+    let new = l.declarations()
+    let all: Vec<str> = []
+    let out = css.clone()
+    if out.len() > 0 && !out.ends_with("\n") { out.push("\n") }
+    for line in css.lines() {
+        let old = simple_rule(line, start) ?? continue
+        for d in old { if !new.any({ n => d.starts_with("${n.0}:") }) { all.push(d.clone()) } }
+        out = "\n$out".replace("\n$line\n", "\n")
+        out = out[1..out.len()].clone()
+    }
+    if !out.contains(LOOK_NOTE) { out.push("\n$LOOK_NOTE\n") }
+    for n in new { all.push("${n.0}: ${n.1}") }
+    out.push("$start${std.text.join(all, "; ")}; }\n")
+    out
+}
+
+/// Writes the look, proves the app and makes a version. The server has looked at every value before.
+pub fn edit_look(dir: str, l: studio.Look) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    let path = std.path.join(dir, "app/style.css")
+    std.sys.write_text(path, with_look(read_or(path, ""), l)) ?? ()
+    settle(dir, "Changed the look of ${l.name()}", prove(dir), "none, edited in the preview")
+}

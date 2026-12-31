@@ -50,7 +50,7 @@ test "motion, focus and leftovers in the style" {
     assert style(".a:focus { outline: none } .a:focus-visible { box-shadow: 0 0 0 3px #06c }") == ""
     assert style(".a { font-size: 11px } .b { font-size: .7rem }") == "small .a,small .b"
     assert style(".w-3 { margin: 0 } .gone { margin: 0 } .a.b:hover { margin: .5px }") == "class gone"
-    // The person chose this one in an earlier Lovablood.
+    // The person made this one by pointing at an element.
     assert style("#app .gone { transition: all 1s }") == ""
 }
 

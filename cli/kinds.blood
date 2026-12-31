@@ -16,7 +16,7 @@ pub fn Kind.steps(k: Kind) -> u64 { match k { .App => 60, .Lab => 150 } }
 /// What a person may ask of it.
 pub fn Kind.modes(k: Kind) -> Vec<str> {
     match k {
-        .App => ["build", "plan", "chat", "file", "publish", "unpublish", "domain", "undomain"]
+        .App => ["build", "plan", "chat", "text", "look", "file", "publish", "unpublish", "domain", "undomain"]
         .Lab => ["build", "plan", "chat", "file"]
     }
 }

@@ -159,10 +159,11 @@ priv fn accept(dir: str, asked: studio.Ask) -> http.Response needs { std.sys.Fs,
     if closed.len() > 0 { return refuse(closed) }
     if a.mode == "publish" && !(valid_cloud_name(a.new) && valid_cloud_name(a.pick)) { return refuse("That Google Cloud project or region isn't valid.") }
     if (a.mode == "domain" || a.mode == "undomain") && !valid_domain(a.new) { return refuse("Write the domain alone, such as example.com or www.example.com.") }
+    if a.mode == "look" && a.look.problem().len() > 0 { return refuse(a.look.problem()) }
     let wrong = files_problem(dir, a.files)
     if wrong.len() > 0 { return refuse(wrong) }
     if !take(dir, a.files) { return refuse("The attached files could not be kept.") }
-    let said = if a.mode == "publish" { "Publish to ${a.new} (${a.pick})" } else if a.mode == "unpublish" { if place_of(dir).url.len() > 0 { "Take the app offline" } else { "Delete the timer" } } else if a.mode == "domain" { "Connect ${a.new}" } else if a.mode == "undomain" { "Disconnect ${a.new}" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
+    let said = if a.mode == "publish" { "Publish to ${a.new} (${a.pick})" } else if a.mode == "unpublish" { if place_of(dir).url.len() > 0 { "Take the app offline" } else { "Delete the timer" } } else if a.mode == "domain" { "Connect ${a.new}" } else if a.mode == "undomain" { "Disconnect ${a.new}" } else if a.mode == "text" { "Change \"${short(a.old, 60)}\" to \"${short(a.new, 60)}\"" } else if a.mode == "look" { "Change the look of ${short(a.look.name(), 60)}" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
     if a.provider != "demo" { log_with(dir, "user", said, true, a.files) }
     if start(dir, a) { http.Response.text(200, "") } else { refuse("The worker could not start.") }
 }

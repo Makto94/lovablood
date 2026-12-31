@@ -9,7 +9,7 @@ const tell = (vein, more) => parent.postMessage(JSON.stringify({ vein, ...more }
 /** What the server said, by keys, or by keys and text where the text decides between two places. */
 const known = new Map()
 const asked = new Map()
-let picker, count = 0
+let picker, count = 0, fromStudio = false
 
 const keysOf = node => {
   const keys = []
@@ -17,6 +17,17 @@ const keysOf = node => {
   return keys
 }
 const oneLine = text => (text ?? '').trim().replace(/\s+/g, ' ').slice(0, TEXT_MAX)
+/** What the studio's fields need to change one element without a model. The look that is being tried isn't its own yet. */
+function detailsOf(node) {
+  const tried = document.getElementById('vein-look')
+  if (tried) tried.disabled = true
+  const s = getComputedStyle(node), classes = [...node.classList]
+  // In the order of LOOKS in studio/look.blood.
+  const look = [s.color, s.backgroundColor, s.fontSize, s.paddingTop, s.paddingLeft, s.borderTopLeftRadius]
+  if (tried) tried.disabled = false
+  const same = classes.length ? root.querySelectorAll(classes.map(name => '.' + CSS.escape(name)).join('')).length : 0
+  return { raw: node.childElementCount ? '' : node.textContent, class: classes.join(' '), same, look }
+}
 const spotOf = (node, keys = keysOf(node)) => ({ keys, tag: node.localName, text: oneLine(node.childElementCount ? '' : node.textContent) })
 
 /** Writes on each element where it is written, and asks about those that are new. */
@@ -61,25 +72,55 @@ addEventListener('message', async ({ source, data }) => {
   if (source !== parent || parent === window || typeof data !== 'string') return
   if (data === 'veintap:on' && !picker) start()
   if (data.startsWith('marks:')) answered(data.slice(6))
-  if (data === 'veintap:pick') { window.focus(); (await picker)?.activate() }
+  if (data === 'veintap:off') (await picker)?.deactivate()
+  if (data === 'veintap:pick') {
+    window.focus()
+    const it = await picker
+    fromStudio = true
+    it?.activate()
+  }
   if (data === 'veintap:comment') {
     window.focus()
     const it = await picker
+    fromStudio = true
     // A second call to comment would stop it.
     it?.deactivate()
     it?.comment()
   }
 })
 
+// Screen readers keep the arrow keys for reading, except in an application. So the app is one while someone selects in it.
+const OWN = ['role', 'aria-label', 'tabindex', 'style']
+addEventListener('veintap:activated', () => {
+  root.setAttribute('role', 'application')
+  root.setAttribute('aria-label', 'Up and down go out and in, left and right go along, Control and C select, Enter comments, Escape stops')
+  root.tabIndex = -1
+  root.style.outline = 'none'
+  // The keyboard is on the frame then, and has to be inside for a screen reader to notice.
+  if (fromStudio) root.focus({ preventScroll: true })
+  fromStudio = false
+})
+addEventListener('veintap:deactivated', async () => {
+  const it = await picker
+  // What was copied last is told first, and starting to comment stops the picker for a moment.
+  setTimeout(() => {
+    if (it?.isActive()) return
+    for (const name of OWN) root.removeAttribute(name)
+    tell('unpick')
+  }, 50)
+})
+
 /** What was copied, as the server can find it. A drag over everything takes what is around the app, which has no key:
  *  then it is about the app's outermost elements. */
-const spotsOf = elements => elements.flatMap(({ element }) => keysOf(element).length ? [element]
+const nodesOf = elements => elements.flatMap(({ element }) => keysOf(element).length ? [element]
   : [...element.querySelectorAll('[data-key]')].filter(node => root.contains(node) && keysOf(node).length === 1))
-  .map(node => ({ ...spotOf(node), text: oneLine(node.innerText ?? node.textContent) }))
+
+const told = node => ({ ...spotOf(node), text: oneLine(node.innerText ?? node.textContent) })
 
 // What was copied also goes along with the next request, and its comments into the box for it.
 addEventListener('veintap:copied', async ({ detail }) => {
   const list = detail.comments.length ? detail.comments : [{ text: '', elements: detail.elements }]
-  const notes = list.map(({ text, elements }) => ({ text, spots: spotsOf(elements) })).filter(({ spots }) => spots.length)
-  if (notes.length) tell('pick', { notes, going: (await picker).isActive() })
+  const found = list.map(({ text, elements }) => ({ text, nodes: nodesOf(elements) })).filter(({ nodes }) => nodes.length)
+  const notes = found.map(({ text, nodes }) => ({ text, spots: nodes.map(told) })), all = found.flatMap(({ nodes }) => nodes)
+  if (notes.length) tell('pick', { notes, going: (await picker).isActive(), ...all.length === 1 && { one: detailsOf(all[0]) } })
 })

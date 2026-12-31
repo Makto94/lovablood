@@ -137,7 +137,7 @@ pub fn rough_style(at: str, css: str, code: str) -> Vec<Rough> {
     for r in rules {
         if r.inside.contains("prefers-reduced-motion") { calm = true }
         if r.inside.contains("keyframes") { continue }
-        // These are looks that the person chose in an earlier Lovablood.
+        // What the person chose by pointing at an element is theirs.
         if r.selector.starts_with("#app") { continue }
         style_values(r, at, vars, mut out)
         style_habits(r, at, vars, mut out)

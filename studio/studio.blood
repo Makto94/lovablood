@@ -83,11 +83,20 @@ pub enum Msg {
     PickInApp
     /// The same, to write a comment on one element after the other.
     CommentInApp
+    StopPicking
+    /// What the app says was selected, though the studio didn't ask: into the request, or away.
+    TakeOffer
+    LeaveOffer
+    /// Opens or closes a part of what is attached: `edit` or `code`.
+    ShowPicked(str)
     /// Where the elements of the preview are written, for Veintap's labels.
     Marked
     FromPreview(str)
     GoTo(str)
     ClearPick
+    NewText(str)
+    SaveText
+    Look(LookMsg)
     /// The server's answer about the element that this names.
     Placed(str)
     OpenFile(str)
@@ -169,7 +178,12 @@ pub struct Model {
     pub note: str = ""
     pub pane: Pane = .Preview
     pub width: Width = .Desktop
-    /// What Veintap copied in the preview: it goes along with the next request.
+    /// The person started Veintap from the studio, and it hasn't ended. Only then does the preview's word count at once:
+    /// the app in it can post whatever the picker can.
+    pub picking: bool = false
+    /// What came without that. It waits until the person takes it.
+    pub offer: Note = Note {}
+    /// What was selected in the preview: it goes along with the next request.
     pub pick: Vec<Spot> = []
     /// The pages that the app in the preview has, and the open one.
     pub app_pages: Vec<vein.Page> = []
@@ -181,6 +195,12 @@ pub struct Model {
     pub place_note: str = ""
     /// Comments were written about the selected elements, so another one comes to them and doesn't replace them.
     pub has_remarks: bool = false
+    /// Which part of what is attached is open: `edit`, `code` or none.
+    pub opened: str = ""
+    /// For changing a single element without a model.
+    pub one: Details = Details {}
+    pub new_text: str = ""
+    pub look: Looking = Looking {}
     pub crash: str = ""
     /// Stripe's page for a test payment that the app in the preview asked for.
     pub checkout: str = ""
@@ -350,6 +370,8 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.app_page = "/"
     m.audit = []
     drop_pick(mut m)
+    m.picking = false
+    m.offer = Note {}
     m.crash = ""
     m.path = ""
     m.find_file = ""
@@ -429,7 +451,19 @@ priv fn signin_step(mut m: Model, op: str, mut cmds: vein.Cmds<Msg>) {
     if op == "code" { m.signin_code = "" }
 }
 
-priv fn drop_pick(mut m: Model) { m.pick = []; m.place = ""; m.place_note = ""; m.has_remarks = false }
+priv fn drop_pick(mut m: Model) {
+    m.pick = []
+    m.place = ""
+    m.place_note = ""
+    m.has_remarks = false
+    m.opened = ""
+    m.one = Details {}
+    m.new_text = ""
+    m.look = Looking {}
+}
+
+/// Whether the fields for changing it without a model make sense.
+pub fn Model.is_single(m: Model) -> bool { m.pick.len() == 1 && !m.has_remarks && !m.at.lab.on }
 
 /// Names the selected elements, so that an answer about another one is dropped.
 pub fn Model.pick_id(m: Model) -> str { "${m.at.id} ${std.json.encode(Spots { spots: m.pick.clone() })}" }
@@ -437,24 +471,54 @@ pub fn Model.pick_id(m: Model) -> str { "${m.at.id} ${std.json.encode(Spots { sp
 pub fn Spot.name(s: Spot) -> str { if s.keys.len() > 0 { s.keys[s.keys.len() - 1].clone() } else { s.tag.clone() } }
 
 /// `title: Bigger`, so that each comment says what it is about.
-priv fn Remark.line(r: Remark) -> str {
+priv fn Remark.line(r: Remark) -> str { "${r.who()}: ${r.text}" }
+
+priv fn Remark.who(r: Remark) -> str {
     let names: Vec<str> = []
     for s in r.spots { let name = s.name(); if !names.contains(name) { names.push(name) } }
-    let who = if names.len() > 3 { "${names.len()} elements" } else { std.text.join(names, ", ") }
-    "$who: ${r.text}"
+    if names.len() > 3 { "${names.len()} elements" } else { std.text.join(names, ", ") }
 }
 
 /// Goes to the app with the keyboard's focus, and starts Veintap there.
 priv fn into_app(mut m: Model, what: str, mut cmds: vein.Cmds<Msg>) {
     m.pane = .Preview
     m.menu = ""
+    m.picking = true
     cmds.focus("preview")
     cmds.post("preview", what)
 }
 
+priv fn stop_picking(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    m.picking = false
+    cmds.post("preview", "veintap:off")
+}
+
+const OFFER_MAX: u64 = 50
+
+priv fn Note.has_words(n: Note) -> bool { n.notes.any({ r => r.text.len() > 0 }) }
+
+/// Keeps what the app says was selected, without a word of it in the request. Comments wait together.
+priv fn hold_offer(mut m: Model, note: Note) {
+    if m.offer.notes.len() == 0 { m.aloud.said = "Something was selected in the app. You can add it to your request, above the box." }
+    if !(note.has_words() && m.offer.has_words()) { m.offer = Note { one: note.one.clone() } }
+    for r in note.notes {
+        let same = std.json.encode(r)
+        if m.offer.notes.len() < OFFER_MAX && r.spots.len() > 0 && !m.offer.notes.any({ old => std.json.encode(old) == same }) { m.offer.notes.push(r.clone()) }
+    }
+}
+
+/// What an offer says, a line for each comment, or the name of what was selected.
+pub fn Note.lines(n: Note) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in n.notes { out.push(if r.text.len() > 0 { r.line() } else { r.who() }) }
+    out
+}
+
 /// Elements were selected in the preview. Copying all comments again brings nothing twice.
 priv fn take(mut m: Model, note: Note, mut cmds: vein.Cmds<Msg>) {
-    let is_remark = note.notes.any({ r => r.text.len() > 0 })
+    let is_remark = note.has_words()
+    // One that was only tried must not stay on the screen.
+    if m.new_look().set.len() > 0 { drop_look(mut m, mut cmds) }
     if !is_remark && !m.has_remarks { drop_pick(mut m) }
     for r in note.notes {
         for s in r.spots { if !m.pick.any({ old => old.keys == s.keys && old.text == s.text }) { m.pick.push(s.clone()) } }
@@ -465,6 +529,9 @@ priv fn take(mut m: Model, note: Note, mut cmds: vein.Cmds<Msg>) {
         m.draft = if m.draft.trim().len() > 0 { "${m.draft}\n$line" } else { line }
     }
     m.has_remarks = m.has_remarks || is_remark
+    m.opened = ""
+    m.look = Looking {}
+    if m.is_single() { m.one = note.one.clone(); m.new_text = m.one.raw.clone(); begin_look(mut m) }
     m.place = ""
     m.place_note = ""
     cmds.fetch("POST", "/api/p/${m.at.id}/place", std.json.encode(Spots { spots: m.pick.clone() }), .Placed(m.pick_id()))
@@ -478,7 +545,7 @@ pub fn Model.pick_name(m: Model) -> str {
     m.pick[0].name()
 }
 
-/// What the box for requests asks while something is selected. Nothing else on the screen says so.
+/// What the box for requests asks while something is selected.
 pub fn Model.pick_hint(m: Model) -> str {
     if m.place_note.len() > 0 { "${m.pick_name()} isn't in the code. Describe it instead." } else { "What should change about ${m.pick_name()}?" }
 }
@@ -565,7 +632,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 if m.latest() != version { search_again(mut m, mut cmds) }
                 look_for_newer(mut m, mut cmds)
                 // Its line may be another one in the new version.
-                if m.at.preview != old_preview { m.crash = ""; drop_pick(mut m) }
+                if m.at.preview != old_preview { m.crash = ""; m.picking = false; m.offer = Note {}; drop_pick(mut m) }
             } else { m.note = why(cmds.reply) }
             cmds.after(if m.at.running { 600 } else { 2500 }, .Tick(visit))
         }
@@ -579,6 +646,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if cmds.reply.ok() {
                 m.draft = ""
                 m.files.clear()
+                // A look that was saved stays on screen until the new version is there.
+                if !m.look.saving { drop_look(mut m, mut cmds) }
                 drop_pick(mut m)
                 m.at.running = true
                 work_begins(mut m)
@@ -586,9 +655,10 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 // Start a new visit, so that only one refresh loop runs.
                 m.visit += 1
                 refresh(m, mut cmds)
-            } else { m.note = why(cmds.reply) }
+            } else { m.note = why(cmds.reply); m.look.saving = false }
         }
-        .Draft(text) => m.draft = text
+        // Whoever types here isn't selecting there.
+        .Draft(text) => { m.draft = text; if m.picking { stop_picking(mut m, mut cmds) } }
         .Attached(line) => {
             let u = std.json.decode<vein.Upload>(line) catch { _ => return }
             if !u.done {
@@ -767,12 +837,17 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if cmds.reply.ok() { m.at.running = true; work_begins(mut m); cmds.focus_if_lost("draft"); m.visit += 1; refresh(m, mut cmds) } else { m.note = why(cmds.reply) }
         }
         .ShowPane(pane) => {
+            if m.picking { stop_picking(mut m, mut cmds) }
             m.pane = pane
             cmds.focus_if_lost("preview")
         }
         .ShowWidth(width) => m.width = width
         .PickInApp => into_app(mut m, "veintap:pick", mut cmds)
         .CommentInApp => into_app(mut m, "veintap:comment", mut cmds)
+        .StopPicking => { stop_picking(mut m, mut cmds); cmds.focus("plus") }
+        .TakeOffer => if m.offer.notes.len() > 0 { let note = m.offer.clone(); m.offer = Note {}; take(mut m, note, mut cmds) }
+        .LeaveOffer => { m.offer = Note {}; cmds.focus_if_lost("draft") }
+        .ShowPicked(part) => m.opened = if m.opened == part { "" } else { part }
         .Marked => if cmds.reply.ok() { cmds.post("preview", "marks:${cmds.reply.body}") }
         .GoTo(path) => cmds.post("preview", "go:$path")
         .FromPreview(text) => {
@@ -787,11 +862,22 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             }
             if note.vein == "ready" && m.pane == .More && m.section == "seo" { cmds.post("seo", "audit") }
             if note.vein == "audit" { m.audit = note.audit.clone() }
-            if note.vein == "ready" { cmds.post("preview", "veintap:on") }
+            // It began again, so nobody is selecting in it, and a look that is being tried is gone.
+            if note.vein == "ready" { m.picking = false; cmds.post("preview", "veintap:on"); if m.new_look().set.len() > 0 { try_look(m, mut cmds) } }
             if note.vein == "marks" { cmds.fetch("POST", "/api/p/${m.at.id}/marks", note.text, .Marked) }
-            if note.vein == "pick" && note.notes.any({ r => r.spots.len() > 0 }) { take(mut m, note, mut cmds) }
+            if note.vein == "pick" && note.notes.any({ r => r.spots.len() > 0 }) {
+                if m.picking { m.picking = note.going; take(mut m, note, mut cmds) } else { hold_offer(mut m, note) }
+            }
+            // Back to what started it, or to the comments that were written.
+            if note.vein == "unpick" && m.picking { m.picking = false; cmds.focus(if m.has_remarks { "draft" } else { "plus" }) }
         }
-        .ClearPick => { m.menu = ""; drop_pick(mut m); cmds.focus_if_lost("draft") }
+        .ClearPick => { drop_look(mut m, mut cmds); drop_pick(mut m); cmds.focus_if_lost("draft") }
+        .Look(what) => on_look(mut m, move what, mut cmds)
+        .NewText(text) => m.new_text = text
+        .SaveText => if m.is_single() && m.new_text != m.one.raw && m.new_text.trim().len() > 0 {
+            let a = Ask { mode: "text", old: m.one.raw.clone(), new: m.new_text.clone() }
+            ask(mut m, move a, mut cmds)
+        }
         // The answer may be about an element that was let go in the meantime.
         .Placed(id) => if m.pick.len() > 0 && id == m.pick_id() { if cmds.reply.ok() { m.place = cmds.reply.body.clone() } else { m.place_note = why(cmds.reply) } }
         .OpenFile(path) => {

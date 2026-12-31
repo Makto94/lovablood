@@ -512,8 +512,14 @@ root.addEventListener('keydown', e => {
   }
 })
 
+let look
 addEventListener('message', e => {
   if (e.source === parent && parent !== window) {
+    // CSS that Lovablood tries before it is saved. Only a preview takes it, never an app on a site of its own.
+    if (!real && typeof e.data === 'string' && e.data.startsWith('look:')) {
+      if (!look) { look = document.head.appendChild(document.createElement('style')); look.id = 'vein-look' }
+      look.textContent = e.data.slice(5)
+    }
     if (typeof e.data === 'string' && e.data.startsWith('go:')) go(e.data.slice(3))
     if (e.data === 'audit') parent.postMessage(JSON.stringify({ vein: 'audit', audit: audit() }), '*')
     return
