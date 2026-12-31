@@ -110,6 +110,10 @@ try {
     assert.ok(model.seen.every(s => s.body.max_tokens >= 2000 && s.body.max_tokens <= 8000))
   })
   await step('a conversation that fills the context begins again', async () => {
+    // The steps above may have filled most of it already, and then this one begins again.
+    script.push({ text: 'Hello.' })
+    await post(`/api/p/${id}/ask`, { mode: 'chat', text: 'Hi', provider: 'local', model: 'coder:3b' })
+    assert.equal(failure(await finished(id)), '')
     const before = model.seen.length
     script.push({ tool: 'read_file', input: { path: 'prompts/none' } }, { text: 'x'.repeat(40000) })
     await post(`/api/p/${id}/ask`, { mode: 'chat', text: 'Say a lot', provider: 'local', model: 'coder:3b' })
