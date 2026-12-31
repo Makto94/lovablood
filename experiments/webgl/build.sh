@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks, tests, and builds the WebGL cube experiment using this repo's `vein/` and `starter/`.
-# Needs Blood 0.0.25 (https://blood-lang.org), clang 16+, and wasm-ld. No AI key is needed.
+# Needs Blood 0.0.28 (https://blood-lang.org), clang 16+, and wasm-ld. No AI key is needed.
 set -eu
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"
@@ -19,7 +19,11 @@ mkdir -p "$STAGE/webroot"
 cat > "$STAGE/webroot/package.blood" <<'EOF'
 Package {
     name: "webroot"
-    deps: [Dep { name: "app" }, Dep { name: "vein" }]
+    deps: [
+        Dep { name: "app" }
+        Dep { name: "vein" }
+        Dep { name: "webgl", source: .Git { url: "https://github.com/yusakman/blood-webgl", tag: "v0.2.0" }, allow_ffi: true }
+    ]
     ffi: Ffi { symbols: ["vein_*", "gl_*"], common: Link { ld_flags: ["--allow-undefined"] } }
 }
 EOF

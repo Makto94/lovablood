@@ -7,7 +7,7 @@ JavaScript only supplies the `gl_*` host calls and passes pointer, wheel and key
 
 ## Build and run
 
-Needs Blood 0.0.25, `clang` 16+ and `wasm-ld`; Node is only needed to serve the static build.
+Needs Blood 0.0.28, `clang` 16+ and `wasm-ld`; Node is only needed to serve the static build.
 
 ```sh
 sh experiments/webgl/build.sh
