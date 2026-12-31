@@ -1,6 +1,8 @@
 // What lovablood.dev needs beyond plain files: an MCP server with the documentation, NLWeb's /ask, and
 // Markdown for agents that ask for it. It is one function from a Request to a Response, and gets the built
-// site through `file`, so it runs wherever that standard does. `worker.js` is the few lines for Cloudflare.
+// site through `file`, so it runs wherever that standard does. There are two ways to run it:
+//   api/index.js  next to the site, at an address of its own. The site stays where it is.
+//   worker.js     in front of the site, on Cloudflare. Only this way do its pages come as Markdown too.
 //
 // It keeps nothing and has no keys. Everything it says is in dist/landing.
 const SITE = 'https://lovablood.dev'
@@ -41,31 +43,38 @@ const TOOLS = [
   },
 ].map((t) => ({ ...t, annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } }))
 
-export const card = {
+/** What MCP clients read before they connect. `at` is where the server runs. */
+export const card = (at = SITE) => ({
   $schema: 'https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json',
   name: ME.name, title: ME.title, version: ME.version,
   description: "Search and read Lovablood's documentation. Read-only, no sign-in.",
   websiteUrl: `${SITE}/mcp`,
   repository: { url: 'https://github.com/adirbenyossef/lovablood', source: 'github' },
-  remotes: [{ type: 'streamable-http', url: `${SITE}/mcp`, supportedProtocolVersions: [NEW, ...OLD] }],
-}
+  remotes: [{ type: 'streamable-http', url: `${at}/mcp`, supportedProtocolVersions: [NEW, ...OLD] }],
+})
 
 const json = (body, status = 200, more = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', ...OPEN, ...more } })
 
 /** `file(path)` answers with a Response for a file of the built site: 404 when there is none. */
-export function site(file) {
+export function site(file, at = SITE) {
+  const beside = at !== SITE
   const text = async (path) => {
     const r = await file(path)
     if (!r.ok) throw new Error(`${path} is missing from the site`)
     return r.text()
   }
-  // The files never change under a running copy, so they are read once. A failed read is tried again.
-  let kept
-  const library = () => kept ??= (async () => {
-    const { pages } = JSON.parse(await text('/api/v1/pages.json'))
-    const all = await Promise.all(pages.map(async (p) => JSON.parse(await text(new URL(p.json).pathname))))
-    return { all, parts: all.flatMap(split) }
-  })().catch((e) => { kept = undefined; throw e })
+  // Read once and kept for ten minutes, because next to the site they can change under a running copy.
+  // A failed read is tried again.
+  let kept, until = 0
+  const library = () => {
+    if (kept && Date.now() < until) return kept
+    until = Date.now() + 600_000
+    return kept = (async () => {
+      const { pages } = JSON.parse(await text('/api/v1/pages.json'))
+      const all = await Promise.all(pages.map(async (p) => JSON.parse(await text(new URL(p.json).pathname))))
+      return { all, parts: all.flatMap(split) }
+    })().catch((e) => { kept = undefined; throw e })
+  }
 
   async function search(query, limit = 5) {
     const words = [...new Set(terms(query))].filter((w) => !COMMON.has(w))
@@ -170,10 +179,10 @@ export function site(file) {
     }
     const found = await file(path)
     if (found.status === 404) {
-      if (path.startsWith('/api/')) return json({ error: { code: 'NOT_FOUND', message: 'There is nothing at this address.', hint: `Take the addresses from ${SITE}/api/v1/pages.json` } }, 404)
+      if (path.startsWith('/api/')) return json({ error: { code: 'NOT_FOUND', message: 'There is nothing at this address.', hint: `Take the ids from ${at}/api/v1/pages.json` } }, 404)
       if (prefers(accept) || markdown) return new Response(request.method === 'HEAD' ? null : `# There is no page here\n\nThe address may be old or mistyped. All pages are listed in [llms.txt](${SITE}/llms.txt), and the [documentation](${SITE}/docs/index.md) has an overview.\n`, { status: 404, headers: { 'content-type': 'text/markdown; charset=utf-8', vary: 'Accept, User-Agent' } })
     }
-    if (path === '/openapi.json' && found.ok) return json(withErrors(await found.json()))
+    if (path === '/openapi.json' && found.ok) return json(withErrors(await found.json(), at))
     if ((path === '/.well-known/ai-catalog.json' || path === '/.well-known/ard.json') && found.ok) return json(withServer(await found.json()))
     const more = {}
     if (isPage) { more.vary = 'Accept, User-Agent'; if (found.ok) more.link = LINKS }
@@ -186,13 +195,18 @@ export function site(file) {
     const url = new URL(request.url)
     const path = url.pathname
     try {
-      if (path === '/mcp/server-card' || path === '/.well-known/mcp/server-card.json') return json(card)
+      if (path === '/mcp/server-card' || path === '/.well-known/mcp/server-card.json') return json(card(at))
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: OPEN })
       // There is nothing here to protect from another website: it is public text, without cookies or accounts.
       if (path === '/mcp' && request.method === 'POST') return await mcp(request)
       if (path === '/mcp' && /text\/event-stream/i.test(request.headers.get('accept') ?? '') && !/text\/html/i.test(request.headers.get('accept'))) return json({ error: { code: 'METHOD_NOT_ALLOWED', message: 'Send MCP requests with POST' } }, 405, { allow: 'POST' })
       if (path === '/ask' && ['GET', 'HEAD', 'POST'].includes(request.method)) return await ask(request, url)
-      if (!['GET', 'HEAD'].includes(request.method)) return json({ error: { code: 'METHOD_NOT_ALLOWED', message: 'Only GET works here', hint: `${SITE}/openapi.json lists what does` } }, 405, { allow: 'GET, HEAD' })
+      if (!['GET', 'HEAD'].includes(request.method)) return json({ error: { code: 'METHOD_NOT_ALLOWED', message: 'Only GET works here', hint: `${at}/openapi.json lists what does` } }, 405, { allow: 'GET, HEAD' })
+      if (beside && path !== '/openapi.json' && !path.startsWith('/api/v1/')) {
+        // The pages are the site's. Here is only what the site can't do.
+        if (path === '/' || path === '/mcp') return new Response(null, { status: 302, headers: { location: `${SITE}${path === '/' ? '/api/' : path}`, ...OPEN } })
+        return json({ error: { code: 'NOT_FOUND', message: 'There is nothing at this address.', hint: `${at}/openapi.json describes the API, and the MCP server is at ${at}/mcp` } }, 404)
+      }
       return await read(request, url)
     } catch (e) {
       console.error(e)
@@ -202,7 +216,8 @@ export function site(file) {
 }
 
 /** The API's description says what plain files do. Here a missing page is JSON, so the description changes with it. */
-function withErrors(api) {
+function withErrors(api, at) {
+  api.servers = [{ url: `${at}/api/v1` }]
   api.components.schemas.Error = { type: 'object', required: ['error'], properties: { error: { type: 'object', required: ['code', 'message'], properties: { code: { type: 'string', examples: ['NOT_FOUND'] }, message: { type: 'string' }, hint: { type: 'string', description: 'What to do instead' } } } } }
   api.paths['/pages/{id}.json'].get.responses[404] = { description: 'There is no such page', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } }
   return api
@@ -211,7 +226,7 @@ function withErrors(api) {
 /** The catalog names this server only where the server runs. */
 function withServer(catalog) {
   catalog.entries.push({
-    identifier: 'urn:air:lovablood.dev:mcp:docs', displayName: card.title, type: 'application/mcp-server-card+json', url: `${SITE}/mcp/server-card`, description: card.description,
+    identifier: 'urn:air:lovablood.dev:mcp:docs', displayName: card().title, type: 'application/mcp-server-card+json', url: `${SITE}/mcp/server-card`, description: card().description,
     representativeQueries: ['how do I build an app with Lovablood', 'connect a coding agent to Lovablood'], trustManifests: catalog.entries[0].trustManifests,
   })
   return catalog

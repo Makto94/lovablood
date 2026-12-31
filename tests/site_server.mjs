@@ -42,7 +42,7 @@ for (const path of ['/.well-known/ai-catalog.json', '/.well-known/ard.json']) {
   const plain = JSON.parse(readFileSync(join(root, path), 'utf8')).entries
   const { entries } = await (await get(path)).json()
   assert.ok(entries.length === plain.length + 1 && !plain.some((e) => /mcp-server-card/.test(e.type)))
-  assert.deepEqual(await (await get(new URL(entries.at(-1).url).pathname)).json(), card)
+  assert.deepEqual(await (await get(new URL(entries.at(-1).url).pathname)).json(), card())
 }
 assert.match(type(await get('/.well-known/api-catalog')), /^application\/linkset\+json/)
 assert.equal(await (await get('/', {}, { method: 'HEAD' })).text(), '')
@@ -80,8 +80,8 @@ for (const [name, args] of [['search_docs', {}], ['search_docs', { query: 'x', l
 for (const t of tools) assert.ok(t.outputSchema && t.annotations.readOnlyHint && t.description.length > 40)
 assert.equal((await get('/mcp', { accept: 'text/event-stream' })).status, 405)
 assert.match(type(await get('/mcp', { accept: 'text/html' })), /^text\/html/)
-assert.deepEqual(await (await get('/mcp/server-card')).json(), card)
-assert.ok(card.description.length <= 100)
+assert.deepEqual(await (await get('/mcp/server-card')).json(), card())
+assert.ok(card().description.length <= 100)
 
 // The right page comes first for what people ask, and every address leads to a heading that exists.
 for (const [query, page] of [['how do I upload pictures', /^docs-agents$/], ['how much does it cost', /pricing/], ['connect Codex', /mcp|docs-agents/], ['does it run on a Mac', /support|developers/], ['is my data private', /privacy|support/], ['uninstall', /cli|studio/], ['Docker Desktop license', /pricing/]]) {
@@ -107,6 +107,22 @@ r = await ask({ query: { text: 'publish' }, prefer: { streaming: true } })
 assert.equal(type(r), 'text/event-stream')
 assert.match(await r.text(), /^event: start\ndata: .*"streaming":true.*\n\nevent: result\ndata: \{"index":0,"item"[\s\S]*event: complete\ndata: .*\n\n$/)
 console.log('ok  /ask')
+
+// Next to the site, at its own address: only what the site can't do.
+const own = 'https://api.lovablood.dev'
+const near = site(file, own)
+const ask2 = (path, more) => near(new Request(own + path, more))
+assert.deepEqual((await (await ask2('/openapi.json')).json()).servers, [{ url: `${own}/api/v1` }])
+assert.equal((await (await ask2('/mcp/server-card')).json()).remotes[0].url, `${own}/mcp`)
+assert.equal((await ask2('/api/v1/pages/docs-agents.json')).status, 200)
+for (const path of ['/api/v1/pages/nope.json', '/pricing', '/install.sh', '/.well-known/ai-catalog.json']) {
+  r = await ask2(path)
+  assert.deepEqual([r.status, (await r.json()).error.code], [404, 'NOT_FOUND'], path)
+}
+assert.equal((await ask2('/mcp')).headers.get('location'), 'https://lovablood.dev/mcp')
+r = await ask2('/mcp', { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'search_docs', arguments: { query: 'connect Codex' } } }) })
+assert.ok((await r.json()).result.structuredContent.results.length)
+console.log('ok  next to the site')
 
 // A failed read isn't remembered.
 let broken = true
