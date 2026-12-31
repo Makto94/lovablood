@@ -39,7 +39,7 @@ On macOS / Linux (needs Blood `0.0.28` plus the platform's `pkg/ui` toolchain):
 # Or: LOVABLOOD_VIEW=hand ./experiments/native/dist/tip-splitter
 ```
 
-On Linux, without `wgpu-native` installed, the build still passes, but running the binary exits with code `2` and prints `"native window host unavailable"`.
+On Linux, the build still passes without a GPU renderer, and launching the binary exits with code `2`: with the desktop packages installed but no `wgpu-native`, it prints `"ui linux: built without the wgpu-native v29 renderer"` (and without the desktop window headers, `"native window host unavailable"`).
 
 The build script stages this repo's `vein/`, `starter/app/package.blood`, the untouched `examples/tip-splitter/app.blood` and `app_tests.blood`, `experiments/native/native/`, and `experiments/native/package.lock` into a temporary folder, then runs:
 
