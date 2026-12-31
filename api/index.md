@@ -26,6 +26,8 @@ An `id` that doesn't exist answers with status 404. Take the ids from the list.
 
 [/openapi.json](/openapi.json) describes both requests in OpenAPI 3.1, and [/.well-known/api-catalog](/.well-known/api-catalog) points to it.
 
-## Versions
+## Versions and deprecation
 
 The version is in the address. New fields can appear in `v1`, and the ones that are there keep their name and meaning. A change that would break a reader gets a new address, such as `/api/v2/`.
+
+When that happens, the old version is deprecated: this page and `/openapi.json` say so, with the date it ends. It keeps working for at least 90 days after that. Nothing is deprecated now.
