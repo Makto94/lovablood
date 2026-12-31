@@ -74,7 +74,7 @@ The macOS way is [not tested yet](docs/support.md). Blood has no compiler for In
     xcode-select --install && brew install llvm lld
 
     git clone https://github.com/adirbenyossef/lovablood && cd lovablood
-    scripts/install-blood.sh     # Blood 0.0.25, from Blood's own release
+    scripts/install-blood.sh     # Blood 0.0.28, from Blood's own release
     scripts/build.sh
     dist/lovablood               # http://localhost:4600
 

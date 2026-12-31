@@ -1,6 +1,6 @@
 # What works
 
-Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
+Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64, and the tests again on 2026-12-31 with Blood 0.0.28.
 
 ## Verified by running it
 
@@ -191,7 +191,7 @@ On 2026-12-30 Lovablood talked to a real Ollama for the first time: 0.40.26 on L
 - Lovablood deletes only what it wrote down when Google said that it made it. An app that an earlier Lovablood published has no such list. Then the window shows the names it knows, and you delete them in Google's console yourself. The same goes for something whose making got no clear answer from Google. When another project on this computer has the same app or bucket on record, it stays.
 - After the data is deleted, Google usually keeps deleted files for seven more days and may charge for them. Lovablood can't bring them back.
 - Google also keeps what it built an app from, in the Artifact Registry repository `cloud-run-source-deploy` and in a bucket whose name begins with `run-sources-`. Other apps in the same Google Cloud project may share both, so Lovablood names them and leaves them alone.
-- Each project uses about 110 MB for the compiler's cache, a copy too, and all of them share another 100 MB. A project from an older version takes about 300 MB until its next build. A cache that nobody used for 30 days is freed while Lovablood runs, and the next build makes a new one. Deleting the project frees it too. The copy of Lovablood's own source keeps its cache.
+- Each project uses about 40 MB for the compiler's cache, a copy too. A project from an older version takes up to 300 MB until its next build. A cache that nobody used for 30 days is freed while Lovablood runs, and the next build makes a new one. Deleting the project frees it too. The copy of Lovablood's own source keeps its cache.
 - Sending to GitHub needs its program `gh`, signed in to github.com, and makes the repository in your own account. The window can make that sign-in, except when `GH_TOKEN` or `GITHUB_TOKEN` is set, because `gh` prefers those. `gh` asks GitHub for access to all your repositories. In Docker its token is in the volume `lovablood`, in a file that only Lovablood's user can read, not encrypted. All versions go, with what you removed later. The window names files that were added by hand, and finds keys of the companies that the Security checks know, not every key. Nothing comes back from GitHub: when the repository has commits of its own, Lovablood stops, and you bring the two together with git.
 - Deleting a project can't be undone, and leaves in your Google Cloud what you didn't delete there first, which the window offers, and on GitHub what you sent. Lovablood keeps no record of it afterwards.
 
