@@ -114,7 +114,7 @@ svg { display: block; }
 .composer:has(textarea:focus-visible) { outline: 2px solid var(--ink); }
 .composer textarea { display: block; width: 100%; min-height: 44px; max-height: 40vh; field-sizing: content; resize: none; border: 0; outline: 0; background: none; padding: 5px 6px; }
 .composer > .row { flex-wrap: wrap; justify-content: flex-start; } .composer .mode { white-space: nowrap; }
-@media (max-width: 1260px) { .composer > .row { gap: 6px; } .composer .pill.small, .composer .mode { padding-inline: 8px; } }
+.composer > .row { gap: 6px; } .composer .pill.small, .composer .mode { padding-inline: 8px; }
 .composer.big { border-color: var(--soft); border-radius: 28px; padding: 14px; box-shadow: 0 1px 2px #0000001a, 0 18px 50px #5a08172e; }
 .composer.big textarea { min-height: 54px; font-size: 17px; }
 .composer.big .round, .composer.big .mode { border-color: transparent; }
