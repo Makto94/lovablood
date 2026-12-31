@@ -141,7 +141,6 @@ try {
   console.log('ok  so is a change that never passed its checks')
 
   for (const [ask, why] of [
-    [{ mode: 'text', old: 'Not in the app', new: 'x' }, /put together by the app/],
     [{ mode: 'file', pick: 'app/app.blood', new: 'namespace app\nlet' }, /never passed its checks/],
     [{ mode: 'domain', new: 'example.com' }, /Publish the app before/],
     [{ mode: 'chat', text: 'Duel', provider: 'demo' }, /has no AI behind it/],

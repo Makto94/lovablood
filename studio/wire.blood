@@ -90,21 +90,20 @@ pub struct SignInStep { pub op: str, pub code: str = "" }
 /// One request to a project.
 @derive(std.Json)
 pub struct Ask {
-    /// `build`, `plan`, `chat`, `text` (edit one text), `look` (change how one element looks), `file` (save one file), `publish` (to the
+    /// `build`, `plan`, `chat`, `file` (save one file), `publish` (to the
     /// cloud project in `new` and the region in `pick`), `unpublish`, or `domain` and `undomain` with
     /// the domain in `new`. `again` repeats the last request.
     pub mode: str = "build"
     pub text: str = ""
     pub provider: str = ""
     pub model: str = ""
-    /// The element someone pointed at, as its keys from the outside in; a file's path; or, with the
+    /// Where the element that someone selected is written, as the person saw it; a file's path; or, with the
     /// provider `demo`, the example to open, where nothing means Duel.
     pub pick: str = ""
     pub old: str = ""
     pub new: str = ""
     /// Attachments, by the names that the upload answered with.
     pub files: Vec<str> = []
-    pub look: Look = Look {}
 }
 
 /// An attachment's name without the number that keeps it unique.
@@ -143,10 +142,21 @@ pub struct Found { pub hits: Vec<Hit> = [], pub more: bool = false }
 @derive(std.Json)
 pub struct NewKey { pub id: str, pub key: str }
 
-/// What the preview posts when someone picks an element, the app crashes, or another page opens. `same`
-/// counts the elements with the same `class`, and `look` is what the browser draws, in the order of `LOOKS`.
+/// What the preview posts when someone picks an element, the app crashes, or another page opens.
 @derive(std.Json)
-pub struct Note { pub vein: str = "", pub keys: Vec<str> = [], pub tag: str = "", pub text: str = "", pub class: str = "", pub same: u64 = 0, pub look: Vec<str> = [], pub pages: Vec<vein.Page> = [], pub at: str = "", pub first: bool = false, pub audit: Vec<PageLook> = [] }
+pub struct Note { pub vein: str = "", pub notes: Vec<Remark> = [], pub going: bool = false, pub text: str = "", pub pages: Vec<vein.Page> = [], pub at: str = "", pub first: bool = false, pub audit: Vec<PageLook> = [] }
+
+/// An element of the preview, for the server to find in the code: its keys from the outside in, its tag and its text.
+@derive(std.Json)
+pub struct Spot { pub keys: Vec<str> = [], pub tag: str = "", pub text: str = "" }
+
+/// Elements that were selected together, with what was written about them there; no words when they were only selected.
+@derive(std.Json)
+pub struct Remark { pub text: str = "", pub spots: Vec<Spot> = [] }
+
+/// Several elements. The preview gives a question an `id`, which comes back with the answer.
+@derive(std.Json)
+pub struct Spots { pub id: u64 = 0, pub spots: Vec<Spot> = [] }
 
 /// A question from the model, which goes on with `pick` until someone answers.
 @derive(std.Json)

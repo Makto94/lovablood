@@ -16,7 +16,7 @@ pub fn Kind.steps(k: Kind) -> u64 { match k { .App => 60, .Lab => 150 } }
 /// What a person may ask of it.
 pub fn Kind.modes(k: Kind) -> Vec<str> {
     match k {
-        .App => ["build", "plan", "chat", "text", "look", "file", "publish", "unpublish", "domain", "undomain"]
+        .App => ["build", "plan", "chat", "file", "publish", "unpublish", "domain", "undomain"]
         .Lab => ["build", "plan", "chat", "file"]
     }
 }
@@ -66,6 +66,9 @@ pub fn Kind.look(k: Kind, dir: str, args: Vec<str>) -> Ran needs { std.sys.Proce
     for x in args { a.push(x.clone()) }
     lab_run(dir, a)
 }
+
+/// The folder with the code that draws the project's screen, and the function in which that starts.
+pub fn Kind.drawing(k: Kind) -> (str, str) { match k { .App => ("app", "app.draw"), .Lab => ("studio", "studio.draw") } }
 
 /// The part of a project whose changes a version shows.
 pub fn Kind.scope(k: Kind) -> str { match k { .App => "app", .Lab => "." } }

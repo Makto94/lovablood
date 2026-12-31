@@ -1,0 +1,96 @@
+/// Where a selected element is written. The preview sends the keys around it, and Veintap finds them in the
+/// code. So nothing is marked: the app, its build and what is exported or published stay as they are.
+namespace lovablood
+
+/// Lines about what is around the element.
+const AROUND: u64 = 3
+const KEYS_MAX: u64 = 60
+const KEY_BYTES: u64 = 500
+/// How many elements a request can be about, and how many the preview asks for at once.
+const SPOTS_MAX: u64 = 50
+const MARKS_MAX: u64 = 500
+
+/// Every method of `vein.View` that draws an element with a key. `tests/select.mjs` compares it with `vein/view.blood`.
+priv fn drawings() -> veintap.index.Dialect {
+    let all: Vec<veintap.index.Drawing> = [
+        veintap.index.Drawing { name: "el", key: 1, nests: true }
+        veintap.index.Drawing { name: "text", key: 1 }
+    ]
+    for name in ["press", "form", "dialog", "popup"] { all.push(veintap.index.Drawing { name: name.clone(), nests: true }) }
+    for name in ["button", "hold", "toggle", "link", "image", "field", "area", "select", "files", "voice", "status", "frame"] { all.push(veintap.index.Drawing { name: name.clone() }) }
+    veintap.index.Dialect { view: "vein.View", drawings: all }
+}
+
+/// The element as the model reads it. Tag and text come from the running app, so they stay on one line.
+priv fn shown(s: studio.Spot) -> str {
+    let tag: str = ""
+    for b in std.bytes.of_str(s.tag) { if tag.len() < 20 && (std.text.is_ascii_alpha(b) || std.text.is_ascii_digit(b)) { std.text.push_scalar(mut tag, b.to_u32()) } }
+    if tag.len() == 0 { tag = "element" }
+    let text: str = ""
+    for c in s.text.chars() {
+        // Control characters, and those that turn the direction of a text around or can't be seen.
+        let odd = c < 32 || (c >= 127 && c < 160) || (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c == 0xfeff
+        std.text.push_scalar(mut text, if odd { 32 } else { c })
+    }
+    let words = short(text, 80)
+    if words.len() > 0 { "<$tag>$words</$tag>" } else { "<$tag>" }
+}
+
+priv fn index_of(files: Vec<(str, str)>) -> veintap.index.Index {
+    let index = veintap.index.Index {}
+    for f in files { veintap.index.scan_with(drawings(), f.0, f.1, mut index) }
+    index
+}
+
+priv fn is_sound(s: studio.Spot) -> bool { s.keys.len() > 0 && s.keys.len() <= KEYS_MAX && !s.keys.any({ k => k.len() > KEY_BYTES }) }
+
+/// The places in these files, each with its path and text, or nothing when none is there.
+pub fn place_in(files: Vec<(str, str)>, entry: str, spots: Vec<studio.Spot>) -> str {
+    let index = index_of(files)
+    let out: Vec<str> = []
+    for s in spots {
+        if out.len() >= SPOTS_MAX || !is_sound(s) { continue }
+        let text = veintap.embed.describe(index, veintap.embed.locate(index, entry, s.keys, s.text), shown(s), AROUND)
+        if text.len() > 0 && !out.contains(text) { out.push(text) }
+    }
+    std.text.join(out, "\n\n")
+}
+
+/// What Veintap's picker reads from an element, `file:line:col|owner`, a line for each. A line is empty when
+/// nobody knows, and begins with `=` when the text of the element decided it.
+pub fn marks_in(files: Vec<(str, str)>, entry: str, spots: Vec<studio.Spot>) -> str {
+    let index = index_of(files)
+    let out: Vec<str> = []
+    for s in spots {
+        let found = if is_sound(s) { veintap.embed.locate(index, entry, s.keys, "") } else { veintap.embed.Located {} }
+        // The picker itself says so when the element around it is meant.
+        if !found.is_known() || found.missing > 0 { out.push(""); continue }
+        let is_tie = found.places.len() > 1
+        if is_tie { found = veintap.embed.locate(index, entry, s.keys, s.text) }
+        let at = found.places[0].to_u64()
+        out.push("${if is_tie { "=" } else { "" }}${veintap.embed.path(index, at)}|${index.sites[at].owner}")
+    }
+    std.text.join(out, "\n")
+}
+
+pub fn find_place(dir: str, spots: Vec<studio.Spot>) -> str needs { std.sys.Process, std.sys.Fs } {
+    let (files, entry) = drawn_by(dir)
+    place_in(files, entry, spots)
+}
+
+pub fn find_marks(dir: str, asked: studio.Spots) -> str needs { std.sys.Process, std.sys.Fs } {
+    let (files, entry) = drawn_by(dir)
+    "${asked.id}\n${marks_in(files, entry, asked.spots)}"
+}
+
+/// Reads the latest version, because that is what the preview shows, also while a model is changing the files.
+priv fn drawn_by(dir: str) -> (Vec<(str, str)>, str) needs { std.sys.Process, std.sys.Fs } {
+    let (folder, entry) = kind_at(dir).drawing()
+    let files: Vec<(str, str)> = []
+    for path in git(dir, ["ls-tree", "--name-only", "HEAD", "$folder/"]).out.lines() {
+        if !path.ends_with(".blood") || path.ends_with("_tests.blood") || path.ends_with("/package.blood") { continue }
+        let r = git(dir, ["show", "HEAD:$path"])
+        if r.ok { files.push((path.clone(), r.out)) }
+    }
+    (files, entry)
+}

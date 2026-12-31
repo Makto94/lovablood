@@ -48,5 +48,22 @@ Lock {
       deps: ["tls"]
       caps: [.Fs, .Net]
     }
+    LockedDep {
+      name: "veintap.embed"
+      url: "https://github.com/Traves-Theberge/veintap.git"
+      version: "0.2.5"
+      commit: "a25122ae59172b9c6cdc56c486de39524d39c817"
+      hash: "blake3:47daa6eacdf3d399c8f6029d84d6e121d0c8eaf46068bdc495a8baef04644a38"
+      path: "packages/embed"
+      deps: ["veintap.index"]
+    }
+    LockedDep {
+      name: "veintap.index"
+      url: "https://github.com/Traves-Theberge/veintap.git"
+      version: "0.4.0"
+      commit: "a25122ae59172b9c6cdc56c486de39524d39c817"
+      hash: "blake3:f58525a5bcc4bffcce01219d71b86ac7d1997f5aa97450d57bbd41364070cc82"
+      path: "packages/index"
+    }
   ]
 }

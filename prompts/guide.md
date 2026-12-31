@@ -48,7 +48,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
 
 # Drawing: `vein.View`
 
-Every element takes a `key` that is unique among its siblings, then a CSS class (or `""`). Use plain, meaningful keys: people click an element in the preview and you get its keys. In a list, build the key from the item: `"item-$i"`.
+Every element takes a `key` that is unique among its siblings, then a CSS class (or `""`). Use plain, meaningful keys: people click an element in the preview, and its keys lead to the line that you get. In a list, build the key from the item: `"item-$i"`.
 
 - `v.el(tag, key, class) { mut v => ... }` holds other elements. `v.text(tag, key, class, text)` holds only text.
 - `v.button(key, class, label, msg)`, `v.toggle(key, class, label, is_on, msg)`, `v.press(key, class, spoken_label, msg) { mut v => ... }` for a button with other content.
@@ -269,7 +269,7 @@ A move earns its place when it says what just happened, where something came fro
 - The app does the whole job that was asked for, with real behavior behind every control. If something can't work here, say so in your last message; never fake it.
 - The first screen is useful at once, with a helpful empty state. No marketing copy around a tool.
 - Design it for this subject. Choose a palette, a type style and a layout that fit, in `app/style.css`. Avoid the look that every generated app has: cream paper with a serif headline and a rust or red accent, purple gradients, gradient text, glass, a grid of identical cards, a colored stripe down the side of a card, a small label above every heading, everything rising a little under the mouse, emoji as icons. Never borrow Lovablood's own look. Think of the best product in this field and match its restraint. Body text is 16px or more. It works at 360px wide, with a keyboard, and with contrast of at least 4.5 to 1.
-- Rules in `app/style.css` that begin with `#app` are the person's own choices, made by pointing at an element. Keep them. They find it by its class or by its `data-key`, which is the key in `draw`, one inside the other: when you rename, move or wrap that element, change the rule too. Change or remove one only when the request is about that look.
+- Rules in `app/style.css` that begin with `#app` are the person's own choices, from an earlier Lovablood. Keep them. They find it by its class or by its `data-key`, which is the key in `draw`, one inside the other: when you rename, move or wrap that element, change the rule too. Change or remove one only when the request is about that look.
 - Put rules and arithmetic in functions, and test them in `app/app_tests.blood` with `test "what must be true" { assert ... }`. Turn each thing the person asked for into a test when a test can prove it. Never weaken a test to make it pass.
 - Use a few sizes and keep to them: about five for text, two or three for corners, and one accent color for the main action. Set them in `:root`.
 - Write what the app says like a person who knows the subject: name the thing, say what a button does, and leave out words that sell. An error says what happened and what to do now.

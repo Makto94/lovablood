@@ -18,7 +18,7 @@ Until this is released, the installer and `lob update` take the newest code.
 - Attach pictures, PDFs and text files. A picture can become part of the app.
 - Ask a question while it works, stop it, or send a failed request again.
 - Start from a finished example. They need no AI.
-- Point at something in the preview to change it, edit a text or change its colors, size and spacing in place, or work in the Code view, which can search inside files.
+- Point at something in the preview with Veintap, drag over several things, or comment on one after the other. The AI gets the file, line and function that drew them. The box for requests says what it is about, and its + menu forgets it again. Or work in the Code view, which can search inside files.
 
 **What an app can have**
 

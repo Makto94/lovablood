@@ -102,7 +102,8 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
                 if m.menu == "plus" {
                     v.popup("plus-menu", "menu up", "More options", .Menu("")) { mut v =>
                         v.button("model", "menu-item i i-spark", if m.can_build() { if m.chosen() is .Some(s) { "${s.label}: ${m.model}" } else { m.model.clone() } } else { "Connect a model" }, .ShowModels(true))
-                        if m.at.preview.len() > 0 { v.button("plus-pick", "menu-item i i-pick", "Point at something in the app", .Picking(true)) }
+                        if m.at.preview.len() > 0 { v.button("plus-pick", "menu-item i i-pick", "Point at something in the app", .PickInApp); v.button("plus-comment", "menu-item i i-ask", "Comment on things in the app", .CommentInApp) }
+                        if m.pick.len() > 0 { v.button("plus-unpick", "menu-item i i-close", "Forget ${m.pick_name()}", .ClearPick) }
                     }
                 }
             }
@@ -427,9 +428,8 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
         note(m.note, mut v)
         if !m.stopped_at_signin() { signin_note(m, mut v) }
         if m.open_question() is .Some(q) { question(m, q, mut v) }
-        if m.pick.keys.len() > 0 { picked(m, mut v) }
         renew_offer(m, mut v)
-        composer(m, "composer", if m.at.running { "Send a follow-up when this is done" } else if m.mode == "chat" { if m.at.lab.on { "Ask about Lovablood..." } else { "Ask about this app..." } } else if m.mode == "plan" { "What should we plan?" } else if m.at.lab.on { "What should be different in Lovablood?" } else { "Ask for a change..." }, mut v)
+        composer(m, "composer", if m.at.running { "Send a follow-up when this is done" } else if m.pick.len() > 0 { m.pick_hint() } else if m.mode == "chat" { if m.at.lab.on { "Ask about Lovablood..." } else { "Ask about this app..." } } else if m.mode == "plan" { "What should we plan?" } else if m.at.lab.on { "What should be different in Lovablood?" } else { "Ask for a change..." }, mut v)
     }
 }
 
@@ -543,25 +543,6 @@ priv fn prose(text: str, mut v: vein.View<Msg>) {
     }
 }
 
-priv fn picked(m: Model, mut v: vein.View<Msg>) {
-    let last = m.pick.keys[m.pick.keys.len() - 1]
-    v.aria("label", "Selected element")
-    v.el("section", "picked", "picked") { mut v =>
-        v.el("div", "head", "row") { mut v =>
-            v.text("strong", "what", "", "Selected: $last")
-            v.button("clear", "pill", "Clear", .ClearPick)
-        }
-        if m.pick.text.len() > 0 {
-            v.form("edit", "row", .SaveText) { mut v =>
-                v.field("new-text", "", "text", "New text", m.new_text, { move s => .NewText(s) })
-                v.button("save-text", "pill", "Change text", .SaveText)
-            }
-        }
-        look_fields(m, mut v)
-        v.text("p", "hint", "", "Sizes are in pixels. For anything else, describe it below.")
-    }
-}
-
 /// Nothing to show yet: a drop that fills a little with every step the build really takes.
 priv fn waiting(m: Model, mut v: vein.View<Msg>) {
     let done: u64 = 0
@@ -591,7 +572,6 @@ priv fn preview(m: Model, mut v: vein.View<Msg>) {
     v.el("div", "screen", match m.width { .Desktop => "screen", .Tablet => "screen tablet", .Phone => "screen phone" }) { mut v =>
         v.frame("preview", "", if m.reloads > 0 { "${m.at.preview}&r=${m.reloads}" } else { m.at.preview.clone() }, "Your app", { move s => .FromPreview(s) })
     }
-    v.toggle("pick", "float i i-pick", if m.picking { "Click, or use the arrow keys and Enter" } else { "Select" }, m.picking, .Picking(!m.picking))
 }
 
 priv fn file_row(m: Model, f: str, name: str, class: str, mut v: vein.View<Msg>) {

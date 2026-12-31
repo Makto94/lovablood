@@ -136,12 +136,13 @@ try {
   const app = studio.frameLocator('iframe[data-key=preview]'), inside = k => app.locator(`[data-key="${k}"]`)
   await inside('switch').click()
   for (const [k, name] of [['button', 'button'], ['words', 'words'], ['press', 'press'], ['field', 'field'], ['inside', 'inside'], ['switch', 'switch']]) {
-    await studio.getByRole('button', { name: 'Select', exact: true }).click()
-    // The preview has the focus before it hears of it, and a click in between belongs to the app.
-    await app.locator('#app[role=application]').waitFor()
+    await app.getByRole('button', { name: 'Copy an element' }).click()
+    // The button changes once the picker is on, and a click before that belongs to the app.
+    await app.getByRole('button', { name: 'Stop picking' }).waitFor()
     await inside(k).click({ force: true, position: k === 'words' ? undefined : { x: 3, y: 3 } })
-    await studio.getByText(`Selected: ${name}`, { exact: true }).waitFor()
-    await studio.getByRole('button', { name: 'Clear', exact: true }).click()
+    await studio.getByPlaceholder(`What should change about ${name}?`).waitFor()
+    await studio.getByRole('button', { name: 'More options', exact: true }).click()
+    await studio.getByRole('button', { name: `Forget ${name}`, exact: true }).click()
   }
   assert.equal(await inside('sent').textContent(), 'Sent:')
   console.log('ok  what is off can be selected in the preview')

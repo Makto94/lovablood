@@ -7,13 +7,6 @@ test "the model can only write source inside app" {
     for good in ["app/app.blood", "app/scoring_tests.blood", "app/style.css", "app/NOTES.md"] { assert writable(good) }
 }
 
-test "edited text can't leave its literal" {
-    assert literal("Hi") == "\"Hi\""
-    assert literal("a\"b") == "\"a\\\"b\""
-    assert literal("\\") == "\"\\\\\""
-    assert literal("a$$b") == "\"a$$$$b\""
-}
-
 test "a Claude Code result is read, and an error is not success" {
     let good = read_result("{\"type\":\"system\"}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"Done.\",\"session_id\":\"s1\",\"usage\":{\"input_tokens\":2,\"output_tokens\":3}}")
     assert good.ok && good.text == "Done." && good.session == "s1" && good.tokens_in == 2

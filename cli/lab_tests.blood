@@ -35,7 +35,8 @@ priv fn binds(a: Vec<str>) -> u64 {
 test "what a project is decides about its tools and its checks" {
     assert Kind.App.tools().any({ t => t.name == "use_picture" }) && !Kind.App.tools().any({ t => t.name == "remove_file" })
     assert !Kind.Lab.tools().any({ t => t.name == "use_picture" }) && Kind.Lab.tools().any({ t => t.name == "remove_file" })
-    for m in ["publish", "unpublish", "domain", "text", "look"] { assert !Kind.Lab.modes().contains(m) && Kind.App.modes().contains(m) }
+    for m in ["publish", "unpublish", "domain"] { assert !Kind.Lab.modes().contains(m) && Kind.App.modes().contains(m) }
+    for m in ["text", "look"] { assert !Kind.App.modes().contains(m) }
     assert Kind.Lab.stages().len() == 3 && Kind.App.stages().len() == 3
 }
 

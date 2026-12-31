@@ -159,11 +159,10 @@ priv fn accept(dir: str, asked: studio.Ask) -> http.Response needs { std.sys.Fs,
     if closed.len() > 0 { return refuse(closed) }
     if a.mode == "publish" && !(valid_cloud_name(a.new) && valid_cloud_name(a.pick)) { return refuse("That Google Cloud project or region isn't valid.") }
     if (a.mode == "domain" || a.mode == "undomain") && !valid_domain(a.new) { return refuse("Write the domain alone, such as example.com or www.example.com.") }
-    if a.mode == "look" && a.look.problem().len() > 0 { return refuse(a.look.problem()) }
     let wrong = files_problem(dir, a.files)
     if wrong.len() > 0 { return refuse(wrong) }
     if !take(dir, a.files) { return refuse("The attached files could not be kept.") }
-    let said = if a.mode == "publish" { "Publish to ${a.new} (${a.pick})" } else if a.mode == "unpublish" { if place_of(dir).url.len() > 0 { "Take the app offline" } else { "Delete the timer" } } else if a.mode == "domain" { "Connect ${a.new}" } else if a.mode == "undomain" { "Disconnect ${a.new}" } else if a.mode == "text" { "Change \"${short(a.old, 60)}\" to \"${short(a.new, 60)}\"" } else if a.mode == "look" { "Change the look of ${short(a.look.name(), 60)}" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
+    let said = if a.mode == "publish" { "Publish to ${a.new} (${a.pick})" } else if a.mode == "unpublish" { if place_of(dir).url.len() > 0 { "Take the app offline" } else { "Delete the timer" } } else if a.mode == "domain" { "Connect ${a.new}" } else if a.mode == "undomain" { "Disconnect ${a.new}" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
     if a.provider != "demo" { log_with(dir, "user", said, true, a.files) }
     if start(dir, a) { http.Response.text(200, "") } else { refuse("The worker could not start.") }
 }
@@ -213,6 +212,8 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/p/{id}/lab/suites", 60)?
         b.add(.Post, "/api/p/{id}/renew", 38)?
         b.add(.Post, "/api/p/{id}/search", 45)?
+        b.add(.Post, "/api/p/{id}/place", 62)?
+        b.add(.Post, "/api/p/{id}/marks", 63)?
         b.add(.Post, "/api/p/{id}/left/delete", 43)?
         b.add(.Post, "/api/p/{id}/left/data/delete", 44)?
         b.add(.Get, "/api/p/{id}/csv/{where}/{table}", 41)?
@@ -388,6 +389,15 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                 let wrong = renew_start(dir, std.text.from_utf8_lossy(req.body_bytes()))
                 if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
             }
+            62 => {
+                let picked = std.json.decode<studio.Spots>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+                let place = find_place(dir, picked.spots)
+                if place.len() > 0 { http.Response.text(200, place) } else { refuse("This element wasn't found in the code.") }
+            }
+            63 => {
+                let asked = std.json.decode<studio.Spots>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+                if asked.spots.len() > MARKS_MAX { http.Response.text(400, "That request isn't valid.") } else { http.Response.text(200, find_marks(dir, asked)) }
+            }
             45 => http.Response.json(200, search_files(dir, std.text.from_utf8_lossy(req.body_bytes())) catch { ProviderError { message } => return refuse(message) })
             // The browser says which of the two, and for the data the name that the person typed. Never what to delete.
             43 | 44 => {
@@ -417,9 +427,11 @@ priv fn preview(req: http.Request, gate: Gate) -> http.Response needs { std.sys.
     if (req.param(0) ?? "") != gate.token || !valid_id(id) { return http.Response.text(404, "Not found.") }
     let out = own(dir_of(id), "out")
     let r = if name == "index.html" {
-        http.Response.html(200, html.Html.raw_trusted(shell("Preview", "", "")))
+        // Before the app starts, because it says when it is ready.
+        http.Response.html(200, html.Html.raw_trusted(shell("Preview", "", "").replace("<script type=\"module\" src=\"host.js\">", "<script type=\"module\" src=\"preview.js\"></script><script type=\"module\" src=\"host.js\">")))
     } else if name == "host.js" { file(std.path.join(share_dir(), "vein/host.js")) }
     else if name == "app.wasm" || name == "style.css" { file(std.path.join(out, name)) }
+    else if name == "preview.js" || name == "veintap.js" || name == "veintap.wasm" || name == "blood-dom.min.js" { file(std.path.join(share_dir(), "veintap/$name")) }
     else { return http.Response.text(404, "Not found.") }
     r.with_header("access-control-allow-origin", "*").with_header("content-security-policy", "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox")
 }

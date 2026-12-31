@@ -185,12 +185,12 @@ priv fn job(mode: str) -> str {
     else { "BUILD MODE. Make the change completely, prove it with tests, and finish with one or two plain sentences on what is new." }
 }
 
-/// The text the model sees for a request, with the element the person pointed at.
+/// The text the model sees for a request, with the place of the element that the person selected.
 pub fn request_text(dir: str, t: studio.Ask) -> str needs { std.sys.Fs, std.sys.Process } {
     let s = "[${job(t.mode)}]\n\n${t.text}"
     let news = new_answers(dir)
     if news.len() > 0 { s.push("\n\n$news") }
-    if t.pick.len() > 0 { s.push("\n\nThis is about the element drawn with these keys, outermost first: ${t.pick}") }
+    if t.pick.len() > 0 { s.push("\n\nThe person selected this element in the preview. Its text comes from the running app, and the places are lines in the files as they are now:\n\n${t.pick}") }
     if kind_at(dir) == .Lab { s.push(lab_state(dir)); return s }
     let shown = pictures(dir)
     if shown.len() > 0 { s.push("\n\nPictures in the app: ${std.text.join(shown, ", ")}") }
@@ -206,8 +206,6 @@ pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.
     let t = std.json.decode<studio.Ask>(read_or(own(dir, "turn.json"), "")) catch { _ => return }
     recover(dir)
     if t.mode == "recover" {}
-    else if t.mode == "text" { edit_text(dir, t) }
-    else if t.mode == "look" { edit_look(dir, t.look) }
     else if t.mode == "file" { edit_file(dir, t) }
     else if t.mode == "publish" { publish(dir, t.new, t.pick) }
     else if t.mode == "unpublish" { unpublish(dir) }
@@ -375,31 +373,6 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
 }
 
 pub fn files_changed(dir: str) -> bool needs { std.sys.Process } { git(dir, ["status", "--porcelain"]).out.trim().len() > 0 }
-
-/// Text as it is written in a Blood string literal.
-pub fn literal(s: str) -> str {
-    let out = s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n").replace("$$", "$$$$")
-    "\"$out\""
-}
-
-/// Changes a text that someone edited in the preview, without a model: the literal must be unique.
-priv fn edit_text(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
-    let hit = ""
-    let total: u64 = 0
-    for f in files(dir) {
-        if !writable(f) || !f.ends_with(".blood") || f.ends_with("_tests.blood") { continue }
-        let n = read_or(std.path.join(dir, f), "").count(literal(t.old))
-        if n > 0 { hit = f.clone() }
-        total += n
-    }
-    if total != 1 {
-        log(dir, "fail", if total == 0 { "That text is put together by the app, so I can't edit it in place. Describe the change instead." } else { "That text appears $total times in the code. Describe which one to change." }, false)
-        return
-    }
-    let full = std.path.join(dir, hit)
-    std.sys.write_text(full, read_or(full, "").replace(literal(t.old), literal(t.new))) ?? ()
-    settle(dir, "Changed \"${short(t.old, 30)}\" to \"${short(t.new, 30)}\"", prove(dir), "none, edited in the preview")
-}
 
 /// Saves a file that someone edited in the code view.
 priv fn edit_file(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {

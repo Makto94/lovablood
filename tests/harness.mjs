@@ -122,8 +122,8 @@ try {
     await post(`/api/p/${id}/stop`)
   })
 
-  await step('a text edit needs no model, and a bad file is taken back', async () => {
-    await post(`/api/p/${id}/ask`, { mode: 'text', old: 'Wake it up', new: 'Say "hi" for $5' })
+  await step('an edited file needs no model, and a bad file is taken back', async () => {
+    await post(`/api/p/${id}/ask`, { mode: 'file', pick: 'app/app.blood', new: readFileSync(join(home, 'projects', id, 'app/app.blood'), 'utf8').replace('Wake it up', 'Say \\"hi\\" for $$$$5') })
     let p = await finished(id)
     assert.equal(p.versions.length, 3, JSON.stringify(p.events.slice(-4)))
     await post(`/api/p/${id}/ask`, { mode: 'file', pick: 'app/app.blood', new: 'namespace app' })
