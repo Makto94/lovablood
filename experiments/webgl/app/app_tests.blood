@@ -21,16 +21,23 @@ test "keys turn the cube, change the camera, and reset it" {
     let m = Model {}
     let c = vein.Cmds.new<Msg>()
     on(mut m, .Canvas("{\"kind\":\"mounted\",\"width\":640,\"height\":400}"), mut c)
+    assert c.wire.len() == 1 && c.wire[0].op == "focus" && c.wire[0].a == "scene"
     let yaw = m.yaw
     on(mut m, .Canvas("{\"kind\":\"keydown\",\"key\":\"ArrowLeft\"}"), mut c)
     assert m.yaw < yaw
     let distance = m.distance
     on(mut m, .Canvas("{\"kind\":\"keydown\",\"key\":\"-\"}"), mut c)
     assert m.distance > distance
+    let zoomed = m.distance
     on(mut m, .Canvas("{\"kind\":\"wheel\",\"delta\":100.0}"), mut c)
-    assert m.distance > 3.7
+    assert m.distance > zoomed
     on(mut m, .Canvas("{\"kind\":\"keydown\",\"key\":\"r\"}"), mut c)
-    assert m.yaw == 0.35 && m.pitch == 0.25 && m.distance == 3.4
+    assert m.yaw == 0.35 && m.pitch == 0.25 && m.distance == START_DISTANCE
+    // Pressing R resets without moving focus; the Reset button returns focus to the canvas.
+    assert c.wire.len() == 1
+    on(mut m, .Reset, mut c)
+    assert m.yaw == 0.35 && m.pitch == 0.25 && m.distance == START_DISTANCE
+    assert c.wire.len() == 2 && c.wire[1].op == "focus" && c.wire[1].a == "scene"
 }
 
 test "without WebGL2 the page says so in words" {

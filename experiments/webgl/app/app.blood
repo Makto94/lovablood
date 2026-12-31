@@ -4,6 +4,9 @@ namespace app
 /// The name in the browser tab.
 pub const TITLE: str = "A cube in Blood"
 
+/// The camera distance the scene starts at, and returns to on Reset view.
+priv const START_DISTANCE: f32 = 5.8
+
 /// What the app keeps on its server, and who may see it. Nothing yet.
 pub fn data() -> vein.Data { vein.Data {} }
 
@@ -15,7 +18,7 @@ pub enum Status { Waiting, Ready, Unavailable }
 pub struct Model {
     pub yaw: f32 = 0.35
     pub pitch: f32 = 0.25
-    pub distance: f32 = 3.4
+    pub distance: f32 = START_DISTANCE
     pub dragging: bool = false
     pub last_x: f32 = 0.0
     pub last_y: f32 = 0.0
@@ -48,7 +51,7 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
 priv fn reset(mut m: Model) {
     m.yaw = 0.35
     m.pitch = 0.25
-    m.distance = 3.4
+    m.distance = START_DISTANCE
     m.dragging = false
 }
 
@@ -65,15 +68,19 @@ priv fn turn(mut m: Model, key: str) {
     else if key == "r" || key == "R" { reset(mut m) }
 }
 
-pub fn on(mut m: Model, move msg: Msg, mut _cmds: vein.Cmds<Msg>) {
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
     match msg {
-        .Reset => reset(mut m)
+        .Reset => {
+            reset(mut m)
+            cmds.focus("scene")
+        }
         .Canvas(text) => {
             let e = std.json.decode<vein.CanvasEvent>(text) ?? vein.CanvasEvent {}
             if e.kind == "mounted" {
                 m.status = .Ready
                 if e.width > 0 { m.width = e.width }
                 if e.height > 0 { m.height = e.height }
+                cmds.focus("scene")
             } else if e.kind == "resize" {
                 if e.width > 0 { m.width = e.width }
                 if e.height > 0 { m.height = e.height }
