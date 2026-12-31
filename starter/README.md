@@ -1,6 +1,6 @@
 # An app made with Lovablood
 
-It is written in [Blood](https://blood-lang.org) 0.0.25 and doesn't need Lovablood to build or run.
+It is written in [Blood](https://blood-lang.org) 0.0.28 and doesn't need Lovablood to build or run.
 
     ./build.sh
     cd dist && ./server 8080

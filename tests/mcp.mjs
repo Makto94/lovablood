@@ -159,7 +159,7 @@ try {
   for (const topic of ['--help', '../guide', 'no-such-page', 'examples/notes']) assert.ok(!(await agent.use('blood_guide', { topic })).ok, topic)
   r = await agent.use('create_app', { name: 'Club' })
   assert.match(r.text, /"club"[\s\S]*app\/app\.blood/)
-  assert.match((await agent.use('blood_lookup', { app: 'club', query: 'vein.View.button' })).text, /fn View\.button/)
+  assert.match((await agent.use('blood_lookup', { app: 'club', query: 'vein.View.button' })).text, /fn vein\.View\.button/)
   const starter = readFileSync(join(home, 'projects/club/app/app.blood'), 'utf8')
   const files = ['app.blood', 'app_tests.blood', 'style.css'].map(f => ({ path: 'app/' + f, content: f === 'app.blood' ? club.replace('m.draft = ""', 'm.missing = ""') : f === 'style.css' ? 'body { font: 16px system-ui }' : 'namespace app\n\ntest "it has a name" { assert TITLE == "Club" }\n' }))
   r = await agent.use('change_app', { app: 'club', summary: 'A page for a club', files })

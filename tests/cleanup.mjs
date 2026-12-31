@@ -57,7 +57,7 @@ try {
   const named = run(says, { BLOOD: join(box, 'blood') }).stdout.trim().split(' ')
   assert.ok(named[0].endsWith(join(box, 'blood')) && named[1].endsWith(box), named.join(' '))
   assert.deepEqual(named.slice(2), named.slice(0, 2))
-  assert.match(run(says, { BLOOD: '', PATH: '/usr/bin:/bin' }).stdout, /toolchains\/v0\.0\.25\/blood /)
+  assert.match(run(says, { BLOOD: '', PATH: '/usr/bin:/bin' }).stdout, /toolchains\/v0\.0\.28\/blood /)
 } finally { rmSync(box, { recursive: true, force: true }) }
 for (const f of readdirSync(here).filter(f => f.endsWith('.mjs') && !['suite.mjs', 'cleanup.mjs'].includes(f))) {
   const text = readFileSync(join(here, f), 'utf8')

@@ -2,7 +2,7 @@
 namespace lovablood
 
 /// The Blood release that every new project is pinned to.
-pub const BLOOD_VERSION: str = "0.0.25"
+pub const BLOOD_VERSION: str = "0.0.28"
 
 pub struct Ran { ok: bool, out: str, err: str, ms: u64 }
 
@@ -52,7 +52,7 @@ priv fn finish(move cmd: std.sys.Command, seconds: u64) -> Ran needs { std.sys.P
 }
 
 /// The workspace a sandbox sees: the app and its browser build, which need nothing from the network.
-const PREVIEW_WORKSPACE: str = "Workspace { members: [\"vein\", \"app\", \"web\"], toolchain: \"0.0.25\" }\n"
+const PREVIEW_WORKSPACE: str = "Workspace { members: [\"vein\", \"app\", \"web\"], toolchain: \"0.0.28\" }\n"
 
 /// What isolates project code here: bubblewrap on Linux, `sandbox-exec` on macOS.
 @derive(Copy, Eq)
@@ -101,20 +101,9 @@ pub fn check_args(program: str, on_mac: bool) -> Vec<str> {
     a
 }
 
-/// Runs its arguments, and then puts links back where the compiler made its own copy of what all caches have in
-/// common, as its tests do. It runs inside, because a folder that project code wrote can lead anywhere.
-const THEN_LINK: str = r#""$0" "$@"; ended=$?
-find /db -type d -name std 2>/dev/null | while read -r d; do
-  for s in /seed/*; do
-    if cmp -s "$s/intern.pack" "$d/intern.pack" && cmp -s "$s/memo.pack" "$d/memo.pack"; then rm -r "$d" && ln -s "$s" "$d"; break; fi
-  done
-done 2>/dev/null
-exit $ended"#
-
 /// Arguments that isolate one `blood` command. The project is read-only, there is no network and no
-/// home directory, and only the compiler's cache and, for a build, `out` can be written. `shared` is what all
-/// caches have in common: nobody can write there.
-pub fn sandbox_args(project: str, toolchain: str, shared: str, writes_out: bool, blood: Vec<str>) -> Vec<str> {
+/// home directory, and only the project's own compiler cache and, for a build, `out` can be written.
+pub fn sandbox_args(project: str, toolchain: str, writes_out: bool, blood: Vec<str>) -> Vec<str> {
     let priv_dir = std.path.join(project, ".lovablood")
     let a = box_args(toolchain)
     for x in [
@@ -123,12 +112,11 @@ pub fn sandbox_args(project: str, toolchain: str, shared: str, writes_out: bool,
         "--ro-bind", std.path.join(project, "web"), "/work/web"
         "--ro-bind", std.path.join(priv_dir, "workspace.blood"), "/work/workspace.blood"
         "--bind", std.path.join(priv_dir, "db"), "/db"
-        "--ro-bind-try", shared.clone(), "/seed"
     ] { a.push(x.clone()) }
     if writes_out {
         for x in ["--bind", std.path.join(priv_dir, "out"), "/out"] { a.push(x.clone()) }
     }
-    for x in ["--chdir", "/work", "prlimit", "--cpu=300", "--fsize=1073741824", "--data=8589934592", "--core=0", "sh", "-c", THEN_LINK, "blood", "--db", "/db"] { a.push(x.clone()) }
+    for x in ["--chdir", "/work", "prlimit", "--cpu=300", "--fsize=1073741824", "--data=8589934592", "--core=0", "blood", "--db", "/db"] { a.push(x.clone()) }
     for x in blood { a.push(x.clone()) }
     a
 }
@@ -173,7 +161,7 @@ pub fn blood_in(project: str, writes_out: bool, args: Vec<str>) -> Ran needs { s
     let own_dir = std.path.join(project, ".lovablood")
     if with == .Missing { return Ran { ok: false, out: "", err: "There is no sandbox on this computer.", ms: 0 } }
     if with == .Seatbelt { stage(project, own_dir) }
-    let cmd = std.sys.argv_command(if with == .Bubblewrap { sandbox_args(project, toolchain_dir(), shared_files(), writes_out, args) } else { seatbelt_args(own_dir, args) })
+    let cmd = std.sys.argv_command(if with == .Bubblewrap { sandbox_args(project, toolchain_dir(), writes_out, args) } else { seatbelt_args(own_dir, args) })
     if with == .Seatbelt { std.sys.in_dir(mut cmd, std.path.join(own_dir, "work")) }
     // The sandbox's first process keeps the environment it was started with, and project code can
     // read it in /proc. So it starts with next to nothing: no provider key can leak from there.
