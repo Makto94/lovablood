@@ -46,8 +46,11 @@ Once it is built, `blood run server` in the project's folder starts it too, with
 [Fleam](https://github.com/anartz/Blood-Ide) is a code editor for Blood, made by someone else. It is not part of Lovablood.
 
 1. In Lovablood, press Share and then "Download the project". Unpack the file.
-2. [Download Fleam](https://github.com/anartz/Blood-Ide#download). Its current version comes with Blood 0.0.26, which refuses a project made for 0.0.25. So, in your unpacked copy, change `toolchain` in `workspace.blood` to `"0.0.26"` and run `blood pkg update` with Blood 0.0.26.
+2. [Download Fleam](https://github.com/anartz/Blood-Ide#download). Version 1.0.8 comes with Blood 0.0.28, which refuses a project made for 0.0.25. So change the unpacked copy, and only that:
+   - In `workspace.blood`, set `toolchain` to `"0.0.28"`.
+   - In the same file, add `source: .Blood` to each of the three `Grant` lines, for example `Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }`.
+   - Run `blood pkg update` with Blood 0.0.28.
 3. Open the folder in Fleam and run `./build.sh` once in its terminal. It needs Clang 16 or newer and `wasm-ld`.
 4. Press F5 and open `http://localhost:8080`.
 
-A breakpoint stops in the server's code, not in what runs in the browser. Fleam's author tried an exported app this way on Linux, before `blood run server` found the build by itself ([issue 81](https://github.com/adirbenyossef/lovablood/issues/81)). Lovablood itself still builds with 0.0.25, so keep the copy apart from the project in Lovablood.
+A breakpoint stops in the server's code, not in what runs in the browser. Fleam's author tried these steps on Linux with an exported app, whose own code needed no change ([issue 81](https://github.com/adirbenyossef/lovablood/issues/81)). Lovablood itself still builds with 0.0.25, so keep the copy apart from the project in Lovablood.
