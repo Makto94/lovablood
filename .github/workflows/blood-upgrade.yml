@@ -1,0 +1,60 @@
+# Opens a pull request when a new Blood is out, with https://github.com/jramirez-codes/blood-transfuse.
+# It never merges. CONTRIBUTING.md says how to finish such a pull request.
+# Both of its actions are v0.4.0, by commit: change the two together.
+name: Blood upgrade
+on:
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: blood-transfuse
+  cancel-in-progress: false
+jobs:
+  # Runs this repository's code and the new compiler, so it can only read.
+  upgrade:
+    if: github.repository == 'adirbenyossef/lovablood'
+    runs-on: ubuntu-24.04
+    # Ten times the action's limit of 15 minutes for a command, 30 for `verify`, and 10 for the rest.
+    timeout-minutes: 190
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      status: ${{ steps.engine.outputs.status }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      # wasm-ld, for the browser part.
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends lld
+      - uses: jramirez-codes/blood-transfuse@6bf4eda42a8e099c4eca1f02153aaca6c2297ba1 # v0.4.0
+        id: engine
+        with:
+          # The compiler being tried is first on PATH.
+          verify: |
+            sh -c 'BLOOD=$(command -v blood) sh scripts/compile.sh'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: blood-transfuse
+          path: ${{ steps.engine.outputs.results }}
+          if-no-files-found: error
+          retention-days: 7
+  # Can write a branch and a pull request, so it never runs this repository's code.
+  publish:
+    needs: upgrade
+    if: needs.upgrade.outputs.status != 'up_to_date' && needs.upgrade.outputs.status != 'unchanged'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: blood-transfuse
+          path: ${{ runner.temp }}/results
+      - uses: jramirez-codes/blood-transfuse/publish@6bf4eda42a8e099c4eca1f02153aaca6c2297ba1 # v0.4.0
+        with:
+          results: ${{ runner.temp }}/results
