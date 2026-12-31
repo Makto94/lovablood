@@ -133,3 +133,20 @@ assert.equal((await call()).status, 500)
 console.error = quiet; broken = false
 assert.equal((await call()).status, 200)
 console.log('ok  recovers')
+
+// As a plain Node program. These answers need nothing from the live site.
+const { freePort } = await import('./suite.mjs')
+const { spawn } = await import('node:child_process')
+const port = await freePort()
+const node = spawn(process.execPath, [new URL('../landing/server/node.js', import.meta.url).pathname], { env: { ...process.env, PORT: String(port) } })
+try {
+  await new Promise((ok, no) => { node.stdout.once('data', ok); node.once('exit', () => no(new Error('node.js ended'))) })
+  const at = `http://localhost:${port}`
+  assert.deepEqual(await (await fetch(`${at}/mcp/server-card`)).json(), card(own))
+  r = await fetch(`${at}/nope`)
+  assert.deepEqual([r.status, (await r.json()).error.code], [404, 'NOT_FOUND'])
+  r = await fetch(`${at}/mcp`, { method: 'POST', body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })
+  assert.equal((await r.json()).result.tools.length, tools.length)
+  assert.equal((await fetch(`${at}/mcp`, { method: 'POST', body: ' '.repeat(70000) })).status, 413)
+} finally { node.kill() }
+console.log('ok  as a Node program')
