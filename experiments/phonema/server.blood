@@ -1,0 +1,183 @@
+/// Loopback-only HTTP server for the local Phonema voice-to-prompt demo.
+///
+/// Security & privacy invariants:
+/// - Binds exclusively to `127.0.0.1` (`http.LOOPBACK`).
+/// - Refuses requests whose `Host` header is not `127.0.0.1:<port>` or `localhost:<port>`.
+/// - Requires a non-empty `x-phonema-demo` header plus local `Origin` / `Sec-Fetch-Site` checks
+///   on `POST` endpoints to block cross-site and cross-port browser requests.
+/// - Never writes uploaded audio bytes to disk; clips stay strictly in memory.
+/// - Serves strict CSP (`default-src 'self'`, `frame-ancestors 'none'`) so the page makes zero external requests.
+namespace phonema_demo
+
+pub const DEFAULT_PORT: u64 = 4610
+pub const CSRF_HEADER: str = "x-phonema-demo"
+const MAX_ASSET_BYTES: u64 = 2_097_152
+
+const CSP: str = "default-src 'self'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
+
+const ROUTE_INDEX: u32 = 1
+const ROUTE_CSS: u32 = 2
+const ROUTE_JS: u32 = 3
+const ROUTE_STATUS: u32 = 4
+const ROUTE_CHECK_CLIP: u32 = 5
+const ROUTE_TRANSCRIBE: u32 = 6
+
+pub fn is_local_host(host: str, port: u64) -> bool {
+    let low = host.trim().lower()
+    low == "127.0.0.1:$port" || low == "localhost:$port"
+}
+
+pub fn is_local_origin(origin: str, port: u64) -> bool {
+    let low = origin.trim().lower()
+    low == "http://127.0.0.1:$port" || low == "http://localhost:$port"
+}
+
+pub fn is_local_fetch_site(site: str) -> bool {
+    let low = site.trim().lower()
+    low == "same-origin" || low == "none"
+}
+
+pub fn query_param(query: str, key: str) -> Option<str> {
+    let prefix = "$key="
+    for part in query.split("&") {
+        if part.starts_with(prefix) {
+            let raw = part[prefix.len()..part.len()]
+            let decoded = ""
+            std.url.decode_component(raw, mut decoded) catch { std.Malformed { .. } => return .Some(raw.clone()) }
+            return .Some(move decoded)
+        }
+    }
+    .None
+}
+
+const CT_JSON: str = "application/json; charset=utf-8"
+
+pub fn parse_timestamps_param(query: str) -> bool {
+    if query_param(query, "timestamps") is .Some(raw) {
+        let low = raw.trim().lower()
+        if low == "0" || low == "false" {
+            return false
+        }
+    }
+    true
+}
+
+priv fn harden(move r: http.Response) -> http.Response {
+    r.with_header("x-content-type-options", "nosniff")
+        .with_header("cache-control", "no-store")
+        .with_header("referrer-policy", "no-referrer")
+        .with_header("content-security-policy", CSP.clone())
+}
+
+priv fn json_response<T: std.Json>(status: u16, value: T) -> http.Response {
+    harden(http.Response.json(status, value).with_content_type(CT_JSON))
+}
+
+priv fn json_error(status: u16, code: str, error: str, hint: str) -> http.Response {
+    json_response(status, ErrorReply { code: code.clone(), error: error.clone(), hint: hint.clone() })
+}
+
+priv fn serve_asset(web_dir: str, name: str, content_type: str) -> http.Response needs { std.sys.Fs } {
+    let full = std.path.join(web_dir, name)
+    let buf = std.sys.Fs.read_regular_bounded_nofollow(full, MAX_ASSET_BYTES) catch {
+        std.sys.IoError { .. } => return harden(http.Response.text(404, "Missing demo asset: $name"))
+    }
+    let bytes = std.bytes.Bytes.into_vec(move buf)
+    harden(http.Response.bytes(200, move bytes).with_content_type(content_type))
+}
+
+/// Core request handler separated from socket I/O so tests can exercise every route directly.
+pub fn dispatch_request(mut req: http.Request, port: u64, web_dir: str) -> http.Response needs { Engine, std.sys.Fs } {
+    let host = req.header("host") ?? ""
+    if !is_local_host(host, port) {
+        return json_error(403, "forbidden_host", "This server only answers requests from localhost or 127.0.0.1.", "")
+    }
+    if http.unmatched_response(req) is .Some(answer) {
+        return harden(move answer)
+    }
+
+    let route = req.route_id
+    if route == ROUTE_CHECK_CLIP || route == ROUTE_TRANSCRIBE {
+        let csrf = req.header(CSRF_HEADER) ?? ""
+        if csrf.trim().len() == 0 {
+            return json_error(403, "missing_header", "Missing required '$CSRF_HEADER' header.", "")
+        }
+        if req.header("origin") is .Some(origin) && !is_local_origin(origin, port) {
+            return json_error(403, "forbidden_origin", "Cross-origin requests are not allowed.", "")
+        }
+        if req.header("sec-fetch-site") is .Some(site) && !is_local_fetch_site(site) {
+            return json_error(403, "forbidden_origin", "Cross-origin or cross-port requests are not allowed.", "")
+        }
+    }
+
+    match route {
+        ROUTE_INDEX => serve_asset(web_dir, "index.html", "text/html; charset=utf-8")
+        ROUTE_CSS => serve_asset(web_dir, "style.css", "text/css; charset=utf-8")
+        ROUTE_JS => serve_asset(web_dir, "app.js", "text/javascript; charset=utf-8")
+        ROUTE_STATUS => json_response(200, Engine.status())
+        ROUTE_CHECK_CLIP => {
+            let ct = req.header("content-type") ?? ""
+            let clip = decode_clip(req.body_bytes(), ct) catch {
+                err => return json_error(400, "invalid_audio", describe_audio_error(err), "")
+            }
+            json_response(200, CheckClipReply {
+                ok: true,
+                samples: clip.pcm16k.len(),
+                duration_ms: clip.duration_ms,
+                sample_rate: TARGET_SAMPLE_RATE,
+                source_format: clip.source_format,
+                source_rate: clip.source_rate,
+                source_channels: clip.source_channels,
+            })
+        }
+        ROUTE_TRANSCRIBE => {
+            let ct = req.header("content-type") ?? ""
+            let clip = decode_clip(req.body_bytes(), ct) catch {
+                err => return json_error(400, "invalid_audio", describe_audio_error(err), "")
+            }
+            let query = std.text.from_utf8_lossy(req.query())
+            let lang = query_param(query, "lang") ?? "auto"
+            let timestamps = parse_timestamps_param(query)
+            match Engine.transcribe(clip.pcm16k.view_of(), clip.duration_ms, lang, timestamps) {
+                .Ok(reply) => json_response(200, reply)
+                .Missing(hint) => json_error(503, "missing_model", "No model is loaded.", hint)
+                .Busy => json_error(429, "busy", "A transcription is already running. Wait for it to finish and try again.", "")
+                .BadLanguage(msg) => json_error(400, "unknown_language", msg, "")
+                .Failed(msg) => json_error(500, "transcribe_failed", msg, "")
+            }
+        }
+        _ => harden(http.Response.text(404, "Not found."))
+    }
+}
+
+pub layer DemoApp(port: u64, web_dir: str): http.App needs { Engine, std.sys.Fs } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", ROUTE_INDEX)?
+        b.add(.Get, "/style.css", ROUTE_CSS)?
+        b.add(.Get, "/app.js", ROUTE_JS)?
+        b.add(.Get, "/api/status", ROUTE_STATUS)?
+        b.add(.Post, "/api/check-clip", ROUTE_CHECK_CLIP)?
+        b.add(.Post, "/api/transcribe", ROUTE_TRANSCRIBE)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        dispatch_request(mut req, port, web_dir)
+    }
+}
+
+pub fn serve_demo(port: u64, web_dir: str) needs { Engine, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError, http.RouteConflict } {
+    if port == 0 || port > 65535 {
+        fail std.sys.io(.Invalid, "port must be between 1 and 65535")
+    }
+    let options = http.ServeOptions {
+        addr: http.LOOPBACK,
+        config: http.Config {
+            max_body: MAX_CLIP_BYTES,
+            idle_ms: 120_000,
+            write_ms: 120_000,
+        },
+    }
+    provide { DemoApp(port, web_dir) } {
+        http.serve_with(port.to_u16(), options, |_ms: u64| -> http.TickAction { http.TickAction.Continue })?
+    }
+}

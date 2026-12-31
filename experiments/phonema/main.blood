@@ -1,0 +1,212 @@
+/// Entry point for the standalone local Phonema voice-to-prompt demo.
+///
+/// Usage:
+///   phonema-demo [--model PATH] [--port PORT] [--full-ctx]
+///   phonema-demo --transcribe CLIP.wav --model PATH [--lang auto|en|he|...] [--full-ctx] [--no-timestamps]
+namespace phonema_demo
+
+const HELP: str = "Phonema local voice-to-prompt demo (runs on 127.0.0.1 only)
+
+Usage:
+  phonema-demo [--model PATH] [--port PORT | PORT] [--full-ctx]
+  phonema-demo --transcribe CLIP.wav --model PATH [--lang auto|en|he|...] [--full-ctx] [--no-timestamps]
+  phonema-demo --help
+
+Options:
+  --model PATH         Path to a local Whisper GGML (.bin) or Phonema (.phnz) model.
+                       Can also be set via PHONEMA_MODEL. Optional: without a model,
+                       the server still starts and shows what is missing.
+  --port PORT          Loopback port on 127.0.0.1 (default: 4610).
+  --full-ctx           Disable dynamic encoder context shrinking (uses full 30 s window).
+  --no-timestamps      Disable timestamp tokens and segment timing for --transcribe.
+  --transcribe PATH    Decode a local WAV clip in memory and print the JSON transcript.
+  --lang CODE          Language code for --transcribe (default: auto; e.g. en, he).
+
+Download a model explicitly (never automatic):
+  ./experiments/phonema/download-model.sh"
+
+struct CliArgs {
+    show_help: bool = false
+    model_path: str = ""
+    port: u64 = DEFAULT_PORT
+    full_ctx: bool = false
+    no_timestamps: bool = false
+    transcribe_path: str = ""
+    lang: str = "auto"
+}
+
+struct ArgError { message: str }
+
+priv fn require_value(args: [str], idx: u64, flag: str) -> str fails { ArgError } {
+    if idx >= args.len() { fail ArgError { message: "Missing value after $flag." } }
+    let v = args[idx]
+    if v.len() == 0 || v.starts_with("--") {
+        fail ArgError { message: "Expected a value after $flag, got '$v'." }
+    }
+    v.clone()
+}
+
+priv fn parse_args(args: [str], env_model: str) -> CliArgs fails { ArgError } {
+    let out = CliArgs { model_path: env_model.clone() }
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--help" || a == "-h" {
+            out.show_help = true
+            return out
+        } else if a == "--model" {
+            out.model_path = require_value(args, i + 1, "--model")?
+            i += 2
+        } else if a == "--port" {
+            let raw = require_value(args, i + 1, "--port")?
+            let p = std.num.parse_u64(raw) catch { _ => fail ArgError { message: "Invalid port: $raw" } }
+            if p == 0 || p > 65535 { fail ArgError { message: "Port must be between 1 and 65535." } }
+            out.port = p
+            i += 2
+        } else if a == "--full-ctx" {
+            out.full_ctx = true
+            i += 1
+        } else if a == "--no-timestamps" {
+            out.no_timestamps = true
+            i += 1
+        } else if a == "--transcribe" {
+            out.transcribe_path = require_value(args, i + 1, "--transcribe")?
+            i += 2
+        } else if a == "--lang" {
+            out.lang = require_value(args, i + 1, "--lang")?
+            i += 2
+        } else if !a.starts_with("-") {
+            let p = std.num.parse_u64(a) catch { _ => fail ArgError { message: "Unknown argument: $a" } }
+            if p == 0 || p > 65535 { fail ArgError { message: "Port must be between 1 and 65535." } }
+            out.port = p
+            i += 1
+        } else {
+            fail ArgError { message: "Unknown flag: $a" }
+        }
+    }
+    out
+}
+
+priv fn format_mib(bytes: u64) -> str {
+    let tenths = (bytes * 10 + 524_288) / 1_048_576
+    "${tenths / 10}.${tenths % 10} MiB"
+}
+
+priv fn resolve_web_dir() -> str needs { std.sys.Fs, std.sys.Process } {
+    if (try std.sys.Process.self_path()) is .Ok(self_p) {
+        if (try std.path.parent(self_p)) is .Ok(dir) {
+            let sibling = std.path.join(dir, "web")
+            if std.sys.Fs.exists(std.path.join(sibling, "index.html")) ?? false {
+                return sibling
+            }
+        }
+    }
+    for candidate in ["web", "experiments/phonema/web", "dist/web"] {
+        if std.sys.Fs.exists(std.path.join(candidate, "index.html")) ?? false {
+            return candidate.clone()
+        }
+    }
+    "web"
+}
+
+priv fn run_cli_transcribe(clip_path: str, model_path: str, lang: str, full_ctx: bool, timestamps: bool) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks }
+{
+    let clip_buf = std.sys.Fs.read_regular_bounded(clip_path, MAX_CLIP_BYTES) catch {
+        err => {
+            std.sys.Stdio.eprintln("Could not read clip $clip_path: ${err}")
+            return 1
+        }
+    }
+    let clip_bytes = std.bytes.Bytes.into_vec(move clip_buf)
+    let clip = decode_wav(clip_bytes.view_of()) catch {
+        err => {
+            std.sys.Stdio.eprintln("Invalid audio clip: ${describe_audio_error(err)}")
+            return 1
+        }
+    }
+    if model_path.len() == 0 {
+        std.sys.Stdio.eprintln(DEFAULT_MISSING_HINT)
+        return 1
+    }
+    let loaded = load_model_from_path(model_path) catch {
+        err => {
+            std.sys.Stdio.eprintln(describe_load_error(err))
+            return 1
+        }
+    }
+    let busy = std.sync.Atomic.new<u64>(0)
+    let reply = provide { LoadedEngine(loaded.model, loaded.name, loaded.size_bytes, loaded.load_ms, !full_ctx, move busy) } {
+        Engine.transcribe(clip.pcm16k.view_of(), clip.duration_ms, lang, timestamps)
+    }
+    match reply {
+        .Ok(r) => {
+            std.sys.Stdio.write_out("${std.json.encode(r)}\n") ?? ()
+            0
+        }
+        .Missing(h) => { std.sys.Stdio.eprintln(h); 1 }
+        .Busy => { std.sys.Stdio.eprintln("Engine is busy."); 1 }
+        .BadLanguage(m) => { std.sys.Stdio.eprintln(m); 1 }
+        .Failed(m) => { std.sys.Stdio.eprintln(m); 1 }
+    }
+}
+
+priv fn run_server_loop(port: u64, web_dir: str) -> u8
+    needs { Engine, std.sys.Fs, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio }
+{
+    try {
+        serve_demo(port, web_dir)?
+        0
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("Could not bind 127.0.0.1:$port. Is the port already in use?")
+            1
+        }
+        _ => {
+            std.sys.Stdio.eprintln("Internal route conflict while starting server.")
+            1
+        }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let env_model = std.sys.Env.var("PHONEMA_MODEL") ?? ""
+        let parsed = parse_args(std.os.args().view_of(), env_model) catch {
+            ArgError { message } => {
+                std.sys.Stdio.eprintln("Error: $message\n\n$HELP")
+                return 2
+            }
+        }
+        if parsed.show_help {
+            std.sys.Stdio.write_out("$HELP\n") ?? ()
+            return 0
+        }
+        if parsed.transcribe_path.len() > 0 {
+            return run_cli_transcribe(parsed.transcribe_path, parsed.model_path, parsed.lang, parsed.full_ctx, !parsed.no_timestamps)
+        }
+
+        let web_dir = resolve_web_dir()
+        let port = parsed.port
+        if parsed.model_path.len() == 0 {
+            std.sys.Stdio.eprintln("Phonema demo listening at http://127.0.0.1:$port (no model loaded)")
+            std.sys.Stdio.eprintln(DEFAULT_MISSING_HINT)
+            provide { MissingEngine(DEFAULT_MISSING_HINT.clone()) } {
+                run_server_loop(port, web_dir)
+            }
+        } else {
+            let loaded = load_model_from_path(parsed.model_path) catch {
+                err => {
+                    std.sys.Stdio.eprintln(describe_load_error(err))
+                    return 1
+                }
+            }
+            std.sys.Stdio.eprintln("Loaded ${loaded.name} (${format_mib(loaded.size_bytes)}) in ${loaded.load_ms} ms")
+            std.sys.Stdio.eprintln("Phonema demo listening at http://127.0.0.1:$port")
+            let busy = std.sync.Atomic.new<u64>(0)
+            provide { LoadedEngine(loaded.model, loaded.name, loaded.size_bytes, loaded.load_ms, !parsed.full_ctx, move busy) } {
+                run_server_loop(port, web_dir)
+            }
+        }
+    }
+}

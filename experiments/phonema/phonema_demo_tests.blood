@@ -1,0 +1,343 @@
+/// Deterministic checks that run without a Whisper model or network access.
+///
+/// Covers valid clip decoding (WAV PCM16, stereo resampling, IEEE float, raw 16 kHz f32,
+/// WAVE_FORMAT_EXTENSIBLE, data-before-fmt chunk order), adversarial/corrupt WAV & PCM rejections,
+/// missing-model status and refusal, error formatting, and loopback Host/Origin/Sec-Fetch-Site/CSRF guards.
+namespace phonema_demo
+
+priv fn push_u16_le(mut out: Vec<u8>, v: u64) {
+    out.push((v & 0xff).to_u8())
+    out.push(((v >> 8) & 0xff).to_u8())
+}
+
+priv fn push_u32_le(mut out: Vec<u8>, v: u64) {
+    out.push((v & 0xff).to_u8())
+    out.push(((v >> 8) & 0xff).to_u8())
+    out.push(((v >> 16) & 0xff).to_u8())
+    out.push(((v >> 24) & 0xff).to_u8())
+}
+
+priv fn push_str_bytes(mut out: Vec<u8>, s: str) {
+    for b in std.bytes.of_str(s) { out.push(b) }
+}
+
+priv fn make_pcm16_wav(sample_rate: u64, channels: u64, samples: [i64]) -> Vec<u8> {
+    let data_bytes = samples.len() * 2
+    let block_align = channels * 2
+    let byte_rate = sample_rate * block_align
+    let out = Vec.with_capacity<u8>(44 + data_bytes)
+    push_str_bytes(mut out, "RIFF")
+    push_u32_le(mut out, 36 + data_bytes)
+    push_str_bytes(mut out, "WAVE")
+    push_str_bytes(mut out, "fmt ")
+    push_u32_le(mut out, 16)
+    push_u16_le(mut out, 1)
+    push_u16_le(mut out, channels)
+    push_u32_le(mut out, sample_rate)
+    push_u32_le(mut out, byte_rate)
+    push_u16_le(mut out, block_align)
+    push_u16_le(mut out, 16)
+    push_str_bytes(mut out, "data")
+    push_u32_le(mut out, data_bytes)
+    for s in samples {
+        let u: u64 = if s < 0 { (65536 + s).to_u64() } else { s.to_u64() }
+        push_u16_le(mut out, u)
+    }
+    out
+}
+
+priv fn make_f32_wav(sample_rate: u64, samples: [f32]) -> Vec<u8> {
+    let data_bytes = samples.len() * 4
+    let out = Vec.with_capacity<u8>(44 + data_bytes)
+    push_str_bytes(mut out, "RIFF")
+    push_u32_le(mut out, 36 + data_bytes)
+    push_str_bytes(mut out, "WAVE")
+    push_str_bytes(mut out, "fmt ")
+    push_u32_le(mut out, 16)
+    push_u16_le(mut out, 3)
+    push_u16_le(mut out, 1)
+    push_u32_le(mut out, sample_rate)
+    push_u32_le(mut out, sample_rate * 4)
+    push_u16_le(mut out, 4)
+    push_u16_le(mut out, 32)
+    push_str_bytes(mut out, "data")
+    push_u32_le(mut out, data_bytes)
+    for s in samples {
+        push_u32_le(mut out, std.f32.to_bits(s).to_u64())
+    }
+    out
+}
+
+priv fn make_extensible_pcm16_wav(valid_guid: bool) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(80)
+    push_str_bytes(mut out, "RIFF")
+    push_u32_le(mut out, 64)
+    push_str_bytes(mut out, "WAVE")
+    push_str_bytes(mut out, "fmt ")
+    push_u32_le(mut out, 40)
+    push_u16_le(mut out, 65534)
+    push_u16_le(mut out, 1)
+    push_u32_le(mut out, 16_000)
+    push_u32_le(mut out, 32_000)
+    push_u16_le(mut out, 2)
+    push_u16_le(mut out, 16)
+    push_u16_le(mut out, 22)
+    push_u16_le(mut out, 16)
+    push_u32_le(mut out, 4)
+    push_u16_le(mut out, 1)
+    let tail: Vec<u8> = if valid_guid {
+        [0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x10u8, 0x00u8, 0x80u8, 0x00u8, 0x00u8, 0xaau8, 0x00u8, 0x38u8, 0x9bu8, 0x71u8]
+    } else {
+        [0x00u8, 0x00u8, 0x00u8, 0x00u8, 0x10u8, 0x00u8, 0x80u8, 0x00u8, 0xdeu8, 0xadu8, 0xbeu8, 0xefu8, 0x9bu8, 0x71u8]
+    }
+    for b in tail { out.push(b) }
+    push_str_bytes(mut out, "data")
+    push_u32_le(mut out, 4)
+    push_u16_le(mut out, 16384)
+    push_u16_le(mut out, 0)
+    out
+}
+
+priv fn make_raw_f32(samples: [f32]) -> Vec<u8> {
+    let out = Vec.with_capacity<u8>(samples.len() * 4)
+    for s in samples {
+        push_u32_le(mut out, std.f32.to_bits(s).to_u64())
+    }
+    out
+}
+
+test "decode valid 16 kHz mono pcm16 wav" {
+    let pcm: Vec<i64> = [0, 16384, -16384, 32767]
+    let wav = make_pcm16_wav(16_000, 1, pcm.view_of())
+    let r = try decode_clip(wav.view_of(), "audio/wav")
+    let .Ok(clip) = r else { assert false; return }
+    assert clip.pcm16k.len() == 4
+    assert clip.source_rate == 16_000
+    assert clip.source_channels == 1
+    assert clip.pcm16k[1] > 0.49 && clip.pcm16k[1] < 0.51
+    assert clip.pcm16k[2] < -0.49 && clip.pcm16k[2] > -0.51
+}
+
+test "decode stereo 32 kHz wav downmixes and resamples to 16 kHz" {
+    let pcm = Vec.with_capacity<i64>(6400)
+    for _i in 0..3200 {
+        pcm.push(16384)
+        pcm.push(0)
+    }
+    let wav = make_pcm16_wav(32_000, 2, pcm.view_of())
+    let r = try decode_clip(wav.view_of(), "audio/wav")
+    let .Ok(clip) = r else { assert false; return }
+    assert clip.pcm16k.len() == 1600
+    assert clip.duration_ms == 100
+    assert clip.source_channels == 2
+    assert clip.pcm16k[10] > 0.24 && clip.pcm16k[10] < 0.26
+}
+
+test "decode wav when data chunk precedes fmt chunk" {
+    let out = Vec.with_capacity<u8>(52)
+    push_str_bytes(mut out, "RIFF")
+    push_u32_le(mut out, 44)
+    push_str_bytes(mut out, "WAVE")
+    push_str_bytes(mut out, "data")
+    push_u32_le(mut out, 4)
+    push_u16_le(mut out, 16384)
+    push_u16_le(mut out, 0)
+    push_str_bytes(mut out, "fmt ")
+    push_u32_le(mut out, 16)
+    push_u16_le(mut out, 1)
+    push_u16_le(mut out, 1)
+    push_u32_le(mut out, 16_000)
+    push_u32_le(mut out, 32_000)
+    push_u16_le(mut out, 2)
+    push_u16_le(mut out, 16)
+    let r = try decode_wav(out.view_of())
+    let .Ok(clip) = r else { assert false; return }
+    assert clip.pcm16k.len() == 2
+    assert clip.pcm16k[0] > 0.49 && clip.pcm16k[0] < 0.51
+}
+
+test "decode wave_format_extensible validates full subformat guid" {
+    let ok_wav = make_extensible_pcm16_wav(true)
+    let r_ok = try decode_wav(ok_wav.view_of())
+    assert r_ok.is_ok()
+
+    let bad_wav = make_extensible_pcm16_wav(false)
+    let r_bad = try decode_wav(bad_wav.view_of())
+    assert r_bad.is_err()
+}
+
+test "decode ieee float wav and raw 16 kHz f32 pcm" {
+    let vals: Vec<f32> = [0.0, 0.25, -0.5, 0.75]
+    let wav = make_f32_wav(16_000, vals.view_of())
+    let r_wav = try decode_clip(wav.view_of(), "audio/wav")
+    let .Ok(clip_wav) = r_wav else { assert false; return }
+    assert clip_wav.source_format == "wav-f32"
+    assert clip_wav.pcm16k.len() == 4
+
+    let raw = make_raw_f32(vals.view_of())
+    let r_raw = try decode_clip(raw.view_of(), CT_RAW_PCM_F32)
+    let .Ok(clip_raw) = r_raw else { assert false; return }
+    assert clip_raw.source_format == "pcm-f32-16k"
+    assert clip_raw.pcm16k.len() == 4
+    assert clip_raw.pcm16k[2] < -0.49 && clip_raw.pcm16k[2] > -0.51
+
+    // Reject extra MIME params on raw PCM
+    let r_param = try decode_clip(raw.view_of(), "application/x-phonema-pcm-f32; rate=48000")
+    assert r_param.is_err()
+}
+
+test "reject empty, corrupt, truncated, non-audio, and adversarial wav inputs" {
+    let empty: Vec<u8> = []
+    assert (try decode_clip(empty.view_of(), "audio/wav")).is_err()
+
+    let png: Vec<u8> = [0x89u8, 'P', 'N', 'G', 0x0du8, 0x0au8, 0x1au8, 0x0au8]
+    assert (try decode_clip(png.view_of(), "image/png")).is_err()
+    assert (try decode_clip(png.view_of(), "audio/wav")).is_err()
+
+    let bad_align: Vec<u8> = [1, 2, 3]
+    assert (try decode_clip(bad_align.view_of(), CT_RAW_PCM_F32)).is_err()
+
+    let nan_bits = make_raw_f32([std.f32.NAN])
+    assert (try decode_clip(nan_bits.view_of(), CT_RAW_PCM_F32)).is_err()
+
+    let huge_f32_wav = make_f32_wav(16_000, [1.0e20])
+    assert (try decode_wav(huge_f32_wav.view_of())).is_err()
+
+    // Truncated WAV data chunk (claims 100 bytes, only 4 present)
+    let trunc = make_pcm16_wav(16_000, 1, [0, 0])
+    trunc[40] = 100
+    assert (try decode_wav(trunc.view_of())).is_err()
+
+    // Adversarial chunk_len = 0xFFFFFFFF must fail cleanly without trapping
+    let max_chunk = make_pcm16_wav(16_000, 1, [0, 0])
+    max_chunk[16] = 0xffu8
+    max_chunk[17] = 0xffu8
+    max_chunk[18] = 0xffu8
+    max_chunk[19] = 0xffu8
+    assert (try decode_wav(max_chunk.view_of())).is_err()
+
+    // Zero block_align rejected
+    let zero_align = make_pcm16_wav(16_000, 1, [0, 0])
+    zero_align[32] = 0
+    zero_align[33] = 0
+    assert (try decode_wav(zero_align.view_of())).is_err()
+
+    // Public resampler guards src_rate == 0 without division-by-zero trap
+    let zero_rate = resample_linear_to_16k([0.1, 0.2], 0)
+    assert zero_rate.len() == 0
+}
+
+test "reject clips longer than 30 seconds with accurate error message" {
+    let too_many = Vec.with_capacity<u8>((MAX_SAMPLES + 1) * 4)
+    for _i in 0..(MAX_SAMPLES + 1) * 4 { too_many.push(0) }
+    let r = try decode_clip(too_many.view_of(), CT_RAW_PCM_F32)
+    match r {
+        .Err(err) => {
+            let msg = describe_audio_error(err)
+            assert msg == "Clip is 30.01s long; the limit is 30s."
+        }
+        _ => assert false
+    }
+}
+
+test "missing model reports status, 99 languages, and refuses transcription cleanly" {
+    provide { MissingEngine(DEFAULT_MISSING_HINT.clone()) } {
+        let st = Engine.status()
+        assert !st.ready
+        assert st.languages.len() == 99
+        assert st.missing_hint.contains("--model")
+        let pcm: Vec<f32> = [0.0, 0.0, 0.0, 0.0]
+        match Engine.transcribe(pcm.view_of(), 1, "en", true) {
+            .Missing(hint) => assert hint.contains("download-model.sh")
+            _ => assert false
+        }
+    }
+    assert format_hex_u32(0x67676d6cu32) == "0x67676d6c"
+    assert basename_of("/tmp/models/ggml-small-q5_1.bin") == "ggml-small-q5_1.bin"
+    assert basename_of("C:\\models\\tiny.bin/") == "tiny.bin"
+}
+
+test "missing model file on disk returns NotFound load error" {
+    provide { std.sys.MemFs } {
+        let r = try load_model_from_path("/does/not/exist/model.bin")
+        match r {
+            .Err(.NotFound { path }) => assert path == "/does/not/exist/model.bin"
+            _ => assert false
+        }
+    }
+}
+
+test "loopback host, origin, fetch-site, and url-decoded query guards" {
+    assert is_local_host("127.0.0.1:4610", 4610)
+    assert is_local_host("localhost:4610", 4610)
+    assert is_local_host("LOCALHOST:4610", 4610)
+    assert !is_local_host("127.0.0.1:9999", 4610)
+    assert !is_local_host("127.0.0.1.evil.com:4610", 4610)
+    assert !is_local_host("evil.example:4610", 4610)
+    assert !is_local_host("", 4610)
+
+    assert is_local_origin("http://127.0.0.1:4610", 4610)
+    assert is_local_origin("http://localhost:4610", 4610)
+    assert !is_local_origin("http://localhost:9999", 4610)
+    assert !is_local_origin("https://evil.example", 4610)
+
+    assert is_local_fetch_site("same-origin")
+    assert is_local_fetch_site("none")
+    assert !is_local_fetch_site("same-site")
+    assert !is_local_fetch_site("cross-site")
+
+    assert query_param("lang=he&x=1", "lang") == .Some("he")
+    assert query_param("lang=%65%6e", "lang") == .Some("en")
+    assert query_param("foo=bar", "lang") == .None
+
+    assert parse_timestamps_param("")
+    assert parse_timestamps_param("lang=en")
+    assert parse_timestamps_param("timestamps=1")
+    assert parse_timestamps_param("timestamps=true")
+    assert !parse_timestamps_param("timestamps=0")
+    assert !parse_timestamps_param("timestamps=false")
+    assert !parse_timestamps_param("lang=he&timestamps=FALSE")
+}
+
+test "normalize_lang maps standard ISO aliases and preserves yue/unknown codes" {
+    assert normalize_lang("") == "auto"
+    assert normalize_lang("  EN ") == "en"
+    assert normalize_lang("iw") == "he"
+    assert normalize_lang("IW") == "he"
+    assert normalize_lang("jv") == "jw"
+    assert normalize_lang("fil") == "tl"
+    assert normalize_lang("nb") == "no"
+    assert normalize_lang("in") == "id"
+    assert normalize_lang("cmn") == "zh"
+    assert normalize_lang("yue") == "yue"
+    assert normalize_lang("xx-unknown") == "xx-unknown"
+}
+
+test "TranscribeReply serializes segments across Hebrew, Arabic, CJK, Devanagari, and Tibetan" {
+    let segs: Vec<SegmentReply> = [
+        SegmentReply { start_ms: 0, end_ms: 1200, text: "שלום עולם API" },
+        SegmentReply { start_ms: 1200, end_ms: 2400, text: "مرحبا بالعالم" },
+        SegmentReply { start_ms: 2400, end_ms: 3600, text: "你好世界 日本語" },
+        SegmentReply { start_ms: 3600, end_ms: 4800, text: "नमस्ते दुनिया" },
+        SegmentReply { start_ms: 4800, end_ms: 6000, text: "བཀྲ་ཤིས་བདེ་ལེགས།" },
+    ]
+    let reply = TranscribeReply {
+        text: "שלום עולם API مرحبا بالعالم 你好世界 日本語 नमस्ते दुनिया བཀྲ་ཤིས་བདེ་ལེགས།",
+        detected_lang: "he",
+        duration_ms: 6000,
+        transcribe_ms: 420,
+        load_ms: 110,
+        model_name: "test.bin",
+        samples: 96000,
+        segments: move segs,
+    }
+    let encoded = std.json.encode(reply)
+    assert encoded.contains("\"segments\":[")
+    assert encoded.contains("\"start_ms\":1200")
+    assert encoded.contains("\"end_ms\":6000")
+    assert encoded.contains("שלום עולם API")
+    assert encoded.contains("مرحبا بالعالم")
+    assert encoded.contains("你好世界 日本語")
+    assert encoded.contains("नमस्ते दुनिया")
+    assert encoded.contains("བཀྲ་ཤིས་བདེ་ལེགས།")
+}
