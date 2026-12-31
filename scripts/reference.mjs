@@ -5,7 +5,7 @@ const root = new URL('..', import.meta.url).pathname
 const source = f => readFileSync(`${root}vein/${f}.blood`, 'utf8')
 
 // Used by the project around the app, never by the app.
-const INSIDE = ['View', 'View.new', 'View.asking', 'escape_into', 'Cmds', 'Cmds.new', 'Cmds.queue', 'Cmds.visit', 'Cmds.answer', 'Wire', 'Page', 'page_at', 'plain_path',
+const INSIDE = ['View', 'View.new', 'View.asking', 'View.canvas_asking', 'escape_into', 'Cmds', 'Cmds.new', 'Cmds.queue', 'Cmds.visit', 'Cmds.answer', 'Wire', 'Page', 'page_at', 'plain_path',
   'Data.is_empty', 'Data.problem', 'Data.check_problem', 'Data.decided', 'CheckAsk', 'CheckTable', 'Verdict', 'Shelf', 'Data.opens', 'Table.is_open', 'plain_name', 'minutes_of', 'valid_zone', 'Service.secrets', 'Service.host', 'RowAsk', 'Watched', 'WatchAsk', 'PersonAsk', 'CallAsk', 'BuyAsk', 'Session']
 
 function items(text) {

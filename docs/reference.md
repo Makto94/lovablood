@@ -116,6 +116,14 @@ text, because what appears together with its words often stays unsaid.
 
 A sandboxed frame without access to this page. Text it posts arrives through `send`.
 
+`v.canvas(key: str, class: str, label: str, send: (move str) -> Msg)`
+
+A canvas for a scene drawn by WebGL. `send` receives JSON text for each event on it: `mounted`,
+`resize` and `unavailable` notices from the host, and `pointerdown`, `pointermove`, `pointerup`,
+`pointercancel`, `wheel` and `keydown` from the person using it. Decode it as `vein.CanvasEvent`.
+`label` says what the canvas shows, for people who can't see it. The canvas has a `tabindex`, so
+it can receive keyboard input; its width and height are owned by the host.
+
 `v.trusted(markup: str)`
 
 Writes `markup` as it is. Only for constants in your own code, such as an inline SVG.
