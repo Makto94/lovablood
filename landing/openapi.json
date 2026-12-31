@@ -3,7 +3,7 @@
   "info": {
     "title": "Lovablood docs API",
     "version": "1.0.0",
-    "description": "The pages of lovablood.dev as JSON, read-only and without a key. Building apps doesn't happen here but on the person's own computer: see https://lovablood.dev/mcp. Deprecation policy: the version is in the address, and a breaking change gets a new one. A deprecated version is announced here and at https://lovablood.dev/api/ with its sunset date, and keeps working for at least 90 days after that. Nothing is deprecated now.",
+    "description": "The pages of lovablood.dev as JSON, read-only and without a key. Building apps doesn't happen here but on the person's own computer: see https://lovablood.dev/mcp. Deprecation policy: the version is in the address, and a breaking change gets a new one. A deprecated version is announced here and at https://lovablood.dev/api/ with its sunset date, which is at least 90 days after the announcement. It keeps working until then. Nothing is deprecated now.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"

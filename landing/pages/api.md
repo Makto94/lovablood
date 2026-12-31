@@ -30,4 +30,4 @@ An `id` that doesn't exist answers with status 404. Take the ids from the list.
 
 The version is in the address. New fields can appear in `v1`, and the ones that are there keep their name and meaning. A change that would break a reader gets a new address, such as `/api/v2/`.
 
-When that happens, the old version is deprecated: this page and `/openapi.json` say so, with its sunset date, the day it ends. It keeps working for at least 90 days after that. Nothing is deprecated now.
+When that happens, the old version is deprecated: this page and `/openapi.json` say so, with its sunset date, which is at least 90 days after the announcement. It keeps working until then. Nothing is deprecated now.
