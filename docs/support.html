@@ -83,15 +83,30 @@
 <li><strong>What watching a table costs on Cloud Run.</strong> The prices in <a href="https://github.com/adirbenyossef/lovablood/blob/main/prompts/guide.md">the guide</a> are calculated from Google&#39;s price list, and nobody has compared them with a bill. That needs a published app.</li>
 <li><strong>Resend, Stripe and a real domain.</strong> The requests follow their documentation, but none of the three has answered one yet.</li>
 <li><strong>The ready image of a release.</strong> None has been published yet, because there is no release. The workflow for it, <code>.github/workflows/image.yml</code>, has never run, the image for arm64 has never been built, and nobody has downloaded one from GitHub&#39;s registry. Until all that works, Docker builds Lovablood on your computer.</li>
-<li><strong>Intel Macs.</strong> Blood has no compiler for them. <code>scripts/docker.sh</code> runs Lovablood in Linux instead. On 2026-12-27 it started and built one app inside Docker Desktop on an Intel Mac; the other tests of the image ran on Linux x86-64. Apple silicon hasn&#39;t been tried.</li>
+<li><strong>Intel Macs.</strong> Blood has no compiler for them. <code>scripts/docker.sh</code> runs Lovablood in Linux instead. On 2026-12-27 it started and built one app inside Docker Desktop on an Intel Mac; the other tests of the image ran on Linux x86-64. For Apple silicon, see <a href="#a-mac-with-apple-silicon">below</a>.</li>
 <li><strong>Signing in to a real connector.</strong> It follows the MCP authorization specification of 2026-07-28, but no real server has been signed in to yet, and it has not been tried in Docker. No real server has read the client ID metadata document either.</li>
 <li><strong>The home screen on a real phone.</strong> Neither Android nor an iPhone has been tried. The icon and the manifest follow the documentation of <a href="https://web.dev/articles/install-criteria">Chrome</a> and <a href="https://webkit.org/blog/12445/new-webkit-features-in-safari-15-4/">WebKit</a>, and only Chromium on Linux has checked them.</li>
 <li><strong>Someone who uses a screen reader.</strong> An agent walked through the studio with Orca and read its speech as text, see above. Nobody has used the studio by ear, and nobody has tried NVDA, JAWS, VoiceOver or TalkBack. Reports from people who use one are welcome in <a href="https://github.com/adirbenyossef/lovablood/issues/58">issue 58</a>.</li>
 <li><strong><code>install.sh</code> from start to end on a real Mac.</strong> On an Intel Mac with Docker Desktop it built Lovablood, then failed to start it because an old container still had the name. That is fixed, and tested on Linux only.</li>
-<li><strong>macOS without Docker.</strong> The code is there, including a <code>sandbox-exec</code> sandbox, but nobody has run it on a Mac.</li>
+<li><strong>macOS without Docker, beyond one report.</strong> One person built and started it, and built the Duel example: see <a href="#a-mac-with-apple-silicon">below</a>. <code>scripts/check.sh</code> doesn&#39;t pass there yet, and what the <code>sandbox-exec</code> sandbox keeps out has not been tested on a Mac.</li>
 <li><strong>A real model in Codex, and any model in Cursor.</strong> Whether they build a good app with these tools, and understand a step that waits, is not known. Claude Desktop has not been connected at all. It has no Linux version.</li>
 <li>OpenAI, Gemini and OpenRouter have not been called for real. Ollama has: see below.</li>
 </ul>
+<h2 id="a-mac-with-apple-silicon">A Mac with Apple silicon</h2>
+<p>One report so far, from the author of <a href="https://github.com/PylotLight/HemVM">HemVM</a>, on 2026-12-31: <a href="https://github.com/adirbenyossef/lovablood/issues/19#issuecomment-8249782715">the whole of it, with every command</a>. It is about an Apple M5 Pro with macOS 27.3.1, and Lovablood at <code>ab59a0e</code> with Blood 0.0.25. We have no such Mac and haven&#39;t repeated it, and nobody has reported on Blood 0.0.28 there.</p>
+<div class="table"><table>
+<tr><th></th><th>What worked</th></tr>
+<tr><td>In HemVM 0.8.0, without Docker Desktop</td><td><code>scripts/docker.sh</code>, unchanged, built the image and started the studio. The two security options that it passes were accepted, the container ran without extra privileges, and port 4600 answered on the Mac. The Duel example was built, and its page, style, script and WebAssembly were served</td></tr>
+<tr><td>Without Docker, with LLVM and lld from Homebrew</td><td><code>scripts/build.sh</code>, then <code>dist/lovablood</code> with the <code>sandbox-exec</code> sandbox. The Duel example was built and its page served</td></tr>
+</table></div>
+<p><strong>With HemVM</strong>, in a virtual machine of its own that leaves the Mac&#39;s Docker settings alone:</p>
+<pre tabindex="0"><code>brew install pylotlight/tap/hemvm docker docker-buildx e2fsprogs openssl@3
+hemvm -p lovablood start --docker-only --cpu 4 --memory 8 --no-activate
+DOCKER_CONTEXT=lovablood scripts/docker.sh
+</code></pre>
+<p>The report used the name <code>lob19</code>. To stop: <code>DOCKER_CONTEXT=lovablood scripts/docker.sh stop</code>, then <code>hemvm -p lovablood stop</code>.</p>
+<p><strong>If the first build can&#39;t fetch <code>ubuntu:24.04</code>:</strong> that happened on the Mac in the report. The virtual machine found Docker Hub&#39;s address but couldn&#39;t connect to it, while the Mac could. What helped was to load the arm64 image of <code>ubuntu:24.04</code> with <code>docker load</code>, and to give the build a temporary proxy on the virtual machine&#39;s bridge, through <code>DOCKER_HOST</code> and a <code>DOCKER_CONFIG</code> folder of its own. Whether other Macs need this isn&#39;t known.</p>
+<p><strong>Not tried there:</strong> <code>install.sh</code>, Docker Desktop, the preview in a browser, a real model, the Lab, Publish, and the tests that need a browser. <code>scripts/check.sh</code> stopped in <code>tests/lob.sh</code>, at two places where the test itself expects Linux&#39;s shell and <code>wc</code>. With both changed in a copy, that test passed.</p>
 <h2 id="models-on-this-computer">Models on this computer</h2>
 <p>On 2026-12-30 Lovablood talked to a real Ollama for the first time: 0.40.26 on Linux x86-64, without a graphics card, with two processor threads at the lowest priority while other work ran. The connection works. <strong>Neither of the two small models built an app</strong>, and nobody has tried a larger one.</p>
 <div class="table"><table>

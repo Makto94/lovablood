@@ -87,14 +87,35 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - **What watching a table costs on Cloud Run.** The prices in [the guide](https://github.com/adirbenyossef/lovablood/blob/main/prompts/guide.md) are calculated from Google's price list, and nobody has compared them with a bill. That needs a published app.
 - **Resend, Stripe and a real domain.** The requests follow their documentation, but none of the three has answered one yet.
 - **The ready image of a release.** None has been published yet, because there is no release. The workflow for it, `.github/workflows/image.yml`, has never run, the image for arm64 has never been built, and nobody has downloaded one from GitHub's registry. Until all that works, Docker builds Lovablood on your computer.
-- **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. On 2026-12-27 it started and built one app inside Docker Desktop on an Intel Mac; the other tests of the image ran on Linux x86-64. Apple silicon hasn't been tried.
+- **Intel Macs.** Blood has no compiler for them. `scripts/docker.sh` runs Lovablood in Linux instead. On 2026-12-27 it started and built one app inside Docker Desktop on an Intel Mac; the other tests of the image ran on Linux x86-64. For Apple silicon, see [below](#a-mac-with-apple-silicon).
 - **Signing in to a real connector.** It follows the MCP authorization specification of 2026-07-28, but no real server has been signed in to yet, and it has not been tried in Docker. No real server has read the client ID metadata document either.
 - **The home screen on a real phone.** Neither Android nor an iPhone has been tried. The icon and the manifest follow the documentation of [Chrome](https://web.dev/articles/install-criteria) and [WebKit](https://webkit.org/blog/12445/new-webkit-features-in-safari-15-4/), and only Chromium on Linux has checked them.
 - **Someone who uses a screen reader.** An agent walked through the studio with Orca and read its speech as text, see above. Nobody has used the studio by ear, and nobody has tried NVDA, JAWS, VoiceOver or TalkBack. Reports from people who use one are welcome in [issue 58](https://github.com/adirbenyossef/lovablood/issues/58).
 - **`install.sh` from start to end on a real Mac.** On an Intel Mac with Docker Desktop it built Lovablood, then failed to start it because an old container still had the name. That is fixed, and tested on Linux only.
-- **macOS without Docker.** The code is there, including a `sandbox-exec` sandbox, but nobody has run it on a Mac.
+- **macOS without Docker, beyond one report.** One person built and started it, and built the Duel example: see [below](#a-mac-with-apple-silicon). `scripts/check.sh` doesn't pass there yet, and what the `sandbox-exec` sandbox keeps out has not been tested on a Mac.
 - **A real model in Codex, and any model in Cursor.** Whether they build a good app with these tools, and understand a step that waits, is not known. Claude Desktop has not been connected at all. It has no Linux version.
 - OpenAI, Gemini and OpenRouter have not been called for real. Ollama has: see below.
+
+## A Mac with Apple silicon
+
+One report so far, from the author of [HemVM](https://github.com/PylotLight/HemVM), on 2026-12-31: [the whole of it, with every command](https://github.com/adirbenyossef/lovablood/issues/19#issuecomment-8249782715). It is about an Apple M5 Pro with macOS 27.3.1, and Lovablood at `ab59a0e` with Blood 0.0.25. We have no such Mac and haven't repeated it, and nobody has reported on Blood 0.0.28 there.
+
+| | What worked |
+|---|---|
+| In HemVM 0.8.0, without Docker Desktop | `scripts/docker.sh`, unchanged, built the image and started the studio. The two security options that it passes were accepted, the container ran without extra privileges, and port 4600 answered on the Mac. The Duel example was built, and its page, style, script and WebAssembly were served |
+| Without Docker, with LLVM and lld from Homebrew | `scripts/build.sh`, then `dist/lovablood` with the `sandbox-exec` sandbox. The Duel example was built and its page served |
+
+**With HemVM**, in a virtual machine of its own that leaves the Mac's Docker settings alone:
+
+    brew install pylotlight/tap/hemvm docker docker-buildx e2fsprogs openssl@3
+    hemvm -p lovablood start --docker-only --cpu 4 --memory 8 --no-activate
+    DOCKER_CONTEXT=lovablood scripts/docker.sh
+
+The report used the name `lob19`. To stop: `DOCKER_CONTEXT=lovablood scripts/docker.sh stop`, then `hemvm -p lovablood stop`.
+
+**If the first build can't fetch `ubuntu:24.04`:** that happened on the Mac in the report. The virtual machine found Docker Hub's address but couldn't connect to it, while the Mac could. What helped was to load the arm64 image of `ubuntu:24.04` with `docker load`, and to give the build a temporary proxy on the virtual machine's bridge, through `DOCKER_HOST` and a `DOCKER_CONFIG` folder of its own. Whether other Macs need this isn't known.
+
+**Not tried there:** `install.sh`, Docker Desktop, the preview in a browser, a real model, the Lab, Publish, and the tests that need a browser. `scripts/check.sh` stopped in `tests/lob.sh`, at two places where the test itself expects Linux's shell and `wc`. With both changed in a copy, that test passed.
 
 ## Models on this computer
 
