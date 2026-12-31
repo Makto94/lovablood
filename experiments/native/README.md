@@ -8,11 +8,9 @@ All code in this folder is original and shared under Lovablood's MIT license.
 
 ## Tested environment
 
-- **OS:** Microsoft Windows 11 Home (`10.0.26300`, Build `26300`, x64)
-- **Blood:** `0.0.28` (`#905363dd`)
-- **Renderer:** Direct3D 12 (via Blood's `pkg/ui`, no browser, no WebView, no Electron)
-- **Binary size:** `1,625,088` bytes (~1.55 MB release `tip-splitter.exe`)
-- **Interaction verified:** real keyboard typing (`84.50`), mouse click on `25%`, mouse click on `+` (`3 people` -> `$35.21` each, `$84.50 + $21.13 (25%) / 3`), and local JSON persistence (`{"tip":"25"}` written to `%LOCALAPPDATA%\lovablood-native\tip-splitter.json`).
+- **Windows (verified by author):** Microsoft Windows 11 Home (`10.0.26300`, Build `26300`, x64), Blood `0.0.28` (`#905363dd`), Direct3D 12 (no browser, no WebView, no Electron), `1,625,088` bytes (~1.55 MB release `tip-splitter.exe`). Verified live keyboard typing (`84.50`), mouse clicks on `25%` and `+` (`3 people` -> `$35.21`, `$84.50 + $21.13 (25%) / 3`), and local JSON persistence (`{"tip":"25"}` in `%LOCALAPPDATA%\lovablood-native\tip-splitter.json`).
+- **Linux (verified during PR #110 review):** Ubuntu 24.04 x86_64, Blood `0.0.28`, Clang 19, `wgpu-native v29.0.0.0`, and Mesa software Vulkan on a virtual X11 screen (`1.46 MB` binary). Same `$35.21` result, typing, `Up`, `Escape`, `Tab`+`Space`, and persistence (including surviving a damaged JSON file).
+- **Not yet tested:** macOS, a real desktop / GPU driver on Linux, and Wayland.
 
 ## Build and run (one command)
 
@@ -22,18 +20,20 @@ On Windows (PowerShell):
 .\experiments\native\build.ps1 -Run
 ```
 
-On macOS / Linux (needs Blood `0.0.28` plus the platform's `pkg/ui` toolchain — not yet run on a real desktop):
+On macOS / Linux (needs Blood `0.0.28` plus the platform's `pkg/ui` toolchain):
 
 ```sh
 ./experiments/native/build.sh
 ./experiments/native/dist/tip-splitter
 ```
 
-The build script stages this repo's `vein/`, `starter/app/package.blood`, the untouched `examples/tip-splitter/app.blood` and `app_tests.blood`, and `experiments/native/native/` into a temporary folder, then runs:
+On Linux, without `wgpu-native` installed, the build still passes, but running the binary exits with code `2` and prints `"native window host unavailable"`.
 
-1. `blood pkg lock` (verifies `ui` and its 10 dependencies)
+The build script stages this repo's `vein/`, `starter/app/package.blood`, the untouched `examples/tip-splitter/app.blood` and `app_tests.blood`, `experiments/native/native/`, and `experiments/native/package.lock` into a temporary folder, then runs:
+
+1. `blood pkg fetch` (from the committed `package.lock`, verifying `ui` and its 9 dependencies)
 2. `blood check`
-3. `blood test --engine native` (`27/27` passed: `app_tests.blood` + `vein` tests + `native_tests.blood`)
+3. `blood test --engine native` (`28/28` passed: `app_tests.blood` + `vein` tests + `native_tests.blood`)
 4. `blood build --release native -o experiments/native/dist/tip-splitter.exe`
 
 ### Web version still builds from the same `app.blood`
@@ -43,16 +43,16 @@ Staging `starter/` + `vein/` + the exact same `examples/tip-splitter/app.blood` 
 - `blood pkg lock` -> `5 verified dependencies`
 - `blood check app vein` -> `ok: check`
 - `blood test app vein` -> `24/24 passed`
-
-(`wasm-ld` was not installed on the test Windows machine, so `blood build web --cdylib --target wasm32-unknown-unknown` was not executed here.)
+- `starter/build.sh` built `app.wasm` and the server during PR #110 review on Ubuntu 24.04 (`wasm-ld` was not installed on the test Windows host).
 
 ## What is included
 
-- `native/package.blood`: Declares `native_app` depending on `vein`, `app`, and `ui` (`source: .Blood`, `allow_ffi: true`, `allow_callbacks: ["blood_ui_live_relayout_cb"]`), with `caps: [.Fs, .Env]`.
-- `native/host.blood`: Local `vein.Cmds<app.Msg>` bridge that runs `app.start` and `app.on`, backs `cmds.save` / `cmds.load` with a JSON file, and records any unhandled browser command in `unhandled_ops` without crashing.
+- `native/package.blood`: Declares `native_app` depending on `vein`, `app`, and `ui` (`source: .Blood`, `allow_ffi: true`, `allow_callbacks: ["blood_ui_live_relayout_cb"]`), with `caps: [.Fs, .Env, .Stdio]`.
+- `package.lock`: Pinned dependency lockfile copied into the staged workspace before `blood pkg fetch`.
+- `native/host.blood`: Local `vein.Cmds<app.Msg>` bridge that runs `app.start` and `app.on`, backs `cmds.save` / `cmds.load` with a JSON file (logging save errors to stderr), and records any unhandled browser command in `unhandled_ops` without crashing.
 - `native/view.blood`: Native GPU view (`draw_native`) calling `app.cents`, `app.share`, and `app.dollars` and dispatching `app.Msg` directly. Also adds `Up`/`Down` (people) and `Esc` (clear bill) shortcuts.
 - `native/main.blood`: Opens the `ui.Window` (`440x560`), picks a per-user JSON path (`%LOCALAPPDATA%\lovablood-native\tip-splitter.json` on Windows, `~/.local/share/lovablood-native/tip-splitter.json` on POSIX), and runs `win.run_with`.
-- `native/native_tests.blood`: Headless `ui.Scene` render tests (empty, valid, invalid), `save`/`load` persistence round-trip, and unhandled-op safety check.
+- `native/native_tests.blood`: Headless `ui.Scene` render tests (empty, valid, invalid), interactive click (`25%`) + key (`Up`) dispatch test, `save`/`load` persistence round-trip, and unhandled-op safety check.
 
 ## What we learned
 
@@ -70,7 +70,7 @@ Staging `starter/` + `vein/` + the exact same `examples/tip-splitter/app.blood` 
 - **Two views to maintain** if a separate `native/view.blood` sits beside `app.blood`'s `draw(m, vein.View<Msg>)`.
 - **Keyboard focus / accessibility details** (e.g. `Tab` order and screen-reader labels) were not audited in this first step.
 - **No `app.wasm` build check on Windows** without `wasm-ld` installed.
-- **Non-Windows not tested.** `build.sh` is provided for macOS/Linux, though Blood's `pkg/ui` requires Metal (macOS) or Clang 19 + `wgpu-native` + Vulkan (Linux) to open a window.
+- **macOS and Linux hardware GPUs not tested yet.** `build.sh` ran on Ubuntu 24.04 with Mesa software Vulkan on virtual X11 during PR #110 review; macOS (Metal), hardware Vulkan on Linux, and Wayland have not been run yet. Without `wgpu-native` on Linux, the binary builds cleanly but exits with code `2` and `"native window host unavailable"`.
 
 ### Who writes what: AI vs. Lovablood
 

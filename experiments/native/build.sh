@@ -15,6 +15,9 @@ cp "$ROOT/starter/app/package.blood" "$STAGE/app/package.blood"
 cp "$ROOT/examples/tip-splitter/app.blood" "$STAGE/app/app.blood"
 cp "$ROOT/examples/tip-splitter/app_tests.blood" "$STAGE/app/app_tests.blood"
 cp -R "$DIR/native" "$STAGE/native"
+if [ -f "$DIR/package.lock" ]; then
+    cp "$DIR/package.lock" "$STAGE/package.lock"
+fi
 
 cat > "$STAGE/workspace.blood" <<'EOF'
 Workspace {
@@ -25,7 +28,11 @@ EOF
 
 cd "$STAGE"
 "$BLOOD" --version
-"$BLOOD" pkg lock
+if [ -f package.lock ]; then
+    "$BLOOD" pkg fetch
+else
+    "$BLOOD" pkg lock
+fi
 "$BLOOD" check
 "$BLOOD" test --engine native
 "$BLOOD" build --release native -o "$DIR/dist/tip-splitter"

@@ -52,3 +52,31 @@ test "unhandled browser commands are recorded without crashing" {
         assert h.unhandled_ops[1] == "fetch"
     }
 }
+
+fn apply_test_msg(mut st: app.Model, move msg: app.Msg, move cmds: ui.Cmds<app.Msg>) -> ui.Cmds<app.Msg> {
+    let c = vein.Cmds.new<app.Msg>()
+    app.on(mut st, move msg, mut c)
+    cmds
+}
+
+test "clicking 25% and pressing Up in ui.Scene dispatch the right app messages" {
+    let shell = ui.FakeShell {}
+    let text = ui.OutlineText {}
+    let m = app.Model {}
+    let sc = ui.Scene.open<app.Msg>(1024, 440.0, 560.0)
+    let _ = sc.step_with(m.clone(), mut shell, text, draw_native)
+
+    let tip25_id = ui.key("page").child("tip_grp").child("tips").child("tip_25")
+    let .Some(r) = sc.rect_of(tip25_id) else {
+        assert false
+        return
+    }
+    let cx = r.x + r.w * 0.5
+    let cy = r.y + r.h * 0.5
+    sc.input_with(mut m, ui.Input.Down { x: cx, y: cy }, draw_native, apply_test_msg)
+    sc.input_with(mut m, ui.Input.Up { x: cx, y: cy }, draw_native, apply_test_msg)
+    assert m.tip == 25
+
+    sc.input_with(mut m, ui.Input.Key { key: .Up, mods: ui.Mods {} }, draw_native, apply_test_msg)
+    assert m.people == 3
+}

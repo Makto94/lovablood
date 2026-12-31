@@ -32,6 +32,11 @@ Copy-Item -Force (Join-Path $rootDir 'starter\app\package.blood') (Join-Path $st
 Copy-Item -Force (Join-Path $rootDir 'examples\tip-splitter\app.blood') (Join-Path $stageDir 'app\app.blood')
 Copy-Item -Force (Join-Path $rootDir 'examples\tip-splitter\app_tests.blood') (Join-Path $stageDir 'app\app_tests.blood')
 Copy-Item -Recurse -Force (Join-Path $expDir 'native') (Join-Path $stageDir 'native')
+$lockFile = Join-Path $expDir 'package.lock'
+$hasLock = Test-Path $lockFile
+if ($hasLock) {
+    Copy-Item -Force $lockFile (Join-Path $stageDir 'package.lock')
+}
 
 $ws = @"
 Workspace {
@@ -43,9 +48,14 @@ Workspace {
 
 Push-Location $stageDir
 try {
-    Write-Host "[2/4] blood pkg lock & check..."
     & $BloodExe --version
-    & $BloodExe pkg lock
+    if ($hasLock) {
+        Write-Host "[2/4] blood pkg fetch & check..."
+        & $BloodExe pkg fetch
+    } else {
+        Write-Host "[2/4] blood pkg lock & check..."
+        & $BloodExe pkg lock
+    }
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $BloodExe check
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
