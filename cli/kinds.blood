@@ -67,5 +67,8 @@ pub fn Kind.look(k: Kind, dir: str, args: Vec<str>) -> Ran needs { std.sys.Proce
     lab_run(dir, a)
 }
 
+/// The folder with the code that draws the project's screen, and the function in which that starts.
+pub fn Kind.drawing(k: Kind) -> (str, str) { match k { .App => ("app", "app.draw"), .Lab => ("studio", "studio.draw") } }
+
 /// The part of a project whose changes a version shows.
 pub fn Kind.scope(k: Kind) -> str { match k { .App => "app", .Lab => "." } }

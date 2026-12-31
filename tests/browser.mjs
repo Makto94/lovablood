@@ -68,10 +68,14 @@ try {
   await app.getByRole('button', { name: 'New question' }).click()
   ok('the app works in the preview')
 
+  await app.locator('h1[data-veintap]').waitFor()
   await page.getByRole('button', { name: 'Select', exact: true }).click()
-  await app.locator('#app[role=application]').waitFor()
-  await app.getByText("Can't decide?").click()
-  await page.getByText('Selected: title').waitFor()
+  // Veintap lies over the app while it is on.
+  await app.getByRole('button', { name: 'Stop picking' }).waitFor()
+  await app.getByText("Can't decide?").click({ force: true })
+  await page.locator('.picked .what', { hasText: 'title' }).waitFor()
+  assert.equal(await page.getByText('app/app.blood:').count(), 0, 'the code is on the screen before anyone opened it')
+  await page.getByRole('button', { name: 'Edit', exact: true }).click()
   await page.getByLabel('New text').fill('Still can\'t decide?')
   await shot('select')
   await page.getByRole('button', { name: 'Change text' }).click()

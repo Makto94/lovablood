@@ -102,12 +102,13 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
                 if m.menu == "plus" {
                     v.popup("plus-menu", "menu up", "More options", .Menu("")) { mut v =>
                         v.button("model", "menu-item i i-spark", if m.can_build() { if m.chosen() is .Some(s) { "${s.label}: ${m.model}" } else { m.model.clone() } } else { "Connect a model" }, .ShowModels(true))
-                        if m.at.preview.len() > 0 { v.button("plus-pick", "menu-item i i-pick", "Point at something in the app", .Picking(true)) }
+                        if m.at.preview.len() > 0 { v.button("plus-comment", "menu-item i i-ask", "Comment on things in the app", .CommentInApp) }
                     }
                 }
             }
             v.files("attach", "round attach i i-clip", "Attach pictures, PDFs or text files", "/api/files", "", { move s => .Attached(s) })
             v.voice("voice", if m.listening { "round voice i i-mic on" } else { "round voice i i-mic" }, if m.listening { "Stop listening" } else { "Speak. Your browser turns it into text, and may use an online service to do it." }, { move s => .Heard(s) })
+            if m.at.preview.len() > 0 { v.toggle("pick", "pill small", "Select", m.picking, if m.picking { .StopPicking } else { .PickInApp }) }
             if m.loaded && !m.can_build() { v.button("connect", "connect", "Connect a model", .ShowModels(true)) }
             v.el("span", "mode-spot", "spot end") { mut v =>
                 v.aria("expanded", if m.menu == "mode" { "true" } else { "false" })
@@ -427,9 +428,11 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
         note(m.note, mut v)
         if !m.stopped_at_signin() { signin_note(m, mut v) }
         if m.open_question() is .Some(q) { question(m, q, mut v) }
-        if m.pick.keys.len() > 0 { picked(m, mut v) }
+        if m.picking { picking_now(mut v) }
+        if m.offer.notes.len() > 0 { offered(m, mut v) }
+        if m.pick.len() > 0 { picked(m, mut v) }
         renew_offer(m, mut v)
-        composer(m, "composer", if m.at.running { "Send a follow-up when this is done" } else if m.mode == "chat" { if m.at.lab.on { "Ask about Lovablood..." } else { "Ask about this app..." } } else if m.mode == "plan" { "What should we plan?" } else if m.at.lab.on { "What should be different in Lovablood?" } else { "Ask for a change..." }, mut v)
+        composer(m, "composer", if m.at.running { "Send a follow-up when this is done" } else if m.pick.len() > 0 { m.pick_hint() } else if m.mode == "chat" { if m.at.lab.on { "Ask about Lovablood..." } else { "Ask about this app..." } } else if m.mode == "plan" { "What should we plan?" } else if m.at.lab.on { "What should be different in Lovablood?" } else { "Ask for a change..." }, mut v)
     }
 }
 
@@ -543,22 +546,52 @@ priv fn prose(text: str, mut v: vein.View<Msg>) {
     }
 }
 
+/// Says that what is clicked in the app goes into the request now.
+priv fn picking_now(mut v: vein.View<Msg>) {
+    v.el("div", "picking", "picked row") { mut v =>
+        v.text("span", "what", "what i i-pick", "Selecting in the app")
+        v.button("stop-picking", "pill small", "Stop", .StopPicking)
+    }
+}
+
+/// The app can say that something was selected when nobody did. So its words are only shown here, until the person takes them.
+priv fn offered(m: Model, mut v: vein.View<Msg>) {
+    v.aria("label", "Selected in the app")
+    v.el("section", "offer", "picked offer") { mut v =>
+        v.text("strong", "from", "", "Selected in the app")
+        let lines = m.offer.lines()
+        // Only the words scroll, so that both answers stay in sight however much the app sends.
+        v.el("div", "lines", "lines") { mut v => for i in 0..lines.len() { v.text("p", "line-$i", "said", lines[i]) } }
+        v.el("div", "act", "row") { mut v =>
+            v.button("take-offer", "pill small dark", "Add to your request", .TakeOffer)
+            v.button("leave-offer", "pill small", "Ignore", .LeaveOffer)
+        }
+    }
+}
+
+/// What goes along with the next request, until it is sent or removed.
 priv fn picked(m: Model, mut v: vein.View<Msg>) {
-    let last = m.pick.keys[m.pick.keys.len() - 1]
-    v.aria("label", "Selected element")
-    v.el("section", "picked", "picked") { mut v =>
+    let name = m.pick_name()
+    v.aria("label", "Goes along with your request")
+    v.el("section", "picked", if m.opened.len() > 0 { "picked open" } else { "picked" }) { mut v =>
         v.el("div", "head", "row") { mut v =>
-            v.text("strong", "what", "", "Selected: $last")
-            v.button("clear", "pill", "Clear", .ClearPick)
+            v.text("span", "what", "what i i-pick", name)
+            if m.is_single() { v.toggle("edit", "pill small", "Edit", m.opened == "edit", .ShowPicked("edit")) }
+            if m.place.len() > 0 { v.toggle("code", "pill small", "Where it is", m.opened == "code", .ShowPicked("code")) }
+            v.press("unpick", "detach", "Remove $name", .ClearPick) { mut v => icon("close", mut v) }
         }
-        if m.pick.text.len() > 0 {
-            v.form("edit", "row", .SaveText) { mut v =>
-                v.field("new-text", "", "text", "New text", m.new_text, { move s => .NewText(s) })
-                v.button("save-text", "pill", "Change text", .SaveText)
+        if m.place_note.len() > 0 { v.text("p", "lost", "", "It isn't in the code, so the request goes without it.") }
+        if m.opened == "code" { v.text("pre", "place", "written", m.place) }
+        if m.opened == "edit" && m.is_single() {
+            if m.one.raw.trim().len() > 0 {
+                v.form("text", "row", .SaveText) { mut v =>
+                    v.field("new-text", "", "text", "New text", m.new_text, { move s => .NewText(s) })
+                    v.button("save-text", "pill", "Change text", .SaveText)
+                }
             }
+            look_fields(m, mut v)
+            v.text("p", "hint", "", "Sizes are in pixels. For anything else, describe it below.")
         }
-        look_fields(m, mut v)
-        v.text("p", "hint", "", "Sizes are in pixels. For anything else, describe it below.")
     }
 }
 
@@ -591,7 +624,6 @@ priv fn preview(m: Model, mut v: vein.View<Msg>) {
     v.el("div", "screen", match m.width { .Desktop => "screen", .Tablet => "screen tablet", .Phone => "screen phone" }) { mut v =>
         v.frame("preview", "", if m.reloads > 0 { "${m.at.preview}&r=${m.reloads}" } else { m.at.preview.clone() }, "Your app", { move s => .FromPreview(s) })
     }
-    v.toggle("pick", "float i i-pick", if m.picking { "Click, or use the arrow keys and Enter" } else { "Select" }, m.picking, .Picking(!m.picking))
 }
 
 priv fn file_row(m: Model, f: str, name: str, class: str, mut v: vein.View<Msg>) {

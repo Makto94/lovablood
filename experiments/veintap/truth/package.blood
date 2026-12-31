@@ -1,0 +1,2 @@
+/// For the test: draws "Where's the Sun?" in the states that show every part of it.
+Package { name: "truth", entry: "truth.main", deps: [Dep { name: "app" }, Dep { name: "vein" }] }

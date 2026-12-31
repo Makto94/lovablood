@@ -1,0 +1,43 @@
+/// Prints the app's HTML in four states: empty, loaded, asking for past years, and refused.
+namespace truth
+
+priv fn drawn(m: app.Model) -> str {
+    let v = vein.View.new<app.Msg>()
+    app.draw(m, mut v)
+    v.out.clone()
+}
+
+/// Made-up weather for every place, for the days and years that the plan asks for.
+priv fn weather(p: app.Plan) -> Vec<app.Got> {
+    let out: Vec<app.Got> = []
+    let n: u64 = 0
+    for place in app.places() {
+        n += 1
+        let day = app.Day { ok: true, high: 10.0 + n.to_f64() / 2.0, low: 5.0, rain: (n % 5).to_f64(), hours: 6.0, light: 0.5 }
+        if p.live > 0 { out.push(app.Got { place: place.id.clone(), days: Vec.filled<app.Day>(p.live.to_u64(), day) }) }
+        for y in p.years { out.push(app.Got { place: place.id.clone(), year: y.to_i32(), days: Vec.filled<app.Day>(p.past.to_u64(), day) }) }
+    }
+    out
+}
+
+priv fn model(from: str, to: str, days: i64) -> app.Model {
+    let today = app.day_number("2026-12-29") ?? 0
+    let m = app.Model { today, from: from.clone(), to: to.clone() }
+    m.plan = app.plan(from, to, today, days)
+    m.asked = "$from $to all"
+    m
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let soon = model("2027-01-01", "2027-01-07", 16)
+        soon.got = weather(soon.plan)
+        let later = model("2027-01-10", "2027-01-16", 16)
+        later.got = weather(later.plan)
+        later.more = true
+        let refused = model("2027-01-01", "2027-01-07", 16)
+        refused.problem = "Refused."
+        for m in [app.Model {}, soon, later, refused] { std.sys.Stdio.write_out("${drawn(m)}\n") ?? () }
+        0
+    }
+}

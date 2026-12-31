@@ -48,7 +48,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
 
 # Drawing: `vein.View`
 
-Every element takes a `key` that is unique among its siblings, then a CSS class (or `""`). Use plain, meaningful keys: people click an element in the preview and you get its keys. In a list, build the key from the item: `"item-$i"`.
+Every element takes a `key` that is unique among its siblings, then a CSS class (or `""`). Use plain, meaningful keys: people click an element in the preview, and its keys lead to the line that you get. In a list, build the key from the item: `"item-$i"`.
 
 - `v.el(tag, key, class) { mut v => ... }` holds other elements. `v.text(tag, key, class, text)` holds only text.
 - `v.button(key, class, label, msg)`, `v.toggle(key, class, label, is_on, msg)`, `v.press(key, class, spoken_label, msg) { mut v => ... }` for a button with other content.

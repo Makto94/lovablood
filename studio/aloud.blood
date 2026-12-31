@@ -31,10 +31,3 @@ priv fn how_it_went(m: Model) -> str {
     else if kind == "plan" { "Finished. There is a plan at the end of the conversation." }
     else { "Finished. The answer is at the end of the conversation." }
 }
-
-/// Where the arrow keys are while someone selects an element in the app.
-pub fn mark_aloud(mut m: Model, n: Note) {
-    if n.keys.len() == 0 { return }
-    let last = n.keys[n.keys.len() - 1]
-    m.aloud.said = if n.text.len() > 0 { "$last: ${n.text}" } else { last.clone() }
-}

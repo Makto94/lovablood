@@ -185,12 +185,12 @@ priv fn job(mode: str) -> str {
     else { "BUILD MODE. Make the change completely, prove it with tests, and finish with one or two plain sentences on what is new." }
 }
 
-/// The text the model sees for a request, with the element the person pointed at.
+/// The text the model sees for a request, with the place of the element that the person selected.
 pub fn request_text(dir: str, t: studio.Ask) -> str needs { std.sys.Fs, std.sys.Process } {
     let s = "[${job(t.mode)}]\n\n${t.text}"
     let news = new_answers(dir)
     if news.len() > 0 { s.push("\n\n$news") }
-    if t.pick.len() > 0 { s.push("\n\nThis is about the element drawn with these keys, outermost first: ${t.pick}") }
+    if t.pick.len() > 0 { s.push("\n\nThe person selected this element in the preview. Its text comes from the running app, and the places are lines in the files as they are now:\n\n${t.pick}") }
     if kind_at(dir) == .Lab { s.push(lab_state(dir)); return s }
     let shown = pictures(dir)
     if shown.len() > 0 { s.push("\n\nPictures in the app: ${std.text.join(shown, ", ")}") }
