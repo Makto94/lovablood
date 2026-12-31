@@ -1,7 +1,8 @@
 // What lovablood.dev needs beyond plain files: an MCP server with the documentation, NLWeb's /ask, and
 // Markdown for agents that ask for it. It is one function from a Request to a Response, and gets the built
-// site through `file`, so it runs wherever that standard does. There are two ways to run it:
+// site through `file`, so it runs wherever that standard does. There are three ways to run it:
 //   api/index.js  next to the site, at an address of its own. The site stays where it is.
+//   node.js       the same as a program of its own, with a Dockerfile, for Cloud Run or any computer.
 //   worker.js     in front of the site, on Cloudflare. Only this way do its pages come as Markdown too.
 //
 // It keeps nothing and has no keys. Everything it says is in dist/landing.
