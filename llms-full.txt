@@ -616,7 +616,7 @@ Source: docs/reference.md
 
 # Every function an app can call
 
-This page is written by `scripts/reference.mjs` from the source in `vein/`, for Blood 0.0.25. [How to write an app](../prompts/guide.md) explains how the parts fit together.
+This page is written by `scripts/reference.mjs` from the source in `vein/`, for Blood 0.0.28. [How to write an app](../prompts/guide.md) explains how the parts fit together.
 
 In the signatures, `Msg` is the app's own enum, and `move msg: Msg` means that you pass a message such as `.Add`. `send` is a small function that makes a message from text: `{ move s => .Typed(s) }`. `body` is what goes inside an element: `{ mut v => ... }`.
 
@@ -1317,7 +1317,7 @@ Each version is one commit that passed the type and ownership check, the tests a
 
     Built-with: Lovablood 0.1.0
     Model: Claude Code, over MCP
-    Blood: 0.0.25
+    Blood: 0.0.28
 
 An update to the current server and view layer also has a line `Starter:`. Lovablood reads it at the next update, to tell your changes from its own.
 
@@ -1330,18 +1330,21 @@ An update to the current server and view layer also has a line `Starter:`. Lovab
     ./build.sh
     cd dist && ./server 8080
 
-Once it is built, `blood run server` in the project's folder starts it too, with data of its own in `data`. It needs Blood 0.0.25, Clang 16 or newer and `wasm-ld`. The project's own `README.md` lists the server's settings.
+Once it is built, `blood run server` in the project's folder starts it too, with data of its own in `data`. It needs Blood 0.0.28, Clang 16 or newer and `wasm-ld`. The project's own `README.md` lists the server's settings.
 
 ## Edit it in Fleam
 
 [Fleam](https://github.com/anartz/Blood-Ide) is a code editor for Blood, made by someone else. It is not part of Lovablood.
 
 1. In Lovablood, press Share and then "Download the project". Unpack the file.
-2. [Download Fleam](https://github.com/anartz/Blood-Ide#download). Its current version comes with Blood 0.0.26, which refuses a project made for 0.0.25. So, in your unpacked copy, change `toolchain` in `workspace.blood` to `"0.0.26"` and run `blood pkg update` with Blood 0.0.26.
+2. [Download Fleam](https://github.com/anartz/Blood-Ide#download), version 1.0.8. It comes with Blood 0.0.28, the same release that new projects are made for. A project from an older Lovablood asks for Blood 0.0.25, which this Fleam refuses. Bring it up to date in Lovablood first, or change the unpacked copy:
+   - In `workspace.blood`, set `toolchain` to `"0.0.28"`.
+   - In the same file, add `source: .Blood` to each of the three `Grant` lines, for example `Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }`.
+   - Run `blood pkg update` with Blood 0.0.28.
 3. Open the folder in Fleam and run `./build.sh` once in its terminal. It needs Clang 16 or newer and `wasm-ld`.
 4. Press F5 and open `http://localhost:8080`.
 
-A breakpoint stops in the server's code, not in what runs in the browser. Fleam's author tried an exported app this way on Linux, before `blood run server` found the build by itself ([issue 81](https://github.com/adirbenyossef/lovablood/issues/81)). Lovablood itself still builds with 0.0.25, so keep the copy apart from the project in Lovablood.
+A breakpoint stops in the server's code, not in what runs in the browser. Fleam's author tried these steps on Linux with an exported app, whose own code needed no change ([issue 81](https://github.com/adirbenyossef/lovablood/issues/81)).
 
 ---
 
@@ -1349,7 +1352,7 @@ Source: docs/support.md
 
 # What works
 
-Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64.
+Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64, and the tests again on 2026-12-31 with Blood 0.0.28.
 
 ## Verified by running it
 
@@ -1540,7 +1543,7 @@ On 2026-12-30 Lovablood talked to a real Ollama for the first time: 0.40.26 on L
 - Lovablood deletes only what it wrote down when Google said that it made it. An app that an earlier Lovablood published has no such list. Then the window shows the names it knows, and you delete them in Google's console yourself. The same goes for something whose making got no clear answer from Google. When another project on this computer has the same app or bucket on record, it stays.
 - After the data is deleted, Google usually keeps deleted files for seven more days and may charge for them. Lovablood can't bring them back.
 - Google also keeps what it built an app from, in the Artifact Registry repository `cloud-run-source-deploy` and in a bucket whose name begins with `run-sources-`. Other apps in the same Google Cloud project may share both, so Lovablood names them and leaves them alone.
-- Each project uses about 110 MB for the compiler's cache, a copy too, and all of them share another 100 MB. A project from an older version takes about 300 MB until its next build. A cache that nobody used for 30 days is freed while Lovablood runs, and the next build makes a new one. Deleting the project frees it too. The copy of Lovablood's own source keeps its cache.
+- Each project uses about 40 MB for the compiler's cache, a copy too. A project from an older version takes up to 300 MB until its next build. A cache that nobody used for 30 days is freed while Lovablood runs, and the next build makes a new one. Deleting the project frees it too. The copy of Lovablood's own source keeps its cache.
 - Sending to GitHub needs its program `gh`, signed in to github.com, and makes the repository in your own account. The window can make that sign-in, except when `GH_TOKEN` or `GITHUB_TOKEN` is set, because `gh` prefers those. `gh` asks GitHub for access to all your repositories. In Docker its token is in the volume `lovablood`, in a file that only Lovablood's user can read, not encrypted. All versions go, with what you removed later. The window names files that were added by hand, and finds keys of the companies that the Security checks know, not every key. Nothing comes back from GitHub: when the repository has commits of its own, Lovablood stops, and you bring the two together with git.
 - Deleting a project can't be undone, and leaves in your Google Cloud what you didn't delete there first, which the window offers, and on GitHub what you sent. Lovablood keeps no record of it afterwards.
 
@@ -1674,7 +1677,7 @@ A backup (`cli/backup.blood`) is one file: a line that names its form, a line of
 
 **A process per request.** A trap in a Blood HTTP handler ends the server, so risky work happens elsewhere.
 
-**A project's cache has links to what all share.** Two thirds of a compiler cache is what Blood knows about its own library, four times over, and no app changes it. So those folders are once in `dist/share/seed-db/files`. A sandbox sees them read-only as `/seed`, and a project's cache has links there (`scripts/seed.sh`, `cli/cache.blood`). Blood's tests make a copy of such a folder, and the sandbox puts the link back before it ends. This needs nothing from the disk, so it works the same on ext4 and in Docker's volume. A copy that shares blocks needs APFS, Btrfs or XFS, and is what macOS uses without Docker. A layered mount for each project needs a newer bubblewrap than Ubuntu 24.04 has. Hard links could be written through, and Blood replaces them with copies. When an update brings other shared files, or a cache was freed, the next build begins with a new copy of the first cache.
+**Each project has a compiler cache of its own.** An app's code can write to it, so no two projects share one. A new project begins with a copy of what compiling a blank app left behind (`dist/share/seed-db/db`, `cli/cache.blood`). Until Blood 0.0.25 two thirds of a cache was what Blood knows about its own library, and links kept that once for all projects. Blood 0.0.28 no longer writes it there, so the links are gone too. A cache that another release of Blood made is replaced at the next build.
 
 **Claude Code gets our tools only.** `claude -p` runs with its built-in tools, settings, memory and connectors off, in an empty folder, and with API keys removed from its environment so that your own plan is used.
 

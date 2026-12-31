@@ -21,7 +21,7 @@
 
 Built-with: Lovablood 0.1.0
 Model: Claude Code, over MCP
-Blood: 0.0.25
+Blood: 0.0.28
 </code></pre>
 <p>An update to the current server and view layer also has a line <code>Starter:</code>. Lovablood reads it at the next update, to tell your changes from its own.</p>
 <h2 id="lovabloods-own-folder">Lovablood&#39;s own folder</h2>
@@ -30,14 +30,17 @@ Blood: 0.0.25
 <pre tabindex="0"><code>./build.sh
 cd dist &amp;&amp; ./server 8080
 </code></pre>
-<p>Once it is built, <code>blood run server</code> in the project&#39;s folder starts it too, with data of its own in <code>data</code>. It needs Blood 0.0.25, Clang 16 or newer and <code>wasm-ld</code>. The project&#39;s own <code>README.md</code> lists the server&#39;s settings.</p>
+<p>Once it is built, <code>blood run server</code> in the project&#39;s folder starts it too, with data of its own in <code>data</code>. It needs Blood 0.0.28, Clang 16 or newer and <code>wasm-ld</code>. The project&#39;s own <code>README.md</code> lists the server&#39;s settings.</p>
 <h2 id="edit-it-in-fleam">Edit it in Fleam</h2>
 <p><a href="https://github.com/anartz/Blood-Ide">Fleam</a> is a code editor for Blood, made by someone else. It is not part of Lovablood.</p>
 <ol>
 <li>In Lovablood, press Share and then &quot;Download the project&quot;. Unpack the file.</li>
-<li><a href="https://github.com/anartz/Blood-Ide#download">Download Fleam</a>. Its current version comes with Blood 0.0.26, which refuses a project made for 0.0.25. So, in your unpacked copy, change <code>toolchain</code> in <code>workspace.blood</code> to <code>&quot;0.0.26&quot;</code> and run <code>blood pkg update</code> with Blood 0.0.26.</li>
+<li><a href="https://github.com/anartz/Blood-Ide#download">Download Fleam</a>, version 1.0.8. It comes with Blood 0.0.28, the same release that new projects are made for. A project from an older Lovablood asks for Blood 0.0.25, which this Fleam refuses. Bring it up to date in Lovablood first, or change the unpacked copy:</li>
+</ol>
+<p>   - In <code>workspace.blood</code>, set <code>toolchain</code> to <code>&quot;0.0.28&quot;</code>.    - In the same file, add <code>source: .Blood</code> to each of the three <code>Grant</code> lines, for example <code>Grant { via: [&quot;http&quot;, &quot;tls&quot;], source: .Blood, caps: [.Fs] }</code>.    - Run <code>blood pkg update</code> with Blood 0.0.28.</p>
+<ol>
 <li>Open the folder in Fleam and run <code>./build.sh</code> once in its terminal. It needs Clang 16 or newer and <code>wasm-ld</code>.</li>
 <li>Press F5 and open <code>http://localhost:8080</code>.</li>
 </ol>
-<p>A breakpoint stops in the server&#39;s code, not in what runs in the browser. Fleam&#39;s author tried an exported app this way on Linux, before <code>blood run server</code> found the build by itself (<a href="https://github.com/adirbenyossef/lovablood/issues/81">issue 81</a>). Lovablood itself still builds with 0.0.25, so keep the copy apart from the project in Lovablood.</p>
+<p>A breakpoint stops in the server&#39;s code, not in what runs in the browser. Fleam&#39;s author tried these steps on Linux with an exported app, whose own code needed no change (<a href="https://github.com/adirbenyossef/lovablood/issues/81">issue 81</a>).</p>
 </main></div><footer data-key="foot" class="foot"><p data-key="legal">An open-source AI app builder, MIT licensed. Not affiliated with Lovable, Blood or Anthropic.</p><nav data-key="links" class="links"><a data-key="developers" href="/developers">Developers</a><a data-key="mcp" href="/mcp">MCP server</a><a data-key="cli" href="/cli">CLI</a><a data-key="pricing" href="/pricing">Pricing</a><a data-key="about" href="/about">About</a><a data-key="privacy" href="/privacy">Privacy</a><a data-key="source" href="https://github.com/adirbenyossef/lovablood" target="_blank" rel="noopener noreferrer">Read the source</a><a data-key="maker" href="https://abagraph.com/contact" target="_blank" rel="noopener noreferrer">Made by Ash</a></nav></footer><script type="module" src="/tools.js"></script></body></html>
