@@ -1,0 +1,82 @@
+namespace native_app
+
+test "native view renders empty, valid, and invalid states headlessly" {
+    let shell = ui.FakeShell {}
+    let text = ui.OutlineText {}
+
+    let sc_empty = ui.Scene.open<app.Msg>(1024, 440.0, 560.0)
+    let _ = sc_empty.step_with(app.Model {}, mut shell, text, draw_native)
+    assert sc_empty.node_count() > 15
+
+    let sc_valid = ui.Scene.open<app.Msg>(1024, 440.0, 560.0)
+    let _ = sc_valid.step_with(app.Model { bill: "84.50", tip: 25, people: 3 }, mut shell, text, draw_native)
+    assert sc_valid.node_count() > 15
+
+    let sc_bad = ui.Scene.open<app.Msg>(1024, 440.0, 560.0)
+    let _ = sc_bad.step_with(app.Model { bill: "abc", tip: 20, people: 2 }, mut shell, text, draw_native)
+    assert sc_bad.node_count() > 15
+}
+
+test "native host saves and reloads tip preference via vein.Cmds" {
+    provide { std.sys.Host } {
+        let dir = std.sys.Env.var("TEMP") ?? std.sys.Env.var("TMPDIR") ?? "."
+        let path = std.path.join(dir, "lovablood-native-test-tip.json")
+        let _ = try { std.sys.Fs.remove(path)? } catch { _ => () }
+
+        let h1 = init(path)
+        assert h1.model.tip == 20
+        dispatch(mut h1, .Tip(25))
+        assert h1.model.tip == 25
+        dispatch(mut h1, .Bill("84.50"))
+        dispatch(mut h1, .More)
+        assert h1.model.people == 3
+        assert app.dollars(app.share(app.cents(h1.model.bill) ?? 0, h1.model.tip, h1.model.people)) == "$$35.21"
+
+        let h2 = init(path)
+        assert h2.model.tip == 25
+        assert h2.unhandled_ops.len() == 0
+
+        let _ = try { std.sys.Fs.remove(path)? } catch { _ => () }
+    }
+}
+
+test "unhandled browser commands are recorded without crashing" {
+    provide { std.sys.Host } {
+        let h = init("")
+        let c = vein.Cmds.new<app.Msg>()
+        c.open("https://example.com")
+        c.fetch("GET", "https://example.com/api", "", .Loaded)
+        drain(mut h, mut c, 0)
+        assert h.unhandled_ops.len() == 2
+        assert h.unhandled_ops[0] == "open"
+        assert h.unhandled_ops[1] == "fetch"
+    }
+}
+
+fn apply_test_msg(mut st: app.Model, move msg: app.Msg, move cmds: ui.Cmds<app.Msg>) -> ui.Cmds<app.Msg> {
+    let c = vein.Cmds.new<app.Msg>()
+    app.on(mut st, move msg, mut c)
+    cmds
+}
+
+test "clicking 25% and pressing Up in ui.Scene dispatch the right app messages" {
+    let shell = ui.FakeShell {}
+    let text = ui.OutlineText {}
+    let m = app.Model {}
+    let sc = ui.Scene.open<app.Msg>(1024, 440.0, 560.0)
+    let _ = sc.step_with(m.clone(), mut shell, text, draw_native)
+
+    let tip25_id = ui.key("page").child("tip_grp").child("tips").child("tip_25")
+    let .Some(r) = sc.rect_of(tip25_id) else {
+        assert false
+        return
+    }
+    let cx = r.x + r.w * 0.5
+    let cy = r.y + r.h * 0.5
+    sc.input_with(mut m, ui.Input.Down { x: cx, y: cy }, draw_native, apply_test_msg)
+    sc.input_with(mut m, ui.Input.Up { x: cx, y: cy }, draw_native, apply_test_msg)
+    assert m.tip == 25
+
+    sc.input_with(mut m, ui.Input.Key { key: .Up, mods: ui.Mods {} }, draw_native, apply_test_msg)
+    assert m.people == 3
+}

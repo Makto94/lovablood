@@ -1,0 +1,35 @@
+/// Opens `examples/tip-splitter` in a native GPU window on Blood 0.0.28.
+namespace native_app
+
+fn default_store_path() -> str needs { std.sys.Env } {
+    let win_dir = std.sys.Env.var("LOCALAPPDATA") ?? ""
+    if !win_dir.is_empty() {
+        return std.path.join(std.path.join(win_dir, "lovablood-native"), "tip-splitter.json")
+    }
+    let home = std.sys.Env.var("HOME") ?? ""
+    if !home.is_empty() {
+        return std.path.join(std.path.join(std.path.join(home, ".local"), "share"), "lovablood-native/tip-splitter.json")
+    }
+    "tip-splitter.json"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let host = init(default_store_path())
+        let win = ui.Window.open(440.0, 560.0, app.TITLE, .Dark, .Standard)
+        if !win.is_open() { return 2u8 }
+        let scene = ui.Scene.open<app.Msg>(1024, 440.0, 560.0)
+        win.run_with(
+            mut scene,
+            mut host,
+            4,
+            |h, mut v| { draw_native(h.model, mut v) },
+            |mut h, move msg, move cmds| {
+                dispatch(mut h, move msg)
+                cmds
+            },
+        )
+        win.close()
+        0u8
+    }
+}
