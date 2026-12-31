@@ -48,7 +48,7 @@ async function shows(where, what, want) {
   }
   assert.equal(now, want, what)
 }
-async function begin() { await press('More options'); await press('Point at something in the app'); await app.getByRole('button', { name: 'Stop picking' }).waitFor() }
+async function begin() { await press('Select'); await app.getByRole('button', { name: 'Stop picking' }).waitFor() }
 // Veintap lies over the app while it is on.
 async function select(where) { await app.locator('h1[data-veintap]').waitFor(); await begin(); await where.click({ position: { x: 4, y: 4 }, force: true }); await press('Edit'); await page.locator('.restyle').waitFor() }
 try {
@@ -101,9 +101,7 @@ try {
   console.log('ok  leaving without saving changes nothing')
 
   // The whole way by keyboard: to the title, its size, and Save.
-  await page.getByRole('button', { name: 'More options', exact: true }).focus()
-  await page.keyboard.press('Enter')
-  await page.getByRole('button', { name: 'Point at something in the app' }).focus()
+  await page.getByRole('button', { name: 'Select', exact: true }).focus()
   await page.keyboard.press('Enter')
   await app.getByRole('button', { name: 'Stop picking' }).waitFor()
   await page.waitForTimeout(300)

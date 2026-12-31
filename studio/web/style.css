@@ -113,6 +113,8 @@ svg { display: block; }
 .composer { border: 1px solid var(--off); border-radius: 22px; background: var(--card); padding: 10px; box-shadow: 0 1px 2px #0000000f, 0 2px 8px #0000000a; }
 .composer:has(textarea:focus-visible) { outline: 2px solid var(--ink); }
 .composer textarea { display: block; width: 100%; min-height: 44px; max-height: 40vh; field-sizing: content; resize: none; border: 0; outline: 0; background: none; padding: 5px 6px; }
+.composer > .row { flex-wrap: wrap; justify-content: flex-start; } .composer .mode { white-space: nowrap; }
+@media (max-width: 1260px) { .composer > .row { gap: 6px; } .composer .pill.small, .composer .mode { padding-inline: 8px; } }
 .composer.big { border-color: var(--soft); border-radius: 28px; padding: 14px; box-shadow: 0 1px 2px #0000001a, 0 18px 50px #5a08172e; }
 .composer.big textarea { min-height: 54px; font-size: 17px; }
 .composer.big .round, .composer.big .mode { border-color: transparent; }
@@ -238,12 +240,13 @@ button.option:hover { background: var(--chrome); }
 .option input { flex: 1; min-width: 0; padding: 5px 10px; margin-top: -3px; border: 1px solid var(--off); border-radius: 8px; background: none; }
 .question > .row { padding: 7px 8px 7px 16px; } .question > .row .hint { flex: 1; }
 .hint.going { color: transparent; }
-.picked { border: 1px solid var(--line); border-radius: 18px; padding: 7px 8px 7px 12px; margin-bottom: 8px; background: var(--card); }
+.picked { border: 1px solid var(--line); border-radius: 18px; padding: 7px 8px 7px 12px; margin-bottom: 8px; background: var(--card); flex: none; max-height: 40vh; overflow: auto; }
+.picked.offer { flex: 0 1 auto; min-height: 104px; display: flex; flex-direction: column; overflow: hidden; } .offer > * { flex: none; } .offer .lines { flex: 0 1 auto; min-height: 0; overflow: auto; }
 .picked.open { flex: 0 1 auto; min-height: 120px; max-height: 60vh; overflow: auto; }
 .picked .row { justify-content: flex-start; } .picked .row + .row { margin-top: 8px; }
 .picked .what { display: flex; align-items: center; gap: 7px; flex: 1; min-width: 0; font-weight: 500; overflow-wrap: anywhere; } .picked .what::before { flex: none; width: 17px; height: 17px; }
 .picked .detach { position: static; flex: none; }
-.picked p { margin: 6px 0 0; font-size: 14px; color: var(--soft); } .picked .said { max-height: 96px; overflow: auto; overflow-wrap: anywhere; color: var(--ink); } .picked [data-key=wrong] { color: var(--red); }
+.picked p { margin: 6px 0 0; font-size: 14px; color: var(--soft); } .picked .said { overflow-wrap: anywhere; color: var(--ink); } .picked [data-key=wrong] { color: var(--red); }
 .picked [data-key=act] { margin-top: 8px; }
 .written { margin: 8px 0 0; padding: 9px 11px; border-radius: 10px; background: var(--chrome); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .picked form { margin-top: 10px; }

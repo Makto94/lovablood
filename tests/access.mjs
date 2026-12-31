@@ -268,7 +268,7 @@ try {
 
   // The browser doesn't let a frame take the focus by itself before someone was in it, also not with Tab on
   // the way. Looking into it counts too, so nothing here may do so before the arrow key.
-  const point = async () => { await press('More options'); await press('Point at something in the app'); await page.getByText('Selecting in the app').waitFor() }
+  const point = async () => { await press('Select'); await page.getByText('Selecting in the app').waitFor() }
   const spoken = async () => (await app.locator('[role=status]').allTextContents()).join(' ')
   await point()
   await page.waitForFunction(() => document.activeElement.localName === 'iframe')
@@ -281,6 +281,12 @@ try {
   await page.getByText('Selecting in the app').waitFor({ state: 'detached' })
   // Afterwards it is a page again, which a screen reader can read.
   await app.locator('[role=application]').waitFor({ state: 'detached' })
+  assert.equal(await focused(), 'Select')
+  await press('More options'); await press('Comment on things in the app')
+  await page.getByText('Selecting in the app').waitFor()
+  await app.getByRole('application').waitFor()
+  await key('Escape')
+  await page.getByText('Selecting in the app').waitFor({ state: 'detached' })
   assert.equal(await focused(), 'More options')
   await said()
   await screen('workspace')
@@ -348,7 +354,7 @@ try {
   await page.unroute('**/api/cloud')
   await over('Publish')
   for (const item of ['Choose the model', 'Send to GitHub', 'Delete']) await over('Duel', item)
-  for (const [opener, item] of [['Duel', 'Rename'], ['Build', /^Plan/], ['More options', 'Point at something in the app']]) {
+  for (const [opener, item] of [['Duel', 'Rename'], ['Build', /^Plan/], ['More options', 'Comment on things in the app']]) {
     await press(opener)
     assert.ok(await inside(), `the menu "${opener}" does not take the focus`)
     await onto(item)

@@ -102,12 +102,13 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
                 if m.menu == "plus" {
                     v.popup("plus-menu", "menu up", "More options", .Menu("")) { mut v =>
                         v.button("model", "menu-item i i-spark", if m.can_build() { if m.chosen() is .Some(s) { "${s.label}: ${m.model}" } else { m.model.clone() } } else { "Connect a model" }, .ShowModels(true))
-                        if m.at.preview.len() > 0 { v.button("plus-pick", "menu-item i i-pick", "Point at something in the app", .PickInApp); v.button("plus-comment", "menu-item i i-ask", "Comment on things in the app", .CommentInApp) }
+                        if m.at.preview.len() > 0 { v.button("plus-comment", "menu-item i i-ask", "Comment on things in the app", .CommentInApp) }
                     }
                 }
             }
             v.files("attach", "round attach i i-clip", "Attach pictures, PDFs or text files", "/api/files", "", { move s => .Attached(s) })
             v.voice("voice", if m.listening { "round voice i i-mic on" } else { "round voice i i-mic" }, if m.listening { "Stop listening" } else { "Speak. Your browser turns it into text, and may use an online service to do it." }, { move s => .Heard(s) })
+            if m.at.preview.len() > 0 { v.toggle("pick", "pill small", "Select", m.picking, if m.picking { .StopPicking } else { .PickInApp }) }
             if m.loaded && !m.can_build() { v.button("connect", "connect", "Connect a model", .ShowModels(true)) }
             v.el("span", "mode-spot", "spot end") { mut v =>
                 v.aria("expanded", if m.menu == "mode" { "true" } else { "false" })
@@ -556,10 +557,11 @@ priv fn picking_now(mut v: vein.View<Msg>) {
 /// The app can say that something was selected when nobody did. So its words are only shown here, until the person takes them.
 priv fn offered(m: Model, mut v: vein.View<Msg>) {
     v.aria("label", "Selected in the app")
-    v.el("section", "offer", "picked") { mut v =>
+    v.el("section", "offer", "picked offer") { mut v =>
         v.text("strong", "from", "", "Selected in the app")
         let lines = m.offer.lines()
-        for i in 0..lines.len() { v.text("p", "line-$i", "said", lines[i]) }
+        // Only the words scroll, so that both answers stay in sight however much the app sends.
+        v.el("div", "lines", "lines") { mut v => for i in 0..lines.len() { v.text("p", "line-$i", "said", lines[i]) } }
         v.el("div", "act", "row") { mut v =>
             v.button("take-offer", "pill small dark", "Add to your request", .TakeOffer)
             v.button("leave-offer", "pill small", "Ignore", .LeaveOffer)

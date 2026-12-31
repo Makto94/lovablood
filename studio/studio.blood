@@ -181,6 +181,8 @@ pub struct Model {
     /// The person started Veintap from the studio, and it hasn't ended. Only then does the preview's word count at once:
     /// the app in it can post whatever the picker can.
     pub picking: bool = false
+    /// The control that started it.
+    pub picking_from: str = "pick"
     /// What came without that. It waits until the person takes it.
     pub offer: Note = Note {}
     /// What was selected in the preview: it goes along with the next request.
@@ -479,11 +481,12 @@ priv fn Remark.who(r: Remark) -> str {
     if names.len() > 3 { "${names.len()} elements" } else { std.text.join(names, ", ") }
 }
 
-/// Goes to the app with the keyboard's focus, and starts Veintap there.
-priv fn into_app(mut m: Model, what: str, mut cmds: vein.Cmds<Msg>) {
+/// Goes to the app with the keyboard's focus, and starts Veintap there. The focus comes back to `from`.
+priv fn into_app(mut m: Model, what: str, from: str, mut cmds: vein.Cmds<Msg>) {
     m.pane = .Preview
     m.menu = ""
     m.picking = true
+    m.picking_from = from.clone()
     cmds.focus("preview")
     cmds.post("preview", what)
 }
@@ -842,9 +845,9 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             cmds.focus_if_lost("preview")
         }
         .ShowWidth(width) => m.width = width
-        .PickInApp => into_app(mut m, "veintap:pick", mut cmds)
-        .CommentInApp => into_app(mut m, "veintap:comment", mut cmds)
-        .StopPicking => { stop_picking(mut m, mut cmds); cmds.focus("plus") }
+        .PickInApp => into_app(mut m, "veintap:pick", "pick", mut cmds)
+        .CommentInApp => into_app(mut m, "veintap:comment", "plus", mut cmds)
+        .StopPicking => { stop_picking(mut m, mut cmds); cmds.focus(m.picking_from) }
         .TakeOffer => if m.offer.notes.len() > 0 { let note = m.offer.clone(); m.offer = Note {}; take(mut m, note, mut cmds) }
         .LeaveOffer => { m.offer = Note {}; cmds.focus_if_lost("draft") }
         .ShowPicked(part) => m.opened = if m.opened == part { "" } else { part }
@@ -869,7 +872,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 if m.picking { m.picking = note.going; take(mut m, note, mut cmds) } else { hold_offer(mut m, note) }
             }
             // Back to what started it, or to the comments that were written.
-            if note.vein == "unpick" && m.picking { m.picking = false; cmds.focus(if m.has_remarks { "draft" } else { "plus" }) }
+            if note.vein == "unpick" && m.picking { m.picking = false; cmds.focus(if m.has_remarks { "draft" } else { m.picking_from.clone() }) }
         }
         .ClearPick => { drop_look(mut m, mut cmds); drop_pick(mut m); cmds.focus_if_lost("draft") }
         .Look(what) => on_look(mut m, move what, mut cmds)

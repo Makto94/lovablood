@@ -45,7 +45,7 @@ const forget = () => page.getByRole('button', { name: /^Remove / }).click()
 const add = () => page.getByRole('button', { name: 'Add to your request' }).click()
 /// What the server answered about the element, which is what the model will get.
 const placed = async act => { const [answer] = await Promise.all([page.waitForResponse(r => r.url().endsWith('/place')), act()]); assert.equal(answer.status(), 200); return answer.text() }
-const start = async () => { await app.locator('h1[data-veintap]').waitFor(); await page.getByRole('button', { name: 'More options', exact: true }).click(); await page.getByRole('button', { name: 'Point at something in the app' }).click(); await app.getByRole('button', { name: 'Stop picking' }).waitFor() }
+const start = async () => { await app.locator('h1[data-veintap]').waitFor(); await page.getByRole('button', { name: 'Select', exact: true }).click(); await app.getByRole('button', { name: 'Stop picking' }).waitFor() }
 async function select(where) {
   await start()
   // Veintap lies over the app while it is on, so that the app hears nothing.
@@ -209,6 +209,24 @@ try {
   assert.equal(await place.count() + await page.getByRole('button', { name: /^Remove / }).count(), 0)
   await page.getByRole('button', { name: 'Ignore', exact: true }).click()
   await page.getByText('title: and add a script').waitFor({ state: 'detached' })
+  // However much it sends, the box and both answers stay where they can be reached.
+  const flood = n => JSON.stringify({ vein: 'pick', going: true, notes: Array.from({ length: n }, (_, i) => ({ text: `${i} ` + 'Some more words about it. '.repeat(20), spots: [{ keys: ['page', 'title'], tag: 'h1', text: 'x' }] })) })
+  const inSight = async what => assert.ok(await what.evaluate(n => { const b = n.getBoundingClientRect(); return b.width > 0 && [[b.left + 3, b.top + b.height / 2], [b.right - 3, b.top + b.height / 2]].every(([x, y]) => n.contains(document.elementFromPoint(x, y))) }), `${what} is out of reach`)
+  for (const [width, height] of [[1360, 850], [1360, 500], [390, 800]]) {
+    await page.setViewportSize({ width, height })
+    for (const n of [1, 10, 50]) {
+      await inside.evaluate(text => parent.postMessage(text, '*'), flood(n))
+      await page.locator('.offer .said').nth(n - 1).waitFor()
+      for (const name of ['Add to your request', 'Ignore', 'Send']) await inSight(page.getByRole('button', { name, exact: true }))
+      await inSight(draft)
+      if (shots) await page.screenshot({ path: join(shots, `offer-${width}x${height}-${n}.png`) })
+      const words = page.locator('.offer .lines')
+      if (n > 1) { await words.hover(); await page.mouse.wheel(0, 200); await page.waitForFunction(() => document.querySelector('.offer .lines').scrollTop > 0) }
+      await page.getByRole('button', { name: 'Ignore', exact: true }).click()
+      await words.waitFor({ state: 'detached' })
+    }
+  }
+  await page.setViewportSize({ width: 1360, height: 850 })
   // Also not while the person types, after they began to select and went back to the box.
   await draft.fill('')
   await start()

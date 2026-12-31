@@ -136,8 +136,7 @@ try {
   const app = studio.frameLocator('iframe[data-key=preview]'), inside = k => app.locator(`[data-key="${k}"]`)
   await inside('switch').click()
   for (const [k, name] of [['button', 'button'], ['words', 'words'], ['press', 'press'], ['field', 'field'], ['inside', 'inside'], ['switch', 'switch']]) {
-    await studio.getByRole('button', { name: 'More options', exact: true }).click()
-    await studio.getByRole('button', { name: 'Point at something in the app' }).click()
+    await studio.getByRole('button', { name: 'Select', exact: true }).click()
     // The button changes once the picker is on, and a click before that belongs to the app.
     await app.getByRole('button', { name: 'Stop picking' }).waitFor()
     await inside(k).click({ force: true, position: k === 'words' ? undefined : { x: 3, y: 3 } })
