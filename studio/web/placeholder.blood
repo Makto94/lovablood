@@ -1,0 +1,3 @@
+/// Lets `blood check` and `blood test` read this package in a fresh clone, before `scripts/build.sh` writes the
+/// rest of it from `starter/web`.
+namespace web
