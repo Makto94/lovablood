@@ -188,7 +188,7 @@ svg { display: block; }
 .space { --talk: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 432px)); flex: 1; min-height: 0; display: grid; grid-template: "shelf who bar" 48px "shelf side stage" minmax(0, 1fr) / auto var(--talk) minmax(0, 1fr); }
 .with-shelf { --talk: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 612px)); }
 /* A rail of icons. The button opens it, and everything else moves aside with it. */
-.space > .shelf { grid-area: shelf; z-index: 6; width: 56px; padding: 8px 9px; border-right: 1px solid var(--line); overflow: hidden; white-space: nowrap; transition: width .34s cubic-bezier(.2, .9, .3, 1); }
+.space > .shelf { grid-area: shelf; z-index: 6; width: 56px; padding: 8px 9px; background: var(--chrome); overflow: hidden; white-space: nowrap; transition: width .34s cubic-bezier(.2, .9, .3, 1); }
 .space.with-shelf > .shelf { width: 236px; }
 .space .shelf :is(h2, .word, .gift, [data-key=label]) { transition: opacity .22s .08s; }
 .space:not(.with-shelf) .shelf :is(h2, .word, .gift, [data-key=label]) { opacity: 0; transition: opacity .12s; } .space:not(.with-shelf) .shelf :is(h2, .gift) { visibility: hidden; }
@@ -197,7 +197,7 @@ svg { display: block; }
 .space .shelf > .bare { margin: 0 0 6px 2px; } .space .brand { gap: 12px; padding: 5px 8px; } .space .places { margin-top: 8px; gap: 2px; }
 .space .shelf .side-item, .space .shelf .project { gap: 14px; min-height: 36px; padding: 0 10px; overflow: hidden; } .space .shelf .project { padding: 0 9px; }
 .space .shelf h2 { margin: 12px 8px 6px; }
-.space .shelf .project { position: relative; } .space .shelf .busy-dot { position: absolute; top: 8px; left: 25px; margin: 0; box-shadow: 0 0 0 2px var(--side); }
+.space .shelf .project { position: relative; } .space .shelf .busy-dot { position: absolute; top: 8px; left: 25px; margin: 0; box-shadow: 0 0 0 2px var(--chrome); }
 .space .shelf .project.on b { background: var(--blood); color: #fff; }
 .shelf-veil { display: none; } .who > .bare[data-key=menu] { display: none; }
 .lines { position: relative; display: block; width: 16px; height: 12px; } .lines::before, .lines::after, .lines b { content: ""; position: absolute; left: 0; width: 16px; height: 1.8px; border-radius: 2px; background: currentColor; transition: transform .32s cubic-bezier(.2, .9, .3, 1), width .32s cubic-bezier(.2, .9, .3, 1); }

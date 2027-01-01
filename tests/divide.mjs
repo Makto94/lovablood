@@ -110,6 +110,7 @@ try {
   await still()
   const rail = page.locator('.shelf'), left = () => page.locator('.side').evaluate(n => n.getBoundingClientRect().left)
   near(await wide('.shelf'), 56, 'the rail'); near(await wide('.shelf .brand svg'), 21, 'its drop'); near(await wide('.shelf .project b'), 19, 'the letter of a project'); near(await left(), 56, 'the conversation beside it')
+  assert.ok(await rail.evaluate(n => getComputedStyle(n).backgroundColor === getComputedStyle(document.body).backgroundColor && getComputedStyle(n).borderRightWidth === '0px'), 'the rail looks apart from the conversation')
   const opener = rail.getByRole('button', { name: 'Show or hide the sidebar' })
   // One bubble names every button without words. The first one waits, and the next ones are there at once.
   const tips = page.locator('.tips'), named = text => page.waitForFunction(text => { const n = document.querySelector('.tips'); return 'shown' in n.dataset && n.textContent === text }, text, { timeout: 3000 })
@@ -240,6 +241,7 @@ try {
     assert.equal(await line.isVisible(), width > 800)
     const row = await page.evaluate(() => ['plus', 'voice', 'mode', 'send'].map(key => document.querySelector(`.composer [data-key=${key}]`)?.getBoundingClientRect()).filter(r => r?.width).map(r => r.top + r.height / 2))
     assert.ok(row.length >= 3 && Math.max(...row) - Math.min(...row) < 3, `the buttons under the box take two lines at ${width}`)
+    await still()
     await shot('at-' + width)
   }
   console.log('ok  every screen fits from a phone to a desk, and the line is only there beside the app')
