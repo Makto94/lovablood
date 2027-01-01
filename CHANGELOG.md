@@ -19,12 +19,12 @@ Until this is released, the installer and `lob update` take the newest code.
 - A model in Ollama is checked before it starts. If it is missing, can't use tools or can read too little at once, Lovablood says what to change.
 - Attach pictures, PDFs and text files. A picture can become part of the app.
 - Ask a question while it works, stop it, or send a failed request again.
-- Start from a finished example. They need no AI.
+- Start from a finished example, which needs no AI, or from a file, a git address or Lovablood itself. All of them are in a tray under the box.
 - Drag the line between the conversation and the app to give either one more room. It says when the app is as wide as a tablet or a phone, and a double click brings the usual width back.
 - Every button that only shows an icon says what it does when you point at it. The first one waits a moment, the next ones come at once.
 - The conversation slides away and back when you hide or show it, and its button stays where it is.
 - A reload brings you straight back into the project you had open.
-- Your projects are always one click away, in a rail on the left. Point at one to read its name, or open it with the button.
+- Your projects are always one click away, in a rail on the left. Point at it and it opens over the page, or keep it open with the button.
 - Point at something in the preview with Veintap, drag over several things, or comment on one after the other. The AI gets the file, line and function that drew them, and what goes along stays in sight until you send or remove it. Change a text, or the colors, size and spacing of one element, in place without AI. Or work in the Code view, which can search inside files.
 
 **What an app can have**

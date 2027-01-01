@@ -118,11 +118,17 @@ pub fn look_at_lab(mut m: Model, mut cmds: vein.Cmds<Msg>) {
     if m.at.lab.changed.len() > 0 { cmds.fetch("GET", "/api/p/${m.at.id}/lab", "", .Lab(.DiffLoaded(m.bench.of.clone()))) }
 }
 
-/// On the first screen: the way in, or why there is none.
+/// The way in, in the tray of the first screen.
 priv fn lab_door(m: Model, mut v: vein.View<Msg>) {
-    if !m.loaded || m.home.problem.len() > 0 { return }
-    if m.home.lab.len() > 0 { v.text("p", "lab-why", "hint lab-door", m.home.lab); return }
-    v.el("div", "lab-door", "chips") { mut v => v.button("open-lab", "chip i i-code", "Change Lovablood itself", .Lab(.Open)) }
+    if m.home.problem.len() > 0 || m.home.lab.len() > 0 { return }
+    v.disabled(!m.loaded)
+    v.tip("Change the app that you are using now")
+    v.button("open-lab", "start i i-drop", "Lovablood itself", .Lab(.Open))
+}
+
+/// Why there is no way in.
+priv fn lab_why(m: Model, mut v: vein.View<Msg>) {
+    if m.home.problem.len() == 0 && m.home.lab.len() > 0 { v.text("p", "lab-why", "hint lab-door", m.home.lab) }
 }
 
 priv fn lab_bar(m: Model, mut v: vein.View<Msg>) {

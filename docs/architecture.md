@@ -52,7 +52,7 @@ An older project gets the current server and view layer only when a person press
 
 ## Lovablood changes itself
 
-"Change Lovablood itself" on the first screen opens a project called Lovablood. It goes through the loop above. What differs between it and an app is in `cli/kinds.blood`: the paths a model may write, its tools, the checks, and what stays closed.
+"Lovablood itself", under the box on the first screen, opens a project called Lovablood. It goes through the loop above. What differs between it and an app is in `cli/kinds.blood`: the paths a model may write, its tools, the checks, and what stays closed.
 
 - **The source** is `dist/share/source.tar.gz`, which `scripts/pack.sh`, the second half of `scripts/build.sh`, packs from the files it builds, next to the packages they need. So the copy is exactly what the running program was made from, also in Docker, and nothing is downloaded. `COMMIT` beside it says which commit that is, when the build knows. An installation without these files says that it has no Lab.
 - **The copy** is a project in your projects folder with a git history of its own and no remote. The model can write to any path in it that git would record, except hidden ones on any level, such as `.git` and `.github`, and never through a link.

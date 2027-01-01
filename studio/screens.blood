@@ -16,7 +16,8 @@ priv fn icon(name: str, mut v: vein.View<Msg>) { v.trusted("<i class=\"i i-$name
 
 pub fn draw(m: Model, mut v: vein.View<Msg>) {
     v.status("aloud", "unseen", m.aloud.said)
-    if m.waking { return }
+    // It comes as soon as the server has answered.
+    if m.waking && m.at.id.len() > 0 { return }
     if m.pages.open.len() > 0 { page(m, mut v) } else if m.at.id.len() == 0 { home(m, mut v) } else { workspace(m, mut v) }
     if m.menu.len() > 0 { v.press("veil", "veil", "Close the menu", .Menu("")) { mut _v => } }
     if m.menu == ASIDE { picker(m, true, mut v) }
@@ -145,7 +146,7 @@ priv fn file_face(name: str, src: str, mut v: vein.View<Msg>) {
 priv fn matches(m: Model, text: str) -> bool { m.find.trim().len() == 0 || text.lower().contains(m.find.trim().lower()) }
 
 priv fn home(m: Model, mut v: vein.View<Msg>) {
-    v.el("div", "front", "front") { mut v =>
+    v.el("div", "front", if m.waking { "front waking" } else { "front" }) { mut v =>
         shelf(m, mut v)
         v.el("main", "home", if m.browse { "home browse" } else { "home" }) { mut v =>
             if m.open_question() is .Some(q) { v.el("div", "home-ask", "home-ask") { mut v => question(m, q, mut v) } }
@@ -155,15 +156,10 @@ priv fn home(m: Model, mut v: vein.View<Msg>) {
                     v.text("h1", "headline", "headline", "Let's build something")
                     signin_note(m, mut v)
                     composer(m, "composer big", "Ask Lovablood to create an app that...", mut v)
+                    starts(m, mut v)
                     note(m.note, mut v)
                     if m.home.problem.len() > 0 { v.text("p", "problem", "note", m.home.problem) }
-                    v.el("div", "chips", "chips") { mut v =>
-                        v.button("demo", "chip i i-play", if m.busy && !m.getting { "Starting..." } else { "Try the Duel example, no AI needed" }, .TryExample("duel"))
-                        v.files("open-file", "chip attach i i-out", "Open a project file", "/api/open", ".gz,.tgz", { move s => .Opened(s) })
-                        v.toggle("open-git", "chip i i-code", "Open a git address", m.git_open, .ShowGit(!m.git_open))
-                    }
-                    if m.git_open { git_form(m, mut v) }
-                    lab_door(m, mut v)
+                    lab_why(m, mut v)
                 }
             }
             v.el("section", "panel", "panel") { mut v =>
@@ -180,6 +176,25 @@ priv fn home(m: Model, mut v: vein.View<Msg>) {
                 v.el("div", "cards", "cards") { mut v => if mine { my_cards(m, mut v) } else { example_cards(m, mut v) } }
             }
         }
+    }
+}
+
+/// The other ways to begin, in a tray that comes out from under the box. The address for git opens inside it.
+priv fn starts(m: Model, mut v: vein.View<Msg>) {
+    v.aria("role", "group")
+    v.aria("label", "Or start from")
+    v.el("div", "tray", "tray") { mut v =>
+        v.el("div", "tray-row", "tray-row") { mut v =>
+            v.text("span", "lead", "lead", "Or start from")
+            v.tip("Opens Duel, a finished app. No AI needed")
+            v.button("demo", "start i i-play", if m.busy && !m.getting { "Starting..." } else { "An example" }, .TryExample("duel"))
+            v.tip("A project that you downloaded before")
+            v.files("open-file", "start attach i i-folder", "A file", "/api/open", ".gz,.tgz", { move s => .Opened(s) })
+            v.tip("A public project, by its address")
+            v.toggle("open-git", "start i i-branch", "Git", m.git_open, .ShowGit(!m.git_open))
+            lab_door(m, mut v)
+        }
+        if m.git_open { v.el("div", "git", "git") { mut v => git_form(m, mut v) } }
     }
 }
 

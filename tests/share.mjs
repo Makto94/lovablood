@@ -34,7 +34,7 @@ await page.addInitScript(() => {
 try {
   for (let i = 0; i < 50; i++) { try { await fetch(at + '/api/home'); break } catch { await new Promise(r => setTimeout(r, 100)) } }
   await page.goto(at)
-  await press('Try the Duel example, no AI needed')
+  await press('An example')
   await page.frameLocator('.screen iframe').getByText("Can't decide?").waitFor()
   await page.locator('.event.version').waitFor()
 
@@ -75,7 +75,7 @@ try {
 
   await page.goto(at); await page.locator('.side-item', { hasText: 'New' }).first().click().catch(() => {})
   if (await page.locator('.home').count() === 0) { await press('Duel'); await press('New project') }
-  await page.getByLabel('Open a project file').setInputFiles(bad)
+  await page.getByLabel('A file', { exact: true }).setInputFiles(bad)
   await page.locator('.event.version', { hasText: 'Opened from a file' }).waitFor()
   await page.frameLocator('.screen iframe').getByText("Can't decide?").waitFor()
   const p = await api('/api/p/duel-2')

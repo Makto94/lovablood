@@ -74,6 +74,8 @@ svg { display: block; }
 .i-ask { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8.500'/%3E%3Cpath d='M9.700 9.700a2.300 2.300 0 1 1 3.300 2.100c-.7.4-1 .8-1 1.700M12 16.200v.1'/%3E%3C/svg%3E"); }
 .i-drop { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.500c3 4 6 7 6 11a6 6 0 0 1-12 0c0-4 3-7 6-11z'/%3E%3C/svg%3E"); }
 .i-chart { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20h16M7 16v-5M12 16V6M17 16v-8'/%3E%3C/svg%3E"); }
+.i-folder { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 7a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z'/%3E%3C/svg%3E"); }
+.i-branch { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='7' cy='5.5' r='2.3'/%3E%3Ccircle cx='7' cy='18.5' r='2.3'/%3E%3Ccircle cx='17' cy='8.5' r='2.3'/%3E%3Cpath d='M7 7.8v8.4M17 10.8c0 3.6-5.5 2.6-9.2 5.4'/%3E%3C/svg%3E"); }
 .i-play { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 5.500v13l10.500-6.500z'/%3E%3C/svg%3E"); }
 .i-app { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='16' height='16' rx='4'/%3E%3Cpath d='M4 9.500h16'/%3E%3C/svg%3E"); }
 
@@ -232,16 +234,26 @@ svg { display: block; }
 
 /* Home. Lovable has its sunrise; this one is blood on white. */
 .front { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr); background: var(--side); }
+/* A project that was open is there before this ends, so nobody sees the start screen on the way. */
+.front.waking { animation: appear .2s .6s backwards; }
 .home { --glow: #fff; overflow-y: auto; display: flex; flex-direction: column; margin: 8px 8px 8px 0; border: 1px solid var(--line); border-radius: 16px;
   background: radial-gradient(58% 62% at 50% 4%, var(--glow) 42%, transparent), radial-gradient(46% 42% at 0 58%, #ff9aa9 0, transparent), radial-gradient(46% 42% at 100% 58%, #ff9aa9 0, transparent), linear-gradient(var(--glow) 12%, #ffdfe3 40%, #ff8c9c 60%, #dc1d3b 82%, #a30b24); }
 /* It leaves room for the first row of projects under it. */
 .center { flex: none; display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 724px; min-height: calc(100vh - 360px); margin: 0 auto; padding: 24px 24px 36px; }
 .headline { margin-bottom: 24px; text-align: center; font-size: clamp(27px, 3vw, 33px); line-height: 1.15; letter-spacing: -.025em; font-weight: 600; }
-.chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
-.git-form { justify-content: center; gap: 8px; margin-top: 12px; } .git-form input { flex: 0 1 380px; min-width: 0; min-height: 34px; padding: 0 14px; border: 1px solid var(--off); border-radius: 99px; background: var(--card); } .git-hint { margin-top: 8px; text-align: center; color: inherit; }
-.chip { display: inline-flex; align-items: center; gap: 7px; min-height: 33px; padding: 0 14px 0 11px; border-radius: 99px; background: #ffffffb8; color: #171717; font-weight: 500; }
-.chip::before { width: 16px; height: 16px; }
-.chip:hover { background: #fff; }
+/* The tray comes out from under the box. It has no opacity or transform of its own, or it would lie on the box. */
+.tray { margin: -28px 0 0; padding: 28px 0 0; border: 1px solid color-mix(in srgb, var(--ink) 13%, transparent); border-radius: 0 0 28px 28px; background: linear-gradient(light-dark(#ffffff66, #ffffff17) 28px, color-mix(in srgb, var(--card) 62%, transparent) 64px); box-shadow: inset 0 -1px color-mix(in srgb, var(--card) 70%, transparent), 0 14px 34px #5a081712; animation: slide-out .55s cubic-bezier(.2, .9, .3, 1); }
+.tray-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 8px 9px 8px 20px; }
+.lead { margin-right: auto; color: color-mix(in srgb, var(--ink) 68%, transparent); font-size: 14px; }
+.start { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 12px 0 10px; border-radius: 12px; font-size: 14.5px; font-weight: 500; white-space: nowrap; transition: background .16s, color .16s; }
+.start:last-child { border-bottom-right-radius: 19px; }
+.start::before, .start.attach::before { width: 16px; height: 16px; opacity: .7; transition: opacity .16s, color .16s, transform .28s cubic-bezier(.2, .9, .3, 1); }
+.start:is(:hover, .on, :focus-within) { background: color-mix(in srgb, var(--ink) 8%, transparent); } .start:is(:hover, .on, :focus-within)::before { color: var(--red); opacity: 1; }
+.start.i-play:hover::before { transform: translateX(2px); } .start.i-folder:hover::before { transform: translateY(-2px); } .start.i-branch:hover::before { transform: rotate(-10deg); } .start.i-drop:hover::before { transform: translateY(2px); }
+.start:active { background: color-mix(in srgb, var(--ink) 14%, transparent); } .start:disabled { opacity: 1; }
+.git { max-height: 120px; padding: 12px 14px 14px; border-top: 1px solid color-mix(in srgb, var(--ink) 11%, transparent); overflow: clip; overflow-clip-margin: 4px; animation: unfold .34s cubic-bezier(.2, .9, .3, 1); }
+.git-form { gap: 8px; } .git-form input { flex: 1; min-width: 0; min-height: 36px; padding: 0 14px; border: 1px solid var(--off); border-radius: 99px; background: var(--card); } .git-hint { margin: 8px 6px 0; color: color-mix(in srgb, var(--ink) 72%, transparent); }
+@keyframes slide-out { from { margin: -84px 0 56px; } }
 .panel { flex: 1 0 auto; width: calc(100% - 64px); max-width: 1480px; margin: 0 auto; padding: 22px 24px 20px; border-radius: 26px 26px 0 0; background: var(--stage); }
 .browse { background: var(--stage); } .browse .panel { width: 100%; }
 [data-key=panel-bar] { margin-bottom: 18px; } [data-key=panel-tabs] { border-color: var(--off); }
@@ -265,12 +277,17 @@ svg { display: block; }
 @property --open { syntax: "<number>"; inherits: true; initial-value: 1; }
 .space { --talk: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 432px)); flex: 1; min-height: 0; display: grid; grid-template: "shelf who bar" 48px "shelf side stage" minmax(0, 1fr) / auto var(--talk) minmax(0, 1fr); }
 .with-shelf { --talk: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 612px)); }
-/* A rail of icons. The button opens it, and everything else moves aside with it. */
-.space > .shelf { grid-area: shelf; z-index: 6; width: 56px; padding: 8px 9px; background: var(--chrome); overflow: hidden; white-space: nowrap; transition: width .34s cubic-bezier(.2, .9, .3, 1); }
-.space.with-shelf > .shelf { width: 236px; }
-.space .shelf :is(h2, .word, .gift, [data-key=label]) { transition: opacity .22s .08s; }
-.space:not(.with-shelf) .shelf :is(h2, .word, .gift, [data-key=label]) { opacity: 0; transition: opacity .12s; } .space:not(.with-shelf) .shelf :is(h2, .gift) { visibility: hidden; }
-.space:not(.with-shelf) .shelf { --tip-side: right; } .composer { --tip-side: top; }
+/* A rail of icons. Pointing at it opens it over the page, and the button keeps it open, with everything else beside it. */
+.space > .shelf { grid-area: shelf; z-index: 6; width: 56px; padding: 8px 9px; background: var(--chrome); overflow: hidden; white-space: nowrap; --names: 0; --rest: hidden; transition: width .34s cubic-bezier(.2, .9, .3, 1), margin .34s cubic-bezier(.2, .9, .3, 1), box-shadow .3s, border-radius .3s; }
+.space.with-shelf > .shelf { width: 236px; --names: 1; --rest: visible; }
+.space .shelf :is(h2, .word, .gift, [data-key=label]) { opacity: var(--names); transition: opacity .2s; } .space .shelf :is(h2, .gift) { visibility: var(--rest); }
+/* Its place in the page stays as narrow as the rail. After a press that closes it, it waits until the mouse is off the button. */
+@media (hover: hover) and (min-width: 801px) {
+  .space:not(.with-shelf) > .shelf:is(:hover:not(:has([data-key=rail-menu]:focus:hover)), :has(:focus-visible:not([data-key=rail-menu]))) { width: 236px; margin-right: -180px; --names: 1; --rest: visible; border-radius: 0 18px 18px 0; box-shadow: 1px 0 var(--line), 18px 0 50px #0000002e; transition-delay: .09s; }
+}
+/* Its names are in it then. */
+.space:has(> .shelf:is(:hover, :has(:focus-visible))) ~ .tips { visibility: hidden; }
+.composer { --tip-side: top; }
 .space .shelf > * { flex: none; } .space .shelf > ul { flex: 1; overflow: hidden auto; scrollbar-width: none; }
 .space .shelf > .bare { margin: 0 0 6px 2px; } .space .brand { gap: 12px; padding: 5px 8px; } .space .places { margin-top: 8px; gap: 2px; }
 .space .shelf .side-item, .space .shelf .project { gap: 14px; min-height: 36px; padding: 0 10px; overflow: hidden; } .space .shelf .project { padding: 0 9px; }
@@ -314,12 +331,12 @@ svg { display: block; }
 /* Between the conversation and the app: a thread of light with a grip on it. Easier to hit than to see. */
 /* It ends where the app begins, so that it never takes a click from the app. */
 .divider { grid-area: stage; z-index: 4; justify-self: start; position: relative; width: 15px; margin: 0 0 8px -15px; cursor: col-resize; touch-action: none; outline: 0; animation: appear .2s .24s backwards; }
-.divider::before { content: ""; position: absolute; inset: 0 auto 0 9px; width: 2px; translate: -50% 0; border-radius: 2px; background: linear-gradient(transparent, var(--blood) 22%, var(--blood) 78%, transparent); opacity: 0; scale: 1 .3; transition: opacity .2s, scale .32s cubic-bezier(.2, .9, .3, 1), filter .2s; }
-.divider::after { content: ""; box-sizing: border-box; position: absolute; top: 50%; left: 9px; translate: -50% -50%; width: 4px; height: 40px; border-radius: 99px; background: radial-gradient(circle, #fff 1.2px, transparent 1.7px) center / 100% 7px no-repeat, var(--off); background-size: 0 0, auto; opacity: .45; transition: width .24s cubic-bezier(.2, 1.3, .4, 1), height .24s cubic-bezier(.2, 1.3, .4, 1), opacity .15s, background-color .15s, box-shadow .2s; }
-.divider:hover::before, .divider:focus-visible::before, .divider[data-dragging]::before { opacity: .75; scale: 1 1; }
-.divider:hover::after, .divider:focus-visible::after, .divider[data-dragging]::after { width: 14px; height: 52px; opacity: 1; background: radial-gradient(circle, #fff 1.3px, transparent 1.8px) center / 100% 8px content-box repeat-y, linear-gradient(var(--blood), var(--deep)); padding: 14px 0; box-shadow: inset 0 1px #ffffff40, 0 2px 6px #0003, 0 6px 18px color-mix(in srgb, var(--blood) 35%, transparent); }
-.divider[data-dragging]::before { opacity: 1; filter: drop-shadow(0 0 5px var(--blood)); } .divider[data-dragging]::after { width: 12px; height: 64px; padding: 20px 0; }
+/* One grip in the middle of the gap, and no line: the app's own edge is the line, and lights up while it moves. */
+.divider::after { content: ""; position: absolute; top: 50%; left: 10px; translate: -50% -50%; width: 4px; height: 36px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 24%, transparent); transition: width .2s, height .34s cubic-bezier(.2, .9, .3, 1), background .18s; }
+.divider:is(:hover, :focus-visible)::after { width: 5px; height: 64px; background: var(--blood); }
+.divider[data-dragging]::after { width: 5px; height: 96px; background: var(--blood); }
 .divider:focus-visible::after { outline: 2px solid var(--ink); outline-offset: 2px; }
+.divider[data-dragging] ~ .stage { border-color: color-mix(in srgb, var(--blood) 60%, var(--line)); box-shadow: 0 0 0 3px color-mix(in srgb, var(--blood) 12%, transparent); }
 .space:has(> .divider[data-dragging]) { cursor: col-resize; user-select: none; } .space:has(> .divider[data-gliding]) { transition: grid-template-columns .32s cubic-bezier(.2, .9, .3, 1); }
 .stage { container: stage / inline-size; } .bar { container: bar / inline-size; }
 /* What the app is as wide as, said while that changes. */

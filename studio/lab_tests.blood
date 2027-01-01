@@ -59,9 +59,9 @@ test "the difference is loaded once for a version, and an old answer is dropped"
 test "the first screen offers the source, or says why it can't" {
     let m = ready()
     m.loaded = true
-    assert drawn(m).contains("Change Lovablood itself")
+    assert drawn(m).contains("Lovablood itself")
     m.home.lab = "Without its source."
-    assert !drawn(m).contains("Change Lovablood itself") && drawn(m).contains("Without its source.")
+    assert !drawn(m).contains("Lovablood itself") && drawn(m).contains("Without its source.")
 }
 
 test "an updated Lovablood offers the way to its source, and says where a change doesn't fit" {

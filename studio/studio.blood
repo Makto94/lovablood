@@ -149,8 +149,8 @@ pub enum Msg {
 pub struct Model {
     pub home: Home = Home {}
     pub loaded: bool = false
-    /// The page has just been loaded, and it isn't known yet what was open. Nothing is drawn until then, or someone
-    /// who reloads a project would see the start screen first.
+    /// The page has just been loaded, and it isn't known yet what was open. Until then the start screen is there but
+    /// held back, or someone who reloads a project would see it first. The server draws the page like this too.
     pub waking: bool = false
     pub draft: str = ""
     /// Files for the next request, in the order they were added.

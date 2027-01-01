@@ -70,7 +70,7 @@ try {
   await step('the first screen opens a copy of the source, and it passes as it is', async () => {
     await page.goto(at)
     await shot('lab-door')
-    await press('Change Lovablood itself')
+    await press('Lovablood itself')
     await page.getByText("This is a copy of Lovablood's own source", { exact: false }).waitFor()
     assert.equal((await post('/api/p/lovablood/lab/try')).status, 409, 'something was started before it was built')
     const p = await finished()

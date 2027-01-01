@@ -23,7 +23,7 @@ Open source, MIT licensed. No account, no credits.
 
 On a **Mac**, start [Docker Desktop](https://www.docker.com/products/docker-desktop/) first: Lovablood runs inside it. On **Ubuntu and Debian** it builds right on your computer. You can [read the script](install.sh) before you run it.
 
-Then type `lob`, open <http://localhost:4600> and press **Try the Duel example**. You don't need an AI for that one, or for the other finished apps under **Examples**: each opens as a project of your own. When you're ready for your own idea, connect a model and ask for something:
+Then type `lob`, open <http://localhost:4600> and press **An example** under the box. You don't need an AI for that one, or for the other finished apps under **Examples**: each opens as a project of your own. When you're ready for your own idea, connect a model and ask for something:
 
 > *A tip splitter for a dinner with friends: the bill, a tip choice, and uneven shares per person.*
 

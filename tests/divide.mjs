@@ -70,10 +70,13 @@ try {
   await page.addInitScript(() => {
     if (top !== self) return
     window.drawn = []
-    new MutationObserver(() => {
-      const now = document.querySelector('.home') ? 'home' : document.querySelector('.space.alone') ? 'a project without its app' : document.querySelector('.space') ? 'the project' : ''
+    const look = () => {
+      const front = document.querySelector('.front')
+      const now = front && getComputedStyle(front).opacity !== '0' ? 'home' : document.querySelector('.space.alone') ? 'a project without its app' : document.querySelector('.space') ? 'the project' : ''
       if (now && window.drawn.at(-1) !== now) window.drawn.push(now)
-    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
+      requestAnimationFrame(look)
+    }
+    requestAnimationFrame(look)
   })
   await page.reload()
   await app.getByRole('button', { name: 'Add', exact: true }).waitFor()
@@ -124,21 +127,14 @@ try {
   const opener = rail.getByRole('button', { name: 'Show or hide the sidebar' })
   // One bubble names every button without words. The first one waits, and the next ones are there at once.
   const tips = page.locator('.tips'), named = text => page.waitForFunction(text => { const n = document.querySelector('.tips'); return 'shown' in n.dataset && n.textContent === text }, text, { timeout: 3000 })
-  const beside = async button => { const a = await button.boundingBox(), b = await tips.boundingBox(); return b.x >= a.x + a.width && Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 4 }
-  await rail.getByRole('button', { name: 'Connectors' }).hover()
+  const head = name => page.locator('.who').getByRole('button', { name, exact: true })
+  await head('History').hover()
   assert.equal(await tips.getAttribute('data-shown'), null, 'it came at once')
-  await named('Connectors')
-  await still()
-  assert.ok(await beside(rail.getByRole('button', { name: 'Connectors' })), 'it is not beside the icon')
-  near(await wide('.shelf'), 56, 'the rail opened by itself')
+  await named('History')
   const since = Date.now()
-  await rail.getByRole('button', { name: 'Automations' }).hover()
-  await named('Automations')
+  await head('Hide the conversation').hover()
+  await named('Hide the conversation')
   assert.ok(Date.now() - since < 400, 'the next one waited again')
-  await still()
-  await shot('rail-names')
-  await rail.locator('.project').hover()
-  await named('Duel')
   // Each of them, wherever it is, whole and inside the window.
   const bare = await page.locator('.who button, .bar button:not(.on), .bar a, .composer button, .composer label').all()
   let count = 0
@@ -162,12 +158,34 @@ try {
   assert.equal(await tips.getAttribute('data-shown'), null)
   await page.keyboard.press('Escape')
   await page.mouse.move(900, 500)
-  await opener.focus()
-  await page.keyboard.press('Tab'); await page.keyboard.press('Tab')
-  await named('New')
+  await head('History').focus()
+  await named('History')
   await page.keyboard.press('Escape')
   assert.equal(await tips.getAttribute('data-shown'), null, 'Escape leaves it there')
   console.log(`ok  a bubble explains each of ${count} buttons, at once after the first one, and goes when it should`)
+  // Pointing at the rail opens it over the page, which stays where it is. Its names are in it, so no bubble comes.
+  const frames = page.evaluate(() => new Promise(done => {
+    const all = [], from = performance.now(), look = () => { all.push([document.querySelector('.shelf').offsetWidth, document.querySelector('.side').getBoundingClientRect().left]); performance.now() - from < 1200 ? requestAnimationFrame(look) : done(all) }
+    look()
+  }))
+  await rail.getByRole('button', { name: 'Connectors' }).hover()
+  const over = await frames
+  assert.ok(over.every(([, side]) => Math.abs(side - 56) < 1), 'the page moves when someone only points at the rail')
+  assert.ok(over.every(([w], i) => !i || w >= over[i - 1][0]) && new Set(over.map(([w]) => w)).size > 5, 'it jumps open')
+  near(await wide('.shelf'), 236, 'the rail under the mouse')
+  assert.equal(await rail.locator('[data-key=label]').first().evaluate(n => getComputedStyle(n).opacity), '1', 'its names are not there')
+  assert.equal(await tips.evaluate(n => getComputedStyle(n).visibility), 'hidden', 'a bubble repeats the name')
+  await shot('rail-over')
+  await page.mouse.move(900, 500); await still()
+  near(await wide('.shelf'), 56, 'the rail without the mouse')
+  // The button keeps it open, and a second press closes it, also while the mouse is still there.
+  await opener.hover(); await still(); near(await wide('.shelf'), 236, 'the rail under the mouse, at its button')
+  await opener.click(); await page.mouse.move(900, 500); await still(); near(await left(), 236, 'the conversation beside the kept column')
+  await opener.click(); await still(); near(await wide('.shelf'), 56, 'after the press that closes it'); near(await left(), 56, 'the conversation after it')
+  await page.mouse.move(900, 500); await head('History').focus()
+  // The keyboard opens it too.
+  await opener.focus(); await page.keyboard.press('Tab'); await page.keyboard.press('Tab'); await still(); near(await wide('.shelf'), 236, 'the rail with the keyboard in it')
+  await head('History').focus(); await still(); near(await wide('.shelf'), 56, 'the rail without the keyboard')
   // On the way, the conversation begins where the rail ends, in every frame.
   const way = await opener.evaluate(b => new Promise(done => {
     const all = [], from = performance.now(), look = () => { all.push([document.querySelector('.shelf').getBoundingClientRect().right, document.querySelector('.side').getBoundingClientRect().left]); performance.now() - from < 500 ? requestAnimationFrame(look) : done(all) }
@@ -182,13 +200,13 @@ try {
   // Closing it must not show names on the way.
   const popped = await opener.evaluate(b => new Promise(done => {
     let any = false
-    const from = performance.now(), look = () => { any ||= 'shown' in document.querySelector('.tips').dataset; performance.now() - from < 700 ? requestAnimationFrame(look) : done(any) }
+    const from = performance.now(), look = () => { const n = document.querySelector('.tips'); any ||= 'shown' in n.dataset && n.textContent !== 'History'; performance.now() - from < 700 ? requestAnimationFrame(look) : done(any) }
     b.click(); look()
   }))
   assert.equal(popped, false, 'a name pops up while it closes')
   await still()
   near(await left(), 56, 'after closing it')
-  console.log('ok  the rail opens with everything moving aside')
+  console.log('ok  the rail opens over the page under the mouse, and its button keeps it open with everything moving aside')
 
   // The other screens follow the width they have.
   for (const pane of ['Code', 'More']) {

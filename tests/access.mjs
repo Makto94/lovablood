@@ -237,7 +237,7 @@ try {
     new MutationObserver(() => { const now = document.querySelector('[data-key=aloud]')?.textContent ?? ''; if (now !== last && now) self.said.push(now); last = now }).observe(document, { subtree: true, childList: true, characterData: true })
   })
   await page.goto(at)
-  await page.getByRole('button', { name: /Duel example/ }).waitFor()
+  await page.getByRole('button', { name: 'An example' }).waitFor()
   await screen('home')
   await around()
   assert.equal(await page.getByRole('button', { name: 'Models', exact: true }).getAttribute('aria-pressed'), null, 'Models opens a panel, and has no state')

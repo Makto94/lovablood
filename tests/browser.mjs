@@ -28,7 +28,7 @@ const ok = name => console.log('ok  ' + name)
 try {
   await new Promise(r => setTimeout(r, 400))
   await page.goto(`http://localhost:${port}`)
-  await page.getByRole('button', { name: /Duel example/ }).waitFor()
+  await page.getByRole('button', { name: 'An example' }).waitFor()
   await shot('home')
   await page.getByRole('button', { name: 'Models' }).click()
   await page.getByLabel('Search models and providers').waitFor()
@@ -37,7 +37,7 @@ try {
   ok('the first screen and the model menu')
 
   const began = Date.now()
-  await page.getByRole('button', { name: /Duel example/ }).click()
+  await page.getByRole('button', { name: 'An example' }).click()
   const app = page.frameLocator('iframe')
   await page.locator('.vial').waitFor()
   await page.waitForTimeout(3500)
@@ -121,6 +121,8 @@ try {
   for (const [width, height] of [[1920, 1035], [1440, 900], [1280, 720], [1360, 850]]) {
     await page.setViewportSize({ width, height })
     const over = await page.locator('.home').evaluate(n => n.scrollHeight - n.clientHeight)
+    const ways = await page.locator('.tray .start').evaluateAll(all => all.map(n => Math.round(n.getBoundingClientRect().top)))
+    assert.ok(ways.length >= 3 && new Set(ways).size === 1, `the ways to start take two lines at ${width}`)
     assert.ok(over <= 0, `the first screen and a row of projects are ${over} pixels too high for ${width} x ${height}`)
   }
   await page.emulateMedia({ colorScheme: 'dark' })
