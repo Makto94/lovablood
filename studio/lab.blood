@@ -68,12 +68,12 @@ pub fn on_lab(mut m: Model, move what: LabMsg, mut cmds: vein.Cmds<Msg>) {
         .Build => order(mut m, "build", mut cmds)
         .Move(fit) => {
             if m.bench.busy || m.at.running || m.at.versions.len() == 0 { return }
-            if fit && !m.can_build() { m.models_open = true; return }
+            if fit && !m.can_build() { ask_for_model(mut m, mut cmds); return }
             if fit && m.needs_signin() { open_signin(mut m, mut cmds); return }
             m.bench.busy = true
             m.note = ""
             let a = Ask { mode: "move", pick: m.at.versions[0].sha.clone() }
-            if fit { a.provider = m.source.clone(); a.model = m.model.trim() }
+            if fit { a.provider = m.source.clone(); a.model = m.model.trim(); a.effort = m.effort() }
             cmds.fetch("POST", "/api/p/${m.at.id}/lab/move", std.json.encode(a), .Lab(.Answered))
         }
         .Suites => {
@@ -84,13 +84,13 @@ pub fn on_lab(mut m: Model, move what: LabMsg, mut cmds: vein.Cmds<Msg>) {
         }
         .Fix(name) => {
             if m.bench.busy || m.at.running { return }
-            if !m.can_build() { m.models_open = true; return }
+            if !m.can_build() { ask_for_model(mut m, mut cmds); return }
             if m.needs_signin() { open_signin(mut m, mut cmds); return }
             for r in m.at.lab.suites.ran {
                 if r.name != name { continue }
                 m.bench.busy = true
                 m.note = ""
-                cmds.fetch("POST", "/api/p/${m.at.id}/ask", std.json.encode(Ask { mode: "build", text: suite_request(r), provider: m.source.clone(), model: m.model.trim() }), .Lab(.Answered))
+                cmds.fetch("POST", "/api/p/${m.at.id}/ask", std.json.encode(Ask { mode: "build", text: suite_request(r), provider: m.source.clone(), model: m.model.trim(), effort: m.effort() }), .Lab(.Answered))
                 return
             }
         }

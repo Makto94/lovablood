@@ -19,8 +19,13 @@ lovablood ── starts one worker per request ── ┤
 | `examples/` | The other example apps, each with the picture that the first page shows. `studio/examples.blood` is the list of what can be opened there |
 | `landing/` | The page at lovablood.dev: a Vein app like any other, built into static files by `scripts/landing.sh` |
 | `prompts/guide.md` | What a model is told about writing apps |
+| `prompts/improve.md` | What a model is told when someone presses Improve on the start screen |
 
 ## One request
+
+Before it, a person can press Improve on the start screen. The chosen model then rewrites their words, without tools and without a project (`cli/improve.blood`), and the text comes back into the box. Only sending it starts what follows.
+
+The picker for the model (`studio/models.blood`) asks each connected provider which models it has (`cli/models.blood`). Nobody has to keep a list here.
 
 1. The server writes the request to `.lovablood/turn.json` and starts `lovablood turn DIR` as a separate process. A crash or a stop never takes the server down.
 2. The model reads and writes through eight tools. It can write only `.blood`, `.css` and `.md` files in `app/`. One tool copies a picture that was attached to the project into `app/pictures`; its first bytes decide what it is, and the model never handles them.

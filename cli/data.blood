@@ -141,6 +141,8 @@ const PANEL: u32 = 9100
 const CONNECTORS: u32 = 9101
 const OPEN_GIT: u32 = 9102
 const OPENING: u32 = 9104
+const IMPROVE: u32 = 9105
+const MODELS: u32 = 9106
 const CONNECTOR_BACK: u32 = 9103
 const GITHUB_LOOK: u32 = 9110
 const RENEW_LOOK: u32 = 9130
@@ -160,6 +162,8 @@ layer Front: http.Exchange needs { http.App } {
         b.add_with_plan(.Post, "/api/connectors", CONNECTORS, .Worker { max_bytes: .Some(20_000) })?
         b.add_with_plan(.Post, "/api/open-git", OPEN_GIT, .Worker { max_bytes: .Some(2_000) })?
         b.add_with_plan(.Post, "/api/opening", OPENING, .Worker { max_bytes: .Some(4_000) })?
+        b.add_with_plan(.Post, "/api/improve", IMPROVE, .Worker { max_bytes: .Some(40_000) })?
+        b.add_with_plan(.Post, "/api/models", MODELS, .Worker { max_bytes: .Some(200) })?
         b.add_with_plan(.Post, "/api/p/{id}/github/look", GITHUB_LOOK, .Worker { max_bytes: .Some(1_000) })?
         b.add_with_plan(.Post, "/api/p/{id}/renew/look", RENEW_LOOK, .Worker { max_bytes: .Some(1_000) })?
         b.add_with_plan(.Get, BACK, CONNECTOR_BACK, .Worker {})?
@@ -189,6 +193,14 @@ layer Backend(gate: Gate, projects: str, home: str, env: std.sys.EnvMap): http.W
         if req.route_id == OPENING {
             if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
             return .Reply(provide { std.sys.Env.Fixed(env.clone()) } { answer_opening(std.text.from_utf8_lossy(req.body_bytes())) })
+        }
+        if req.route_id == IMPROVE {
+            if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
+            return .Reply(provide { std.sys.Env.Fixed(env.clone()) } { improve(std.text.from_utf8_lossy(req.body_bytes())) })
+        }
+        if req.route_id == MODELS {
+            if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }
+            return .Reply(provide { std.sys.Env.Fixed(env.clone()) } { http.Response.json(200, list_models(std.text.from_utf8_lossy(req.body_bytes()).trim())) })
         }
         if req.route_id == RENEW_LOOK {
             if !from_studio(req, gate) { return .Reply(http.Response.text(403, "forbidden")) }

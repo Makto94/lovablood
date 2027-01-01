@@ -18,7 +18,7 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
     v.status("aloud", "unseen", m.aloud.said)
     if m.pages.open.len() > 0 { page(m, mut v) } else if m.at.id.len() == 0 { home(m, mut v) } else { workspace(m, mut v) }
     if m.menu.len() > 0 { v.press("veil", "veil", "Close the menu", .Menu("")) { mut _v => } }
-    if m.models_open { models(m, mut v) }
+    if m.menu == ASIDE { picker(m, true, mut v) }
     if m.signin_open { signin(m, mut v) }
     if m.publish_open { publish(m, mut v) }
     if m.share_open { share(m, mut v) }
@@ -54,8 +54,9 @@ priv fn shelf(m: Model, mut v: vein.View<Msg>) {
             if m.at.id.len() == 0 { side_item("all-projects", "grid", "Projects", m.browse && m.pages.open.len() == 0, .Browse(true), mut v) }
             side_item("connectors-item", "plug", "Connectors", m.pages.open == "connectors", .Page(.Open("connectors")), mut v)
             side_item("automations-item", "clock", "Automations", m.pages.open == "automations", .Page(.Open("automations")), mut v)
-            // It opens a window, so it is never the place that someone is at.
-            v.press("models-item", "side-item i i-spark", "", .ShowModels(true)) { mut v => v.text("span", "label", "", "Models") }
+            // It opens a panel, so it is never the place that someone is at.
+            v.aria("expanded", if m.menu == ASIDE { "true" } else { "false" })
+            v.press("models-item", "side-item i i-spark", "", .Models(.Open(ASIDE.clone()))) { mut v => v.text("span", "label", "", "Models") }
         }
         if m.home.projects.len() > 0 {
             v.text("h2", "projects-title", "", "Projects")
@@ -90,52 +91,50 @@ const MODES: Vec<(str, str, str)> = [("build", "Build", "Make changes directly")
 
 /// The box people type in, the same one everywhere.
 priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
-    v.form("ask", class, .Send) { mut v =>
-        if m.files.len() > 0 {
-            v.el("div", "attached", "attached") { mut v =>
-                for f in m.files {
-                    v.el("span", "file-${f.id}", if f.done { "file" } else { "file waiting" }) { mut v =>
-                        file_face(f.name, if f.done && is_picture(f.body) { if m.at.attached.contains(f.body) { "/api/p/${m.at.id}/files/${f.body}" } else { "/api/files/${f.body}" } } else { "" }, mut v)
-                        v.press("detach", "detach", "Remove ${f.name}", .Detach(f.id)) { mut v => icon("close", mut v) }
-                    }
-                }
-            }
-        }
-        // The hint changes when work starts and ends, which the live region says already.
-        if m.at.id.len() > 0 { v.aria("label", "Your request") }
-        v.area("draft", "draft", hint, m.draft, { move s => .Draft(s) })
-        v.el("div", "row", "row") { mut v =>
-            v.el("span", "plus-spot", "spot") { mut v =>
-                v.aria("expanded", if m.menu == "plus" { "true" } else { "false" })
-                v.press("plus", "round", "More options", .Menu("plus")) { mut v => icon("plus", mut v) }
-                if m.menu == "plus" {
-                    v.popup("plus-menu", "menu up", "More options", .Menu("")) { mut v =>
-                        v.button("model", "menu-item i i-spark", if m.can_build() { if m.chosen() is .Some(s) { "${s.label}: ${m.model}" } else { m.model.clone() } } else { "Connect a model" }, .ShowModels(true))
-                        if m.at.preview.len() > 0 { v.button("plus-pick", "menu-item i i-pick", "Point at something in the app", .PickInApp); v.button("plus-comment", "menu-item i i-ask", "Comment on things in the app", .CommentInApp) }
-                    }
-                }
-            }
-            v.files("attach", "round attach i i-clip", "Attach pictures, PDFs or text files", "/api/files", "", { move s => .Attached(s) })
-            v.voice("voice", if m.listening { "round voice i i-mic on" } else { "round voice i i-mic" }, if m.listening { "Stop listening" } else { "Speak. Your browser turns it into text, and may use an online service to do it." }, { move s => .Heard(s) })
-            if m.loaded && !m.can_build() { v.tip("Choose who writes the code"); v.button("connect", "connect", "Connect a model", .ShowModels(true)) }
-            v.el("span", "mode-spot", "spot end") { mut v =>
-                v.aria("expanded", if m.menu == "mode" { "true" } else { "false" })
-                for x in MODES { if x.0 == m.mode { v.tip(x.2); v.button("mode", "mode", x.1, .Menu("mode")) } }
-                if m.menu == "mode" {
-                    v.popup("mode-menu", "menu up right", "What a request does", .Menu("")) { mut v =>
-                        for x in MODES {
-                            v.aria("pressed", if x.0 == m.mode { "true" } else { "false" })
-                            v.press("mode-${x.0}", if x.0 == m.mode { "choice on" } else { "choice" }, "", .Mode(x.0.clone())) { mut v =>
-                                v.text("strong", "name", "", x.1)
-                                v.text("span", "about", "", x.2)
-                            }
+    v.el("div", "box", "box") { mut v =>
+        v.form("ask", class, .Send) { mut v =>
+            if m.files.len() > 0 {
+                v.el("div", "attached", "attached") { mut v =>
+                    for f in m.files {
+                        v.el("span", "file-${f.id}", if f.done { "file" } else { "file waiting" }) { mut v =>
+                            file_face(f.name, if f.done && is_picture(f.body) { if m.at.attached.contains(f.body) { "/api/p/${m.at.id}/files/${f.body}" } else { "/api/files/${f.body}" } } else { "" }, mut v)
+                            v.press("detach", "detach", "Remove ${f.name}", .Detach(f.id)) { mut v => icon("close", mut v) }
                         }
                     }
                 }
             }
-            if m.at.running { v.press("stop", "round stop", "Stop", .Stop) { mut v => v.trusted("<i aria-hidden=\"true\"></i>") } }
-            else { v.press("send", if m.draft.trim().len() > 0 || m.files.len() > 0 { "send ready" } else { "send" }, if m.at.id.len() == 0 { "Build it" } else { "Send" }, .Send) { mut v => v.trusted(ARROW) } }
+            // The hint changes when work starts and ends, which the live region says already.
+            if m.at.id.len() > 0 { v.aria("label", "Your request") }
+            v.area("draft", "draft", hint, m.draft, { move s => .Draft(s) })
+            improve_line(m, mut v)
+            v.el("div", "row", "row") { mut v =>
+                v.aria("expanded", if m.menu == IN_BOX { "true" } else { "false" })
+                v.press("plus", "round", "More options", .Models(.Open(IN_BOX.clone()))) { mut v => icon("plus", mut v) }
+                v.files("attach", "round attach i i-clip", "Attach pictures, PDFs or text files", "/api/files", "", { move s => .Attached(s) })
+                v.voice("voice", if m.listening { "round voice i i-mic on" } else { "round voice i i-mic" }, if m.listening { "Stop listening" } else { "Speak. Your browser turns it into text, and may use an online service to do it." }, { move s => .Heard(s) })
+                improve_button(m, mut v)
+                if m.loaded && !m.can_build() { v.tip("Choose who writes the code"); v.button("connect", "connect", m.missing_model(), .Models(.Open(IN_BOX.clone()))) }
+                v.el("span", "mode-spot", "spot end") { mut v =>
+                    v.aria("expanded", if m.menu == "mode" { "true" } else { "false" })
+                    for x in MODES { if x.0 == m.mode { v.tip(x.2); v.button("mode", "mode", x.1, .Menu("mode")) } }
+                    if m.menu == "mode" {
+                        v.popup("mode-menu", "menu up right", "What a request does", .Menu("")) { mut v =>
+                            for x in MODES {
+                                v.aria("pressed", if x.0 == m.mode { "true" } else { "false" })
+                                v.press("mode-${x.0}", if x.0 == m.mode { "choice on" } else { "choice" }, "", .Mode(x.0.clone())) { mut v =>
+                                    v.text("strong", "name", "", x.1)
+                                    v.text("span", "about", "", x.2)
+                                }
+                            }
+                        }
+                    }
+                }
+                if m.at.running { v.press("stop", "round stop", "Stop", .Stop) { mut v => v.trusted("<i aria-hidden=\"true\"></i>") } }
+                else { v.press("send", if m.draft.trim().len() > 0 || m.files.len() > 0 { "send ready" } else { "send" }, if m.at.id.len() == 0 { "Build it" } else { "Send" }, .Send) { mut v => v.trusted(ARROW) } }
+            }
         }
+        // Not in the form: it has fields of its own, where Enter must not send the request.
+        if m.menu == IN_BOX { picker(m, false, mut v) }
     }
 }
 
@@ -251,7 +250,7 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
                             v.button("menu-github", "menu-item i i-up", "Send to GitHub", .Github(.Show(true)))
                             if m.offers_renew() { v.button("menu-renew", "menu-item i i-layers", "Bring it up to date", .Renew(.Show(true))) }
                         }
-                        v.button("menu-model", "menu-item i i-spark", "Choose the model", .ShowModels(true))
+                        v.button("menu-model", "menu-item i i-spark", "Choose the model", .Models(.Open(ASIDE.clone())))
                         v.button("menu-delete", "menu-item i i-trash", "Delete", .AskDelete(true))
                     }
                 }
@@ -743,7 +742,7 @@ priv fn more(m: Model, mut v: vein.View<Msg>) {
             } else if m.section == "ai" {
                 v.text("h2", "h", "", "AI")
                 v.text("p", "now", "hint", if m.can_build() { if m.chosen() is .Some(s) { "${s.label} writes the code, with the model ${m.model}. It runs on your own account." } else { "" } } else { "No model is connected yet." })
-                v.button("section-model", "pill", "Choose the model", .ShowModels(true))
+                v.button("section-model", "pill", "Choose the model", .Models(.Open(ASIDE.clone())))
             } else if m.section == "usage" { usage(m, mut v) }
             else if m.section == "analytics" { analytics(m, mut v) }
             else if m.section == "seo" { seo(m, mut v) }
@@ -866,33 +865,6 @@ priv fn history(m: Model, mut v: vein.View<Msg>) {
                 }
                 if m.changes_of == x.sha { patch(m, mut v) }
             }
-        }
-    }
-}
-
-priv fn models(m: Model, mut v: vein.View<Msg>) {
-    v.el("div", "models-back", "back") { mut v =>
-        v.dialog("models", "models", "Who writes the code?", .ShowModels(false)) { mut v =>
-            v.text("h2", "models-title", "", "Who writes the code?")
-            v.el("div", "sources", "sources") { mut v =>
-                for s in m.home.sources { v.toggle("source-${s.id}", "", s.label, s.id == m.source, .ChooseSource(s.id.clone())) }
-            }
-            if m.chosen() is .Some(s) {
-                v.text("label", "model-label", "", "Model")
-                v.field("model-name", "", "text", "The model's exact name", m.model, { move t => .ModelName(t) })
-                if s.needs_key {
-                    v.text("label", "key-label", "", if s.ready { "Key (one is already set)" } else { "Key" })
-                    v.form("key-form", "row", .SaveKey) { mut v =>
-                        v.field("key", "", "password", "Paste your ${s.label} key", m.key, { move t => .KeyText(t) })
-                        v.button("save-key", "pill", "Save", .SaveKey)
-                    }
-                    v.text("p", "key-hint", "hint", if m.key_note.len() > 0 { m.key_note.clone() } else { "It stays in a private file on this computer and goes only to ${s.label}. You can also set ${s.key_env}." })
-                } else if s.id == "claude-code" {
-                    v.text("p", "claude-hint", "hint", if !s.ready { "Claude Code isn't installed on this computer. Install it and reload this page." } else if m.needs_signin() { "Uses your Claude plan through Claude Code. No key needed. It isn't signed in here yet." } else { "Uses your Claude plan through Claude Code, with its own sign-in. No key needed. A model is opus, sonnet, haiku or a full name." })
-                    if s.ready && m.needs_signin() { v.button("models-signin", "pill", "Sign in", .ShowSignIn(true)) }
-                } else { v.text("p", "local-hint", "hint", "Runs through Ollama or any OpenAI-compatible server on this computer. The model must support tools. In Ollama, set the context length to 32k or more. The command ollama list shows the exact names.") }
-            }
-            v.button("done", "pill dark", "Done", .ShowModels(false))
         }
     }
 }

@@ -86,7 +86,8 @@ test "a move is about the version on screen, and only a press for a model names 
     m.model = ""
     let c = vein.Cmds.new<Msg>()
     on(mut m, .Lab(.Move(true)), mut c)
-    assert c.wire.len() == 0 && m.models_open
+    assert !c.wire.any({ w => w.b.contains("/lab/move") }) && m.menu == IN_BOX
+    c.wire.clear()
     on(mut m, .Lab(.Move(false)), mut c)
     on(mut m, .Lab(.Move(false)), mut c)
     assert c.wire.len() == 1 && c.wire[0].b == "/api/p/lovablood/lab/move"

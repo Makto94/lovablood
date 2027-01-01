@@ -1,0 +1,133 @@
+/// "Improve" on the start screen: the chosen model turns a few first words into a fuller request. It comes back
+/// into the box and is sent only when the person sends it. Their own words stay one press away.
+namespace studio
+
+@derive(Eq)
+pub enum ImproveMsg {
+    Go
+    Stop
+    /// The answer, with the turn that asked for it.
+    Done(u64)
+    /// Puts the improved text into the box, or the person's own.
+    Show(bool)
+}
+
+/// What the server rewrites. `files` are only names: the one who builds gets the files themselves.
+@derive(std.Json)
+pub struct Rough { pub text: str, pub mode: str = "build", pub provider: str = "", pub model: str = "", pub files: Vec<str> = [] }
+
+pub struct Improve {
+    /// Counts requests, so that an answer nobody waits for any more is dropped.
+    pub turn: u64 = 0
+    pub working: bool = false
+    /// The words that are being improved.
+    pub from: str = ""
+    /// Both texts, once there is an improved one. The one in the box may have been changed there since.
+    pub mine: str = ""
+    pub better: str = ""
+    /// Who wrote it.
+    pub by: str = ""
+    pub shows_better: bool = false
+}
+
+/// Only where a project begins. A question is asked as it is.
+pub fn Model.can_improve(m: Model) -> bool { m.at.id.len() == 0 && m.mode != "chat" }
+
+/// What to improve now. An improved text that nobody touched stands for the words it came from, so another press
+/// gives another try and not a copy of a copy.
+priv fn Model.rough(m: Model) -> str { if m.improve.shows_better && m.draft == m.improve.better { m.improve.mine.clone() } else { m.draft.clone() } }
+
+priv fn Model.writer(m: Model) -> str { if m.chosen() is .Some(s) { s.label.clone() } else { "The model" } }
+
+priv fn stop_improving(mut m: Model) {
+    m.improve.turn += 1
+    m.improve.working = false
+}
+
+/// Forgets both texts, such as when the person goes somewhere else.
+priv fn end_improving(mut m: Model) { m.improve = Improve { turn: m.improve.turn + 1 } }
+
+/// Whether one change took nearly all of the words away, such as typing or pasting over everything that was selected.
+/// The box is never empty then, and still holds something new.
+priv fn replaced(before: str, now: str) -> bool {
+    let (a, b) = (std.bytes.of_str(before), std.bytes.of_str(now))
+    let most = std.num.min(a.len(), b.len())
+    let start: u64 = 0
+    while start < most && a[start] == b[start] { start += 1 }
+    let end: u64 = 0
+    while end < most - start && a[a.len() - 1 - end] == b[b.len() - 1 - end] { end += 1 }
+    (start + end) * 4 < a.len()
+}
+
+/// Call this after the person changed the words in the box, with those from before. Theirs count, so an answer on its way
+/// is dropped. Whoever deletes either text begins anew: both are forgotten, and new words can be improved.
+priv fn words_changed(mut m: Model, before: str) {
+    if m.draft.trim().len() == 0 || (m.improve.better.len() > 0 && replaced(before, m.draft)) { end_improving(mut m) }
+    else if m.improve.working { stop_improving(mut m) }
+}
+
+pub fn on_improve(mut m: Model, move msg: ImproveMsg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Go => {
+            let text = m.rough()
+            if m.busy || m.improve.working || !m.can_improve() || text.trim().len() == 0 { return }
+            if !m.can_build() { ask_for_model(mut m, mut cmds); return }
+            if m.needs_signin() { open_signin(mut m, mut cmds); return }
+            m.note = ""
+            m.improve.turn += 1
+            m.improve.working = true
+            m.improve.from = text.clone()
+            m.improve.by = m.writer()
+            let files: Vec<str> = []
+            for f in m.files { files.push(f.name.clone()) }
+            cmds.fetch("POST", "/api/improve", std.json.encode(Rough { text, mode: m.mode.clone(), provider: m.source.clone(), model: m.model.trim(), files }), .Improve(.Done(m.improve.turn)))
+        }
+        .Stop => stop_improving(mut m)
+        .Done(turn) => {
+            if turn != m.improve.turn || !m.improve.working { return }
+            m.improve.working = false
+            if !m.can_improve() || m.rough() != m.improve.from { return }
+            if !cmds.reply.ok() { m.note = why(cmds.reply); return }
+            m.improve.mine = m.improve.from.clone()
+            m.improve.better = cmds.reply.body.clone()
+            m.improve.shows_better = true
+            m.draft = m.improve.better.clone()
+        }
+        .Show(better) => {
+            if m.improve.working || m.improve.better.len() == 0 || better == m.improve.shows_better { return }
+            // What was changed in the box meanwhile stays with the text it belongs to.
+            if m.improve.shows_better { m.improve.better = m.draft.clone() } else { m.improve.mine = m.draft.clone() }
+            m.improve.shows_better = better
+            m.draft = if better { m.improve.better.clone() } else { m.improve.mine.clone() }
+        }
+    }
+}
+
+priv fn improve_button(m: Model, mut v: vein.View<Msg>) {
+    if !m.can_improve() { return }
+    // One button for both, so the keyboard's place stays while the model writes.
+    if m.improve.working {
+        v.press("improve", "round improve on", "Stop improving", .Improve(.Stop)) { mut v => v.trusted("<i class=\"halt\" aria-hidden=\"true\"></i>") }
+        return
+    }
+    v.disabled(m.busy || m.draft.trim().len() == 0)
+    v.press("improve", "round improve", "Improve my request", .Improve(.Go)) { mut v => icon("wand", mut v) }
+}
+
+/// The line under the words. Its text is always drawn, so that screen readers say it when it comes.
+priv fn improve_line(m: Model, mut v: vein.View<Msg>) {
+    if !m.can_improve() { return }
+    let i = m.improve
+    let done = !i.working && i.better.len() > 0
+    v.el("div", "improve-line", if i.working { "improve-line improving" } else if done { "improve-line improved" } else { "improve-line" }) { mut v =>
+        v.status("improve-said", if i.working { "said going" } else { "said" }, if i.working { "${i.by} is filling in the details..." } else if !done { "" } else if i.shows_better { "Improved by ${i.by}. Change what you like." } else { "These are your own words." })
+        if done {
+            v.aria("label", "Which text to send")
+            v.aria("role", "group")
+            v.el("div", "improve-which", "seg") { mut v =>
+                v.toggle("mine", "", "My words", !i.shows_better, .Improve(.Show(false)))
+                v.toggle("better", "", "Improved", i.shows_better, .Improve(.Show(true)))
+            }
+        }
+    }
+}

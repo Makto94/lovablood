@@ -13,7 +13,7 @@ test "the first page offers every example with its picture and what it needs, an
     let c = vein.Cmds.new<Msg>()
     on(mut m, .TryExample("notes"), mut c)
     on(mut m, .TryExample("photos"), mut c)
-    assert c.wire.len() == 1 && c.wire[0].b == "/api/projects" && !m.models_open
+    assert c.wire.len() == 1 && c.wire[0].b == "/api/projects" && m.menu.len() == 0
     let a = std.json.decode<Ask>(c.wire[0].c)?
     assert a.provider == "demo" && a.pick == "notes"
     let w = vein.View.new<Msg>()

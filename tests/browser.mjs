@@ -31,11 +31,9 @@ try {
   await page.getByRole('button', { name: /Duel example/ }).waitFor()
   await shot('home')
   await page.getByRole('button', { name: 'Models' }).click()
-  await page.getByRole('button', { name: 'Anthropic', exact: true }).click()
-  assert.equal(await page.getByLabel("The model's exact name").inputValue(), 'claude-opus-5-6')
-  await page.getByRole('button', { name: 'Claude Code' }).waitFor()
+  await page.getByLabel('Search models and providers').waitFor()
   await shot('models')
-  await page.getByRole('button', { name: 'Done' }).click()
+  await page.getByRole('button', { name: 'Close', exact: true }).click()
   ok('the first screen and the model menu')
 
   const began = Date.now()

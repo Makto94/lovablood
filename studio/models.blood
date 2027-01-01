@@ -1,0 +1,376 @@
+/// Who writes the code: the provider, its model and how hard it thinks. The same picker opens from the + of the box
+/// that people type in, and larger beside the sidebar. What a provider offers comes from the provider, so the list is never ours to keep.
+namespace studio
+
+/// A model that a provider offers, with the provider's own name for it if there is one.
+@derive(std.Json)
+pub struct Listed { pub id: str, pub name: str = "" }
+
+/// What one provider offers, or why nobody knows.
+@derive(std.Json)
+pub struct ModelList { pub source: str, pub list: Vec<Listed> = [], pub why: str = "" }
+
+/// The names of the two places where the picker opens. They are names of menus, so that only one is ever open.
+pub const IN_BOX: str = "plus"
+pub const ASIDE: str = "models-aside"
+
+/// How hard a model thinks: as the providers call it, and in words.
+pub const EFFORTS: Vec<(str, str)> = [("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra high"), ("max", "Max")]
+
+/// The names that always mean the newest model of a family, in Claude Code.
+pub const FAMILIES: Vec<str> = ["opus", "sonnet", "haiku", "fable"]
+
+/// More rows than this nobody reads. Searching finds the others.
+const MOST_ROWS: u64 = 60
+
+pub struct Picker {
+    /// The provider whose models are on screen. Looking at one doesn't choose it.
+    pub at: str = ""
+    pub find: str = ""
+    pub lists: Vec<ModelList> = []
+    /// Providers that were asked and haven't answered.
+    pub waiting: Vec<str> = []
+    pub effort: str = "medium"
+}
+
+@derive(Eq)
+pub enum ModelsMsg {
+    /// Opens the picker in one of its two places, or closes it there.
+    Open(str)
+    At(str)
+    Find(str)
+    /// Takes the first model that was found.
+    Enter
+    /// A provider and its model.
+    Take(str, str)
+    Effort(str)
+    EffortLoaded
+    /// Asks every provider again what it offers.
+    Again
+    Listed(str)
+}
+
+pub fn is_effort(level: str) -> bool { EFFORTS.any({ x => x.0 == level }) }
+
+/// Whether the provider lets us say how hard this model thinks. Others refuse the request or ignore it.
+pub fn takes_effort(source: str, model: str) -> bool {
+    if source == "claude-code" && FAMILIES.contains(model) { return true }
+    if source != "claude-code" && source != "anthropic" { return false }
+    for known in ["claude-opus-5", "claude-sonnet-5", "claude-fable-5", "claude-haiku-5", "claude-opus-4-7", "claude-opus-4-8"] { if model.starts_with(known) { return true } }
+    false
+}
+
+/// What goes along with a request, or nothing for a model that has no such choice.
+pub fn Model.effort(m: Model) -> str { if takes_effort(m.source, m.model.trim()) { m.picker.effort.clone() } else { "" } }
+
+/// A model's name as people say it: `claude-opus-5-6` is "Opus 5.6".
+pub fn model_name(id: str, given: str) -> str {
+    if given.len() > 0 {
+        // OpenRouter puts the maker in front.
+        let parts = given.splitn(": ", 2)
+        let s = parts[parts.len() - 1].clone()
+        return if s.starts_with("Claude ") { s[7..s.len()].clone() } else { s }
+    }
+    let parts = id.split("/")
+    let s = parts[parts.len() - 1].clone()
+    if s.ends_with(":latest") { s = s[0..s.len() - 7].clone() }
+    if FAMILIES.contains(s) { return "${s[0..1].upper()}${s[1..s.len()]}" }
+    if !s.starts_with("claude-") || s.len() == 7 { return s }
+    let out = ""
+    let number = false
+    let rest = s[7..s.len()].clone()
+    for part in rest.split("-") {
+        let digits = std.bytes.of_str(part).all({ b => b >= '0' && b <= '9' })
+        // A date at the end says nothing to people.
+        if part.len() == 0 || (digits && part.len() == 8) { continue }
+        if digits && number { out.push(".$part") }
+        else {
+            if out.len() > 0 { out.push(" ") }
+            let n = part.floor_char_boundary(1)
+            out.push("${part[0..n].upper()}${part[n..part.len()]}")
+        }
+        number = digits
+    }
+    out
+}
+
+pub struct Choosable { pub source: str, pub label: str, pub id: str, pub name: str, pub typed: bool = false }
+
+/// Whether someone can build with this provider now. Only these are shown with models: one with a key, a Claude Code that
+/// is signed in, a server on this computer that answers.
+pub fn Model.registered(m: Model, s: Source) -> bool {
+    if !s.ready { return false }
+    if s.id == "claude-code" { return !m.signin.known || m.signin.signed_in }
+    if s.id == "local" { return m.picker.lists.any({ l => l.source == s.id && l.list.len() > 0 }) || (m.source == s.id && m.model.trim().len() > 0) }
+    true
+}
+
+/// Whether the provider on screen has models to choose from. If not, the picker shows what can be connected.
+priv fn Model.shows_models(m: Model) -> bool { m.home.sources.any({ s => s.id == m.picker.at && m.registered(s) }) }
+
+/// What a provider offers, with the chosen model, also when the provider doesn't list it.
+priv fn Model.offered(m: Model, s: Source) -> Vec<Listed> {
+    let out: Vec<Listed> = []
+    for l in m.picker.lists { if l.source == s.id { for x in l.list { out.push(x.clone()) } } }
+    if out.len() == 0 && s.model.len() > 0 { out.push(Listed { id: s.model.clone() }) }
+    let now = m.model.trim()
+    if s.id == m.source && now.len() > 0 && !out.any({ x => x.id == now }) {
+        let with: Vec<Listed> = [Listed { id: now }]
+        for x in out { with.push(x.clone()) }
+        out = with
+    }
+    out
+}
+
+/// The models on screen: those of one provider, or what the words find in all of them, with that one first.
+pub fn Model.rows(m: Model) -> Vec<Choosable> {
+    let typed = m.picker.find.trim()
+    let words = typed.lower().split(" ")
+    let (best, out): (Vec<Choosable>, Vec<Choosable>) = ([], [])
+    for here in [true, false] {
+        for s in m.home.sources {
+            if !m.registered(s) || (s.id == m.picker.at) != here || (!here && typed.len() == 0) { continue }
+            for x in m.offered(s) {
+                let name = model_name(x.id, x.name)
+                let all = "${s.label} $name ${x.id}".lower()
+                if words.any({ w => !all.contains(w) }) { continue }
+                let row = Choosable { source: s.id.clone(), label: s.label.clone(), id: x.id.clone(), name }
+                if here && x.id == typed { best.push(move row) } else { out.push(move row) }
+            }
+        }
+    }
+    // Providers offer more than they list, and a new model has a name before it is in any list.
+    let exact = best.len() > 0
+    for r in out { if best.len() < MOST_ROWS { best.push(r.clone()) } }
+    if typed.len() > 0 && !exact && words.len() == 1 {
+        for s in m.home.sources { if m.registered(s) && s.id == m.picker.at { best.push(Choosable { source: s.id.clone(), label: s.label.clone(), id: typed.clone(), name: typed.clone(), typed: true }) } }
+    }
+    best
+}
+
+/// Opens the picker because something needs a model: above the box if it is on screen.
+pub fn ask_for_model(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    let in_sight = m.pages.open.len() == 0 && if m.at.id.len() == 0 { !m.browse } else { !m.talk_hidden || m.only_talk() }
+    open_models(mut m, if in_sight { IN_BOX } else { ASIDE }, mut cmds)
+}
+
+pub fn open_models(mut m: Model, place: str, mut cmds: vein.Cmds<Msg>) {
+    m.menu = place.clone()
+    m.picker.at = m.source.clone()
+    if !m.shows_models() {
+        m.picker.at = ""
+        for s in m.home.sources { if m.picker.at.len() == 0 && m.registered(s) { m.picker.at = s.id.clone() } }
+    }
+    m.picker.find = ""
+    m.key = ""
+    m.key_note = ""
+    ask_lists(mut m, mut cmds)
+}
+
+/// Asks the providers that can answer and haven't.
+priv fn ask_lists(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    let ids: Vec<str> = []
+    for s in m.home.sources { if s.ready && !m.picker.waiting.contains(s.id) && !m.picker.lists.any({ l => l.source == s.id }) { ids.push(s.id.clone()) } }
+    for id in ids { ask_list(mut m, id, mut cmds) }
+}
+
+priv fn ask_list(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
+    m.picker.lists.retain({ l => l.source != id })
+    if !m.picker.waiting.contains(id) { m.picker.waiting.push(id.clone()) }
+    cmds.fetch("POST", "/api/models", id, .Models(.Listed(id.clone())))
+}
+
+priv fn take_model(mut m: Model, source: str, id: str, mut cmds: vein.Cmds<Msg>) {
+    m.source = source.clone()
+    m.model = id.clone()
+    m.picker.at = source.clone()
+    m.picker.find = ""
+    m.note = ""
+    cmds.save("choice", "$source $id")
+    if m.menu == IN_BOX { m.menu = "" }
+}
+
+/// A key was saved for this provider. Whoever had no model yet wanted this one.
+priv fn key_works(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
+    if !m.can_build() && m.source != id {
+        for s in m.home.sources { if s.id == id { m.model = s.model.clone() } }
+        m.source = id.clone()
+        cmds.save("choice", "${m.source} ${m.model}")
+    }
+    ask_list(mut m, id, mut cmds)
+}
+
+pub fn on_models(mut m: Model, move msg: ModelsMsg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Open(place) => if m.menu == place { m.menu = "" } else { open_models(mut m, place, mut cmds) }
+        .At(id) => { m.picker.at = id; m.picker.find = ""; m.key = ""; m.key_note = "" }
+        .Find(text) => m.picker.find = text
+        .Enter => if m.picker.find.trim().len() > 0 {
+            let rows = m.rows()
+            if rows.len() > 0 { take_model(mut m, rows[0].source, rows[0].id, mut cmds) }
+        }
+        .Take(source, id) => take_model(mut m, source, id, mut cmds)
+        .Effort(level) => if is_effort(level) { m.picker.effort = level; cmds.save("effort", m.picker.effort) }
+        .EffortLoaded => if is_effort(cmds.reply.body) { m.picker.effort = cmds.reply.body.clone() }
+        .Again => { m.picker.lists = []; ask_lists(mut m, mut cmds) }
+        .Listed(id) => {
+            m.picker.waiting.retain({ x => x != id })
+            m.picker.lists.retain({ l => l.source != id })
+            let got = if cmds.reply.ok() { std.json.decode<ModelList>(cmds.reply.body) ?? ModelList { source: id.clone() } } else { ModelList { source: id.clone(), why: why(cmds.reply) } }
+            got.source = id.clone()
+            m.picker.lists.push(move got)
+            // The first one that answers, when nothing was there to show.
+            if m.picker.at.len() == 0 && !m.can_build() { for s in m.home.sources { if s.id == id && m.registered(s) { m.picker.at = id.clone() } } }
+        }
+    }
+}
+
+priv fn mark_of(source: str) -> str {
+    match source {
+        "claude-code" => "claude"
+        "anthropic" | "openai" | "gemini" | "openrouter" => source.clone()
+        "local" => "desktop"
+        _ => "spark"
+    }
+}
+
+/// What is missing before anything can be built.
+pub fn Model.missing_model(m: Model) -> str { if m.chosen() is .Some(s) { if m.registered(s) { return "Choose a model" } }; "Connect a model" }
+
+priv fn picker(m: Model, aside: bool, mut v: vein.View<Msg>) {
+    v.popup(if aside { "models" } else { "plus-menu" }, if aside { "picker aside" } else { "picker" }, if aside { "Models" } else { "More options" }, .Menu("")) { mut v =>
+        if aside {
+            v.el("div", "picker-head", "picker-head") { mut v =>
+                v.text("h2", "picker-title", "", "Models")
+                v.press("picker-close", "bare", "Close", .Menu("")) { mut v => icon("close", mut v) }
+            }
+        }
+        v.el("div", "picker-top", "picker-top") { mut v =>
+            v.form("picker-search", "picker-search i i-search", .Models(.Enter)) { mut v =>
+                v.field("picker-find", "", "search", "Search models and providers", m.picker.find, { move s => .Models(.Find(s)) })
+            }
+            v.press("picker-again", if m.picker.waiting.len() > 0 { "bare turning" } else { "bare" }, "Look for new models", .Models(.Again)) { mut v => icon("reload", mut v) }
+        }
+        v.el("div", "picker-body", "picker-body") { mut v =>
+            v.aria("role", "group")
+            v.aria("label", "Providers")
+            v.el("div", "makers", "makers") { mut v =>
+                for s in m.home.sources {
+                    if !m.registered(s) { continue }
+                    let here = s.id == m.picker.at && m.picker.find.trim().len() == 0
+                    v.aria("pressed", if here { "true" } else { "false" })
+                    v.press("source-${s.id}", if here { "on" } else { "" }, s.label, .Models(.At(s.id.clone()))) { mut v =>
+                        icon(mark_of(s.id), mut v)
+                        if aside {
+                            v.text("span", "name", "called", s.label)
+                            if s.id == m.source && m.can_build() { v.trusted("<i class=\"used\" aria-hidden=\"true\"></i>") }
+                        }
+                    }
+                }
+                if aside && m.home.sources.any({ s => !m.registered(s) }) {
+                    let adding = !m.shows_models() && m.picker.find.trim().len() == 0
+                    v.aria("pressed", if adding { "true" } else { "false" })
+                    v.press("source-add", if adding { "on add" } else { "add" }, "Connect another", .Models(.At(""))) { mut v =>
+                        icon("plus", mut v)
+                        v.text("span", "name", "called", "Connect another")
+                    }
+                }
+            }
+            v.el("div", "offers", "offers") { mut v => offers(m, aside, mut v) }
+        }
+        if m.can_build() && m.effort().len() > 0 { effort_row(m, mut v) }
+        if !aside && m.at.preview.len() > 0 {
+            v.el("div", "picker-more", "picker-more") { mut v => v.button("plus-pick", "menu-item i i-pick", "Point at something in the app", .PickInApp); v.button("plus-comment", "menu-item i i-ask", "Comment on things in the app", .CommentInApp) }
+        }
+    }
+}
+
+priv fn offers(m: Model, aside: bool, mut v: vein.View<Msg>) {
+    let searching = m.picker.find.trim().len() > 0
+    let rows = m.rows()
+    if !searching && !m.shows_models() { connect_list(m, mut v); return }
+    for s in m.home.sources {
+        if s.id != m.picker.at || searching { continue }
+        v.text("h3", "offers-title", "", s.label)
+    }
+    for r in rows {
+        let on = r.source == m.source && r.id == m.model.trim()
+        v.aria("pressed", if on { "true" } else { "false" })
+        v.press("take-${r.source}-${r.id}", if on { "model-row on" } else { "model-row" }, "", .Models(.Take(r.source.clone(), r.id.clone()))) { mut v =>
+            if searching { icon(mark_of(r.source), mut v) }
+            v.text("span", "name", "called", if r.typed { "Use \"${r.id}\"" } else { r.name.clone() })
+            // OpenRouter passes on the models of others.
+            let from = if searching { r.label.clone() } else if r.source == "openrouter" && r.id.contains("/") { r.id.splitn("/", 2)[0].clone() } else { "" }
+            if from.len() > 0 { v.text("span", "from", "from", from) }
+        }
+    }
+    if searching {
+        if rows.len() == 0 { v.text("p", "nothing", "hint", "No model has that name.") }
+        return
+    }
+    let waits = m.picker.waiting.contains(m.picker.at)
+    let why = ""
+    for l in m.picker.lists { if l.source == m.picker.at { why = l.why.clone() } }
+    v.status("offers-state", if waits { "hint going" } else if why.len() > 0 { "hint" } else { "unseen" }, if waits { "Looking for models..." } else { why })
+    if rows.len() == 0 && !waits { v.text("p", "by-name", "hint", "Type the model's exact name in the search above to use it.") }
+    for s in m.home.sources {
+        if s.id != m.picker.at || !(aside || rows.len() == 0) { continue }
+        if s.id == "local" { v.text("p", "local-hint", "hint", "Runs through Ollama or any OpenAI-compatible server on this computer. The model must support tools. In Ollama, set the context length to 32k or more.") }
+        else if s.id == "claude-code" { v.text("p", "claude-hint", "hint", "Uses your Claude plan through Claude Code, with its own sign-in. No key needed.") }
+        else if s.needs_key && aside { connect_form(m, s, mut v) }
+    }
+}
+
+/// The providers that can't be used yet. A press on one shows what it needs.
+priv fn connect_list(m: Model, mut v: vein.View<Msg>) {
+    v.text("h3", "offers-title", "", "Connect a provider")
+    for s in m.home.sources {
+        if m.registered(s) { continue }
+        let open = s.id == m.picker.at
+        v.aria("expanded", if open { "true" } else { "false" })
+        v.press("add-${s.id}", if open { "model-row open" } else { "model-row" }, "", .Models(.At(s.id.clone()))) { mut v =>
+            icon(mark_of(s.id), mut v)
+            v.text("span", "name", "called", s.label)
+        }
+        if open { v.el("div", "needs-${s.id}", "needs") { mut v => connect_form(m, s, mut v) } }
+    }
+}
+
+/// What a provider needs before it works: a key, a program or a sign-in.
+priv fn connect_form(m: Model, s: Source, mut v: vein.View<Msg>) {
+    if s.id == "local" {
+        v.text("p", "local-hint", "hint", if m.picker.waiting.contains(s.id) { "Looking for it..." } else { "Nothing answers yet. Start Ollama, or any OpenAI-compatible server on this computer, with a model that supports tools. Then look for new models above." })
+        return
+    }
+    if !s.needs_key {
+        v.text("p", "claude-hint", "hint", if s.ready { "Uses your Claude plan through Claude Code. It isn't signed in here yet." } else { "Claude Code isn't installed on this computer. Install it and reload this page." })
+        if s.ready { v.button("models-signin", "pill", "Sign in", .ShowSignIn(true)) }
+        return
+    }
+    v.form("key-form", "key-form", .SaveKey) { mut v =>
+        v.field("key", "", "password", if s.ready { "Paste another ${s.label} key" } else { "Paste your ${s.label} key" }, m.key, { move t => .KeyText(t) })
+        v.button("save-key", "pill", "Save", .SaveKey)
+    }
+    v.status("key-said", if m.key_note.len() > 0 { "hint" } else { "unseen" }, m.key_note)
+    if m.key_note.len() == 0 { v.text("p", "key-hint", "hint", "It stays in a private file on this computer and goes only to ${s.label}. You can also set ${s.key_env}.") }
+}
+
+/// Five steps on one line. Each is a button, so that the keyboard and screen readers need nothing of ours.
+priv fn effort_row(m: Model, mut v: vein.View<Msg>) {
+    let level = m.effort()
+    let at: u64 = 0
+    for i in 0..EFFORTS.len() { if EFFORTS[i].0 == level { at = i } }
+    v.el("div", "effort", "effort") { mut v =>
+        v.text("span", "effort-title", "", "Effort")
+        v.text("span", "effort-now", "how", EFFORTS[at].1)
+        v.aria("role", "group")
+        v.aria("label", "How hard the model thinks")
+        v.el("div", "effort-steps", "steps-line") { mut v =>
+            for i in 0..EFFORTS.len() {
+                let x = EFFORTS[i]
+                v.aria("pressed", if i == at { "true" } else { "false" })
+                v.press("effort-${x.0}", if i == at { "at" } else if i < at { "in" } else { "" }, x.1, .Models(.Effort(x.0.clone()))) { mut _v => }
+            }
+        }
+    }
+}

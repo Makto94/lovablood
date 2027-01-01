@@ -51,12 +51,10 @@ pub enum Msg {
     BuildPlan
     Stop
     StopDone
-    ShowModels(bool)
-    ChooseSource(str)
-    ModelName(str)
     KeyText(str)
     SaveKey
-    KeySaved
+    /// The provider that the key is for.
+    KeySaved(str)
     ShowSignIn(bool)
     SignInLoaded
     SignInTick
@@ -136,6 +134,8 @@ pub enum Msg {
     Lab(LabMsg)
     Renew(RenewMsg)
     Search(SearchMsg)
+    Improve(ImproveMsg)
+    Models(ModelsMsg)
     Turn
     Reload
     Pick(str)
@@ -154,7 +154,6 @@ pub struct Model {
     pub source: str = ""
     pub model: str = ""
     pub key: str = ""
-    pub models_open: bool = false
     pub git_open: bool = false
     pub git_address: str = ""
     /// A project is on its way from a git address.
@@ -244,6 +243,8 @@ pub struct Model {
     pub bench: Bench = Bench {}
     pub renew: Renew = Renew {}
     pub aloud: Aloud = Aloud {}
+    pub improve: Improve = Improve {}
+    pub picker: Picker = Picker {}
     pub reloads: u64 = 0
     /// The address of the app that has drawn itself. Until then its frame is only white.
     pub shown: str = ""
@@ -264,6 +265,7 @@ pub fn Model.picked(m: Model, q: Question) -> str { if m.choice.len() > 0 && m.c
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
     cmds.fetch("GET", "/api/home", "", .HomeLoaded)
     cmds.load("choice", .ChoiceLoaded)
+    cmds.load("effort", .Models(.EffortLoaded))
     cmds.load("place", .PlaceLoaded)
     cmds.load("talk", .TalkWidthLoaded)
 }
@@ -399,6 +401,7 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.vault = Vault {}
     m.section = "versions"
     m.draft = ""
+    end_improving(mut m)
     m.files.clear()
     m.note = ""
     m.busy = false
@@ -431,12 +434,13 @@ priv fn send_draft(mut m: Model, mut cmds: vein.Cmds<Msg>) {
     if text.len() == 0 && files.len() > 0 { text = if m.at.id.len() == 0 { "Build what the attached file shows" } else { "See the attached file" } }
     // The request goes with its element, or not at all.
     if text.len() == 0 || m.busy || m.at.running || m.is_placing() { return }
-    if !m.can_build() { m.models_open = true; return }
+    if !m.can_build() { ask_for_model(mut m, mut cmds); return }
     if m.source == "claude-code" && text == "/login" { m.draft = ""; open_signin(mut m, mut cmds); return }
     if m.needs_signin() { open_signin(mut m, mut cmds); return }
-    let a = Ask { mode: m.mode.clone(), text, provider: m.source.clone(), model: m.model.trim(), pick: m.place.clone(), files }
+    let a = Ask { mode: m.mode.clone(), text, provider: m.source.clone(), model: m.model.trim(), effort: m.effort(), pick: m.place.clone(), files }
     if m.at.id.len() == 0 {
         m.busy = true
+        stop_improving(mut m)
         cmds.fetch("POST", "/api/projects", std.json.encode(a), .Created)
     } else { ask(mut m, move a, mut cmds) }
 }
@@ -444,7 +448,6 @@ priv fn send_draft(mut m: Model, mut cmds: vein.Cmds<Msg>) {
 /// Shows the sign-in and starts one, unless there is nothing to do.
 priv fn open_signin(mut m: Model, mut cmds: vein.Cmds<Msg>) {
     m.signin_open = true
-    m.models_open = false
     m.menu = ""
     m.signin_code = ""
     m.signin_note = ""
@@ -566,7 +569,8 @@ pub fn Model.is_placing(m: Model) -> bool { m.pick.len() > 0 && m.place.len() ==
 pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
     match msg {
         .HomeLoaded => {
-            if !m.loaded { cmds.fetch("GET", "/api/opening", "", .Watched) }
+            let first = !m.loaded
+            if first { cmds.fetch("GET", "/api/opening", "", .Watched) }
             m.loaded = true
             if !cmds.reply.ok() { m.note = why(cmds.reply); return }
             m.home = std.json.decode<Home>(cmds.reply.body) ?? Home {}
@@ -577,6 +581,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
                 m.source = m.home.sources[0].id.clone()
                 m.model = m.home.sources[0].model.clone()
             }
+            // Someone was faster than the list of providers.
+            if first && (m.menu == IN_BOX || m.menu == ASIDE) { let place = m.menu.clone(); open_models(mut m, place, mut cmds) }
             if !m.signin.known { cmds.fetch("GET", "/api/claude", "", .SignInLoaded) }
         }
         .Watch => if m.at.id.len() == 0 { cmds.fetch("GET", "/api/opening", "", .Watched) } else { cmds.after(WATCH_MS, .Watch) }
@@ -600,6 +606,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.at = Project {}
             m.aloud = Aloud {}
             m.draft = ""
+            end_improving(mut m)
             m.files.clear()
             m.note = ""
             m.busy = false
@@ -668,7 +675,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             } else { m.note = why(cmds.reply); m.look.saving = false }
         }
         // Whoever types here isn't selecting there.
-        .Draft(text) => { m.draft = text; if m.picking { stop_picking(mut m, mut cmds) } }
+        .Draft(text) => { let before = m.draft.clone(); m.draft = text; words_changed(mut m, before); if m.picking { stop_picking(mut m, mut cmds) } }
         .Attached(line) => {
             let u = std.json.decode<vein.Upload>(line) catch { _ => return }
             if !u.done {
@@ -692,7 +699,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Heard(line) => {
             let s = std.json.decode<vein.Speech>(line) catch { _ => return }
             m.listening = s.on
-            if s.text.len() > 0 { m.draft = if m.draft.trim().len() == 0 { s.text.clone() } else { "${m.draft.trim()} ${s.text}" } }
+            if s.text.len() > 0 { let before = m.draft.clone(); m.draft = if m.draft.trim().len() == 0 { s.text.clone() } else { "${m.draft.trim()} ${s.text}" }; words_changed(mut m, before) }
             if s.problem.len() > 0 { m.note = if s.problem == "not-allowed" { "Allow the microphone for this page in your browser, then try again." } else { "Your browser couldn't turn that into text." } }
         }
         .Added(line) => {
@@ -756,24 +763,14 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .Stop => cmds.fetch("POST", "/api/p/${m.at.id}/stop", "", .StopDone)
         .StopDone => { m.visit += 1; refresh(m, mut cmds) }
-        .ShowModels(open) => {
-            m.menu = ""
-            m.models_open = open; m.key = ""; m.key_note = "" }
-        .ChooseSource(id) => {
-            m.source = id
-            m.key = ""
-            m.key_note = ""
-            if m.chosen() is .Some(s) { m.model = s.model.clone() }
-            cmds.save("choice", "${m.source} ${m.model}")
-        }
-        .ModelName(name) => { m.model = name; cmds.save("choice", "${m.source} ${m.model.trim()}") }
         .KeyText(key) => m.key = key
         .SaveKey => if m.key.trim().len() > 0 {
-            cmds.fetch("POST", "/api/key", std.json.encode(NewKey { id: m.source.clone(), key: m.key.trim() }), .KeySaved)
+            cmds.fetch("POST", "/api/key", std.json.encode(NewKey { id: m.picker.at.clone(), key: m.key.trim() }), .KeySaved(m.picker.at.clone()))
             m.key = ""
         }
-        .KeySaved => {
+        .KeySaved(id) => {
             m.key_note = if cmds.reply.ok() { "Key saved on this computer." } else { why(cmds.reply) }
+            if cmds.reply.ok() { key_works(mut m, id, mut cmds) }
             cmds.fetch("GET", "/api/home", "", .HomeLoaded)
         }
         .ShowSignIn(open) => if open { open_signin(mut m, mut cmds) } else {
@@ -797,10 +794,10 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .CopyCommand => { cmds.to_clipboard(signin_command(m)); m.copied = true }
         .Again => {
             m.signin_open = false
-            if !m.can_build() { m.models_open = true; return }
+            if !m.can_build() { ask_for_model(mut m, mut cmds); return }
             if m.busy || m.at.running { return }
             if m.needs_signin() { open_signin(mut m, mut cmds); return }
-            let a = Ask { mode: "again", provider: m.source.clone(), model: m.model.trim() }
+            let a = Ask { mode: "again", provider: m.source.clone(), model: m.model.trim(), effort: m.effort() }
             // What someone is writing meanwhile stays.
             m.busy = true
             cmds.fetch("POST", "/api/p/${m.at.id}/ask", std.json.encode(a), .AgainAsked)
@@ -998,6 +995,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Lab(what) => on_lab(mut m, move what, mut cmds)
         .Renew(what) => on_renew(mut m, move what, mut cmds)
         .Search(what) => on_search(mut m, move what, mut cmds)
+        .Improve(what) => on_improve(mut m, move what, mut cmds)
+        .Models(what) => on_models(mut m, move what, mut cmds)
         .Turn => m.width = match m.width { .Desktop => .Tablet, .Tablet => .Phone, .Phone => .Desktop }
         .Reload => { m.reloads += 1; m.crash = "" }
         .Pick(label) => { m.choice = label; m.choice_for = if m.open_question() is .Some(q) { q.id.clone() } else { "" }; m.own_answer = "" }
@@ -1005,7 +1004,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Answer(give) => if m.open_question() is .Some(q) {
             let own = m.own_answer.trim()
             let text = if !give { "" } else if own.len() > 0 { own } else { m.picked(q) }
-            let a = Answer { id: q.id.clone(), question: q.question.clone(), text, provider: m.source.clone(), model: m.model.trim() }
+            let a = Answer { id: q.id.clone(), question: q.question.clone(), text, provider: m.source.clone(), model: m.model.trim(), effort: m.effort() }
             if m.at.id.len() == 0 {
                 if m.busy { return }
                 m.busy = true

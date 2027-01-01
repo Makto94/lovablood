@@ -12,7 +12,7 @@ test "sending without a model opens the model menu and keeps the words" {
     let m = Model { draft: "a clock" }
     let c = vein.Cmds.new<Msg>()
     on(mut m, .Send, mut c)
-    assert m.models_open && m.draft == "a clock" && c.wire.len() == 0
+    assert m.menu == IN_BOX && m.draft == "a clock" && c.wire.len() == 0
 }
 
 test "sending from home creates a project once" {
@@ -222,7 +222,7 @@ test "a selected element is let go when a new version arrives, and stays otherwi
 test "every pane draws" {
     let m = ready()
     m.at = Project { id: "a", name: "A", preview: "/p", events: [Event { kind: "plan", text: "# Plan\n- one" }], versions: [Version { sha: "s", title: "t" }], files: ["app/app.blood"] }
-    m.models_open = true
+    m.menu = IN_BOX.clone()
     m.pick = [Spot { keys: ["page", "title"], tag: "h1", text: "Hi" }]
     for p in [Pane.Preview, Pane.Code, Pane.More, Pane.Details] {
         m.pane = p

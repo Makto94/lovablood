@@ -1,0 +1,179 @@
+namespace studio
+
+priv fn two_providers() -> Model {
+    let m = Model { loaded: true, source: "anthropic", model: "claude-opus-5-6" }
+    m.home.sources = [
+        Source { id: "anthropic", label: "Anthropic", model: "claude-opus-5-6", ready: true, needs_key: true, key_env: "A" }
+        Source { id: "openai", label: "OpenAI", model: "", ready: true, needs_key: true, key_env: "O" }
+        Source { id: "gemini", label: "Google Gemini", model: "", ready: false, needs_key: true, key_env: "G" }
+    ]
+    m
+}
+
+priv fn models_do(mut m: Model, move msg: ModelsMsg, body: str) -> vein.Cmds<Msg> {
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status: 200, body: body.clone() }
+    on(mut m, .Models(move msg), mut c)
+    c
+}
+
+priv fn listed_by(mut m: Model, source: str, ids: Vec<str>) {
+    let l = ModelList { source: source.clone() }
+    for x in ids { l.list.push(Listed { id: x.clone() }) }
+    let _ = models_do(mut m, .Listed(source.clone()), std.json.encode(l))
+}
+
+priv fn screen_of(m: Model) -> str {
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    v.out
+}
+
+test "opening the picker asks each provider that can answer, once" {
+    let m = two_providers()
+    let c = models_do(mut m, .Open(IN_BOX.clone()), "")
+    assert c.wire.len() == 2 && c.wire[0].b == "/api/models" && c.wire[0].c == "anthropic" && c.wire[1].c == "openai"
+    assert models_do(mut m, .Open(IN_BOX.clone()), "").wire.len() == 0 && m.menu.len() == 0
+    listed_by(mut m, "anthropic", ["claude-opus-5-6"])
+    assert models_do(mut m, .Open(ASIDE.clone()), "").wire.len() == 0 && m.menu == ASIDE
+    listed_by(mut m, "openai", ["gpt-x"])
+    std.test.assert_eq("again", models_do(mut m, .Again, "").wire.len(), 2)
+}
+
+test "looking at a provider chooses nothing, and a press on a model does" {
+    let m = two_providers()
+    let _ = models_do(mut m, .Open(IN_BOX.clone()), "")
+    listed_by(mut m, "openai", ["gpt-x"])
+    assert models_do(mut m, .At("openai"), "").wire.len() == 0 && m.source == "anthropic" && m.model == "claude-opus-5-6"
+    assert screen_of(m).contains("gpt-x")
+    let c = models_do(mut m, .Take("openai", "gpt-x"), "")
+    assert m.source == "openai" && m.model == "gpt-x" && m.menu.len() == 0
+    assert c.wire[0].a == "choice" && c.wire[0].b == "openai gpt-x"
+}
+
+test "the panel beside the sidebar stays open after a choice" {
+    let m = two_providers()
+    let _ = models_do(mut m, .Open(ASIDE.clone()), "")
+    let _ = models_do(mut m, .Take("openai", "gpt-x"), "")
+    assert m.menu == ASIDE && m.source == "openai"
+}
+
+test "searching finds models of every provider, and takes a name that no list has" {
+    let m = two_providers()
+    listed_by(mut m, "anthropic", ["claude-opus-5-6", "claude-sonnet-5-6"])
+    listed_by(mut m, "openai", ["gpt-x", "gpt-x-mini"])
+    let _ = models_do(mut m, .Open(IN_BOX.clone()), "")
+    let _ = models_do(mut m, .Find("anthropic SONNET 5.6"), "")
+    assert m.rows().len() == 1 && m.rows()[0].id == "claude-sonnet-5-6"
+    let _ = models_do(mut m, .Find("gpt"), "")
+    assert m.rows().len() == 3 && m.rows()[2].typed && m.rows()[2].source == "anthropic"
+    let _ = models_do(mut m, .At("openai"), "")
+    let _ = models_do(mut m, .Find("gpt-x"), "")
+    assert m.rows().len() == 2 && !m.rows()[1].typed
+    let _ = models_do(mut m, .Find("brand-new"), "")
+    let _ = models_do(mut m, .Enter, "")
+    assert m.source == "openai" && m.model == "brand-new"
+}
+
+test "Enter in an empty search chooses nothing" {
+    let m = two_providers()
+    let _ = models_do(mut m, .Open(IN_BOX.clone()), "")
+    assert models_do(mut m, .Enter, "").wire.len() == 0 && m.menu == IN_BOX
+}
+
+test "a list that did not come says why, and the known model stays" {
+    let m = two_providers()
+    let _ = models_do(mut m, .Open(IN_BOX.clone()), "")
+    let _ = models_do(mut m, .Listed("anthropic"), std.json.encode(ModelList { source: "anthropic", why: "Anthropic refused the key." }))
+    assert screen_of(m).contains("Anthropic refused the key.") && m.rows().len() == 1
+}
+
+test "a key goes to the provider on screen, which is then chosen if nothing else works" {
+    let m = two_providers()
+    m.home.sources[0].ready = false
+    let _ = models_do(mut m, .Open(IN_BOX.clone()), "")
+    let _ = models_do(mut m, .At("gemini"), "")
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .KeyText("secret"), mut c)
+    on(mut m, .SaveKey, mut c)
+    assert std.json.decode<NewKey>(c.wire[0].c)?.id == "gemini" && m.key.len() == 0
+    c.reply = vein.Reply { status: 200, body: "" }
+    on(mut m, .KeySaved("gemini"), mut c)
+    assert m.source == "gemini"
+    // One that works is not taken away by another key.
+    let other = two_providers()
+    on(mut other, .KeySaved("openai"), mut c)
+    assert other.source == "anthropic"
+}
+
+test "effort goes along only with a model that takes it" {
+    let m = two_providers()
+    m.draft = "a clock"
+    let _ = models_do(mut m, .Effort("xhigh"), "")
+    let _ = models_do(mut m, .Effort("endless"), "")
+    m.menu = IN_BOX.clone()
+    assert m.effort() == "xhigh" && screen_of(m).contains("Extra high")
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Send, mut c)
+    assert std.json.decode<Ask>(c.wire[0].c)?.effort == "xhigh"
+    m.source = "openai"
+    m.model = "gpt-x"
+    assert m.effort().len() == 0 && !screen_of(m).contains("Extra high")
+    assert takes_effort("claude-code", "opus") && !takes_effort("anthropic", "opus") && !takes_effort("anthropic", "claude-haiku-4-5") && !takes_effort("openrouter", "claude-opus-5-6")
+}
+
+test "models have the names that people use" {
+    for x in [
+        ("claude-opus-5-6", "", "Opus 5.6"), ("claude-opus-5", "", "Opus 5"), ("claude-haiku-4-5-20251001", "", "Haiku 4.5"), ("opus", "", "Opus")
+        ("claude-sonnet-5-6", "Claude Sonnet 5.6", "Sonnet 5.6"), ("anthropic/claude-opus-5.6", "Anthropic: Claude Opus 5.6", "Opus 5.6")
+        ("library/qwen3:latest", "", "qwen3"), ("gpt-x", "", "gpt-x"), ("claude-", "", "claude-")
+    ] { std.test.assert_eq(x.0, model_name(x.0, x.1), x.2) }
+}
+
+test "the picker is not inside the form of the box" {
+    let m = two_providers()
+    m.menu = IN_BOX.clone()
+    let page = screen_of(m)
+    let parts = page.split("data-key=\"plus-menu\"")
+    assert parts.len() == 2 && parts[0].split("<form").len() == parts[0].split("</form>").len()
+}
+
+test "only providers that work now are shown with models" {
+    let m = two_providers()
+    m.home.sources.push(Source { id: "claude-code", label: "Claude Code", model: "opus", ready: true, needs_key: false, key_env: "" })
+    m.home.sources.push(Source { id: "local", label: "Local model", model: "", ready: true, needs_key: false, key_env: "" })
+    m.signin = SignIn { known: true, installed: true }
+    let _ = models_do(mut m, .Open(IN_BOX.clone()), "")
+    let page = screen_of(m)
+    assert page.contains("source-anthropic") && page.contains("source-openai") && !page.contains("source-add")
+    for x in ["gemini", "claude-code", "local"] { assert !page.contains("source-$x") && !page.contains("add-$x") }
+    let _ = models_do(mut m, .Find("opus"), "")
+    assert !m.rows().any({ r => r.source == "claude-code" })
+    m.signin.signed_in = true
+    listed_by(mut m, "local", ["qwen3"])
+    let _ = models_do(mut m, .Find(""), "")
+    assert screen_of(m).contains("source-claude-code") && screen_of(m).contains("source-local")
+}
+
+test "another provider is connected from the panel, or at once when there is none" {
+    let m = two_providers()
+    let _ = models_do(mut m, .Open(ASIDE.clone()), "")
+    let _ = models_do(mut m, .At(""), "")
+    assert screen_of(m).contains("add-gemini") && !screen_of(m).contains("add-openai")
+    let _ = models_do(mut m, .At("gemini"), "")
+    assert screen_of(m).contains("Paste your Google Gemini key")
+    let none = two_providers()
+    none.home.sources[0].ready = false
+    none.home.sources[1].ready = false
+    let _ = models_do(mut none, .Open(IN_BOX.clone()), "")
+    assert screen_of(none).contains("add-anthropic") && none.rows().len() == 0
+}
+
+test "a picker that was opened before the providers arrived fills itself" {
+    let m = Model { source: "anthropic", model: "claude-opus-5-6" }
+    let _ = models_do(mut m, .Open(IN_BOX.clone()), "")
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status: 200, body: std.json.encode(two_providers().home) }
+    on(mut m, .HomeLoaded, mut c)
+    assert m.picker.at == "anthropic" && m.menu == IN_BOX && c.wire.any({ w => w.b == "/api/models" })
+}

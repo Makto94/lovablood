@@ -1,0 +1,178 @@
+// "Improve" on the start screen: a few first words become a full request in the box, with the model that is chosen,
+// and nothing is built before the person sends it. The model is scripted, and `claude` is a stand-in.
+//   node tests/improve.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to cli/improve, cli/claude_code, cli/provider, prompts/improve.md, studio/improve, studio/screens
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fakeModel } from './fake_model.mjs'
+import { chooseModel, cleanUp, freePort, toolchain } from './suite.mjs'
+const { chromium } = createRequire(import.meta.url)('playwright')
+
+const root = new URL('..', import.meta.url).pathname
+const shots = process.argv[2]
+if (shots) mkdirSync(shots, { recursive: true })
+const home = mkdtempSync(join(tmpdir(), 'lovablood-improve-'))
+const ROUGH = 'coffee timer for pour over'
+const BETTER = `A pour-over coffee timer for one person who is brewing at the counter.
+
+I type how many grams of coffee I use. The app shows the water I need at 16 grams for each gram of coffee, and splits it into a first pour and three more. When I press Start, it walks me through each pour with a countdown and the weight the scale should show.
+
+- The first pour is twice the weight of the coffee and lasts 45 seconds.
+- I can pause, go on, and start over.
+- My last amount of coffee is still there after a reload.
+- An amount of zero, or no number, says what to type and doesn't start.
+
+The countdown is large enough to read from across the kitchen.
+
+Done when:
+- 20 grams of coffee gives 320 grams of water.
+- The first pour for 20 grams ends at 40 grams.
+- Pausing stops the countdown, and going on continues from there.`
+const AGAIN = 'A pour-over timer with one large countdown.'
+const bin = join(home, 'bin')
+mkdirSync(bin)
+writeFileSync(join(home, 'answer.jsonl'), JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'A timer that Claude Code described.', session_id: 's1', usage: {} }))
+writeFileSync(join(bin, 'claude'), `#!/bin/sh
+H='${home}'
+case "$1 $2" in
+  "auth status") echo '{"loggedIn": true}' ;;
+  *) [ -n "$ANTHROPIC_API_KEY" ] && touch $H/leaked; printf '%s\\n' "$@" > $H/arguments; pwd > $H/folder; while [ $# -gt 0 ]; do [ "$1" = --system-prompt-file ] && cp "$2" $H/system; shift; done; cat > $H/request; cat $H/answer.jsonl ;;
+esac
+`, { mode: 0o755 })
+const model = await fakeModel([
+  { wait: shots ? 1500 : 500, text: BETTER }, { text: AGAIN }, { wait: 1500, text: 'TOO LATE' }, { wait: 1500, text: 'TOO LATE' },
+  { status: 400, message: 'this key was refused' }, { text: '<think>Hm.</think>\n' + AGAIN }, { text: 'Here is the plan.' },
+])
+const port = await freePort()
+const at = `http://localhost:${port}`
+const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: home, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: join(home, 'config'), LOVABLOOD_TOOLCHAIN: toolchain, ANTHROPIC_API_KEY: 'made-up', OPENAI_API_KEY: 'made-up', LOVABLOOD_ANTHROPIC_URL: model.url, LOVABLOOD_OPENAI_URL: model.url }, stdio: ['ignore', 'ignore', 'inherit'] })
+const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: shots ? 2 : 1 })
+page.setDefaultTimeout(20000)
+const errors = []
+page.on('pageerror', e => errors.push(String(e)))
+// The text comes in with a short movement, which a picture shouldn't catch halfway.
+const shot = async name => { if (shots) { await page.waitForTimeout(600); await page.screenshot({ path: join(shots, name + '.png') }) } }
+const press = name => page.getByRole('button', { name, exact: true }).click()
+const draft = page.locator('[data-key=draft]')
+const improve = page.getByRole('button', { name: 'Improve my request' })
+const line = page.locator('[data-key=improve-said]')
+const holds = text => page.waitForFunction(t => document.querySelector('[data-key=draft]').value === t, text)
+const asks = async n => { for (let i = 0; i < 100 && model.seen.length < n; i++) await new Promise(r => setTimeout(r, 50)); assert.equal(model.seen.length, n) }
+const post = (body, headers = { 'x-lovablood': '1' }) => fetch(at + '/api/improve', { method: 'POST', headers, body: JSON.stringify(body) })
+const projects = async () => (await (await fetch(at + '/api/home')).json()).projects
+try {
+  for (let i = 0; i < 50; i++) { try { await fetch(at + '/api/home'); break } catch { await new Promise(r => setTimeout(r, 100)) } }
+  assert.equal((await post({ text: 'x', provider: 'anthropic', model: 'm' }, {})).status, 403, 'another site could spend tokens')
+  assert.equal((await post({ text: ' ', provider: 'anthropic', model: 'm' })).status, 409)
+  assert.equal((await post({ text: 'x'.repeat(13000), provider: 'anthropic', model: 'm' })).status, 409)
+  assert.match(await (await post({ text: 'x', provider: 'gemini', model: 'm' })).text(), /needs a key/)
+  assert.equal(model.seen.length, 0)
+  console.log('ok  other sites, empty and endless texts, and a provider without a key are refused before anyone is asked')
+
+  await page.goto(at)
+  await chooseModel(page, 'Anthropic', 'claude-opus-5-6')
+  assert.ok(await improve.isDisabled(), 'there is nothing to improve yet')
+  await shot('1-empty')
+  await draft.fill(ROUGH)
+  await shot('2-words')
+  await improve.focus(); await page.keyboard.press('Enter')
+  await page.getByText('Anthropic is filling in the details...').waitFor()
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'improve', 'the keyboard lost its place')
+  await shot('3-working')
+  await holds(BETTER)
+  await page.getByText('Improved by Anthropic. Change what you like.').waitFor()
+  await shot('4-improved')
+  const first = model.seen[0].body
+  assert.ok(!('tools' in first) && first.system === readFileSync(join(root, 'prompts/improve.md'), 'utf8'))
+  assert.match(JSON.stringify(first.messages), /builds the app right away.*<request>/)
+  assert.ok(JSON.stringify(first.messages).includes(ROUGH))
+  assert.deepEqual(await projects(), [], 'improving made a project')
+  console.log('ok  the chosen model gets the instructions and no tools, and its text waits in the box')
+
+  await press('My words'); await holds(ROUGH)
+  await shot('5-my-words')
+  await press('Improved'); await holds(BETTER)
+  await draft.press('Control+End'); await draft.pressSequentially(' Yes.')
+  await press('My words'); await holds(ROUGH)
+  await press('Improved'); await holds(BETTER + ' Yes.')
+  await press('My words')
+  await improve.click(); await holds(AGAIN)
+  assert.ok(JSON.stringify(model.seen[1].body.messages).includes(ROUGH))
+  console.log('ok  both texts stay one press apart, with what was changed in them')
+
+  for (const shown of ['My words', 'Improved']) {
+    await press(shown)
+    const kept = await draft.inputValue()
+    await draft.press('Control+A'); await draft.press('Backspace')
+    assert.equal(await page.locator('[data-key=improve-which]').count(), 0, `"${shown}" was deleted, and both texts are still offered`)
+    assert.equal((await line.textContent()).trim(), '')
+    assert.ok(await improve.isDisabled())
+    await draft.pressSequentially('x'); assert.ok(await improve.isEnabled(), 'new words can\'t be improved')
+    model.script.unshift({ text: AGAIN }); await draft.fill(kept); await improve.click(); await holds(AGAIN)
+  }
+  await draft.press('Control+A'); await draft.pressSequentially('Something else')
+  assert.equal(await page.locator('[data-key=improve-which]').count(), 0, 'words written over the improved ones count as improved')
+  model.script.unshift({ text: AGAIN }); await improve.click(); await holds(AGAIN)
+  model.seen.splice(2)
+  console.log('ok  deleting either text, or writing over it, begins anew')
+
+  await improve.click(); await asks(3)
+  await press('Stop improving')
+  await holds(AGAIN)
+  await improve.click(); await asks(4)
+  await draft.fill('something else')
+  await page.waitForTimeout(1800)
+  assert.equal(await draft.inputValue(), 'something else', 'a late answer took the place of typed words')
+  assert.equal(await page.getByRole('button', { name: 'Stop improving' }).count(), 0)
+  await improve.click()
+  await page.getByText('this key was refused').waitFor()
+  assert.equal(await draft.inputValue(), 'something else')
+  await shot('6-failed')
+  console.log('ok  stopping, typing and a failure leave the words alone')
+
+  await draft.fill('')
+  assert.equal((await line.textContent()).trim(), '')
+  await chooseModel(page, 'OpenAI', 'gpt-x')
+  await press('Build'); await page.locator('[data-key=mode-plan]').click()
+  await draft.fill(ROUGH)
+  await improve.click(); await holds(AGAIN)
+  const chat = model.seen[5].body
+  assert.ok(!('tools' in chat) && chat.model === 'gpt-x' && chat.messages[0].role === 'system')
+  assert.match(chat.messages[1].content, /first answers with a plan/)
+  await press('Plan'); await page.locator('[data-key=mode-chat]').click()
+  assert.equal(await improve.count(), 0, 'a question has nothing to improve')
+  await press('Chat'); await page.locator('[data-key=mode-plan]').click()
+  await press('Build it')
+  await page.getByText('Here is the plan.').waitFor()
+  assert.ok(JSON.stringify(model.seen[6].body.messages).includes(AGAIN), 'the agent got other words than the box held')
+  assert.equal(await improve.count(), 0, 'it is for the start screen')
+  assert.equal((await projects()).length, 1)
+  console.log('ok  the common format works too, and what the box holds is what the agent in the new project gets')
+
+  await press('Show or hide the sidebar'); await press('Lovablood home')
+  await chooseModel(page, 'Claude Code', 'opus')
+  await draft.fill('/help me time @coffee')
+  await improve.click(); await holds('A timer that Claude Code described.')
+  const args = readFileSync(join(home, 'arguments'), 'utf8')
+  assert.match(args, /--tools\n\n/); assert.match(args, /--max-turns\n1\n/); assert.match(args, /--no-session-persistence/)
+  assert.ok(!args.includes('mcp__lovablood') && !args.includes('coffee'))
+  assert.equal(readFileSync(join(home, 'system'), 'utf8'), readFileSync(join(root, 'prompts/improve.md'), 'utf8'))
+  const sent = JSON.parse(readFileSync(join(home, 'request'), 'utf8'))
+  assert.ok(sent.client_composed && sent.message.content.includes('/help me time @coffee'))
+  assert.ok(!existsSync(join(home, 'leaked')), 'the key would have been billed')
+  assert.ok(!existsSync(readFileSync(join(home, 'folder'), 'utf8').trim()), 'the temporary folder stayed')
+  console.log('ok  Claude Code does it with the person\'s own plan, without tools, and leaves nothing behind')
+
+  await page.setViewportSize({ width: 360, height: 780 })
+  assert.ok(await page.evaluate(() => document.querySelector('.home').scrollWidth <= innerWidth), 'the box is wider than a phone')
+  await shot('7-phone')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await shot('8-dark')
+  assert.deepEqual(errors, [])
+} finally { await cleanUp(home, [server], browser, model) }

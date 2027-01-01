@@ -147,6 +147,7 @@ priv fn again(dir: str, a: studio.Ask) -> Option<studio.Ask> needs { std.sys.Fs 
     }
     t.provider = a.provider.clone()
     t.model = a.model.clone()
+    t.effort = a.effort.clone()
     .Some(t)
 }
 
@@ -337,7 +338,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                 // Work in progress picks the answer up by itself. Without any, a new turn takes it in.
                 if a.text.len() > 0 && running(dir) is .None {
                     // The answer is in the text too, so that it is still there when the request is sent again.
-                    let t = studio.Ask { text: "Change the app to match my answer, if it differs from what you built. You asked \"${a.question}\", and I answered: ${a.text}", provider: a.provider.clone(), model: a.model.clone() }
+                    let t = studio.Ask { text: "Change the app to match my answer, if it differs from what you built. You asked \"${a.question}\", and I answered: ${a.text}", provider: a.provider.clone(), model: a.model.clone(), effort: a.effort.clone() }
                     if !start(dir, t) { return refuse("The worker could not start.") }
                 }
                 http.Response.text(200, "")
