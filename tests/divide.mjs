@@ -99,26 +99,37 @@ try {
   assert.ok(await line.evaluate(n => n === document.activeElement), 'the focus went away')
   console.log('ok  the arrow keys, Home and End do the same')
 
-  // The rail: names over the conversation while someone points at it, and beside it once it is opened.
+  // The rail: a name beside the icon that someone points at, and everything moves aside once it is opened.
   await line.dblclick()
   await page.mouse.move(900, 500)
   await still()
   const rail = page.locator('.shelf'), left = () => page.locator('.side').evaluate(n => n.getBoundingClientRect().left)
   near(await wide('.shelf'), 56, 'the rail'); near(await wide('.shelf .brand svg'), 21, 'its drop'); near(await wide('.shelf .project b'), 19, 'the letter of a project'); near(await left(), 56, 'the conversation beside it')
-  await shot('rail')
-  await rail.getByRole('button', { name: 'Connectors' }).hover()
-  await page.waitForFunction(() => document.querySelector('.shelf').offsetWidth === 236)
-  near(await left(), 56, 'the conversation moved')
-  await still()
+  const opener = rail.getByRole('button', { name: 'Show or hide the sidebar' })
+  for (const [name, button] of [['Connectors', rail.getByRole('button', { name: 'Connectors' })], ['Duel', rail.getByRole('button', { name: 'Duel' })]]) {
+    const words = button.locator('[data-key=name]'), box = await button.boundingBox()
+    const shown = () => words.evaluate(n => +getComputedStyle(n).opacity)
+    assert.equal(await shown(), 0)
+    await button.hover()
+    await still()
+    assert.equal(await shown(), 1)
+    const at = await words.boundingBox()
+    assert.ok(at.x >= 56 && Math.abs(at.y + at.height / 2 - box.y - box.height / 2) < 3, `${name} is not beside its icon`)
+    near(await wide('.shelf'), 56, 'the rail opened by itself')
+  }
   await shot('rail-names')
   await page.mouse.move(900, 500)
-  await page.waitForFunction(() => document.querySelector('.shelf').offsetWidth === 56)
-  const opener = rail.getByRole('button', { name: 'Show or hide the sidebar' })
   await opener.focus()
-  await page.keyboard.press('Tab')
-  await page.waitForFunction(() => document.querySelector('.shelf').offsetWidth === 236)
-  near(await left(), 56, 'the conversation moved for the keyboard')
-  await opener.click()
+  await page.keyboard.press('Tab'); await page.keyboard.press('Tab')
+  await still()
+  assert.equal(await rail.locator('[data-key=new] [data-key=name]').evaluate(n => getComputedStyle(n).opacity), '1', 'no name for the keyboard')
+  // On the way, the conversation begins where the rail ends, in every frame.
+  const way = await opener.evaluate(b => new Promise(done => {
+    const all = [], from = performance.now(), look = () => { all.push([document.querySelector('.shelf').getBoundingClientRect().right, document.querySelector('.side').getBoundingClientRect().left]); performance.now() - from < 500 ? requestAnimationFrame(look) : done(all) }
+    b.click(); look()
+  }))
+  assert.ok(way.every(([a, b]) => Math.abs(a - b) < 1), 'the rail covers the conversation while it opens')
+  assert.ok(way.every(([a], i) => !i || a >= way[i - 1][0]) && way.some(([a]) => a > 60 && a < 230), 'it jumps open')
   await still()
   assert.equal(await opener.getAttribute('aria-expanded'), 'true')
   near(await left(), 236, 'the conversation beside the open column')
@@ -135,7 +146,7 @@ try {
   await page.getByRole('button', { name: 'Close the sidebar' }).click({ position: { x: 360, y: 300 } })
   await rail.waitFor({ state: 'hidden' })
   await page.setViewportSize({ width: 1360, height: 850 })
-  console.log('ok  the rail shows its names without moving anything, opens beside the rest, and is a drawer on a phone')
+  console.log('ok  the rail names its icons, opens with everything moving aside, and is a drawer on a phone')
 
   // The other screens follow the width they have.
   for (const pane of ['Code', 'More']) {

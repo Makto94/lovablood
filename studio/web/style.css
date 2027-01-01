@@ -183,15 +183,19 @@ svg { display: block; }
 /* Workspace */
 .space { --talk: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 432px)); flex: 1; min-height: 0; display: grid; grid-template: "shelf who bar" 48px "shelf side stage" minmax(0, 1fr) / auto var(--talk) minmax(0, 1fr); }
 .with-shelf { --talk: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 612px)); }
-/* A rail of icons. Someone who points at it or comes with Tab sees the names, over the conversation, so that
-   nothing moves. The button opens it beside everything else. */
-.space > .shelf { --open: 0; grid-area: shelf; z-index: 6; width: 56px; padding: 8px 9px; border-right: 1px solid var(--line); overflow: hidden; white-space: nowrap; transition: width .32s cubic-bezier(.2, .9, .3, 1), margin .32s cubic-bezier(.2, .9, .3, 1), box-shadow .2s; transition-delay: .12s; }
-.space > .shelf:has(.places:hover, ul:hover, .brand:hover, :focus-visible:not([data-key=rail-menu])) { --open: 1; width: 236px; margin-right: -180px; box-shadow: 14px 0 44px #00000026; }
-.space.with-shelf > .shelf { --open: 1; width: 236px; margin-right: 0; box-shadow: none; transition-delay: 0s; }
+/* A rail of icons, each with its name beside it while someone points at it or comes with Tab. The button opens it, and
+   everything else moves aside with it. */
+.space > .shelf { grid-area: shelf; z-index: 6; width: 56px; padding: 8px 9px; border-right: 1px solid var(--line); overflow: hidden; white-space: nowrap; transition: width .34s cubic-bezier(.2, .9, .3, 1); }
+.space.with-shelf > .shelf { width: 236px; }
+.space .shelf h2, .space .shelf .word, .space .gift { transition: opacity .22s .08s, visibility 0s; } .space .shelf [data-key=name] { animation: appear .22s .08s backwards; }
+.space:not(.with-shelf) .shelf :is(h2, .word, .gift) { opacity: 0; visibility: hidden; transition-delay: 0s; }
+.space:not(.with-shelf) .shelf :is(.side-item, .project) { anchor-name: --icon; anchor-scope: --icon; }
+.space:not(.with-shelf) .shelf [data-key=name] { position: fixed; position-anchor: --icon; left: 62px; top: anchor(center); translate: -4px -50%; padding: 4px 11px; border-radius: 9px; background: var(--ink); color: var(--card); font-size: 14px; font-weight: 500; box-shadow: 0 6px 20px #0000002e; opacity: 0; pointer-events: none; animation: none; transition: opacity .12s, translate .18s cubic-bezier(.2, .9, .3, 1); }
+.space:not(.with-shelf) .shelf :is(:hover, :focus-visible) > [data-key=name] { opacity: 1; translate: 0 -50%; }
 .space .shelf > * { flex: none; } .space .shelf > ul { flex: 1; overflow: hidden auto; scrollbar-width: none; }
 .space .shelf > .bare { margin: 0 0 6px 2px; } .space .brand { gap: 12px; padding: 5px 8px; } .space .places { margin-top: 8px; gap: 2px; }
 .space .shelf .side-item, .space .shelf .project { gap: 14px; min-height: 36px; padding: 0 10px; overflow: hidden; } .space .shelf .project { padding: 0 9px; }
-.space .shelf h2 { margin: 12px 8px 6px; opacity: var(--open); transition: opacity .2s .1s; } .space .shelf .word, .space .shelf .project span, .space .gift { opacity: var(--open); transition: opacity .2s .1s; }
+.space .shelf h2 { margin: 12px 8px 6px; }
 .space .shelf .project { position: relative; } .space .shelf .busy-dot { position: absolute; top: 8px; left: 25px; margin: 0; box-shadow: 0 0 0 2px var(--side); }
 .space .shelf .project.on b { background: var(--blood); color: #fff; }
 .shelf-veil { display: none; } .who > .bare[data-key=menu] { display: none; }

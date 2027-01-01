@@ -28,7 +28,8 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
 }
 
 priv fn side_item(key: str, sign: str, label: str, on_now: bool, move msg: Msg, mut v: vein.View<Msg>) {
-    v.toggle(key, "side-item i i-$sign", label, on_now, move msg)
+    v.aria("pressed", if on_now { "true" } else { "false" })
+    v.press(key, "side-item i i-$sign", "", move msg) { mut v => v.text("span", "name", "", label) }
 }
 
 /// Opens and closes the column on the left. Its three lines become an arrow while it is open.
@@ -53,7 +54,7 @@ priv fn shelf(m: Model, mut v: vein.View<Msg>) {
             side_item("connectors-item", "plug", "Connectors", m.pages.open == "connectors", .Page(.Open("connectors")), mut v)
             side_item("automations-item", "clock", "Automations", m.pages.open == "automations", .Page(.Open("automations")), mut v)
             // It opens a window, so it is never the place that someone is at.
-            v.button("models-item", "side-item i i-spark", "Models", .ShowModels(true))
+            v.press("models-item", "side-item i i-spark", "", .ShowModels(true)) { mut v => v.text("span", "name", "", "Models") }
         }
         if m.home.projects.len() > 0 {
             v.text("h2", "projects-title", "", "Projects")
