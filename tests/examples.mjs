@@ -165,6 +165,8 @@ try {
   console.log('ok  notes: sign up, add, edit, delete')
 
   p = await open('contact')
+  const [ink, under] = await p.getByRole('link', { name: 'Ask about your yard' }).evaluate(e => [getComputedStyle(e).color, getComputedStyle(e).backgroundColor])
+  assert.notEqual(ink, under, 'the words on the first button have the color of the button')
   await p.getByRole('link', { name: 'Contact' }).click()
   await press(p, 'Send')
   await sees(p, 'Tell us your name.')
