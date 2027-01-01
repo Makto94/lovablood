@@ -139,6 +139,7 @@ A sandboxed frame without access to this page. Text it posts arrives through `se
 
 `v.canvas(key: str, class: str, label: str, send: (move str) -> Msg)`
 
+An experiment: only the app in `experiments/webgl` can paint on it so far, and in an ordinary app it stays empty.
 A canvas for a scene drawn by WebGL. `send` receives JSON text for each event on it, decoded as
 `vein.CanvasEvent`: `mounted`, `resize` and `unavailable` notices from the host, and `pointerdown`,
 `pointermove`, `pointerup`, `pointercancel`, `wheel` and `keydown` from the person using it. Every
