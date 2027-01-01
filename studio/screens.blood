@@ -256,6 +256,7 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
         if !alone { stage_bar(m, mut v) }
         talk(m, mut v)
         if !alone {
+            if !m.talk_hidden { v.divider("talk", "divider", "Width of the conversation", m.talk_width, { move s => .TalkWidth(s) }) }
             v.el("main", "stage", "stage") { mut v =>
                 // The app keeps running behind the other panes, so nobody loses their place in it.
                 v.el("div", "preview-pane", if m.pane == .Preview { "layer" } else { "layer gone" }) { mut v => if m.at.lab.on { lab_pane(m, mut v) } else { preview(m, mut v) } }
@@ -301,7 +302,14 @@ priv fn stage_bar(m: Model, mut v: vein.View<Msg>) {
         if m.at.lab.on { lab_bar(m, mut v); return }
         v.el("span", "address", "address") { mut v =>
             if m.at.preview.len() > 0 {
-                v.press("turn", "bare", match m.width { .Desktop => "Desktop view, switch to tablet", .Tablet => "Tablet view, switch to phone", .Phone => "Phone view, switch to desktop" }, .Turn) { mut v => icon(match m.width { .Desktop => "desktop", .Tablet => "tablet", .Phone => "phone" }, mut v) }
+                v.press("turn", "bare", match m.width { .Desktop => "Desktop view, switch to tablet", .Tablet => "Tablet view, switch to phone", .Phone => "Phone view, switch to desktop" }, .Turn) { mut v =>
+                    match m.width {
+                        // It fills its place, and the style shows which of these that is as wide as.
+                        .Desktop => for sign in ["desktop", "tablet", "phone"] { v.trusted("<i class=\"i i-$sign as-$sign\" aria-hidden=\"true\"></i>") }
+                        .Tablet => icon("tablet", mut v)
+                        .Phone => icon("phone", mut v)
+                    }
+                }
                 v.el("span", "place", "place") { mut v =>
                     v.press("reload", "bare", "Reload the app", .Reload) { mut v => icon("reload", mut v) }
                     if m.app_pages.len() < 2 { v.text("span", "page", "page", "Homepage") } else {
@@ -621,9 +629,11 @@ priv fn preview(m: Model, mut v: vein.View<Msg>) {
             v.button("fix", "pill dark", "Fix it", .FixCrash)
         }
     }
-    v.el("div", "screen", match m.width { .Desktop => "screen", .Tablet => "screen tablet", .Phone => "screen phone" }) { mut v =>
-        v.frame("preview", "", if m.reloads > 0 { "${m.at.preview}&r=${m.reloads}" } else { m.at.preview.clone() }, "Your app", { move s => .FromPreview(s) })
+    v.el("div", "screen", "${match m.width { .Desktop => "screen", .Tablet => "screen tablet", .Phone => "screen phone" }}${if m.shown == m.preview_src() { "" } else { " loading" }}") { mut v =>
+        v.frame("preview", "", m.preview_src(), "Your app", { move s => .FromPreview(s) })
+        v.trusted("<i class=\"wait i i-drop\" aria-hidden=\"true\"></i>")
     }
+    v.trusted("<span class=\"size\" aria-hidden=\"true\"></span>")
 }
 
 priv fn file_row(m: Model, f: str, name: str, class: str, mut v: vein.View<Msg>) {

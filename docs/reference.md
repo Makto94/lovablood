@@ -107,6 +107,15 @@ takes the keyboard's focus and keeps it, Escape sends `close`, and the focus goe
 A small menu beside the button that opened it, with the same keys as `dialog`. Put
 `v.aria("expanded", "true")` or `"false"` before that button.
 
+`v.divider(key: str, class: str, label: str, size: u64, send: (move str) -> Msg)`
+
+A line to drag, which sizes the element drawn just before it. The host sets `--divide-KEY` on the page to a
+size such as `412px`, and the style of both says what that means and how far it goes: `grid-template-columns:
+clamp(240px, var(--divide-list, 30%), 70%) 1fr`. The arrow keys, Home and End move it too. `send` gets the
+new width in pixels once it is let go, and `0` after a double click, which brings back the style's own size.
+Give that as `size` the next time. It has `data-dragging` while it is dragged and `data-gliding` while the keys
+or a double click move it, for a transition, and `--divide-KEY-rest` is the width of what comes after it.
+
 `v.status(key: str, class: str, s: str)`
 
 Words that screen readers say when they change, such as "Saved". Draw it always, also with an empty

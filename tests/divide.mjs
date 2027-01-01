@@ -1,0 +1,158 @@
+// The line between the conversation and the app, and how the app's side follows its own width. Also how menus
+// and windows open. The built-in example, without a model.
+//   node tests/divide.mjs [FOLDER FOR SCREENSHOTS]
+// In the Lab: after a change to studio/screens, studio/studio, vein/host.js, vein/view
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { mkdtempSync, mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { cleanUp, freePort } from './suite.mjs'
+const { chromium } = createRequire(import.meta.url)('playwright')
+
+const root = new URL('..', import.meta.url).pathname, shots = process.argv[2]
+if (shots) mkdirSync(shots, { recursive: true })
+const home = mkdtempSync(join(tmpdir(), 'lovablood-divide-'))
+const port = await freePort(), at = `http://localhost:${port}`
+const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home }, stdio: ['ignore', 'ignore', 'inherit'] })
+const browser = await chromium.launch()
+const page = await browser.newPage({ viewport: { width: 1360, height: 850 } })
+page.setDefaultTimeout(15000)
+const errors = []
+page.on('pageerror', e => errors.push(String(e)))
+const shot = async name => { if (shots) await page.screenshot({ path: join(shots, name + '.png') }) }
+const line = page.getByRole('separator', { name: 'Width of the conversation' })
+const wide = what => page.locator(what).evaluate(n => n.getBoundingClientRect().width)
+const near = (a, b, why) => assert.ok(Math.abs(a - b) <= 2, `${why}: ${a}, not ${b}`)
+const sign = () => page.locator('[data-key=turn] .i:visible').getAttribute('class')
+const says = () => page.locator('.size').evaluate(n => { const s = getComputedStyle(n); return s.opacity === '0' ? '' : JSON.parse(s.getPropertyValue('--as')) })
+const still = () => page.waitForFunction(() => !document.querySelector('[data-gliding]') && !document.getAnimations().some(a => a instanceof CSSTransition))
+async function drag(to, hold = async () => {}) {
+  const b = await line.boundingBox()
+  await page.mouse.move(b.x + b.width / 2, b.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(to, b.y + 220, { steps: 8 })
+  await hold()
+  await page.mouse.up()
+}
+try {
+  for (let i = 0; i < 50; i++) { try { await fetch(at + '/api/home'); break } catch { await new Promise(r => setTimeout(r, 100)) } }
+  const id = await (await fetch(at + '/api/projects', { method: 'POST', headers: { 'x-lovablood': '1' }, body: JSON.stringify({ text: 'Duel', provider: 'demo', pick: 'duel' }) })).text()
+  for (let i = 0; i < 400 && (await (await fetch(`${at}/api/p/${id}`)).json()).running; i++) await new Promise(r => setTimeout(r, 150))
+  await page.goto(at)
+  await page.locator('.project').first().click()
+  const app = page.frameLocator('iframe[data-key=preview]')
+  await app.getByRole('button', { name: 'Try it with dinner' }).click()
+  await app.getByText('Tacos').waitFor()
+  const usual = await wide('.side')
+
+  // To the right, over the app's own frame, which must not take the mouse.
+  await drag(700, async () => { assert.equal(await says(), 'Tablet'); await shot('tablet') })
+  near(await wide('.side'), 705, 'the conversation')
+  assert.match(await sign(), /i-tablet/)
+  await still()
+  assert.equal(await says(), '', 'the label stayed')
+  await drag(1340, async () => { assert.equal(await says(), 'Phone'); await shot('phone') })
+  near(await wide('.stage'), 368, 'the app at its smallest')
+  assert.match(await page.locator('[data-key=turn] .i.as-phone').evaluate(n => getComputedStyle(n).display), /block/)
+  await app.getByText('Tacos').waitFor()
+  // Everything in the bar fits beside each other.
+  const fits = () => page.locator('.bar').evaluate(b => { const all = [...b.children].map(n => n.getBoundingClientRect()).filter(r => r.width); return all.every((r, i) => r.right <= innerWidth && (!i || r.left >= all[i - 1].right - 1)) })
+  assert.ok(await fits(), 'the bar is wider than the app')
+  await drag(20)
+  near(await wide('.side'), 300, 'the conversation at its smallest')
+  console.log('ok  the line sizes the conversation and the app, within limits, and the app keeps its place')
+
+  await drag(620)
+  const kept = await wide('.side')
+  await page.reload()
+  await app.getByRole('button', { name: 'Add', exact: true }).waitFor()
+  near(await wide('.side'), kept, 'after a reload')
+  await line.dblclick()
+  await still()
+  near(await wide('.side'), usual, 'after a double click')
+  await page.reload()
+  await app.getByRole('button', { name: 'Add', exact: true }).waitFor()
+  near(await wide('.side'), usual, 'the usual width after a reload')
+  console.log('ok  the width is kept, and a double click brings the usual one back')
+
+  await line.focus()
+  const share = async () => +await line.getAttribute('aria-valuenow')
+  const first = await share()
+  await page.keyboard.press('ArrowRight')
+  await still()
+  near(await wide('.side'), usual + 16, 'one step')
+  await page.keyboard.press('Shift+ArrowRight')
+  await still()
+  near(await wide('.side'), usual + 80, 'a large step')
+  assert.ok(await share() > first, 'a screen reader hears nothing of it')
+  await page.keyboard.press('Home')
+  await still()
+  near(await wide('.side'), 300, 'Home')
+  await page.keyboard.press('End')
+  await still()
+  near(await wide('.stage'), 368, 'End')
+  await page.keyboard.press('ArrowLeft')
+  await still()
+  near(await wide('.stage'), 384, 'one step back from the end')
+  assert.ok(await line.evaluate(n => n === document.activeElement), 'the focus went away')
+  console.log('ok  the arrow keys, Home and End do the same')
+
+  // The other screens follow the width they have.
+  for (const pane of ['Code', 'More']) {
+    await page.getByRole('button', { name: pane, exact: true }).click()
+    await page.locator(pane === 'Code' ? '.code' : '.more').waitFor()
+    assert.ok(await page.locator('.stage').evaluate(n => n.scrollWidth <= n.clientWidth), `${pane} is wider than its place`)
+    await shot(pane.toLowerCase())
+  }
+  await page.getByRole('button', { name: 'Back to the preview' }).click()
+  await line.dblclick()
+  await still()
+  // A frame that loads is white, so nobody sees it before the app has drawn itself.
+  const seen = await page.evaluate(() => new Promise(done => {
+    const all = [], frame = document.querySelector('[data-key=preview].layer iframe, iframe[data-key=preview]'), from = frame.src
+    let ready = false
+    addEventListener('message', e => { if (String(e.data).includes('"ready"')) ready = true })
+    document.querySelector('[data-key=reload]').click()
+    const look = () => { if (frame.src !== from && !ready) all.push(+getComputedStyle(frame).opacity); if (ready) setTimeout(() => done({ all, end: getComputedStyle(frame).opacity }), 500); else requestAnimationFrame(look) }
+    look()
+  }))
+  assert.equal(seen.end, '1')
+  assert.ok(seen.all.every((o, i) => !i || o <= seen.all[i - 1]), 'the empty frame came into sight')
+  console.log('ok  an app that loads shows no empty frame')
+  await page.getByRole('button', { name: 'Hide the conversation' }).click()
+  assert.equal(await line.count(), 0)
+  await page.getByRole('button', { name: 'Show the conversation' }).click()
+  for (const width of [390, 768, 801, 1024]) {
+    await page.setViewportSize({ width, height: 800 })
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `wider than ${width}`)
+    assert.ok(await fits(), `the bar doesn't fit at ${width}`)
+    assert.equal(await line.isVisible(), width > 800)
+    await shot('at-' + width)
+  }
+  console.log('ok  every screen fits from a phone to a desk, and the line is only there beside the app')
+
+  // A window comes from below on a phone, and ends where it should.
+  await page.setViewportSize({ width: 390, height: 800 })
+  await page.getByRole('button', { name: 'Share', exact: true }).click()
+  const box = page.getByRole('dialog')
+  const moves = () => box.evaluate(n => n.getAnimations().map(a => a.animationName).join())
+  assert.equal(await moves(), 'lift')
+  await box.evaluate(n => Promise.all(n.getAnimations().map(a => a.finished)))
+  const b = await box.boundingBox()
+  near(b.y + b.height, 800, 'the end of the window'); near(b.width, 390, 'its width')
+  await shot('share-phone')
+  await page.keyboard.press('Escape')
+  await box.waitFor({ state: 'detached' })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.getByRole('button', { name: 'Share', exact: true }).click()
+  assert.equal(await moves(), '', 'it moves for someone who asked for less motion')
+  await page.keyboard.press('Escape')
+  console.log('ok  windows open with a short movement, and with none for people who asked for that')
+  assert.deepEqual(errors, [])
+} catch (e) {
+  await page.screenshot({ path: join(tmpdir(), 'failed-divide.png') }).catch(() => {})
+  if (shots) await shot('failed')
+  console.log(errors); throw e
+} finally { await cleanUp(home, [server], browser) }

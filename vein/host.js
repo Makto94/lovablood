@@ -48,6 +48,7 @@ function step() {
   const had = root.contains(document.activeElement) && document.activeElement !== root ? document.activeElement : held
   morph(root, signed(read((p, n) => wasm.vein_html(session, p, n))))
   settle(had)
+  divideAll()
   // What is watched first, so that a list which the same message asked for counts as watched.
   const all = JSON.parse(read((p, n) => wasm.vein_cmds(session, p, n)))
   for (const c of all) if (c.op === 'watch') watch(c.a, Number(c.b))
@@ -143,7 +144,7 @@ function patch(have, want) {
   if (have.nodeType !== 1) { if (have.data !== want.data) have.data = want.data; return }
   // Whether a <details> is open is up to the reader, so a redraw leaves it alone. Without its tabindex a heading would lose the focus.
   const stays = a => a.name === 'open' && have.localName === 'details' || a.name === 'tabindex' && have === document.activeElement
-    || ['style', 'data-dragging'].includes(a.name) && 'feel' in have.dataset || ['data-holding', 'data-armed'].includes(a.name) && 'hold' in have.dataset
+    || ['style', 'data-dragging'].includes(a.name) && 'feel' in have.dataset || ['aria-valuenow', 'data-dragging', 'data-gliding'].includes(a.name) && 'divide' in have.dataset || ['data-holding', 'data-armed'].includes(a.name) && 'hold' in have.dataset
   for (const a of [...have.attributes]) if (!want.hasAttribute(a.name) && !stays(a)) have.removeAttribute(a.name)
   for (const a of want.attributes) if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value)
   if (have.tagName === 'TEXTAREA') { if (have.value !== want.value) have.value = want.value; return }
@@ -431,6 +432,75 @@ for (const what of ['pointerup', 'pointercancel']) addEventListener(what, e => {
   put(dragged.node, { tilt: '0deg' })
   delete dragged.node.dataset.dragging
   dragged = null
+})
+
+// A divider sizes what is before it. The app's style sets the limits, so the sizes are read back from the page.
+let dividing = null
+const sizes = node => [node.previousElementSibling, node.nextElementSibling].map(n => Math.round(n?.getBoundingClientRect().width ?? 0))
+function divide(node, size) {
+  const style = document.documentElement.style, name = '--divide-' + node.dataset.key
+  if (size > 0) style.setProperty(name, size + 'px')
+  else style.removeProperty(name)
+  const [before, after] = sizes(node)
+  style.setProperty(name + '-rest', after)
+  node.setAttribute('aria-valuenow', Math.round(100 * before / (before + after || 1)))
+  return before
+}
+// Goes there in one go, and then once more from where it was, so that the style can let it glide.
+function glide(node, size) {
+  const from = +node.dataset.divide
+  clearTimeout(node.gliding)
+  delete node.dataset.gliding
+  const to = divide(node, size) && size && sizes(node)[0], rest = sizes(node)[1]
+  document.documentElement.style.setProperty('--divide-' + node.dataset.key, from ? from + 'px' : 'initial')
+  sizes(node)
+  node.dataset.gliding = ''
+  node.gliding = setTimeout(() => { delete node.dataset.gliding }, 400)
+  divide(node, to)
+  document.documentElement.style.setProperty('--divide-' + node.dataset.key + '-rest', rest)
+  keep(node, to)
+}
+function keep(node, size) {
+  node.dataset.divide = size
+  send(1, node.dataset.input, 0, String(size))
+}
+function divideAll() {
+  for (const node of root.querySelectorAll('[data-divide]')) {
+    const now = document.documentElement.style.getPropertyValue('--divide-' + node.dataset.key) || '0px'
+    if (dividing?.node !== node && !(node.hasAttribute('aria-valuenow') && now === node.dataset.divide + 'px')) divide(node, +node.dataset.divide)
+  }
+}
+root.addEventListener('pointerdown', e => {
+  const node = !e.button && e.target.closest('[data-divide]')
+  if (!node) return
+  e.preventDefault()
+  node.focus({ focusVisible: false })
+  // Otherwise a frame beside it would take the pointer.
+  node.setPointerCapture(e.pointerId)
+  dividing = { node, id: e.pointerId, from: sizes(node)[0], x: e.clientX, to: 0, drawn: 0 }
+})
+addEventListener('pointermove', e => {
+  if (e.pointerId !== dividing?.id || e.clientX === dividing.x && !dividing.to) return
+  dividing.node.dataset.dragging = ''
+  dividing.to = Math.max(1, dividing.from + e.clientX - dividing.x)
+  // A mouse moves more often than the screen is drawn.
+  dividing.drawn ||= requestAnimationFrame(() => { if (dividing) { dividing.drawn = 0; divide(dividing.node, dividing.to) } })
+})
+for (const what of ['pointerup', 'pointercancel']) addEventListener(what, e => {
+  if (e.pointerId !== dividing?.id) return
+  const { node, to } = dividing
+  dividing = null
+  delete node.dataset.dragging
+  if (to && node.isConnected) { const size = divide(node, to); divide(node, size); keep(node, size) }
+})
+root.addEventListener('dblclick', e => { const node = e.target.closest('[data-divide]'); if (node) glide(node, 0) })
+root.addEventListener('keydown', e => {
+  const node = e.target.closest?.('[data-divide]')
+  if (!node || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+  e.preventDefault()
+  // From where it is going, also while it is still on its way.
+  const now = +node.dataset.divide || sizes(node)[0], step = e.shiftKey ? 64 : 16
+  glide(node, Math.max(1, { ArrowLeft: now - step, ArrowRight: now + step, Home: 1, End: innerWidth }[e.key]))
 })
 
 const input = e => { const t = e.target.closest('[data-input]'); if (t && t.tagName !== 'IFRAME' && !t.dataset.files) send(1, t.dataset.input, 0, t.value) }

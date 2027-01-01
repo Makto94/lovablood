@@ -125,6 +125,35 @@ priv fn screen_has(m: Model, what: str) -> bool {
     v.out.contains(what)
 }
 
+test "the app is out of sight until it has drawn itself, also after a reload" {
+    let m = ready()
+    m.at = Project { id: "a", name: "A", preview: "/p?v=1" }
+    let c = vein.Cmds.new<Msg>()
+    assert screen_has(m, "screen loading")
+    on(mut m, .FromPreview("{\"vein\":\"ready\"}"), mut c)
+    assert !screen_has(m, "screen loading")
+    on(mut m, .Reload, mut c)
+    assert screen_has(m, "screen loading") && screen_has(m, "/p?v=1&amp;r=1")
+}
+
+test "the width of the conversation is kept, and comes back" {
+    let m = ready()
+    m.at = Project { id: "a", name: "A", preview: "/p" }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .TalkWidth("512"), mut c)
+    assert c.wire.any({ w => w.op == "save" && w.a == "talk" && w.b == "512" }) && screen_has(m, "data-divide=\"512\"")
+    let later = vein.Cmds.new<Msg>()
+    later.reply = vein.Reply { status: 200, body: "640" }
+    on(mut m, .TalkWidthLoaded, mut later)
+    assert m.talk_width == 640
+    // Whatever was kept, it is a number or the usual width.
+    later.reply = vein.Reply { status: 200, body: "wide" }
+    on(mut m, .TalkWidthLoaded, mut later)
+    assert m.talk_width == 0
+    m.talk_hidden = true
+    assert !screen_has(m, "data-divide")
+}
+
 test "what is attached stays on the screen while someone types, and its code only when it is opened" {
     let m = ready()
     m.at = Project { id: "a", name: "A", preview: "/p" }

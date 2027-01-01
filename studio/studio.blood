@@ -121,6 +121,8 @@ pub enum Msg {
     Menu(str)
     ShowShelf
     ShowTalk
+    TalkWidth(str)
+    TalkWidthLoaded
     Browse(bool)
     Tab(str)
     Find(str)
@@ -228,6 +230,8 @@ pub struct Model {
     pub menu: str = ""
     pub shelf: bool = false
     pub talk_hidden: bool = false
+    /// How wide the person made the conversation, in pixels. 0 is the usual width.
+    pub talk_width: u64 = 0
     pub browse: bool = false
     pub tab: str = ""
     pub find: str = ""
@@ -243,6 +247,8 @@ pub struct Model {
     pub renew: Renew = Renew {}
     pub aloud: Aloud = Aloud {}
     pub reloads: u64 = 0
+    /// The address of the app that has drawn itself. Until then its frame is only white.
+    pub shown: str = ""
     /// The option chosen for the open question; empty means the model's own pick.
     pub choice: str = ""
     /// The question that `choice` is for. Another one must not find it picked already.
@@ -261,6 +267,7 @@ pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
     cmds.fetch("GET", "/api/home", "", .HomeLoaded)
     cmds.load("choice", .ChoiceLoaded)
     cmds.load("place", .PlaceLoaded)
+    cmds.load("talk", .TalkWidthLoaded)
 }
 
 /// The chosen provider, if it exists.
@@ -279,6 +286,9 @@ pub fn Model.latest(m: Model) -> str { if m.at.versions.len() > 0 { m.at.version
 
 /// Claude Code is chosen and installed, but known to have no sign-in.
 pub fn Model.needs_signin(m: Model) -> bool { m.source == "claude-code" && m.signin.known && m.signin.installed && !m.signin.signed_in }
+
+/// What the preview's frame loads. Another address loads it again.
+pub fn Model.preview_src(m: Model) -> str { if m.reloads > 0 { "${m.at.preview}&r=${m.reloads}" } else { m.at.preview.clone() } }
 
 /// Whether this line of the record is Claude Code asking for a sign-in, in our words or its own.
 pub fn asks_signin(e: Event) -> bool { e.kind == "fail" && (e.text == SIGN_IN_FIRST || e.text.contains("Please run /login")) }
@@ -866,7 +876,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if note.vein == "ready" && m.pane == .More && m.section == "seo" { cmds.post("seo", "audit") }
             if note.vein == "audit" { m.audit = note.audit.clone() }
             // It began again, so nobody is selecting in it, and a look that is being tried is gone.
-            if note.vein == "ready" { m.picking = false; cmds.post("preview", "veintap:on"); if m.new_look().set.len() > 0 { try_look(m, mut cmds) } }
+            if note.vein == "ready" { m.shown = m.preview_src(); m.picking = false; cmds.post("preview", "veintap:on"); if m.new_look().set.len() > 0 { try_look(m, mut cmds) } }
             if note.vein == "marks" { cmds.fetch("POST", "/api/p/${m.at.id}/marks", note.text, .Marked) }
             if note.vein == "pick" && note.notes.any({ r => r.spots.len() > 0 }) {
                 if m.picking { m.picking = note.going; take(mut m, note, mut cmds) } else { hold_offer(mut m, note) }
@@ -965,6 +975,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Menu(name) => m.menu = if m.menu == name { "" } else { name }
         .ShowShelf => m.shelf = !m.shelf
         .ShowTalk => m.talk_hidden = !m.talk_hidden
+        .TalkWidth(px) => { m.talk_width = std.num.parse_u64(px) ?? 0; cmds.save("talk", "${m.talk_width}") }
+        .TalkWidthLoaded => m.talk_width = std.num.parse_u64(cmds.reply.body) ?? 0
         .Browse(open) => { m.browse = open; m.find = ""; m.pages = Pages {} }
         .Tab(name) => m.tab = name
         .Find(text) => m.find = text
