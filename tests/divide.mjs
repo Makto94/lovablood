@@ -210,6 +210,21 @@ try {
   await page.keyboard.press('Escape')
   assert.equal(await tips.getAttribute('data-shown'), null, 'Escape leaves it there')
   console.log(`ok  a bubble explains each of ${count} buttons, at once after the first one, and goes when it should`)
+  // The line has one too. Crossing it into the app leaves none behind: the page hears nothing of the mouse in there.
+  await page.keyboard.press('Escape'); await page.mouse.move(900, 500); await still()
+  const split = await line.boundingBox(), cross = { x: split.x + split.width / 2, y: split.y + 300 }
+  for (const [wait, steps] of [[0, 1], [150, 1], [150, 12], [900, 1], [900, 12]]) {
+    await page.mouse.move(cross.x - 100, cross.y)
+    // Long enough that the last one isn't still warm.
+    await page.waitForTimeout(500)
+    await page.mouse.move(cross.x, cross.y)
+    if (wait > 450) await named('Drag to resize, double-click to reset'); else await page.waitForTimeout(wait)
+    await page.mouse.move(cross.x + 200, cross.y + 40, { steps })
+    await page.waitForTimeout(700)
+    assert.equal(await tips.getAttribute('data-shown'), null, `a bubble stays over the app, ${wait} ms on the line and ${steps} steps`)
+  }
+  await page.mouse.move(900, 500); await head('History').focus()
+  console.log('ok  crossing the line into the app leaves no bubble behind')
   // Pointing at the rail opens it, and the conversation moves aside with it. Its names are in it, so no bubble comes.
   const frames = page.evaluate(() => new Promise(done => {
     const all = [], from = performance.now(), look = () => { all.push([document.querySelector('.shelf').offsetWidth, document.querySelector('.side').getBoundingClientRect().left, +getComputedStyle(document.querySelector('.shelf [data-key=label]')).opacity]); performance.now() - from < 1200 ? requestAnimationFrame(look) : done(all) }
