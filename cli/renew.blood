@@ -217,7 +217,7 @@ pub fn renew_start(dir: str, text: str) -> str needs { std.sys.Fs, std.sys.Proce
     if a.sha != look.sha || a.id != look.id { return "Something changed since you opened this. Look at it again." }
     for x in a.replace { if !look.clashes.any({ c => c.path == x }) { return "That request isn't valid." } }
     log(dir, "user", if a.provider.len() > 0 { "Bring this project up to date, and adapt the app's code" } else { "Bring this project up to date" }, true)
-    if start(dir, studio.Ask { mode: "renew", old: a.id.clone(), pick: a.sha.clone(), files: a.replace.clone(), provider: a.provider.clone(), model: a.model.clone() }) { "" } else { "The worker could not start." }
+    if start(dir, studio.Ask { mode: "renew", old: a.id.clone(), pick: a.sha.clone(), files: a.replace.clone(), provider: a.provider.clone(), model: a.model.clone(), effort: a.effort.clone() }) { "" } else { "The worker could not start." }
 }
 
 /// Puts the new files into the project. Git writes them, so a link in the project leads nowhere else.
@@ -272,7 +272,7 @@ pub fn renew(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, std.s
         reset(dir)
         log(dir, "fail", "The update could not be recorded, so nothing changed.", false)
     } else if t.provider.len() > 0 {
-        let a = studio.Ask { text: adapt_text(p.report), provider: t.provider.clone(), model: t.model.clone() }
+        let a = studio.Ask { text: adapt_text(p.report), provider: t.provider.clone(), model: t.model.clone(), effort: t.effort.clone() }
         if a.provider == CLAUDE_CODE { converse_claude(dir, a) } else { converse(dir, a) }
         if git(dir, ["rev-parse", "HEAD"]).out.trim() != t.pick {
             // The version was recorded like every build. The next update has to know it as one.

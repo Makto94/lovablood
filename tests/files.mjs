@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
-import { cleanUp, freePort } from './suite.mjs'
+import { chooseModel, cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -56,7 +56,7 @@ try {
   writeFileSync(join(home, 'Score sketch.png'), await page.screenshot())
   await page.setViewportSize({ width: 1440, height: 820 })
   await page.goto(at)
-  await press('Models'); await press('Anthropic'); await press('Done')
+  await chooseModel(page, 'Anthropic', 'claude-opus-5-6')
   await page.getByLabel('Attach pictures, PDFs or text files').setInputFiles(join(home, 'Score sketch.png'))
   await page.locator('.file img').waitFor()
   await give('paste', [['names.csv', 'text/csv', 'name,score\nSam,12\nRiley,9\n']])

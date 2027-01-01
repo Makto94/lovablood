@@ -97,6 +97,8 @@ pub struct Ask {
     pub text: str = ""
     pub provider: str = ""
     pub model: str = ""
+    /// How hard the model thinks, one of `EFFORTS`, or nothing for what is usual.
+    pub effort: str = ""
     /// Where the element that someone selected is written, as the person saw it; a file's path; or, with the
     /// provider `demo`, the example to open, where nothing means Duel.
     pub pick: str = ""
@@ -173,7 +175,7 @@ pub struct Choice { pub label: str, pub about: str = "" }
 
 /// An empty `text` means that the person skipped the question.
 @derive(std.Json)
-pub struct Answer { pub id: str, pub question: str, pub text: str, pub provider: str = "", pub model: str = "" }
+pub struct Answer { pub id: str, pub question: str, pub text: str, pub provider: str = "", pub model: str = "", pub effort: str = "" }
 
 /// Tools from outside that the model may use. `reads` counts those that say they only read.
 @derive(std.Json)
@@ -202,6 +204,8 @@ pub struct Automation {
     pub zone: str = ""
     pub provider: str = ""
     pub model: str = ""
+    /// How hard the model thinks, one of `EFFORTS`, or nothing for what is usual.
+    pub effort: str = ""
     pub on: bool = true
     pub next: u64 = 0
     /// Milliseconds until the next run, as the server sees it.

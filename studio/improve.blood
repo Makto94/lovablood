@@ -1,0 +1,184 @@
+/// "Improve" in the box, in a project under its +: the chosen model turns a few words into a fuller request. It comes back
+/// into the box and is sent only when the person sends it. Their own words stay one press away.
+namespace studio
+
+@derive(Eq)
+pub enum ImproveMsg {
+    Go
+    Stop
+    /// The answer, with the turn that asked for it.
+    Done(u64)
+    /// Puts the improved text into the box, or the person's own.
+    Show(bool)
+}
+
+/// What the server rewrites. `files` are only names: the one who builds gets the files themselves.
+@derive(std.Json)
+pub struct Rough { pub text: str, pub mode: str = "build", pub provider: str = "", pub model: str = "", pub files: Vec<str> = []
+    /// The app that is to be changed and what was asked of it lately, oldest first. Empty for a new one.
+    pub app: str = "", pub before: Vec<str> = []
+}
+
+/// So many of the last requests go along. Without them nobody knows what "make it bigger" means.
+const MOST_BEFORE: u64 = 6
+
+pub struct Improve {
+    /// Counts requests, so that an answer nobody waits for any more is dropped.
+    pub turn: u64 = 0
+    pub working: bool = false
+    /// The words that are being improved.
+    pub from: str = ""
+    /// Both texts, once there is an improved one. The one in the box may have been changed there since.
+    pub mine: str = ""
+    pub better: str = ""
+    /// Who wrote it.
+    pub by: str = ""
+    pub shows_better: bool = false
+    /// It has just come, and nobody has looked at the other text yet.
+    pub is_first: bool = false
+}
+
+/// A question is asked as it is.
+pub fn Model.can_improve(m: Model) -> bool { m.mode != "chat" }
+
+/// What was asked in this project lately, each cut short.
+priv fn Model.asked_before(m: Model) -> Vec<str> {
+    let all: Vec<str> = []
+    for e in m.at.events { if e.kind == "user" { all.push(e.text[0..e.text.floor_char_boundary(300)].clone()) } }
+    let from = if all.len() > MOST_BEFORE { all.len() - MOST_BEFORE } else { 0 }
+    all[from..all.len()].to_vec()
+}
+
+/// What to improve now. An improved text that nobody touched stands for the words it came from, so another press
+/// gives another try and not a copy of a copy.
+priv fn Model.rough(m: Model) -> str { if m.improve.shows_better && m.draft == m.improve.better { m.improve.mine.clone() } else { m.draft.clone() } }
+
+priv fn Model.writer(m: Model) -> str { if m.chosen() is .Some(s) { s.label.clone() } else { "The model" } }
+
+priv fn stop_improving(mut m: Model) {
+    m.improve.turn += 1
+    m.improve.working = false
+}
+
+/// Forgets both texts, such as when the person goes somewhere else.
+priv fn end_improving(mut m: Model) { m.improve = Improve { turn: m.improve.turn + 1 } }
+
+/// Whether one change took nearly all of the words away, such as typing or pasting over everything that was selected.
+/// The box is never empty then, and still holds something new.
+priv fn replaced(before: str, now: str) -> bool {
+    let (a, b) = (std.bytes.of_str(before), std.bytes.of_str(now))
+    let most = std.num.min(a.len(), b.len())
+    let start: u64 = 0
+    while start < most && a[start] == b[start] { start += 1 }
+    let end: u64 = 0
+    while end < most - start && a[a.len() - 1 - end] == b[b.len() - 1 - end] { end += 1 }
+    (start + end) * 4 < a.len()
+}
+
+/// Call this after the person changed the words in the box, with those from before. Theirs count, so an answer on its way
+/// is dropped. Whoever deletes either text begins anew: both are forgotten, and new words can be improved.
+priv fn words_changed(mut m: Model, before: str) {
+    if m.draft.trim().len() == 0 || (m.improve.better.len() > 0 && replaced(before, m.draft)) { end_improving(mut m) }
+    else if m.improve.working { stop_improving(mut m) }
+}
+
+pub fn on_improve(mut m: Model, move msg: ImproveMsg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Go => {
+            if m.menu == PLUS { m.menu = "" }
+            let text = m.rough()
+            if m.busy || m.improve.working || !m.can_improve() { return }
+            // There is nothing to improve yet, so it leads to where the words go.
+            if text.trim().len() == 0 { cmds.focus("draft"); return }
+            if !m.can_build() { ask_for_model(mut m, mut cmds); return }
+            if m.needs_signin() { open_signin(mut m, mut cmds); return }
+            m.note = ""
+            m.improve.turn += 1
+            m.improve.working = true
+            m.improve.from = text.clone()
+            m.improve.by = m.writer()
+            let files: Vec<str> = []
+            for f in m.files { files.push(f.name.clone()) }
+            cmds.fetch("POST", "/api/improve", std.json.encode(Rough { text, mode: m.mode.clone(), provider: m.source.clone(), model: m.model.trim(), files, app: m.at.name.clone(), before: m.asked_before() }), .Improve(.Done(m.improve.turn)))
+        }
+        .Stop => stop_improving(mut m)
+        .Done(turn) => {
+            if turn != m.improve.turn || !m.improve.working { return }
+            m.improve.working = false
+            if !m.can_improve() || m.rough() != m.improve.from { return }
+            if !cmds.reply.ok() { m.note = why(cmds.reply); return }
+            m.improve.is_first = m.improve.better.len() == 0
+            m.improve.mine = m.improve.from.clone()
+            m.improve.better = cmds.reply.body.clone()
+            m.improve.shows_better = true
+            m.draft = m.improve.better.clone()
+        }
+        .Show(better) => {
+            if m.improve.working || m.improve.better.len() == 0 || better == m.improve.shows_better { return }
+            // What was changed in the box meanwhile stays with the text it belongs to.
+            if m.improve.shows_better { m.improve.better = m.draft.clone() } else { m.improve.mine = m.draft.clone() }
+            m.improve.shows_better = better
+            m.improve.is_first = false
+            m.draft = if better { m.improve.better.clone() } else { m.improve.mine.clone() }
+        }
+    }
+}
+
+/// At home. One button to begin and to stop, so the keyboard's place stays while the model writes.
+priv fn improve_button(m: Model, mut v: vein.View<Msg>) {
+    if !m.can_improve() { return }
+    if m.improve.working { improve_stop("improve", m, mut v); return }
+    let has_words = m.draft.trim().len() > 0
+    let used = has_words && m.improve.shows_better
+    if !has_words { v.tip("Write a few words, and this fills in the details") } else if used { v.tip("Try again from your own words") }
+    v.disabled(m.busy)
+    v.press("improve", if used { "round improve wand-lit wand-full" } else if has_words { "round improve wand-lit" } else { "round improve" }, "Improve my request", .Improve(.Go)) { mut v => icon("wand", mut v) }
+}
+
+/// In the menu of a project's box.
+priv fn improve_item(m: Model, mut v: vein.View<Msg>) {
+    if !m.can_improve() || m.improve.working { return }
+    v.disabled(m.busy)
+    v.button("improve", "menu-item i i-wand", "Improve my request", .Improve(.Go))
+}
+
+/// Only while the model writes.
+priv fn improve_stop(key: str, m: Model, mut v: vein.View<Msg>) {
+    if !m.improve.working { return }
+    v.press(key, "round improve on", "Stop improving", .Improve(.Stop)) { mut v => v.trusted("<i class=\"halt\" aria-hidden=\"true\"></i>") }
+}
+
+/// The box's text. While the model writes, grey lines stand where its text will be. The other of the two texts is there
+/// too, unseen. It holds the box open at first when someone goes to the shorter one, so that the box can glide.
+priv fn improve_words(m: Model, hint: str, mut v: vein.View<Msg>) {
+    v.el("div", "words", "words") { mut v =>
+        // The hint changes when work starts and ends, which the live region says already.
+        if m.at.id.len() > 0 { v.aria("label", "Your request") }
+        v.area("draft", "draft", hint, m.draft, { move s => .Draft(s) })
+        if !m.can_improve() { return }
+        let i = m.improve
+        if i.better.len() > 0 { v.text("div", "twin", "twin", if i.shows_better { i.mine } else { i.better }) }
+        v.trusted("<i class=\"bones\" aria-hidden=\"true\"><b></b><b></b><b></b><b></b><b></b><b></b><b></b><b></b></i>")
+    }
+}
+
+/// The choice between both texts, under them. What happens is only said, because the box shows it.
+priv fn improve_line(m: Model, mut v: vein.View<Msg>) {
+    if !m.can_improve() { return }
+    let i = m.improve
+    let has_both = i.better.len() > 0
+    let look = if i.working { " improving" } else if !has_both { "" } else if i.is_first { " came" } else if i.shows_better { " better" } else { " mine" }
+    v.el("div", "improve-line", "improve-line$look${if has_both { " improved" } else { "" }}") { mut v =>
+        v.status("improve-said", "unseen", if i.working { "${i.by} is filling in the details..." } else if !has_both { "" } else if i.shows_better { "Improved by ${i.by}. Change what you like." } else { "These are your own words." })
+        if has_both {
+            v.aria("label", "Which text to send")
+            v.aria("role", "group")
+            v.el("div", "improve-which", "seg") { mut v =>
+                v.disabled(i.working)
+                v.toggle("mine", "", "My words", !i.shows_better, .Improve(.Show(false)))
+                v.disabled(i.working)
+                v.toggle("better", "", "Improved", i.shows_better, .Improve(.Show(true)))
+            }
+        }
+    }
+}

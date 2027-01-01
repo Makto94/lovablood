@@ -28,7 +28,8 @@ priv fn shell(title: str, base: str, body: str) -> str {
 priv fn file(path: str) -> http.Response needs { std.sys.Fs } {
     let bytes = std.sys.Fs.read(path) catch { _ => return http.Response.text(404, "Not found.") }
     let kind = if path.ends_with(".wasm") { "application/wasm" } else if path.ends_with(".js") { "text/javascript" } else if path.ends_with(".css") { "text/css" } else if path.ends_with(".woff2") { "font/woff2" } else if path.ends_with(".png") { "image/png" } else { "text/plain; charset=utf-8" }
-    http.Response.bytes(200, move bytes).with_content_type(kind).with_header("cache-control", "no-cache")
+    // Text drawn before its font is there would jump, so the font is kept.
+    http.Response.bytes(200, move bytes).with_content_type(kind).with_header("cache-control", if path.ends_with(".woff2") { "max-age=604800" } else { "no-cache" })
 }
 
 priv fn upload(folder: str, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
@@ -147,6 +148,7 @@ priv fn again(dir: str, a: studio.Ask) -> Option<studio.Ask> needs { std.sys.Fs 
     }
     t.provider = a.provider.clone()
     t.model = a.model.clone()
+    t.effort = a.effort.clone()
     .Some(t)
 }
 
@@ -337,7 +339,7 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                 // Work in progress picks the answer up by itself. Without any, a new turn takes it in.
                 if a.text.len() > 0 && running(dir) is .None {
                     // The answer is in the text too, so that it is still there when the request is sent again.
-                    let t = studio.Ask { text: "Change the app to match my answer, if it differs from what you built. You asked \"${a.question}\", and I answered: ${a.text}", provider: a.provider.clone(), model: a.model.clone() }
+                    let t = studio.Ask { text: "Change the app to match my answer, if it differs from what you built. You asked \"${a.question}\", and I answered: ${a.text}", provider: a.provider.clone(), model: a.model.clone(), effort: a.effort.clone() }
                     if !start(dir, t) { return refuse("The worker could not start.") }
                 }
                 http.Response.text(200, "")
@@ -432,7 +434,7 @@ priv fn preview(req: http.Request, gate: Gate) -> http.Response needs { std.sys.
         http.Response.html(200, html.Html.raw_trusted(shell("Preview", "", "").replace("<script type=\"module\" src=\"host.js\">", "<script type=\"module\" src=\"preview.js\"></script><script type=\"module\" src=\"host.js\">")))
     } else if name == "host.js" { file(std.path.join(share_dir(), "vein/host.js")) }
     else if name == "app.wasm" || name == "style.css" { file(std.path.join(out, name)) }
-    else if name == "preview.js" || name == "veintap.js" || name == "veintap.wasm" || name == "blood-dom.min.js" { file(std.path.join(share_dir(), "veintap/$name")) }
+    else if name == "preview.js" || name == "veintap.js" || name == "page.js" || name == "veintap.wasm" || name == "hands.wasm" || name == "blood-dom.min.js" { file(std.path.join(share_dir(), "veintap/$name")) }
     else { return http.Response.text(404, "Not found.") }
     r.with_header("access-control-allow-origin", "*").with_header("content-security-policy", "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox")
 }

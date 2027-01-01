@@ -451,6 +451,8 @@ try {
   assert.deepEqual(folders(), ['club'], 'a refused address left an app')
   r = await agent.use('open_git', { address: git_at + '/their-club.git' })
   assert.ok(r.ok && /waits for the person/.test(r.text), r.text)
+  // The question before it can still be there for a moment.
+  await page.getByText(`project at ${git_at}/their-club.git`).waitFor()
   await page.locator('.option', { hasText: 'Allow it once' }).click()
   if (shots) await page.screenshot({ path: join(shots, 'approval-git.png') })
   wish = (await wishes())[0]

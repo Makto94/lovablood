@@ -64,7 +64,7 @@ const press = name => page.getByRole('button', { name, exact: true }).click()
 try {
   await new Promise(r => setTimeout(r, 400))
   await page.goto(`http://localhost:${port}`)
-  await page.getByRole('button', { name: /Duel example/ }).click()
+  await page.getByRole('button', { name: 'An example' }).click()
   await page.getByText('settle any choice').first().waitFor()
   await press('Publish')
   await page.getByText('someone@example.com').waitFor()

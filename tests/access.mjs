@@ -237,12 +237,11 @@ try {
     new MutationObserver(() => { const now = document.querySelector('[data-key=aloud]')?.textContent ?? ''; if (now !== last && now) self.said.push(now); last = now }).observe(document, { subtree: true, childList: true, characterData: true })
   })
   await page.goto(at)
-  await page.getByRole('button', { name: /Duel example/ }).waitFor()
+  await page.getByRole('button', { name: 'An example' }).waitFor()
   await screen('home')
   await around()
-  assert.equal(await page.getByRole('button', { name: 'Models', exact: true }).getAttribute('aria-pressed'), null, 'Models opens a window, and has no state')
-  await over('Models')
-  await press('Models'); await press('Local model'); await onto("The model's exact name"); await page.keyboard.type('scripted'); await press('Done')
+  assert.equal(await page.getByRole('button', { name: 'Models', exact: true }).getAttribute('aria-pressed'), null, 'Models opens a panel, and has no state')
+  await press('Models'); await press('Local model'); await onto('Search models and providers'); await page.keyboard.type('scripted'); await key('Enter'); await key('Escape')
   assert.equal(await focused(), 'Models')
   console.log('ok  the first screen and the window for the model, with the keyboard alone')
 
@@ -268,7 +267,7 @@ try {
 
   // The browser doesn't let a frame take the focus by itself before someone was in it, also not with Tab on
   // the way. Looking into it counts too, so nothing here may do so before the arrow key.
-  const point = async () => { await press('Select'); await page.getByText('Selecting in the app').waitFor() }
+  const point = async () => { await press('More options'); await press('Point at something in the app'); await page.getByText('Selecting in the app').waitFor() }
   const spoken = async () => (await app.locator('[role=status]').allTextContents()).join(' ')
   await point()
   await page.waitForFunction(() => document.activeElement.localName === 'iframe')
@@ -281,7 +280,7 @@ try {
   await page.getByText('Selecting in the app').waitFor({ state: 'detached' })
   // Afterwards it is a page again, which a screen reader can read.
   await app.locator('[role=application]').waitFor({ state: 'detached' })
-  assert.equal(await focused(), 'Select')
+  assert.equal(await focused(), 'More options')
   await press('More options'); await press('Comment on things in the app')
   await page.getByText('Selecting in the app').waitFor()
   await app.getByRole('application').waitFor()
@@ -338,7 +337,7 @@ try {
   await screen('code')
   await onto('app/app.blood')
   await visible()
-  await press('Back to the preview')
+  await press('Preview')
   assert.equal(await focused(), 'Preview')
   console.log('ok  a version was restored, and every screen was opened and looked at')
 
@@ -353,7 +352,12 @@ try {
   await key('Escape')
   await page.unroute('**/api/cloud')
   await over('Publish')
-  for (const item of ['Choose the model', 'Send to GitHub', 'Delete']) await over('Duel', item)
+  for (const item of ['Send to GitHub', 'Delete']) await over('Duel', item)
+  await press('Duel'); await press('Choose the model')
+  assert.ok(await inside(), 'the panel for the model does not take the focus')
+  await screen('the panel for the model')
+  await key('Escape')
+  assert.equal(await focused(), 'Duel')
   for (const [opener, item] of [['Duel', 'Rename'], ['Build', /^Plan/], ['More options', 'Comment on things in the app']]) {
     await press(opener)
     assert.ok(await inside(), `the menu "${opener}" does not take the focus`)

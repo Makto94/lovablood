@@ -21,6 +21,17 @@ export function pathWithClaude(home) {
   return `${bin}:${process.env.PATH}`
 }
 
+/// Chooses a model in the panel beside the sidebar, by its exact name.
+export async function chooseModel(page, provider, model) {
+  await page.getByRole('button', { name: 'Models', exact: true }).click()
+  await page.getByRole('button', { name: provider, exact: true }).click()
+  const search = page.getByLabel('Search models and providers')
+  await search.fill(model)
+  await search.press('Enter')
+  await page.locator('.model-row.on').waitFor()
+  await page.keyboard.press('Escape')
+}
+
 const taken = new Set()
 /// A port nobody listens on. The range is below the ones systems give to outgoing connections, and
 /// has none that browsers refuse.

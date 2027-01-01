@@ -282,7 +282,7 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
     let asked = message_with(dir, p.format, request_text(dir, t), t.files) catch { ProviderError { message } => { log(dir, "fail", message, false); return } }
     messages.push(asked.clone())
     // A model on this computer reads far less at once, so its conversation begins again much sooner. A quarter stays free for the work.
-    if size > 20_000_000 || (saved > 0 && room > 0 && needed(request_body(p, model, system, offered, messages)) > room - room / 4) {
+    if size > 20_000_000 || (saved > 0 && room > 0 && needed(request_body(p, model, system, offered, messages, t.effort)) > room - room / 4) {
         let _ = run(["mv", record.clone(), "$record.old"], "", 10)
         messages = [asked]
         saved = 0
@@ -297,7 +297,7 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
     let last: Proof = Proof { ok: true, report: "" }
     let error = "This took more steps than one turn allows. Say \"continue\" to go on."
     for _step in 0..kind.steps() {
-        let body = request_body(p, model, system, offered, messages)
+        let body = request_body(p, model, system, offered, messages, t.effort)
         let size_now = needed(body)
         if room > 0 {
             let left = answer_room(room, expected(size_now, counted, size_then))

@@ -109,7 +109,7 @@ priv fn has_fallback(model: str) -> bool {
     model.starts_with("claude-opus-5") || model.starts_with("claude-fable-5") || model.starts_with("claude-sonnet-5-")
 }
 
-pub fn request_body(p: Provider, model: str, system: str, tools: Vec<Tool>, messages: Vec<str>) -> str {
+pub fn request_body(p: Provider, model: str, system: str, tools: Vec<Tool>, messages: Vec<str>, effort: str) -> str {
     let list = std.text.join(messages, ",")
     let t: Vec<str> = []
     for x in tools {
@@ -118,13 +118,18 @@ pub fn request_body(p: Provider, model: str, system: str, tools: Vec<Tool>, mess
             .Chat => "{\"type\":\"function\",\"function\":{\"name\":${q(x.name)},\"description\":${q(x.about)},\"parameters\":${x.schema}}}"
         })
     }
-    let tool_list = std.text.join(t, ",")
+    // OpenAI refuses an empty list.
+    let tool_list = if t.len() > 0 { "\"tools\":[${std.text.join(t, ",")}]," } else { "" }
     match p.format {
         .Anthropic => {
-            let extra = if has_fallback(model) { "\"fallbacks\":\"default\",\"output_config\":{\"effort\":\"medium\"}," } else { "" }
-            "{\"model\":${q(model)},\"max_tokens\":16000,$extra\"cache_control\":{\"type\":\"ephemeral\"},\"system\":${q(system)},\"tools\":[$tool_list],\"messages\":[$list]}"
+            let level = if studio.is_effort(effort) && studio.takes_effort("anthropic", model) { effort.clone() } else if has_fallback(model) { "medium" } else { "" }
+            let extra = if has_fallback(model) { "\"fallbacks\":\"default\"," } else { "" }
+            if level.len() > 0 { extra.push("\"output_config\":{\"effort\":\"$level\"},") }
+            // The thinking counts too, and a model that thinks longer needs the room for it.
+            let most: u64 = if level.len() == 0 || level == "low" || level == "medium" { 16000 } else { 32000 }
+            "{\"model\":${q(model)},\"max_tokens\":$most,$extra\"cache_control\":{\"type\":\"ephemeral\"},\"system\":${q(system)},$tool_list\"messages\":[$list]}"
         }
-        .Chat => "{\"model\":${q(model)},\"tools\":[$tool_list],\"messages\":[{\"role\":\"system\",\"content\":${q(system)}},$list]}"
+        .Chat => "{\"model\":${q(model)},$tool_list\"messages\":[{\"role\":\"system\",\"content\":${q(system)}},$list]}"
     }
 }
 
@@ -212,15 +217,17 @@ pub fn explain(p: Provider, status: u64, body: str) -> str {
 /// a quarter of an hour before it writes a word.
 pub fn Provider.patience(p: Provider) -> u64 { if p.id == LOCAL { 3600 } else { 900 } }
 
+/// Where requests go, below the provider's address.
+pub fn Provider.path(p: Provider) -> str { match p.format { .Anthropic => "/messages", .Chat => "/chat/completions" } }
+
 /// Sends one request, retrying what is worth retrying.
 pub fn ask(p: Provider, key: str, body: str, scratch: str) -> Answer
     needs { std.sys.Process, std.sys.Fs, std.sys.Clock }
     fails { ProviderError }
 {
-    let path = match p.format { .Anthropic => "/messages", .Chat => "/chat/completions" }
     let wait: u64 = 2
     for attempt in 0..4u64 {
-        let (status, text) = send(p, key, "${p.base}$path", body, scratch, p.patience())
+        let (status, text) = send(p, key, "${p.base}${p.path()}", body, scratch, p.patience())
         if status == 200 { return parse_answer(p, text)? }
         // What took too long on this computer isn't sent again: three more of those are hours.
         let again = status == 0 || (status == TOO_LONG && p.id != LOCAL) || status == 408 || status == 429 || status >= 500
