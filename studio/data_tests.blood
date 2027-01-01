@@ -103,6 +103,34 @@ test "the form refuses what is typed in it, keeps it there, and sends it once it
     assert row_json(m.vault.form.clone() ?? Row { id: "", cells: [] })? == "{\"qty\":3,\"price\":13.5}"
 }
 
+test "a text in a row is edited in a field of several lines, so it keeps its lines" {
+    let m = Model { section: "database", pane: .More }
+    m.at.id = "x"
+    m.vault.loaded = true
+    m.vault.table = "items"
+    m.vault.overview = Overview { tables: [TableInfo { name: "items", rule: "Site", rows: 2 }] }
+    m.vault.rows = read_rows("[{\"id\":\"a\",\"note\":\"one\\ntwo\",\"qty\":4},{\"id\":\"b\",\"qty\":5}]")
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Data(.Edit("a")), mut c)
+    let form = vein.View.new<Msg>()
+    draw(m, mut form)
+    // The number keeps its field of one line.
+    assert form.out.contains("<textarea data-key=\"f-note\"") && form.out.contains(">\none\ntwo</textarea>") && form.out.contains("<input data-key=\"f-qty\"")
+    // A row without the text, and a new row, take one with several lines too.
+    for id in ["b", ""] {
+        on(mut m, .Data(.Edit(id.clone())), mut c)
+        let empty = vein.View.new<Msg>()
+        draw(m, mut empty)
+        assert empty.out.contains("<textarea data-key=\"f-note\"") && empty.out.contains("<input data-key=\"f-qty\"")
+    }
+    // A text among numbers is a text all the same.
+    m.vault.rows = read_rows("[{\"id\":\"a\",\"qty\":\"one\\ntwo\"},{\"id\":\"b\",\"qty\":5}]")
+    on(mut m, .Data(.Edit("a")), mut c)
+    let mixed = vein.View.new<Msg>()
+    draw(m, mut mixed)
+    assert mixed.out.contains("<textarea data-key=\"f-qty\"")
+}
+
 test "the Jobs screen tries a job in the preview only, and says when it runs in the published app" {
     let m = Model { section: "jobs", pane: .More }
     m.at.id = "x"
