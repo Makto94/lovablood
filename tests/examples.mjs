@@ -196,7 +196,12 @@ try {
   assert.ok(await p.locator('figure img').evaluate(i => i.decode().then(() => i.naturalWidth > 0)))
   await press(p, 'Remove')
   await sees(p, 'No photos yet.')
-  console.log('ok  photos: sign up, upload, post, remove')
+  // A row that the app can't read, as a CSV or another program can bring in, isn't the same as no photos.
+  const odd = await use('app_data', { app: project.photos, op: 'insert', table: 'photos', row: { url: '', about: 5 } })
+  assert.ok(odd.ok, odd.text)
+  await sees(p, "The photos are there, but the app can't read them.")
+  assert.equal(await p.getByText('No photos yet.').count(), 0)
+  console.log('ok  photos: sign up, upload, post, remove, and a sentence when the list cannot be read')
 
   // The example goes on as a project like any other: a model changes it, and its data stays.
   model.script.push({ tool: 'write_file', input: { path: 'app/app.blood', content: file('notes/app.blood').replace('"title", "", "Notes"', '"title", "", "My notebook"') } }, { text: 'The title is new.' })

@@ -56,3 +56,18 @@ test "deleting takes two presses" {
     on(mut m, .Sure("a"), mut c)
     assert c.wire.len() == 1
 }
+
+test "a list that can't be read is not shown as an empty one" {
+    let m = Model { me: vein.User { id: "u", email: "ana@example.com", admin: true }, ready: true }
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status: 200, body: "[{\"id\":\"a\",\"text\":\"Milk\"},{\"id\":\"b\",\"text\":5}]" }
+    on(mut m, .Listed, mut c)
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert m.unread && v.out.contains("are there, but the app") && !v.out.contains("Nothing here yet")
+    c.reply = vein.Reply { status: 200, body: "[{\"id\":\"a\",\"text\":\"Milk\"}]" }
+    on(mut m, .Listed, mut c)
+    let again = vein.View.new<Msg>()
+    draw(m, mut again)
+    assert !m.unread && m.notes.len() == 1 && !again.out.contains("are there, but the app")
+}

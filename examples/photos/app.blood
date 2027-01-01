@@ -21,6 +21,8 @@ pub struct Model {
     pub me: vein.User = vein.User {}, pub email: str = "", pub password: str = ""
     pub url: str = "", pub about: str = "", pub uploading: bool = false
     pub photos: Vec<Photo> = [], pub loaded: bool = false, pub said: str = ""
+    /// The server sent a list that this app can't read.
+    pub unread: bool = false
 }
 
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
@@ -56,7 +58,8 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
             }
         }
         if m.said.len() > 0 { v.text("p", "said", "problem", m.said) }
-        if m.loaded && m.photos.len() == 0 { v.text("p", "empty", "quiet", "No photos yet. Add the first one.") }
+        if m.unread { v.text("p", "unread", "problem", "The photos are there, but the app can't read them. A value in the table has another kind than it expects.") }
+        else if m.loaded && m.photos.len() == 0 { v.text("p", "empty", "quiet", "No photos yet. Add the first one.") }
         for p in m.photos {
             v.el("figure", p.id, "card") { mut v =>
                 v.image("photo", "photo", p.url, p.about)
@@ -83,7 +86,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .SignOut => cmds.sign_out(.SignedOut)
         .SignedOut => {
             if !cmds.reply.ok() { m.said = cmds.reply.body.clone(); return }
-            m = Model { photos: m.photos.clone(), loaded: m.loaded }
+            m = Model { photos: m.photos.clone(), loaded: m.loaded, unread: m.unread }
         }
         // It arrives twice: when the upload starts, and when it has ended.
         .File(s) => {
@@ -105,7 +108,14 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             cmds.list("photos", .Listed)
         }
         // A failed refresh keeps what is on the screen, and `.Changed` comes again soon.
-        .Listed => if cmds.reply.ok() { m.loaded = true; m.photos = std.json.decode<Vec<Photo>>(cmds.reply.body) ?? [] }
+        .Listed => {
+            if !cmds.reply.ok() { return }
+            m.loaded = true
+            // One value of another kind keeps the whole list from being read, and that is not an empty list.
+            let list = (try std.json.decode<Vec<Photo>>(cmds.reply.body)).ok()
+            m.unread = list is .None
+            m.photos = list ?? m.photos.clone()
+        }
         // It holds no photos, only the word that they changed. What someone types is in `about`, not in the list.
         .Changed => cmds.list("photos", .Listed)
     }

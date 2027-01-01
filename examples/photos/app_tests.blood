@@ -40,3 +40,18 @@ test "signing out leaves nothing of one person for the next, and a failure is no
     draw(Model { me: vein.User { id: "u" } }, mut v)
     assert v.out.contains("Sign out")
 }
+
+test "a list that can't be read is not shown as an empty one" {
+    let m = Model { me: vein.User { id: "u", email: "ana@example.com", admin: true } }
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status: 200, body: "[{\"id\":\"a\",\"about\":\"Sea\"},{\"id\":\"b\",\"about\":5}]" }
+    on(mut m, .Listed, mut c)
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert m.unread && v.out.contains("are there, but the app") && !v.out.contains("No photos yet")
+    c.reply = vein.Reply { status: 200, body: "[{\"id\":\"a\",\"about\":\"Sea\"}]" }
+    on(mut m, .Listed, mut c)
+    let again = vein.View.new<Msg>()
+    draw(m, mut again)
+    assert !m.unread && m.photos.len() == 1 && !again.out.contains("are there, but the app")
+}
