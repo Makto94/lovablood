@@ -43,3 +43,18 @@ test "a second press while it is being sent sends nothing more, and after a fail
     on(mut m, .Send, mut c)
     assert c.wire.len() == 2
 }
+
+test "a list that can't be read is not shown as an empty one" {
+    let m = Model { me: vein.User { id: "u", email: "ana@example.com", admin: true }, page: "/inbox" }
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status: 200, body: "[{\"id\":\"a\",\"contact\":\"n@example.com\"},{\"id\":\"b\",\"contact\":5}]" }
+    on(mut m, .Listed, mut c)
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert m.unread && v.out.contains("are there, but the app") && !v.out.contains("No messages yet")
+    c.reply = vein.Reply { status: 200, body: "[{\"id\":\"a\",\"contact\":\"n@example.com\"}]" }
+    on(mut m, .Listed, mut c)
+    let again = vein.View.new<Msg>()
+    draw(m, mut again)
+    assert !m.unread && m.inbox.len() == 1 && !again.out.contains("are there, but the app")
+}

@@ -23,6 +23,8 @@ pub struct Model {
     pub page: str = "/", pub lost: bool = false
     pub form: Message = Message {}, pub sending: bool = false, pub sent: bool = false, pub said: str = ""
     pub me: vein.User = vein.User {}, pub email: str = "", pub password: str = "", pub inbox: Vec<Message> = []
+    /// The server sent a list that this app can't read.
+    pub unread: bool = false
 }
 
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
@@ -76,6 +78,7 @@ priv fn inbox(m: Model, mut v: vein.View<Msg>) {
         }
     }
     if m.me.id.len() > 0 && !m.me.admin { v.text("p", "not-you", "quiet", "Only the owner can read this.") }
+    else if m.me.admin && m.unread { v.text("p", "unread", "problem", "The messages are there, but the app can't read them. A value in the table has another kind than it expects.") }
     else if m.me.admin && m.inbox.len() == 0 { v.text("p", "empty", "quiet", "No messages yet.") }
     for x in m.inbox {
         v.el("article", x.id, "card") { mut v =>
@@ -130,8 +133,15 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.me = vein.User {}
             m.email = ""
             m.inbox = []
+            m.unread = false
             m.said = ""
         }
-        .Listed => if cmds.reply.ok() { m.inbox = std.json.decode<Vec<Message>>(cmds.reply.body) ?? [] } else { m.said = cmds.reply.body.clone() }
+        .Listed => {
+            if !cmds.reply.ok() { m.said = cmds.reply.body.clone(); return }
+            // One value of another kind keeps the whole list from being read, and that is not an empty list.
+            let list = (try std.json.decode<Vec<Message>>(cmds.reply.body)).ok()
+            m.unread = list is .None
+            m.inbox = list ?? m.inbox.clone()
+        }
     }
 }

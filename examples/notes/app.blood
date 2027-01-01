@@ -28,6 +28,8 @@ pub struct Model {
     pub screen: Screen = .SignIn
     pub email: str = "", pub password: str = "", pub code: str = ""
     pub notes: Vec<Note> = []
+    /// The server sent a list that this app can't read.
+    pub unread: bool = false
     pub draft: str = ""
     /// The note being edited, and the one whose deletion waits for a second press.
     pub editing: str = "", pub text: str = "", pub deleting: str = ""
@@ -73,7 +75,8 @@ priv fn notes(m: Model, mut v: vein.View<Msg>) {
         v.field("draft", "wide", "text", "Write a note", m.draft, { move s => .Draft(s) })
         v.button("add-button", "primary", if m.busy { "Saving..." } else { "Add" }, .Add)
     }
-    if m.notes.len() == 0 { v.text("p", "empty", "quiet", "Nothing here yet. Your first note shows up below.") }
+    if m.unread { v.text("p", "unread", "problem", "Your notes are there, but the app can't read them. A value in the table has another kind than it expects.") }
+    else if m.notes.len() == 0 { v.text("p", "empty", "quiet", "Nothing here yet. Your first note shows up below.") }
     v.el("ul", "list", "list") { mut v =>
         for n in m.notes {
             v.el("li", "note-${n.id}", "row") { mut v =>
@@ -154,6 +157,12 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Added => { m.busy = false; if went_well(mut m, mut cmds) { m.draft = "" } }
         .Saved => if went_well(mut m, mut cmds) { m.editing = "" }
         .Deleted => if went_well(mut m, mut cmds) { m.deleting = "" }
-        .Listed => if cmds.reply.ok() { m.notes = std.json.decode<Vec<Note>>(cmds.reply.body) ?? [] } else { m.said = cmds.reply.body.clone() }
+        .Listed => {
+            if !cmds.reply.ok() { m.said = cmds.reply.body.clone(); return }
+            // One value of another kind keeps the whole list from being read, and that is not an empty list.
+            let list = (try std.json.decode<Vec<Note>>(cmds.reply.body)).ok()
+            m.unread = list is .None
+            m.notes = list ?? m.notes.clone()
+        }
     }
 }
