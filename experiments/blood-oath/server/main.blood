@@ -1,7 +1,7 @@
 /// Serves the app from the folder that holds `public`, or from the project's own folder after `./build.sh`.
 ///
-/// `./server [PORT]` listens on this computer only. `./server --public` listens on every address at
-/// `$$PORT`, for a container behind HTTPS. What the app keeps goes into a folder, `data` unless
+/// `./server [PORT]` listens on this computer only, and there is no other way to start it: this is an
+/// experiment. What the app keeps goes into a folder, `data` unless
 /// `HEART_DIR` names another, or into the Google Cloud Storage bucket named by `HEART_BUCKET`.
 /// `./server --check` answers one question for the server itself: the app's own check of a row.
 /// `HEART_SECRETS` holds the app's secrets as JSON, which is `heart.Kept`.
@@ -318,17 +318,19 @@ pub fn main() -> u8 {
             std.sys.Stdio.write_out(app.data().decided(std.text.from_utf8_lossy(ask.view_of()))) catch { _ => return 1 }
             return 0
         }
-        let public = first == "--public"
-        let wanted = if public { std.sys.Env.var("PORT") ?? "8080" } else { first }
-        let port = std.num.parse_u64(wanted) ?? 8080
+        if first == "--public" {
+            std.sys.Stdio.eprintln("This experiment runs on this computer only. Start it with ./server 8080")
+            return 1
+        }
+        let port = std.num.parse_u64(first) ?? 8080
         let bucket = std.sys.Env.var("HEART_BUCKET") ?? ""
         if bucket.len() > 0 {
             // The two addresses are Google's, unless a test stands in for it.
             let api = std.sys.Env.var("HEART_GOOGLE") ?? "https://storage.googleapis.com"
             let meta = std.sys.Env.var("HEART_GOOGLE_META") ?? "http://metadata.google.internal"
-            provide { heart.GoogleBucket(bucket, api, meta) } { run(port, public) }
+            provide { heart.GoogleBucket(bucket, api, meta) } { run(port, false) }
         } else {
-            provide { heart.Folder(std.sys.Env.var("HEART_DIR") ?? "data") } { run(port, public) }
+            provide { heart.Folder(std.sys.Env.var("HEART_DIR") ?? "data") } { run(port, false) }
         }
     }
 }

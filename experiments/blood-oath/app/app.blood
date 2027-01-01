@@ -214,7 +214,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Email(s) => m.email = s
         .Password(s) => m.password = s
         .Name(s) => m.name = s
-        .Link(s) => m.link = s
+        // What is typed or pasted wins over the token that came with an older link.
+        .Link(s) => { m.link = s; m.token = "" }
         .ConfirmPassword(s) => m.confirm_password = s
         .Show(screen) => { m.screen = screen; m.said = ""; m.notice = "" }
         .Submit => {
