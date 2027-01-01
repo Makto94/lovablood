@@ -1,0 +1,323 @@
+/// Authenticated upstream forwarding via `curl -K -` (stdin config: zero secrets in CLI args,
+/// no unaudited TLS) with GCP Cloud Run OIDC Identity Token caching on real UTC wall-clock time.
+namespace quota_proxy
+
+const MAX_HEADER_DUMP_BYTES: u64 = 32_768
+const GFE_HEADER_OVERHEAD_BYTES: u64 = 256
+
+/// Returns current Unix UTC epoch seconds using `std.sys.Clock.wall()` (NOT monotonic uptime).
+pub fn utc_now_s() -> u64 needs { std.sys.Clock } {
+    let ns = std.sys.Clock.wall().ns
+    if ns <= 0 { 0 } else { (ns / 1_000_000_000).to_u64() }
+}
+
+/// How the proxy authenticates to the private upstream app.
+pub enum AuthMode {
+    /// Cloud Run `--no-allow-unauthenticated`: fetches & caches a Google OIDC identity token from metadata server.
+    GcpOidc { meta_url: str, audience: str }
+    /// Local / self-hosted mode: injects a constant header (e.g. `X-Proxy-Test-Token`) verified by upstream.
+    StaticHeader { name: str, value: str }
+    /// Plain loopback upstream with no extra auth header.
+    None
+}
+
+pub struct ProxyConfig {
+    pub upstream_url: str
+    pub auth: AuthMode
+    pub timeout_s: u64 = 15
+    pub max_response_bytes: u64 = 4_194_304 // 4 MiB per response safety cap
+    pub admin_token: str = ""
+    pub public: bool = false
+}
+
+pub struct OidcCache {
+    pub token: str = ""
+    pub until_s: u64 = 0
+}
+
+pub struct UpstreamReply {
+    pub status: u64 = 0
+    pub headers: Vec<(str, str)> = []
+    pub body: Vec<u8> = []
+    /// Total estimated wire bytes (body + forwarded headers + GFE overhead, or max_response_bytes on aborted transfer).
+    pub wire_bytes: u64 = 0
+}
+
+priv fn curl_quoted(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let b = std.bytes.of_str(s)
+    out.push_byte('"')
+    for i in 0..b.len() {
+        if b[i] < 32 || b[i] == 127 {
+            continue
+        }
+        if b[i] == '"' || b[i] == '\\' {
+            out.push_byte('\\')
+        }
+        out.push_byte(b[i])
+    }
+    out.push_byte('"')
+    out.to_str() ?? "\"\""
+}
+
+priv fn temp_dir() -> str needs { std.sys.Fs, std.sys.Random } fails { std.sys.IoError } {
+    let bytes = std.sys.Random.bytes(12) catch { _ => fail std.sys.io(.Denied, "random") }
+    let dir = "/tmp/qproxy-${std.enc.hex_str(bytes)}"
+    std.sys.Fs.create_dir_mode(dir, 0o700)?
+    dir
+}
+
+priv fn url_encode_query_val(s: str) -> str {
+    let out = ""
+    let b = std.bytes.of_str(s)
+    for i in 0..b.len() {
+        let c = b[i]
+        if std.text.is_ascii_alnum(c) || c == '-' || c == '_' || c == '.' || c == '~' {
+            out.push_byte(c)
+        } else {
+            out.push("%${std.enc.hex_str([c])}")
+        }
+    }
+    out
+}
+
+/// Fetches a Google OIDC identity token for `audience` from the GCP metadata server,
+/// caching until `exp - 60 s` using UTC wall-clock time. Rejects expired or malformed JWTs.
+priv fn gcp_oidc_header(
+    cache: std.sync.Shared<std.sync.Mutex<OidcCache>>,
+    meta_url: str,
+    audience: str,
+) -> Option<str> needs { std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.Clock } {
+    let now_s = utc_now_s()
+    let cached: Option<str> = std.sync.Shared.with_mutex(cache, { c =>
+        if !c.token.is_empty() && c.until_s > now_s {
+            .Some("Authorization: Bearer ${c.token}")
+        } else {
+            .None
+        }
+    })
+    if cached is .Some(h) {
+        return .Some(h)
+    }
+
+    // Fetch outside the mutex so concurrent workers are not stalled during metadata I/O.
+    let base = if meta_url.ends_with("/") { meta_url[0..meta_url.len() - 1].clone() } else { meta_url.clone() }
+    let clean_aud = if audience.ends_with("/") { audience[0..audience.len() - 1].clone() } else { audience.clone() }
+    let url = "$base/computeMetadata/v1/instance/service-accounts/default/identity?audience=${url_encode_query_val(clean_aud)}&format=full"
+    let r = curl_simple_get(url, ["Metadata-Flavor: Google"], 3)
+    if r.status != 200 {
+        return .None
+    }
+    let tok = std.text.from_utf8_lossy(r.body).trim()
+    let exp = jwt_exp_from_token(tok)
+    if tok.is_empty() || exp <= now_s + 60 {
+        return .None
+    }
+    std.sync.Shared.with_mutex(cache, { mut c =>
+        c.token = tok.clone()
+        c.until_s = exp - 60
+    })
+    .Some("Authorization: Bearer $tok")
+}
+
+priv fn curl_simple_get(url: str, headers: Vec<str>, timeout_s: u64) -> UpstreamReply
+    needs { std.sys.Process, std.sys.Fs, std.sys.Random }
+{
+    let cfg = "request = \"GET\"\nurl = ${curl_quoted(url)}\n"
+    for h in headers {
+        cfg.push("header = ${curl_quoted(h)}\n")
+    }
+    try {
+        let dir = temp_dir()?
+        defer std.sys.Fs.remove_tree(dir) ?? ()
+        let out_file = "$dir/out"
+        let proto = if url.starts_with("https:") { "=https" } else { "=http" }
+        let cmd = std.sys.argv_command([
+            "curl", "-sS", "--globoff", "--noproxy", "*", "--max-redirs", "0",
+            "--max-time", "$timeout_s", "--max-filesize", "65536",
+            "--proto", proto, "-o", out_file.clone(), "-w", "%{http_code}", "-K", "-",
+        ])
+        std.sys.timeout(mut cmd, (timeout_s + 3) * 1_000_000_000)
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+        let sent = try { child.write_all(cfg)?; true } catch { std.sys.IoError { .. } => false }
+        let res = std.sys.IoChild.close(move child)?
+        if !sent || !(res.status == std.sys.Exit.Code { code: 0 }) {
+            return UpstreamReply {}
+        }
+        let status = std.num.parse_u64(res.stdout.trim()) ?? 0
+        let body = if std.sys.Fs.exists(out_file)? { std.sys.Fs.read(out_file)? } else { [] }
+        UpstreamReply { status, headers: [], body: move body, wire_bytes: 0 }
+    } catch { std.sys.IoError { .. } => UpstreamReply {} }
+}
+
+/// Parses safe response headers from curl's `-D` header dump (uses only the final HTTP response block).
+/// Rewrites upstream `Location` URLs and strips `Domain=` from `Set-Cookie`.
+pub fn parse_response_headers(raw_hdrs: str, upstream_url: str) -> Vec<(str, str)> {
+    let lines = raw_hdrs.lines()
+    let start: u64 = 0
+    for i in 0..lines.len() {
+        let line = lines[i].trim()
+        if line.starts_with("HTTP/") {
+            start = i + 1
+        }
+    }
+    let out: Vec<(str, str)> = []
+    for i in start..lines.len() {
+        let line = lines[i].trim()
+        if line.is_empty() {
+            continue
+        }
+        let parts = line.splitn(":", 2)
+        if parts.len() != 2 {
+            continue
+        }
+        let name = std.text.ascii_lower_str(parts[0].trim())
+        let val = parts[1].trim()
+        if is_allowed_resp_header(name) {
+            let safe_val = if name == "location" {
+                rewrite_location(val, upstream_url)
+            } else if name == "set-cookie" {
+                strip_cookie_domain(val)
+            } else {
+                val
+            }
+            out.push((move name, move safe_val))
+        }
+    }
+    out
+}
+
+priv fn estimate_header_bytes(headers: Vec<(str, str)>) -> u64 {
+    let total: u64 = GFE_HEADER_OVERHEAD_BYTES
+    for pair in headers {
+        total += pair.0.len() + pair.1.len() + 4
+    }
+    total
+}
+
+/// Forwards a single HTTP request to the private upstream service, attaching IAM OIDC or static proxy auth.
+/// Redirects are NEVER followed (`--max-redirs 0`, no `-L`) so upstream auth headers cannot leak.
+pub fn forward_request(
+    cfg: ProxyConfig,
+    oidc_cache: std.sync.Shared<std.sync.Mutex<OidcCache>>,
+    method: str,
+    path: str,
+    query: str,
+    req_headers: Vec<(str, str)>,
+    body: [u8],
+) -> UpstreamReply needs { std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.Clock } {
+    if !is_safe_path_and_query(path, query) {
+        return UpstreamReply { status: 400, headers: [], body: std.bytes.of_str("Invalid request path."), wire_bytes: GFE_HEADER_OVERHEAD_BYTES + 21 }
+    }
+
+    let base = if cfg.upstream_url.ends_with("/") {
+        cfg.upstream_url[0..cfg.upstream_url.len() - 1].clone()
+    } else {
+        cfg.upstream_url.clone()
+    }
+    let full_url = if query.is_empty() { "$base$path" } else { "$base$path?$query" }
+    let is_head = method == "HEAD"
+
+    let curl_cfg = if is_head {
+        "head\nurl = ${curl_quoted(full_url)}\n"
+    } else {
+        "request = ${curl_quoted(method)}\nurl = ${curl_quoted(full_url)}\n"
+    }
+
+    // Inject proxy-only authentication to the private upstream.
+    match cfg.auth {
+        .GcpOidc { meta_url, audience } => {
+            let .Some(auth_hdr) = gcp_oidc_header(oidc_cache, meta_url, audience) else {
+                return UpstreamReply {
+                    status: 502,
+                    headers: [],
+                    body: std.bytes.of_str("Upstream identity token unavailable."),
+                    wire_bytes: GFE_HEADER_OVERHEAD_BYTES + 36,
+                }
+            }
+            curl_cfg.push("header = ${curl_quoted(auth_hdr)}\n")
+        }
+        .StaticHeader { name, value } => {
+            if !name.is_empty() {
+                curl_cfg.push("header = ${curl_quoted("$name: $value")}\n")
+            }
+        }
+        .None => {}
+    }
+
+    // Forward safe client headers (blocked/hop-by-hop headers filtered).
+    for pair in req_headers {
+        let low = std.text.ascii_lower_str(pair.0)
+        if !is_blocked_req_header(low) {
+            curl_cfg.push("header = ${curl_quoted("${pair.0}: ${pair.1}")}\n")
+        }
+    }
+
+    try {
+        let dir = temp_dir()?
+        defer std.sys.Fs.remove_tree(dir) ?? ()
+        let in_file = "$dir/req.bin"
+        let hdr_file = "$dir/resp.hdr"
+        let out_file = if is_head { "/dev/null" } else { "$dir/resp.bin" }
+
+        if !is_head {
+            if body.len() > 0 {
+                std.sys.Fs.write(in_file, body.to_vec())?
+                curl_cfg.push("data-binary = \"@$in_file\"\n")
+            } else if method == "POST" || method == "PUT" || method == "PATCH" {
+                // Ensure Content-Length: 0 on bodyless mutating requests (avoids 411 Length Required).
+                curl_cfg.push("data-binary = \"\"\n")
+            }
+        }
+
+        let proto = if full_url.starts_with("https:") { "=https" } else { "=http" }
+        let cmd = std.sys.argv_command([
+            "curl", "-sS", "--globoff", "--path-as-is", "--noproxy", "*", "--max-redirs", "0",
+            "--max-time", "${cfg.timeout_s}", "--max-filesize", "${cfg.max_response_bytes}",
+            "--proto", proto, "-D", hdr_file.clone(), "-o", out_file.clone(),
+            "-w", "%{http_code}", "-K", "-",
+        ])
+        std.sys.timeout(mut cmd, (cfg.timeout_s + 3) * 1_000_000_000)
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+        let sent = try { child.write_all(curl_cfg)?; true } catch { std.sys.IoError { .. } => false }
+        let res = std.sys.IoChild.close(move child)?
+        if !sent || !(res.status == std.sys.Exit.Code { code: 0 }) {
+            // Charge aborted/oversized transfer bytes against daily egress cap.
+            let partial = if !is_head && (std.sys.Fs.exists(out_file) catch { std.sys.IoError { .. } => false }) {
+                (std.sys.Fs.read(out_file) catch { std.sys.IoError { .. } => [] }).len()
+            } else {
+                0
+            }
+            let charged = if partial > 0 { partial } else { GFE_HEADER_OVERHEAD_BYTES + 25 }
+            return UpstreamReply {
+                status: 502,
+                headers: [],
+                body: std.bytes.of_str("Upstream did not respond."),
+                wire_bytes: charged,
+            }
+        }
+        let status = std.num.parse_u64(res.stdout.trim()) ?? 0
+        if status == 0 {
+            return UpstreamReply { status: 502, headers: [], body: std.bytes.of_str("Upstream did not respond."), wire_bytes: GFE_HEADER_OVERHEAD_BYTES + 25 }
+        }
+        let raw_hdr_bytes = if std.sys.Fs.exists(hdr_file)? { std.sys.Fs.read(hdr_file)? } else { [] }
+        if raw_hdr_bytes.len() > MAX_HEADER_DUMP_BYTES {
+            return UpstreamReply {
+                status: 502,
+                headers: [],
+                body: std.bytes.of_str("Upstream headers exceeded limit."),
+                wire_bytes: raw_hdr_bytes.len() + GFE_HEADER_OVERHEAD_BYTES,
+            }
+        }
+        let raw_hdrs = std.text.from_utf8_lossy(raw_hdr_bytes)
+        let resp_body = if !is_head && std.sys.Fs.exists(out_file)? { std.sys.Fs.read(out_file)? } else { [] }
+        let parsed_hdrs = parse_response_headers(raw_hdrs, cfg.upstream_url)
+        let wire = resp_body.len() + estimate_header_bytes(parsed_hdrs)
+        UpstreamReply {
+            status,
+            headers: move parsed_hdrs,
+            body: move resp_body,
+            wire_bytes: wire,
+        }
+    } catch { std.sys.IoError { .. } => UpstreamReply { status: 502, headers: [], body: std.bytes.of_str("Proxy I/O error."), wire_bytes: GFE_HEADER_OVERHEAD_BYTES + 16 } }
+}
