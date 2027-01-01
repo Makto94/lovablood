@@ -71,7 +71,7 @@ try {
   assert.match(await choice(), /anthropic claude-sonnet-5-6/)
   assert.match(await named(), /Sonnet 5\.6 Med$/)
   const at_x = key => page.locator(`[data-key=${key}]`).first().boundingBox().then(b => b.x)
-  const order = await Promise.all(['plus', 'model', 'mode', 'voice', 'send'].map(at_x))
+  const order = await Promise.all(['attach', 'model', 'mode', 'voice', 'send'].map(at_x))
   assert.deepEqual(order, [...order].sort((a, b) => a - b)); assert.ok(order[2] - order[1] > 200, '"Build" is not on the right')
   console.log('ok  the name of the model in the box opens the models of what is connected, and nothing else')
 

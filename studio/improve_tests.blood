@@ -114,10 +114,19 @@ priv fn plus_page(m: Model) -> str {
     home_page(open)
 }
 
+test "at home both are in the box itself, and in a project under the +" {
+    let home = home_page(rough_idea())
+    assert !home.contains("data-key=\"plus\"") && home.contains("data-key=\"attach\"") && home.contains("data-key=\"improve\"") && home.count("data-files=\"/api/files\"") == 1
+    let inside = rough_idea()
+    inside.at = Project { id: "a", name: "A" }
+    assert home_page(inside).contains("data-key=\"plus\"") && !home_page(inside).contains("data-key=\"improve\"")
+}
+
 test "improving needs words and a model, and a question is asked as it is" {
     let m = rough_idea()
     m.draft = " "
-    assert improve_press(mut m, .Go).wire.len() == 0 && m.menu.len() == 0
+    let c = improve_press(mut m, .Go)
+    assert c.wire.len() == 1 && c.wire[0].op == "focus" && c.wire[0].a == "draft" && !m.improve.working && m.menu.len() == 0
     m.draft = "a clock"
     m.home.sources[0].ready = false
     m.menu = PLUS.clone()

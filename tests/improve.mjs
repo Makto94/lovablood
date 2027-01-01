@@ -1,4 +1,4 @@
-// "Improve" in the + of the box: a few words become a full request in the box, with the model that is chosen,
+// "Improve" in the box, and in a project under its +: a few words become a full request in the box, with the model that is chosen,
 // and nothing is built before the person sends it. The model is scripted, and `claude` is a stand-in.
 //   node tests/improve.mjs [FOLDER FOR SCREENSHOTS]
 // In the Lab: after a change to cli/improve, cli/claude_code, cli/provider, prompts/improve.md, studio/improve, studio/screens
@@ -60,7 +60,7 @@ const shot = async name => { if (shots) { await page.waitForTimeout(1100); await
 const press = name => page.getByRole('button', { name, exact: true }).click()
 const draft = page.locator('[data-key=draft]')
 const improve = page.getByRole('button', { name: 'Improve my request' })
-// It is in the menu of the +, which closes again when it is pressed.
+// In a project it is in the menu of the +, which closes again when it is pressed.
 const open = async () => { if (!await improve.count()) await press('More options'); await improve.waitFor() }
 const go = async () => { await open(); await improve.click() }
 const line = page.locator('[data-key=improve-said]')
@@ -80,12 +80,25 @@ try {
 
   await page.goto(at)
   await chooseModel(page, 'Anthropic', 'claude-opus-5-6')
-  await open()
-  assert.ok(await improve.isDisabled(), 'there is nothing to improve yet')
   await shot('1-empty')
-  await page.keyboard.press('Escape')
+  await improve.click()
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'draft', 'without words it does not lead to the box')
+  assert.equal(model.seen.length, 0, 'it asked for nothing')
+  const wand = () => improve.evaluate(b => { const s = getComputedStyle(b); return [b.className, s.color, s.backgroundColor + s.backgroundImage].join(' ') })
+  // Its circle stays round, beside the clip, with the picture in its middle.
+  const sits = async when => {
+    const [round, gap, off] = await improve.evaluate(b => {
+      const r = b.getBoundingClientRect(), i = b.querySelector('.i').getBoundingClientRect(), clip = document.querySelector('.round.attach').getBoundingClientRect()
+      return [Math.abs(r.width - r.height), r.left - clip.right, Math.hypot(r.left + r.width / 2 - i.left - i.width / 2, r.top + r.height / 2 - i.top - i.height / 2)]
+    })
+    assert.ok(round < 1 && off < 1 && gap >= 0 && gap < 12, `${when}, the wand is out of shape by ${round}, off its middle by ${off} and ${gap} from the clip`)
+  }
+  await page.mouse.move(5, 5)
+  const looks = [await wand()]
   await draft.fill(ROUGH)
+  await page.waitForTimeout(600); looks.push(await wand()); await sits('with words')
   await shot('2-words')
+  if (shots) { await improve.hover(); await shot('2-words-hover'); await page.mouse.move(5, 5) }
   // How the box looks in each frame, from the press to the new text.
   const frames = page.evaluate(() => new Promise(done => {
     const all = [], area = document.querySelector('[data-key=draft]'), from = performance.now()
@@ -93,28 +106,32 @@ try {
     const look = () => {
       const line = document.querySelector('.improve-line'), now = performance.now()
       if (line.matches('.came')) came ||= now
-      all.push({ came: !!came, box: area.closest('form').offsetHeight, bones: +getComputedStyle(document.querySelector('.bones')).opacity, words: getComputedStyle(area).color })
+      all.push({ now, came: !!came, box: area.closest('form').offsetHeight, bones: +getComputedStyle(document.querySelector('.bones')).opacity, words: getComputedStyle(area).color })
       if (came && now - came > 1300 || now - from > 15000) done(all); else requestAnimationFrame(look)
     }
     look()
   }))
   await open(); await improve.focus(); await page.keyboard.press('Enter')
   await said('Anthropic is filling in the details...')
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'plus', 'the keyboard lost its place')
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'improve', 'the keyboard lost its place')
   await shot('3-working')
   await holds(BETTER)
   await said('Improved by Anthropic. Change what you like.')
-  assert.equal(await page.locator('.tips[data-shown]').count(), 0, 'the name of the + lies over the text')
+  assert.equal(await page.locator('.tips[data-shown]').count(), 0, 'a name lies over the text')
   const way = await frames, heights = way.map(f => f.box), jumps = heights.slice(1).map((h, i) => h - heights[i])
   assert.ok(way.some(f => !f.came && f.bones === 1 && f.words === 'rgba(0, 0, 0, 0)'), 'no grey lines in the place of the words')
   assert.equal(way.at(-1).bones, 0, 'the grey lines stay')
   assert.ok(way.some(f => f.came && f.bones > 0 && f.bones < 1), 'the grey lines go at once')
   assert.ok(jumps.every(j => j >= -1), 'the box gets smaller on the way')
   const low = heights[0], high = heights.at(-1)
-  assert.ok(new Set(heights.filter(h => h > low + 5 && h < high - 5)).size > 8 && Math.max(...jumps) < (high - low) / 2, `the box jumps: ${[...new Set(heights)]}`)
+  // By the time between two frames: a busy computer leaves frames out, and that isn't a jump.
+  const fast = jumps.some((j, i) => j > 20 + 3 * (way[i + 1].now - way[i].now))
+  assert.ok(new Set(heights.filter(h => h > low + 5 && h < high - 5)).size > 3 && !fast, `the box jumps: ${[...new Set(heights)]}`)
   const box = await line.boundingBox()
   assert.ok(box.width <= 1 && box.height <= 1, 'who improved it is written in the box')
   await shot('4-improved')
+  looks.push(await wand()); await sits('with the improved text')
+  assert.equal(new Set(looks).size, 3, `the wand looks the same when it is ready or used: ${looks}`)
   const first = model.seen[0].body
   assert.ok(!('tools' in first) && first.system === readFileSync(join(root, 'prompts/improve.md'), 'utf8'))
   assert.match(JSON.stringify(first.messages), /builds the app right away.*<request>/)
@@ -148,8 +165,8 @@ try {
     await draft.press('Control+A'); await draft.press('Backspace')
     assert.equal(await page.locator('[data-key=improve-which]').count(), 0, `"${shown}" was deleted, and both texts are still offered`)
     assert.equal((await line.textContent()).trim(), '')
-    await open(); assert.ok(await improve.isDisabled()); await page.keyboard.press('Escape')
-    await draft.pressSequentially('x'); await open(); assert.ok(await improve.isEnabled(), 'new words can\'t be improved'); await page.keyboard.press('Escape')
+    assert.ok(!/wand-lit/.test(await improve.getAttribute('class')))
+    await draft.pressSequentially('x'); await page.locator('.improve.wand-lit').waitFor()
     model.script.unshift({ text: AGAIN }); await draft.fill(kept); await go(); await holds(AGAIN)
   }
   await draft.press('Control+A'); await draft.pressSequentially('Something else')
@@ -182,7 +199,7 @@ try {
   assert.ok(!('tools' in chat) && chat.model === 'gpt-x' && chat.messages[0].role === 'system')
   assert.match(chat.messages[1].content, /first answers with a plan/)
   await press('Plan'); await page.locator('[data-key=mode-chat]').click()
-  await press('More options'); assert.equal(await improve.count(), 0, 'a question has nothing to improve'); await page.keyboard.press('Escape')
+  assert.equal(await improve.count(), 0, 'a question has nothing to improve')
   await press('Chat'); await page.locator('[data-key=mode-plan]').click()
   await press('Build it')
   await page.getByText('Here is the plan.').waitFor()
@@ -197,6 +214,7 @@ try {
   const change = model.seen[7].body.messages[1].content
   assert.match(change, /The app is there already/); assert.ok(change.includes('<before>') && change.includes('make it bigger'))
   await shot('8-in-a-project')
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'plus', 'the keyboard is not back on the +')
   await press('My words'); await holds('make it bigger')
   await draft.fill('')
   console.log('ok  a change in a project is improved too, with what was asked before')

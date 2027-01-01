@@ -23,7 +23,7 @@ lovablood ── starts one worker per request ── ┤
 
 ## One request
 
-Before it, a person can choose "Improve my request" in the + of the box. The chosen model then rewrites their words, without tools (`cli/improve.blood`), and for a change it also hears the app's name and the last requests, and the text comes back into the box. Only sending it starts what follows.
+Before it, a person can choose "Improve my request" in the box. The chosen model then rewrites their words, without tools (`cli/improve.blood`), and for a change it also hears the app's name and the last requests, and the text comes back into the box. Only sending it starts what follows.
 
 The picker for the model (`studio/models.blood`) asks each connected provider which models it has (`cli/models.blood`). Nobody has to keep a list here.
 

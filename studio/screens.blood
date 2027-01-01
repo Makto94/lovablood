@@ -108,11 +108,17 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
             improve_words(m, hint, mut v)
             improve_line(m, mut v)
             v.el("div", "row", "row") { mut v =>
-                // What is pasted or dropped needs it while the menu is closed.
-                v.files("drop", "drop", "Attach pictures, PDFs or text files", "/api/files", "", { move s => .Attached(s) })
-                plus_menu(m, mut v)
+                if m.at.id.len() == 0 {
+                    // Only these two can be done here, so they need no menu.
+                    v.files("attach", "round attach i i-clip", "Attach pictures, PDFs or text files", "/api/files", "", { move s => .Attached(s) })
+                    improve_button(m, mut v)
+                } else {
+                    // What is pasted or dropped needs it while the menu is closed.
+                    v.files("drop", "drop", "Attach pictures, PDFs or text files", "/api/files", "", { move s => .Attached(s) })
+                    plus_menu(m, mut v)
+                }
                 model_button(m, mut v)
-                improve_stop(m, mut v)
+                if m.at.id.len() > 0 { improve_stop("improve-stop", m, mut v) }
                 v.el("span", "mode-spot", "spot") { mut v =>
                     v.aria("expanded", if m.menu == "mode" { "true" } else { "false" })
                     for x in MODES { if x.0 == m.mode { v.tip(x.2); v.button("mode", "mode", x.1, .Menu("mode")) } }

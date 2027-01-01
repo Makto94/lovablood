@@ -1,4 +1,4 @@
-/// "Improve" in the + of the box: the chosen model turns a few words into a fuller request. It comes back
+/// "Improve" in the box, in a project under its +: the chosen model turns a few words into a fuller request. It comes back
 /// into the box and is sent only when the person sends it. Their own words stay one press away.
 namespace studio
 
@@ -87,7 +87,9 @@ pub fn on_improve(mut m: Model, move msg: ImproveMsg, mut cmds: vein.Cmds<Msg>) 
         .Go => {
             if m.menu == PLUS { m.menu = "" }
             let text = m.rough()
-            if m.busy || m.improve.working || !m.can_improve() || text.trim().len() == 0 { return }
+            if m.busy || m.improve.working || !m.can_improve() { return }
+            // There is nothing to improve yet, so it leads to where the words go.
+            if text.trim().len() == 0 { cmds.focus("draft"); return }
             if !m.can_build() { ask_for_model(mut m, mut cmds); return }
             if m.needs_signin() { open_signin(mut m, mut cmds); return }
             m.note = ""
@@ -122,16 +124,28 @@ pub fn on_improve(mut m: Model, move msg: ImproveMsg, mut cmds: vein.Cmds<Msg>) 
     }
 }
 
+/// At home. One button to begin and to stop, so the keyboard's place stays while the model writes.
+priv fn improve_button(m: Model, mut v: vein.View<Msg>) {
+    if !m.can_improve() { return }
+    if m.improve.working { improve_stop("improve", m, mut v); return }
+    let has_words = m.draft.trim().len() > 0
+    let used = has_words && m.improve.shows_better
+    if !has_words { v.tip("Write a few words, and this fills in the details") } else if used { v.tip("Try again from your own words") }
+    v.disabled(m.busy)
+    v.press("improve", if used { "round improve wand-lit wand-full" } else if has_words { "round improve wand-lit" } else { "round improve" }, "Improve my request", .Improve(.Go)) { mut v => icon("wand", mut v) }
+}
+
+/// In the menu of a project's box.
 priv fn improve_item(m: Model, mut v: vein.View<Msg>) {
     if !m.can_improve() || m.improve.working { return }
-    v.disabled(m.busy || m.draft.trim().len() == 0)
+    v.disabled(m.busy)
     v.button("improve", "menu-item i i-wand", "Improve my request", .Improve(.Go))
 }
 
 /// Only while the model writes.
-priv fn improve_stop(m: Model, mut v: vein.View<Msg>) {
+priv fn improve_stop(key: str, m: Model, mut v: vein.View<Msg>) {
     if !m.improve.working { return }
-    v.press("improve-stop", "round improve on", "Stop improving", .Improve(.Stop)) { mut v => v.trusted("<i class=\"halt\" aria-hidden=\"true\"></i>") }
+    v.press(key, "round improve on", "Stop improving", .Improve(.Stop)) { mut v => v.trusted("<i class=\"halt\" aria-hidden=\"true\"></i>") }
 }
 
 /// The box's text. While the model writes, grey lines stand where its text will be. The other of the two texts is there
