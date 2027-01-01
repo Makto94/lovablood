@@ -461,6 +461,8 @@ function tipOf(node) {
   return node.dataset.tip || (words || !node.textContent.trim() ? node.ariaLabel || node.dataset.title || words : '')
 }
 function tip(node) {
+  // Away from it before the first one came, which then doesn't come.
+  if (!node && !tipped) return clearTimeout(tipping)
   if (node === tipped || node && node === quiet) return
   quiet = null
   clearTimeout(tipping)
