@@ -409,7 +409,7 @@ pub fn database(m: Model, mut v: vein.View<Msg>) {
     let d = m.vault
     if !d.loaded { v.text("p", "loading", "hint", "Loading..."); return }
     if d.overview.tables.len() == 0 {
-        if d.note.len() == 0 { suggest("This app keeps nothing on its server yet. Say what it should remember, and who may see it.", "Save the data in a database, so that everyone who opens the app sees the same thing.", mut v) }
+        if d.note.len() == 0 { suggest("This app has no tables yet. Say what it should remember, and who may see it.", "Save the data in a database, so that everyone who opens the app sees the same thing.", mut v) }
         return
     }
     v.el("div", "tables", "seg tables") { mut v =>
