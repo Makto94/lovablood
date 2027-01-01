@@ -1,13 +1,13 @@
 # Auro-Blood packaging experiment
 
-[Lovablood #112](https://github.com/adirbenyossef/lovablood/issues/112) packages the existing [native tip splitter](../native/README.md) for Linux x86_64. It uses the same `native_app.main` and the same [`app.blood`](../../examples/tip-splitter/app.blood). Auro-Blood is fetched at `1cdce0e0244063a8adedf5cbf32ce2acc37ec6de`; it is not vendored.
+[Lovablood #112](https://github.com/adirbenyossef/lovablood/issues/112) packages the existing [native tip splitter](../native/README.md) for Linux x86_64. It uses the same `native_app.main` and the same [`app.blood`](../../examples/tip-splitter/app.blood). Auro-Blood is fetched at `6e3735774d34da41fa81566a0acfdad44a1c8b69`; it is not vendored.
 
 ## Build from a fresh clone
 
 On the **build** machine, install Blood **0.0.28** and make sure `clang` on `PATH` is **19 or newer**. On Ubuntu 24.04, the build used Git, Clang 19, GCC, pkg-config, and these development packages:
 
 ```sh
-sudo apt-get install git clang-19 gcc pkg-config curl unzip ca-certificates \
+sudo apt-get install git clang-19 gcc pkg-config curl unzip ca-certificates binutils \
   libwayland-dev libxcb1-dev libxkbcommon-dev libfreetype-dev \
   libharfbuzz-dev libfontconfig1-dev
 ```
@@ -31,7 +31,7 @@ Prepare the [wgpu-native v29.0.1.1 SDK](https://github.com/gfx-rs/wgpu-native/re
 )
 ```
 
-Keep the SDK headers in the system include directory, **not** as regular files under `~/.cache/auro/wgpu-native/include/`. If `auro doctor --setup-gpu` already put a copy there, move that `include/` directory out of the cache or use a fresh build environment. Otherwise Clang finds the cache copy first and Blood's external-package header checks refuse it; Auro prints only `release build failed`. Auro still needs the library in its cache so `--wgpu` can bundle it.
+For this external UI package, Auro uses the headers from a system include directory. It uses the library from its cache so `--wgpu` can bundle it. The bundler checks that the executable links `libwgpu_native.so` and shows Blood's compiler diagnostics if the build fails.
 
 From the clone, one command builds the archive and its BLAKE3 sidecar:
 
@@ -39,14 +39,15 @@ From the clone, one command builds the archive and its BLAKE3 sidecar:
 ./experiments/auro/bundle.sh
 ```
 
-The default output is `experiments/native/dist/`; pass a directory as the first argument to write elsewhere. The archive uses Auro's version (`tip-splitter-0.1.0-alpha.0-linux-x86_64.tar.gz`), not a version of the app. The command stages the native workspace in a temporary directory and fetches its locked dependencies.
+The default output is `experiments/native/dist/`; pass a directory as the first argument to write elsewhere. The script passes the native app's version with `--app-version 0.1.0`, so the archive is `tip-splitter-0.1.0-linux-x86_64.tar.gz`. The command stages the native workspace in a temporary directory and fetches its locked dependencies.
 
 ## Run on another Linux computer
 
-Transfer the `.tar.gz`, extract it, and run:
+Transfer the `.tar.gz` and its `.blake3` sidecar. With `b3sum` installed, check the archive before extracting it:
 
 ```sh
-tar -xzf tip-splitter-0.1.0-alpha.0-linux-x86_64.tar.gz
+b3sum --check tip-splitter-0.1.0-linux-x86_64.tar.gz.blake3
+tar -xzf tip-splitter-0.1.0-linux-x86_64.tar.gz
 ./tip-splitter.AppDir/AppRun
 ```
 
@@ -54,8 +55,8 @@ The destination **does not need Blood, Clang, or a system-installed `wgpu-native
 
 ## What we tested
 
-- **Build:** Ubuntu 24.04 x86_64, Clang 19.1.1, Blood 0.0.28 (`de7e0ab5`), wgpu-native 29.0.1.1. The archive was about 4.03 MB. `readelf` showed `$ORIGIN/../lib` in the executable's `RUNPATH`.
-- **Run:** Fresh Ubuntu 24.04.5 LTS x86_64 QEMU/KVM guest, kernel `6.8.0-155-generic`, X11 via Xvfb, and Mesa lavapipe (software Vulkan, device `llvmpipe`, Mesa `25.2.8-0ubuntu0.24.04.5`, LLVM `20.1.2`). Only the archive was transferred. With Blood and system wgpu-native absent and no `LD_LIBRARY_PATH`, the process loaded `libwgpu_native.so` from the extracted AppDir. It also ran from an extraction path containing a space.
+- **Build:** Ubuntu 24.04 x86_64, Clang 19.1.1, Blood 0.0.28 (`de7e0ab5`), wgpu-native 29.0.1.1. `readelf` showed `$ORIGIN/../lib` in the executable's `RUNPATH`.
+- **Run:** Fresh Ubuntu 24.04.5 LTS x86_64 QEMU/KVM guest, kernel `6.8.0-155-generic`, X11 via Xvfb, and Mesa 25.2.8 software Vulkan. We transferred the archive and its checksums and verified them before extraction. With Blood and system wgpu-native absent and no `LD_LIBRARY_PATH`, the process loaded `libwgpu_native.so` from the extracted AppDir. It also ran from an extraction path containing a space.
 - **Interaction:** Typed `84.50`, clicked `25%`, and clicked `+` for three people. The native window showed **$35.21 each**, and the app saved the selected tip.
 
 ![Extracted tip splitter running in the clean Ubuntu guest, showing $35.21 each](tip-splitter-ubuntu.png)
@@ -64,4 +65,4 @@ The destination **does not need Blood, Clang, or a system-installed `wgpu-native
 
 - **Works:** A one-command archive for an existing native Lovablood app, with its renderer library included and its app logic unchanged.
 - **Not verified:** Hardware Vulkan, Wayland sessions, or other Linux distributions. This is a tarball, not an installer. It packages the existing native view; it does not translate a web view or implement unsupported browser operations.
-- **Before a Studio export:** Lovablood needs a native view and host for the apps it offers to export, plus a repeatable build environment. Start with a supported Linux runtime baseline and a clean-machine smoke test. App versions and compiler diagnostics should come from the packaging workflow before offering it to non-developers.
+- **Before a Studio export:** Lovablood needs a native view and host for the apps it offers to export, a repeatable build environment, and a supported Linux runtime baseline with a clean-machine smoke test.

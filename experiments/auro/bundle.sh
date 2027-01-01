@@ -3,7 +3,9 @@ set -eu
 
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd)
 NATIVE="$ROOT/experiments/native"
-AURO_REV=1cdce0e0244063a8adedf5cbf32ce2acc37ec6de
+AURO_REV=6e3735774d34da41fa81566a0acfdad44a1c8b69
+# Match experiments/native/native/package.blood.
+APP_VERSION=0.1.0
 
 if [ "$#" -gt 1 ]; then
     printf 'Usage: %s [output-directory]\n' "$0" >&2
@@ -49,7 +51,7 @@ Workspace {
 EOF
 (cd "$APP" && blood pkg fetch)
 (cd "$AURO" && BLOOD_CPU=generic blood run auro_cli.main -- bundle "$APP" \
-    --entry native_app.main --name tip-splitter --out "$WORK/out" --wgpu)
+    --entry native_app.main --name tip-splitter --app-version "$APP_VERSION" --out "$WORK/out" --wgpu)
 
 # Publish only finished archives; the temporary AppDir also holds build intermediates.
 cp "$WORK/out/"*.tar.gz "$WORK/out/"*.tar.gz.blake3 "$DEST/"
