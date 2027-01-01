@@ -1,0 +1,371 @@
+/// CLI entrypoint and HTTP server for `quota-proxy` (plus `--mock-upstream` for zero-Python E2E checks).
+namespace quota_proxy
+
+const ROUTE_HEALTHZ: u32 = 1
+const ROUTE_QUOTA: u32 = 2
+const MOCK_HITS: u32 = 10
+
+priv fn method_str(m: http.Method) -> str {
+    match m {
+        .Get => "GET"
+        .Head => "HEAD"
+        .Post => "POST"
+        .Put => "PUT"
+        .Patch => "PATCH"
+        .Delete => "DELETE"
+        .Options => "OPTIONS"
+        _ => "GET"
+    }
+}
+
+priv fn raw_request_headers(req: http.Request) -> str {
+    let sp = req.head.headers
+    let buf = req.rx.view_of()
+    let end = sp.off.to_u64() + sp.len.to_u64()
+    if sp.len == 0 || end > buf.len() {
+        return ""
+    }
+    std.text.from_utf8_lossy(buf[sp.off.to_u64()..end])
+}
+
+priv fn collect_safe_req_headers(req: http.Request, raw_hdrs: str, client_ip: str) -> Vec<(str, str)> {
+    let allow = [
+        "accept", "accept-language", "content-type",
+        "if-none-match", "if-modified-since", "origin", "referer",
+        "user-agent", "x-lovablood", "x-manage-key", "stripe-signature",
+    ]
+    let out: Vec<(str, str)> = []
+    for name in allow {
+        if req.header(name) is .Some(val) {
+            out.push((name.clone(), val))
+        }
+    }
+    let joined_cookie = join_cookies_from_raw_headers(raw_hdrs)
+    if !joined_cookie.is_empty() {
+        out.push(("cookie", move joined_cookie))
+    }
+    // Forward trustworthy proxy-computed client IP and public host to Lovablood upstream.
+    if !client_ip.is_empty() && client_ip != "unknown" {
+        out.push(("x-forwarded-for", client_ip.clone()))
+    }
+    if req.header("host") is .Some(h) {
+        out.push(("x-forwarded-host", h))
+    }
+    out
+}
+
+layer ProxyExchange(max_body: u64): http.Exchange {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/healthz", ROUTE_HEALTHZ)?
+        b.add_with_plan(.Get, "/_quota", ROUTE_QUOTA, .Worker {})?
+        // Catch-all for root and every sub-path across standard HTTP methods (unique route IDs required).
+        let cap: Option<u64> = if max_body == 0 { .None } else { .Some(max_body + 65536) }
+        let id: u32 = 100
+        for m in [http.Method.Get, http.Method.Head, http.Method.Post, http.Method.Put, http.Method.Patch, http.Method.Delete, http.Method.Options] {
+            b.add_with_plan(m, "/", id, .Worker { max_bytes: cap })?
+            id += 1
+            b.add_with_plan(m, "/*rest", id, .Worker { max_bytes: cap })?
+            id += 1
+        }
+    }
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if req.route_id == ROUTE_HEALTHZ {
+            return .Reply(http.Response.text(200, "ok").with_header("cache-control", "no-store"))
+        }
+        .Reply(http.Response.text(405, "Method not allowed.").with_header("cache-control", "no-store"))
+    }
+}
+
+layer ProxyWorker(
+    qcfg: QuotaConfig,
+    pcfg: ProxyConfig,
+    state: std.sync.Shared<std.sync.Mutex<QuotaState>>,
+    oidc: std.sync.Shared<std.sync.Mutex<OidcCache>>,
+): http.WorkerHandler needs { std.sys.Clock, std.sys.Process, std.sys.Fs, std.sys.Random } {
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        let now_s = utc_now_s()
+        let path = std.text.from_utf8_lossy(req.path())
+
+        // Never forward internal /_quota or /healthz paths to upstream on non-GET methods.
+        if path == "/_quota" && req.route_id != ROUTE_QUOTA {
+            return .Reply(http.Response.text(405, "Method not allowed.").with_header("cache-control", "no-store"))
+        }
+        if path == "/healthz" {
+            return .Reply(http.Response.text(405, "Method not allowed.").with_header("cache-control", "no-store"))
+        }
+
+        if req.route_id == ROUTE_QUOTA {
+            if pcfg.admin_token.is_empty() {
+                return .Reply(http.Response.text(404, "Not found.").with_header("cache-control", "no-store"))
+            }
+            let got = req.header("x-quota-admin") ?? ""
+            if !token_matches(got, pcfg.admin_token) {
+                return .Reply(http.Response.text(403, "Forbidden.").with_header("cache-control", "no-store"))
+            }
+            let json = std.sync.Shared.with_mutex(state, { st => status_json(st, qcfg, now_s) })
+            return .Reply(
+                http.Response.text(200, move json)
+                    .with_content_type("application/json; charset=utf-8")
+                    .with_header("cache-control", "no-store")
+            )
+        }
+
+        let raw_hdrs = raw_request_headers(req)
+        let ip = client_ip_from_raw_headers(raw_hdrs, pcfg.public)
+        let body_bytes = req.body_bytes()
+
+        // Enforce ALL hard caps BEFORE waking or contacting the private upstream container.
+        let decision = std.sync.Shared.with_mutex(state, { mut st =>
+            check_and_reserve(mut st, qcfg, ip, body_bytes.len(), now_s)
+        })
+
+        let reserved_egress: u64 = match decision {
+            .Allow { reserved_egress } => reserved_egress
+            .BodyTooLarge { limit } => {
+                return .Reply(
+                    http.Response.text(413, "Request body exceeds limit ($limit bytes).")
+                        .with_header("cache-control", "no-store")
+                )
+            }
+            .RateLimited { retry_after_s } => {
+                return .Reply(
+                    http.Response.text(429, "Rate limit exceeded.")
+                        .with_header("retry-after", "$retry_after_s")
+                        .with_header("cache-control", "no-store")
+                )
+            }
+            .DailyRequestCap { retry_after_s, .. } => {
+                return .Reply(
+                    http.Response.text(429, "App daily request limit reached.")
+                        .with_header("retry-after", "$retry_after_s")
+                        .with_header("cache-control", "no-store")
+                )
+            }
+            .DailyEgressCap { retry_after_s, .. } => {
+                return .Reply(
+                    http.Response.text(429, "App daily egress limit reached.")
+                        .with_header("retry-after", "$retry_after_s")
+                        .with_header("cache-control", "no-store")
+                )
+            }
+        }
+
+        let query = std.text.from_utf8_lossy(req.query())
+        let headers = collect_safe_req_headers(req, raw_hdrs, ip)
+        let reply = forward_request(pcfg, oidc, method_str(req.method()), path, query, headers, body_bytes, reserved_egress)
+
+        let end_now_s = utc_now_s()
+        std.sync.Shared.with_mutex(state, { mut st =>
+            finish_egress(mut st, reserved_egress, reply.wire_bytes, end_now_s)
+        })
+
+        let status_u16 = if reply.status >= 100 && reply.status <= 599 { reply.status.to_u16() } else { 502u16 }
+        let out = if reply.body.is_empty() {
+            http.Response.empty(status_u16)
+        } else {
+            http.Response.bytes(status_u16, move reply.body)
+        }
+        for pair in reply.headers {
+            out = out.with_added_header(pair.0, pair.1)
+        }
+        .Reply(out)
+    }
+}
+
+/// Built-in mock private upstream for `check.sh`: refuses requests without `x-proxy-test-token` with 403
+/// (mirroring Cloud Run `--no-allow-unauthenticated`) and counts authorized hits at `GET /_hits`.
+layer MockExchange: http.Exchange {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add_with_plan(.Get, "/_hits", MOCK_HITS, .Worker {})?
+        let id: u32 = 200
+        for m in [http.Method.Get, http.Method.Head, http.Method.Post] {
+            b.add_with_plan(m, "/", id, .Worker { max_bytes: .Some(1_048_576) })?
+            id += 1
+            b.add_with_plan(m, "/*rest", id, .Worker { max_bytes: .Some(1_048_576) })?
+            id += 1
+        }
+    }
+    fn handle(_meta: http.RequestMeta, mut _req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        .Reply(http.Response.text(404, "Not found."))
+    }
+}
+
+layer MockWorker(required_token: str, hits: std.sync.Shared<std.sync.Mutex<u64>>): http.WorkerHandler {
+    fn handle(_meta: http.RequestMeta, mut req: http.Request, _body: http.CompletedBody) -> http.Outcome {
+        if req.route_id == MOCK_HITS {
+            let n = std.sync.Shared.with_mutex(hits, { h => h })
+            return .Reply(http.Response.text(200, "$n").with_header("cache-control", "no-store"))
+        }
+        let got = req.header("x-proxy-test-token") ?? ""
+        if !token_matches(got, required_token) {
+            return .Reply(http.Response.text(403, "Forbidden: direct access blocked (IAM).").with_header("cache-control", "no-store"))
+        }
+        // Verify client Authorization header was stripped by proxy.
+        if req.header("authorization") is .Some(_) {
+            return .Reply(http.Response.text(500, "BUG: client authorization header leaked"))
+        }
+        let n = std.sync.Shared.with_mutex(hits, { mut h => { h += 1; h } })
+        let path = std.text.from_utf8_lossy(req.path())
+        if path == "/big" {
+            let chunk = "0123456789abcdef".repeat(16) // 256 bytes
+            return .Reply(http.Response.text(200, move chunk).with_header("x-mark", "$n"))
+        }
+        if path == "/not-modified" {
+            return .Reply(http.Response.empty(304).with_header("etag", "\"v1\"").with_header("cache-control", "private, no-cache"))
+        }
+        if path == "/redir" {
+            return .Reply(http.Response.empty(303).with_header("location", "http://127.0.0.1:19091/after-login"))
+        }
+        if path == "/cookies" {
+            return .Reply(
+                http.Response.text(200, "ok")
+                    .with_added_header("set-cookie", "a=1; Path=/; HttpOnly")
+                    .with_added_header("set-cookie", "b=2; Domain=evil.example; Path=/")
+            )
+        }
+        .Reply(http.Response.text(200, "hello from private lovablood app (hit $n)").with_header("x-mark", "$n"))
+    }
+}
+
+priv fn serve_loop(port: u16, addr: u32, max_body: u64) -> bool
+    needs { http.Exchange, http.WorkerHandler, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio, std.tasks.Tasks }
+{
+    let workers = std.num.clamp(http.WorkerPool.max_workers(), 2, 6)
+    let pool = http.WorkerPool.new(http.WorkerConfig {
+        offload: http.OffloadOptions { max_in_flight: 64 },
+        workers,
+        max_response_bytes: 24_000_000,
+    }) catch { e => {
+        std.sys.Stdio.eprintln("worker pool init failed: $e")
+        return false
+    } }
+    defer pool.release()
+    provide { http.SseHub.None, http.Ticker.None, http.PipeLane.None } {
+        scope {
+            let running = fork { pool.run() }
+            defer pool.close()
+            let ended = provide { http.WorkerLane.FromPool(pool) } {
+                try {
+                    let body_cap = if max_body == 0 { 10_485_760 } else { max_body + 65536 }
+                    http.serve_exchange(port, http.ServeOptions { addr, config: http.Config { max_body: body_cap } })?
+                    true
+                } catch { _ => {
+                    std.sys.Stdio.eprintln("http server error")
+                    false
+                } }
+            }
+            pool.close()
+            running.join_ok()
+            ended
+        }
+    }
+}
+
+priv fn parse_env_u64(name: str, fallback: u64) -> Option<u64> needs { std.sys.Env, std.sys.Stdio } {
+    let .Some(raw) = std.sys.Env.var(name) else { return .Some(fallback) }
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        return .Some(fallback)
+    }
+    let val = std.num.parse_u64(trimmed) catch { _ => {
+        std.sys.Stdio.eprintln("Invalid integer for $name: $trimmed")
+        return .None
+    } }
+    .Some(val)
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() >= 2 && args[0] == "--mock-upstream" {
+            let port = std.num.parse_u64(args[1]) ?? 19090
+            let tok = std.sys.Env.var("MOCK_REQUIRED_TOKEN") ?? ""
+            if tok.is_empty() {
+                std.sys.Stdio.eprintln("MOCK_REQUIRED_TOKEN must be set for --mock-upstream.")
+                return 2
+            }
+            let hits = std.sync.Shared.new_mutex<u64>(0)
+            defer std.sync.Shared.release_mutex(move hits)
+            std.sys.Stdio.eprintln("mock private upstream listening on 127.0.0.1:$port")
+            let ok = provide { MockExchange, MockWorker(tok, hits) } { serve_loop(port.to_u16(), http.LOOPBACK, 1_048_576) }
+            return if ok { 0 } else { 1 }
+        }
+
+        let public = false
+        for a in args {
+            if a == "--public" { public = true }
+        }
+        let .Some(port) = parse_env_u64("PORT", 8080) else { return 2 }
+        if port == 0 || port > 65535 {
+            std.sys.Stdio.eprintln("PORT must be between 1 and 65535.")
+            return 2
+        }
+        let upstream = std.sys.Env.var("UPSTREAM_URL") ?? ""
+        if upstream.is_empty() || !(upstream.starts_with("https://") || upstream.starts_with("http://")) {
+            std.sys.Stdio.eprintln("UPSTREAM_URL must be set to an http:// or https:// URL.")
+            return 2
+        }
+
+        let .Some(max_req) = parse_env_u64("MAX_REQUESTS_PER_DAY", 10_000) else { return 2 }
+        let .Some(max_egr) = parse_env_u64("MAX_EGRESS_BYTES_PER_DAY", 524_288_000) else { return 2 }
+        let .Some(max_body) = parse_env_u64("MAX_REQ_BODY_BYTES", 1_048_576) else { return 2 }
+        let .Some(rate_min) = parse_env_u64("RATE_LIMIT_PER_IP_PER_MIN", 120) else { return 2 }
+        let .Some(timeout_s) = parse_env_u64("UPSTREAM_TIMEOUT_S", 15) else { return 2 }
+        let .Some(max_resp) = parse_env_u64("MAX_RESPONSE_BYTES", 4_194_304) else { return 2 }
+
+        // Reserve worst-case full reply size per in-flight request so concurrent bursts cannot overshoot the egress cap.
+        let worst_reply = max_resp + MAX_HEADER_DUMP_BYTES + GFE_HEADER_OVERHEAD_BYTES
+        let qcfg = QuotaConfig {
+            max_requests_per_day: max_req,
+            max_egress_bytes_per_day: max_egr,
+            max_req_body_bytes: max_body,
+            rate_limit_per_ip_per_min: rate_min,
+            egress_reserve_bytes: if max_egr > 0 && max_egr < worst_reply { max_egr } else { worst_reply },
+        }
+
+        let auth_mode_str = std.sys.Env.var("PROXY_AUTH_MODE") ?? (if upstream.starts_with("https://") { "gcp-oidc" } else { "none" })
+        let auth = match auth_mode_str {
+            "gcp-oidc" => {
+                let meta = std.sys.Env.var("GCP_META_URL") ?? "http://metadata.google.internal"
+                let raw_aud = std.sys.Env.var("UPSTREAM_AUDIENCE") ?? upstream.clone()
+                let aud = if raw_aud.ends_with("/") { raw_aud[0..raw_aud.len() - 1].clone() } else { raw_aud }
+                AuthMode.GcpOidc { meta_url: meta, audience: aud }
+            }
+            "header" => {
+                let hname = std.sys.Env.var("PROXY_AUTH_HEADER") ?? "X-Proxy-Test-Token"
+                let hval = std.sys.Env.var("PROXY_AUTH_TOKEN") ?? ""
+                if hval.is_empty() {
+                    std.sys.Stdio.eprintln("PROXY_AUTH_TOKEN must be non-empty when PROXY_AUTH_MODE=header.")
+                    return 2
+                }
+                AuthMode.StaticHeader { name: hname, value: hval }
+            }
+            "none" => AuthMode.None
+            _ => {
+                std.sys.Stdio.eprintln("Unknown PROXY_AUTH_MODE: $auth_mode_str (expected gcp-oidc, header, or none).")
+                return 2
+            }
+        }
+
+        let pcfg = ProxyConfig {
+            upstream_url: upstream.clone(),
+            auth,
+            timeout_s,
+            max_response_bytes: max_resp,
+            admin_token: std.sys.Env.var("ADMIN_TOKEN") ?? "",
+            public,
+        }
+
+        let now_s = utc_now_s()
+        let state = std.sync.Shared.new_mutex<QuotaState>(QuotaState.new(now_s))
+        defer std.sync.Shared.release_mutex(move state)
+        let oidc = std.sync.Shared.new_mutex<OidcCache>(OidcCache {})
+        defer std.sync.Shared.release_mutex(move oidc)
+
+        std.sys.Stdio.eprintln("quota-proxy listening on ${if public { "0.0.0.0" } else { "127.0.0.1" }}:$port -> $upstream (max_req=${qcfg.max_requests_per_day}/day, max_egress=${qcfg.max_egress_bytes_per_day}B/day)")
+        let ok = provide { ProxyExchange(qcfg.max_req_body_bytes), ProxyWorker(qcfg, pcfg, state, oidc) } {
+            serve_loop(port.to_u16(), if public { 0 } else { http.LOOPBACK }, qcfg.max_req_body_bytes)
+        }
+        if ok { 0 } else { 1 }
+    }
+}
