@@ -4,12 +4,9 @@
 
 | File | From |
 | --- | --- |
-| `veintap.js`, `veintap.wasm`, `LICENSE` | Veintap's `main` at `a25122ae5917`, unchanged, built with Blood 0.0.28, until a release has it |
-| `blood-dom.min.js`, `LICENSE-blood` | Veintap's release v0.2.5, which has it from [blood-web](https://github.com/anomalyco/blood-web), unchanged |
+| `veintap.js`, `page.js`, `veintap.wasm`, `hands.wasm`, `blood-dom.min.js` and the licenses | [Veintap's release v0.5.0](https://github.com/Traves-Theberge/veintap/releases/tag/v0.5.0), unchanged. `blood-dom.min.js` is from [blood-web](https://github.com/anomalyco/blood-web) |
 | `preview.js` | Lovablood: connects the picker to the preview and the studio |
 
-To check `veintap.wasm`, build it again from that commit and compare the SHA-256, `c0e03dc0d6431a1027932576ff8f9d9a43077810469c00ba8e0d4e2cc116a27e`. This was with Blood 0.0.28, and clang and LLD 21.1.8 from Ubuntu (`6ubuntu1`), on x86-64. Another clang or LLD gives a file of another size.
+To check them, compare them with the files in `veintap-v0.5.0-linux-x86_64.tar.gz`. The SHA-256 of `veintap.wasm` is `196a00f92639f24d499333aff18da439a25922e4caa3a2c4ee7126ef3cc62ad3`, and that of `hands.wasm` is `07df40455c259d55b6ba8a6c6c75236c45d56399e2c6131837cafdf910d2f7ab`.
 
-    blood build veintap.web.root -o veintap.wasm --emit cdylib --target wasm32-unknown-unknown --opt z
-
-`cli/place.blood` finds the places. `tests/select.mjs` tests all of it. For a newer picker, replace the files with those of the new release and change this page.
+`cli/place.blood` finds the places. `tests/select.mjs` tests all of it. For a newer picker, replace the files with those of the new release, change the two `rev` in `cli/package.blood`, and change this page.

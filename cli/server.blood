@@ -433,7 +433,7 @@ priv fn preview(req: http.Request, gate: Gate) -> http.Response needs { std.sys.
         http.Response.html(200, html.Html.raw_trusted(shell("Preview", "", "").replace("<script type=\"module\" src=\"host.js\">", "<script type=\"module\" src=\"preview.js\"></script><script type=\"module\" src=\"host.js\">")))
     } else if name == "host.js" { file(std.path.join(share_dir(), "vein/host.js")) }
     else if name == "app.wasm" || name == "style.css" { file(std.path.join(out, name)) }
-    else if name == "preview.js" || name == "veintap.js" || name == "veintap.wasm" || name == "blood-dom.min.js" { file(std.path.join(share_dir(), "veintap/$name")) }
+    else if name == "preview.js" || name == "veintap.js" || name == "page.js" || name == "veintap.wasm" || name == "hands.wasm" || name == "blood-dom.min.js" { file(std.path.join(share_dir(), "veintap/$name")) }
     else { return http.Response.text(404, "Not found.") }
     r.with_header("access-control-allow-origin", "*").with_header("content-security-policy", "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox")
 }

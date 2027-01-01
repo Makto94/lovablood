@@ -51,18 +51,20 @@ Lock {
     LockedDep {
       name: "veintap.embed"
       url: "https://github.com/Traves-Theberge/veintap.git"
-      version: "0.2.5"
-      commit: "a25122ae59172b9c6cdc56c486de39524d39c817"
-      hash: "blake3:47daa6eacdf3d399c8f6029d84d6e121d0c8eaf46068bdc495a8baef04644a38"
+      version: "0.5.0"
+      rev: "v0.5.0"
+      commit: "86a0498f140aae961ad1912157f9317d8fdc1db3"
+      hash: "blake3:3100b52557a607622188c3b30c71458edc76e06c1d9594a8143ddd07051343a5"
       path: "packages/embed"
       deps: ["veintap.index"]
     }
     LockedDep {
       name: "veintap.index"
       url: "https://github.com/Traves-Theberge/veintap.git"
-      version: "0.4.0"
-      commit: "a25122ae59172b9c6cdc56c486de39524d39c817"
-      hash: "blake3:f58525a5bcc4bffcce01219d71b86ac7d1997f5aa97450d57bbd41364070cc82"
+      version: "0.5.0"
+      rev: "v0.5.0"
+      commit: "86a0498f140aae961ad1912157f9317d8fdc1db3"
+      hash: "blake3:33b3281ea4bf183b63ecd41516ff8afdea2c495f03ffe27267155d22bdec1e16"
       path: "packages/index"
     }
   ]
