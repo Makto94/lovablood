@@ -49,6 +49,7 @@ try {
   await draft.fill('What is this app?')
   await press('Build it')
   await page.getByText('Thinking...').waitFor()
+  await until('the first request', () => model.seen.length === 1)
   const id = (await (await fetch(at + '/api/home')).json()).projects[0].id
 
   // Enter waits, and the box is free again.
