@@ -19,3 +19,13 @@ test "a record from before there were timers still reads, and names none" {
     let p = std.json.decode<Place>("{\"service\":\"app-x\",\"project\":\"shop-1\",\"zone\":\"us-central1\",\"url\":\"https://x.example\",\"sha\":\"\",\"bucket\":\"\",\"secret_sha\":\"\",\"domains\":[]}") ?? Place {}
     assert p.service == "app-x" && p.timer == "" && !p.timer_on
 }
+
+test "a new app is private, and nothing but a choice changes who can open a live one" {
+    assert next_who(Place {}, "") == "me" && next_who(Place {}, "anyone") == "me"
+    // From before there was a choice.
+    let old = Place { service: "app-x", project: "shop-1", zone: "us-central1", url: "https://x.example" }
+    assert !is_private(old) && next_who(old, "") == "everyone" && next_who(old, "me") == "me" && opens_with(old) == ""
+    let mine = Place { service: "app-x", project: "shop-1", zone: "us-central1", url: "https://x.example", who: "me" }
+    assert next_who(mine, "") == "me" && next_who(mine, "everyone") == "everyone"
+    assert opens_with(mine) == "gcloud run services proxy app-x --project=shop-1 --region=us-central1 --port=8095"
+}

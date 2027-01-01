@@ -52,6 +52,8 @@ pub struct Project {
     pub attached: Vec<str> = []
     /// The public address, once the app is published.
     pub live: str = ""
+    /// The command that opens the published app in the person's browser, when it is private.
+    pub opens_with: str = ""
     /// Whether the published version is the latest one.
     pub live_is_latest: bool = false
     /// Whether a timer wakes the published app for its jobs.
@@ -82,6 +84,9 @@ pub struct Left { pub kind: str, pub name: str, pub project: str = "", pub ours:
 @derive(std.Json)
 pub struct Cloud { pub problem: str = "", pub account: str = "", pub project: str = "", pub zone: str = "" }
 
+/// Where a private app opens on the person's computer, while their command runs.
+pub const PROXY_PORT: u64 = 8095
+
 /// What the record says when Claude Code has no sign-in. The interface offers one beside it.
 pub const SIGN_IN_FIRST: str = "Claude Code isn't signed in here yet. Sign in from Lovablood's window, then send the request again."
 
@@ -105,7 +110,7 @@ pub struct SignInStep { pub op: str, pub code: str = "" }
 @derive(std.Json)
 pub struct Ask {
     /// `build`, `plan`, `chat`, `text` (edit one text), `look` (change how one element looks), `file` (save one file), `publish` (to the
-    /// cloud project in `new` and the region in `pick`), `unpublish`, or `domain` and `undomain` with
+    /// cloud project in `new` and the region in `pick`, for `who`), `unpublish`, or `domain` and `undomain` with
     /// the domain in `new`. `again` repeats the last request.
     pub mode: str = "build"
     pub text: str = ""
@@ -118,6 +123,8 @@ pub struct Ask {
     pub pick: str = ""
     pub old: str = ""
     pub new: str = ""
+    /// Who can open the published app: `me`, `everyone`, or nothing for as it is, which is `me` for a new one.
+    pub who: str = ""
     /// Attachments, by the names that the upload answered with.
     pub files: Vec<str> = []
     pub look: Look = Look {}

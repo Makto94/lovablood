@@ -418,7 +418,9 @@ svg { display: block; }
 .event.version:hover { border-color: var(--off); }
 .event.version::before, .bead { content: ""; flex: none; width: 10px; height: 10px; border-radius: 0 50% 50%; rotate: 45deg; background: var(--blood); }
 .event.fail, .event.live { padding: 11px 15px; border-radius: 14px; background: var(--wash); color: var(--ink); font-weight: 400; }
-.event.live a { color: var(--red); font-weight: 600; }
+/* A command to run in a terminal. */
+.command { display: block; margin: 8px 0 10px; padding: 10px 12px; border-radius: 10px; background: var(--wash); font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: all; }
+.event.live a, .event.live .quiet { color: var(--red); font-weight: 600; }
 .event.say.bad { padding: 12px 14px; border-radius: 14px; background: var(--wash); font: 14px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; }
 .working { margin: 0 12px 9px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .working, .going { background: linear-gradient(90deg, var(--soft) 35%, var(--red) 50%, var(--soft) 65%) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: sweep 2.6s linear infinite; }

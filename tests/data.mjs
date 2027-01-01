@@ -181,6 +181,7 @@ try {
     await data('live', { op: 'overview' }, 409)
     await page.getByRole('button', { name: 'Publish', exact: true }).click()
     await page.getByText('someone@example.com').waitFor()
+    await page.locator('[data-key=cloud-who]').selectOption('everyone')
     await page.locator('[data-key=publish-now]').click()
     await page.getByText('Open live app').waitFor({ timeout: 300000 })
     const asked = readFileSync(calls, 'utf8')

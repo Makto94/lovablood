@@ -84,6 +84,7 @@ pub fn add_domain(dir: str, name: str) needs { std.sys.Fs, std.sys.Process, std.
     let place = place_of(dir)
     if !valid_domain(name) { return }
     if place.url.len() == 0 { log(dir, "fail", "Publish the app before you connect a domain.", false); return }
+    if is_private(place) { log(dir, "fail", "This app is private, so a domain would show visitors nothing. Publish it for anyone with the address first.", false); return }
     if !DOMAIN_ZONES.contains(place.zone) { log(dir, "fail", "Google can't connect a domain to an app in ${place.zone}. Take it offline and publish it in Iowa (us-central1), for example.", false); return }
     if place.domains.contains(name) { log(dir, "fail", "$name is already connected. Its records are under Domains.", false); return }
     log(dir, "step", "Checking that $name is yours", true)

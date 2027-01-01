@@ -335,3 +335,20 @@ test "a guessed number in a CSV says so beside the column, until someone chooses
     draw(m, mut chosen)
     assert !chosen.out.contains("This is a guess")
 }
+
+test "a private app says what it can't do before the person tries" {
+    let m = Model { section: "domains", pane: .More }
+    m.at.id = "x"
+    m.at.live = "https://a.example"
+    m.vault.loaded = true
+    assert drawn(m).contains("www.example.com")
+    m.at.opens_with = "gcloud run services proxy a"
+    assert drawn(m).contains("The published app is private") && !drawn(m).contains("add-domain")
+    m.section = "payments"
+    m.vault.setup.prices = [vein.Price { name: "book", label: "The book", cents: 1800 }]
+    m.vault.setup.real = true
+    m.vault.setup.hears = true
+    m.vault.secret = "hook"
+    assert drawn(m).contains("Stripe can't reach it") || drawn(m).contains("Stripe can&#39;t reach it")
+    assert !drawn(m).contains("/_stripe")
+}

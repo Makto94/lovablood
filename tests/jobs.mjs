@@ -197,6 +197,7 @@ try {
     await page.getByText(/^This version deletes data by itself. Delete rows of questions added more than 30 days ago\./).waitFor()
     await page.getByText(/sets up one Cloud Scheduler timer/).waitFor()
     if (shots) await page.screenshot({ path: join(shots, 'jobs-publish.png') })
+    await page.locator('[data-key=cloud-who]').selectOption('everyone')
     await page.locator('[data-key=publish-now]').click()
     await page.getByText('Open live app').waitFor({ timeout: 180000 })
     // The jobs are at 08:00, at 03:00 and at every full hour.

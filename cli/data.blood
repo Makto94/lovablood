@@ -131,8 +131,10 @@ priv fn live(dir: str, home: str, text: str, seconds: u64 = 40) -> heart.Reply n
     let place = place_of(dir)
     let kept = kept_of(dir, home)
     if place.url.len() == 0 || place.bucket.len() == 0 || kept.key.len() == 0 { return heart.refuse(409, "The published app has no data yet. Publish it first.") }
-    let r = heart.curl("POST", "${place.url}/_manage", ["x-lovablood: 1", "x-manage-key: ${kept.key}", "content-type: application/json"], .Some(std.bytes.of_str(text)), seconds)
+    let r = heart.curl("POST", "${place.url}/_manage", let_in(place, ["x-lovablood: 1", "x-manage-key: ${kept.key}", "content-type: application/json"]), .Some(std.bytes.of_str(text)), seconds)
     if r.status == 0 { return heart.refuse(502, "The published app didn't answer.") }
+    // The app itself answers this request with JSON or plain text, and Google's door with a page.
+    if is_private(place) && (r.status == 401 || r.status == 403) && r.kind.starts_with("text/html") { return heart.refuse(502, "Google didn't let Lovablood into your private app. Sign in again with gcloud auth login, or publish again.") }
     // Its answer is data: a page would not be an answer to this.
     heart.Reply { status: r.status, kind: if r.kind.starts_with("application/json") { "application/json" } else { "text/plain; charset=utf-8" }, body: r.body.clone() }
 }

@@ -209,7 +209,7 @@ pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.
     else if t.mode == "text" { edit_text(dir, t) }
     else if t.mode == "look" { edit_look(dir, t.look) }
     else if t.mode == "file" { edit_file(dir, t) }
-    else if t.mode == "publish" { publish(dir, t.new, t.pick) }
+    else if t.mode == "publish" { publish(dir, t.new, t.pick, t.who) }
     else if t.mode == "unpublish" { unpublish(dir) }
     else if t.mode == "left" || t.mode == "left-data" { drop_left(dir, t.mode == "left-data") }
     else if t.mode == "github" { send_to_github(dir, t.new, t.pick, t.old) }

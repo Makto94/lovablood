@@ -230,7 +230,7 @@ try {
   })
   await measure('Preview', preview, panel)
 
-  await post(`/api/p/${id}/ask`, { mode: 'publish', new: 'my-classes-1', pick: 'us-central1' })
+  await post(`/api/p/${id}/ask`, { mode: 'publish', new: 'my-classes-1', pick: 'us-central1', who: 'everyone' })
   const p = await finished(id)
   assert.ok(p.events.some(e => e.kind === 'live'), JSON.stringify(p.events.slice(-4), null, 1))
   const cwd = readFileSync(join(home, 'live.dir'), 'utf8').trim()

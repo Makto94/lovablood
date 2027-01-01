@@ -1,6 +1,6 @@
 /// What wakes a published app for its jobs. Cloud Run stops an app that nobody uses, so one Google Cloud
-/// Scheduler timer in the person's own project sends `POST /_jobs` once an hour. That address is public and
-/// only does what is due, so the timer holds no secret and needs no permission.
+/// Scheduler timer in the person's own project sends `POST /_jobs` once an hour. That address only does what is
+/// due, so the timer holds no secret. For a private app it calls as the app's own account, which may open that app.
 ///
 /// A timer costs money until it is deleted. So its name is in `publish.json` before Google hears of it, and
 /// stays there until Google says that it is gone. Lovablood touches no timer but the one with that name.
@@ -16,7 +16,7 @@ const TIMER_ZONES: Vec<str> = [
     "us-central1", "us-east1", "us-east4", "us-south1", "us-west1", "us-west2", "us-west3", "us-west4"
 ]
 
-/// The timer's own region: the app's, or one on the same side of the world. It only calls a public address.
+/// The timer's own region: the app's, or one on the same side of the world. It only calls an address.
 pub fn timer_zone(zone: str) -> str {
     if TIMER_ZONES.contains(zone) { return zone.clone() }
     if zone.starts_with("europe-") || zone.starts_with("africa-") || zone.starts_with("me-") { "europe-west1" }
@@ -91,6 +91,14 @@ priv fn make_timer(dir: str, mut place: Place, minute: i64) -> str needs { std.s
         "--attempt-deadline=300s", "--max-retry-attempts=3", "--min-backoff=30s", "--max-backoff=300s"
         "--description=Wakes ${place.service} for its jobs. Made with Lovablood."
     ]
+    if is_private(place) {
+        if place.bucket.len() == 0 { return "A private app needs an account of its own for its timer, and only an app that keeps data has one." }
+        let email = data_account(place)
+        let may = may_open(place, "serviceAccount:$email")
+        if !may.ok { place.timer_on = false; keep(dir, place); return "Google Cloud refused: ${reason(may.err)}" }
+        what.push("--oidc-service-account-email=$email")
+        what.push("--oidc-token-audience=${place.url}")
+    }
     let known = place.timer.len() > 0
     if !known {
         place.timer = place.service.clone()

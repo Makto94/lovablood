@@ -7,9 +7,10 @@ namespace lovablood
 /// Where a project is published, in `.lovablood/publish.json`. The service keeps its name forever. `timer` is the
 /// name of what wakes the app for its jobs, from before it is made until Google says that it is gone, and `timer_on`
 /// whether it was set up without trouble. `made` is what publishing made there (`cli/leftovers.blood`), and `noted` whether
-/// that was written down from the first time on.
+/// that was written down from the first time on. `who` can open the app: `me` is the person alone, once that was
+/// seen to be so, and `everyone` is anyone with the address. Without it the app is from before there was a choice, and open.
 @derive(std.Json)
-pub struct Place { service: str = "", project: str = "", zone: str = "", url: str = "", sha: str = "", bucket: str = "", secret_sha: str = "", domains: Vec<str> = [], timer: str = "", timer_zone: str = "", timer_on: bool = false, made: Vec<Made> = [], noted: bool = false }
+pub struct Place { service: str = "", project: str = "", zone: str = "", url: str = "", sha: str = "", bucket: str = "", secret_sha: str = "", domains: Vec<str> = [], timer: str = "", timer_zone: str = "", timer_on: bool = false, made: Vec<Made> = [], noted: bool = false, who: str = "" }
 
 pub fn place_of(dir: str) -> Place needs { std.sys.Fs } {
     std.json.decode<Place>(read_or(own(dir, "publish.json"), "")) catch { _ => Place {} }
@@ -43,13 +44,65 @@ pub fn reason(err: str) -> str {
     short(err[at..err.len()], 500)
 }
 
-/// Uploads the latest version, waits for it to answer, and records its address.
-pub fn publish(dir: str, project: str, zone: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
+pub fn is_private(p: Place) -> bool { p.who == "me" }
+
+/// Who gets in after the next publishing. Without a choice a live app stays as it is, and a new one is private.
+pub fn next_who(p: Place, asked: str) -> str {
+    if asked == "me" || asked == "everyone" { return asked.clone() }
+    if p.url.len() > 0 && !is_private(p) { "everyone" } else { "me" }
+}
+
+/// What the person types to open a private app in their browser.
+pub fn opens_with(p: Place) -> str {
+    if p.url.len() == 0 || !is_private(p) { "" } else { "gcloud run services proxy ${p.service} --project=${p.project} --region=${p.zone} --port=${studio.PROXY_PORT}" }
+}
+
+/// Google's proof of who the person is, for about an hour. It goes to curl through its input, never as an argument.
+priv fn identity() -> str needs { std.sys.Process } {
+    let r = run(["gcloud", "auth", "print-identity-token", "--quiet"], "", 60)
+    let t = r.out.trim()
+    if !r.ok || t.len() == 0 { return "" }
+    for b in std.bytes.of_str(t) { if !(std.text.is_ascii_alnum(b) || b == '.' || b == '-' || b == '_') { return "" } }
+    t
+}
+
+/// The headers of a request to the published app, with the proof that a private one asks for. Google takes this
+/// header off, so the app never sees it.
+pub fn let_in(p: Place, headers: Vec<str>) -> Vec<str> needs { std.sys.Process } {
+    let out = headers.clone()
+    if is_private(p) {
+        let t = identity()
+        if t.len() > 0 { out.push("X-Serverless-Authorization: Bearer $t") }
+    }
+    out
+}
+
+/// Whether Google turns a stranger away. No answer is not a no.
+priv fn is_closed(url: str) -> bool needs { std.sys.Process } {
+    let r = run(["curl", "-sS", "--max-time", "30", "-o", "/dev/null", "-w", "%{http_code}", url.clone()], "", 40)
+    r.ok && (r.out.trim() == "403" || r.out.trim() == "401")
+}
+
+priv fn lets_me_in(url: str) -> bool needs { std.sys.Process } {
+    let t = identity()
+    if t.len() == 0 || url.contains("\"") || url.contains("\\") || url.contains("\n") { return false }
+    let r = run_with(["curl", "-sS", "--max-time", "30", "-K", "-"], "url = \"$url\"\nheader = \"X-Serverless-Authorization: Bearer $t\"\n")
+    r.ok && r.out.contains("content=\"lovablood\"")
+}
+
+/// Lets `member` open this one app.
+pub fn may_open(p: Place, member: str) -> Ran needs { std.sys.Process } {
+    gcloud(["run", "services", "add-iam-policy-binding", p.service.clone(), "--region=${p.zone}", "--member=$member", "--role=roles/run.invoker"], p.project)
+}
+
+/// Uploads the latest version, waits for it to answer, and records its address. Only `everyone` makes it public.
+pub fn publish(dir: str, project: str, zone: str, asked: str = "") needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
     if !valid_cloud_name(project) || !valid_cloud_name(zone) { return }
     let place = place_of(dir)
     let moved = place.url.len() > 0 && (place.project != project || place.zone != zone)
     if moved { log(dir, "fail", "This app is already live in ${place.project} (${place.zone}). Take it offline there first.", false); return }
     if place.timer.len() > 0 && (place.project != project || place.zone != zone) { log(dir, "fail", "The timer of this app is still in ${place.project}. Press Publish, then Delete the timer, before you publish it elsewhere.", false); return }
+    let who = next_who(place, asked)
     if place.service.len() == 0 {
         // A name of its own, so that it can never replace another service in the same account.
         let tail = ""
@@ -83,7 +136,7 @@ pub fn publish(dir: str, project: str, zone: str) needs { std.sys.Fs, std.sys.Pr
     log(dir, "step", "Uploading and building in your account. This takes several minutes the first time.", true)
     let deploy: Vec<str> = [
         "gcloud", "run", "deploy", place.service.clone(), "--source=$source", "--project=$project", "--region=$zone"
-        "--allow-unauthenticated", "--port=8080", "--labels=made-with=lovablood"
+        if who == "me" { "--no-allow-unauthenticated" } else { "--allow-unauthenticated" }, "--port=8080", "--labels=made-with=lovablood"
         "--format=value(status.url)", "--quiet"
     ]
     for x in extra { deploy.push(x.clone()) }
@@ -98,7 +151,10 @@ pub fn publish(dir: str, project: str, zone: str) needs { std.sys.Fs, std.sys.Pr
     if !url.starts_with("https://") { log(dir, "fail", "Google Cloud finished but gave no address.", false); return }
     place.url = url.clone()
     place.sha = sha
+    // It counts as private only once a stranger was turned away.
+    if who == "everyone" || !is_private(place) { place.who = "everyone" }
     keep(dir, place)
+    if who == "me" { settle_private(dir, mut place); return }
     // The address counts as live only once the app itself has answered there.
     for wait in [0i64, 3, 6, 12] {
         std.sys.Clock.sleep(std.time.seconds(wait))
@@ -106,6 +162,28 @@ pub fn publish(dir: str, project: str, zone: str) needs { std.sys.Fs, std.sys.Pr
         if page.ok && page.out.contains("content=\"lovablood\"") { log(dir, "live", url, true); set_timer(dir, mut place); return }
     }
     log(dir, "fail", "The app was uploaded, but $url doesn't show it. Your organization may not allow public services.", false)
+}
+
+/// Gives the person the key to the app that was just uploaded, and checks both sides of the door.
+priv fn settle_private(dir: str, mut place: Place) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock } {
+    log(dir, "step", "Checking that only you can open it", true)
+    let given = may_open(place, "user:${cloud().account}")
+    let closed = false
+    // Google can take a while to apply who may open what.
+    for wait in [0i64, 3, 6, 12, 24] {
+        std.sys.Clock.sleep(std.time.seconds(wait))
+        closed = is_closed(place.url)
+        if closed && lets_me_in(place.url) {
+            place.who = "me"
+            keep(dir, place)
+            log(dir, "live", place.url, true)
+            set_timer(dir, mut place)
+            return
+        }
+    }
+    place.who = if closed { "me" } else { "everyone" }
+    keep(dir, place)
+    log(dir, "fail", if closed { "The app was uploaded and is closed to others, but it didn't open for you either. Publish again to try once more.${if given.ok { "" } else { " ${reason(given.err)}" }}" } else { "The app was uploaded, but Lovablood could not confirm that it is private, so others may be able to open ${place.url}. Publish again to try once more, or take it offline." }, false)
 }
 
 /// Deletes the service and the timer that `publish` made, and nothing else. A timer that Google doesn't delete keeps
@@ -128,6 +206,7 @@ pub fn unpublish(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } 
     forget_made(mut place, Made { kind: "app", name: place.service.clone(), project: place.project.clone(), zone: place.zone.clone() })
     place.url = ""
     place.sha = ""
+    place.who = ""
     keep(dir, place)
     log(dir, "stop", if place.bucket.len() > 0 { "The app is offline. Its data is still in your bucket ${place.bucket}, and comes back when you publish again. Press Publish to see what else is left there, and to delete it." } else { "The app is offline." }, true)
     if why.len() > 0 { log(dir, "fail", timer_left(place, why), false) }

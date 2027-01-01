@@ -137,7 +137,7 @@ The same steps wait for you. The exit code is 0 when it worked.
 | `export_app` | A `tar.gz` that builds without Lovablood: its address, and the file when Lovablood runs without Docker |
 | `send_to_github` | Asks you to send every version to a private repository in your GitHub account |
 | `app_data` | Tables, people and files of the preview or the published app, its daily visits, and names of secrets. Backups are only for the person |
-| `publish_app` | Asks you to put the app online in your own Google Cloud |
+| `publish_app` | Asks you to put the app online in your own Google Cloud. A new app is only for you; `public: true` asks to open it to anyone with the address, and the question says so |
 | `unpublish_app` | Asks you to take it offline |
 | `automations` | Requests that go to Lovablood's AI on a schedule: every hour, day or week, and also at a time such as every Monday at 9:00 in your time zone |
 
