@@ -9,11 +9,11 @@ pub const YES: str = "Allow it once"
 pub const NO: str = "Don't allow it"
 priv const LASTS: u64 = 86_400_000
 
-/// `kind`: `publish` (to the cloud project `to` and region `zone`, where `timer` is whether the question told of one), `unpublish`, `live` (a request to
+/// `kind`: `publish` (to the cloud project `to` and region `zone`, where `timer` is whether the question told of one and `who` may open it), `unpublish`, `live` (a request to
 /// the published app's data in `body`), `github` (what the window's button sends, in `body`: the account, the repository
 /// and the exact version), `schedule` (an automation in `body`) or `open` (the git address `to`: see `opening.blood`).
 @derive(std.Json)
-pub struct Step { pub kind: str, pub to: str = "", pub zone: str = "", pub body: str = "", pub timer: bool = false }
+pub struct Step { pub kind: str, pub to: str = "", pub zone: str = "", pub body: str = "", pub timer: bool = false, who: str = "" }
 
 @derive(std.Json)
 pub struct Approval { pub id: str, pub at: u64, pub question: str, pub step: Step }
@@ -81,7 +81,7 @@ pub fn decide(dir: str, a: studio.Answer) -> str needs { std.sys.Fs, std.sys.Env
         if wrong.len() > 0 { log(dir, "fail", "Nothing was sent to GitHub. $wrong", false) }
         return ""
     }
-    let turn = if s.kind == "live" { studio.Ask { mode: "live", text: s.body.clone() } } else { studio.Ask { mode: s.kind.clone(), new: s.to.clone(), pick: s.zone.clone() } }
+    let turn = if s.kind == "live" { studio.Ask { mode: "live", text: s.body.clone() } } else { studio.Ask { mode: s.kind.clone(), new: s.to.clone(), pick: s.zone.clone(), who: s.who.clone() } }
     if start(dir, turn) { "" } else { "The worker could not start." }
 }
 

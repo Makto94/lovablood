@@ -366,7 +366,8 @@ pub fn backup_notes(b: OpenBackup, on_air: bool, now: Vec<studio.UserInfo>, jobs
 /// Sends one part to the app's server: an uploaded file, or a piece of the rows.
 priv fn send_piece(dir: str, home: str, on_air: bool, name: str, bytes: Vec<u8>) needs { std.sys.Fs, std.sys.Process, std.sys.Random } fails { ProviderError } {
     let status = if on_air {
-        heart.curl("POST", "${place_of(dir).url}/_backup/$name", ["x-lovablood: 1", "x-manage-key: ${kept_of(dir, home).key}", "content-type: application/octet-stream"], .Some(bytes.clone()), 120).status
+        let place = place_of(dir)
+        heart.curl("POST", "${place.url}/_backup/$name", let_in(place, ["x-lovablood: 1", "x-manage-key: ${kept_of(dir, home).key}", "content-type: application/octet-stream"]), .Some(bytes.clone()), 120).status
     } else { provide { heart.Folder(own(dir, "data")) } { heart.keep_piece(name, bytes).status } }
     if status != 200 { fail ProviderError { message: "The backup didn't reach the app, so nothing was changed. Try again." } }
 }

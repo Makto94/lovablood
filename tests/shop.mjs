@@ -241,6 +241,7 @@ try {
     }
     await back()
     await page.getByRole('button', { name: 'Publish', exact: true }).click()
+    await page.locator('[data-key=cloud-who]').selectOption('everyone')
     await page.locator('[data-key=publish-now]').click()
     await page.getByText('Open live app').waitFor({ timeout: 300000 })
     const asked = readFileSync(calls, 'utf8')
@@ -514,6 +515,7 @@ try {
     await until(async () => !(await fetch(site).catch(() => null)), 'the old server ends')
     await back()
     await page.getByRole('button', { name: 'Publish', exact: true }).click()
+    await page.locator('[data-key=cloud-who]').selectOption('everyone')
     await page.locator('[data-key=publish-now]').click()
     // It builds the app again, which takes as long as the machine is busy.
     await until(async () => (await project(id)).running, 'the publishing starts')

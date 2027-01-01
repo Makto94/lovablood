@@ -173,6 +173,7 @@ priv fn events(m: Model, mut v: vein.View<Msg>) {
     }
     if open && !d.setup.hears { v.text("p", "old-server", "note", "This project's server is from before there were events. Bring the project up to date first."); v.button("cancel", "quiet", "Cancel", .Data(.Close)) }
     else if open && m.at.live.len() == 0 { v.text("p", "not-live", "note", "Publish the app first. Stripe needs its address."); v.button("cancel", "quiet", "Cancel", .Data(.Close)) }
+    else if open && m.is_private() { v.text("p", "private", "note", "The app is private, so Stripe can't reach it. Publish it for anyone with the address first."); v.button("cancel", "quiet", "Cancel", .Data(.Close)) }
     else if open {
         v.form("hook-form", "row-form", .Data(.SaveSetup)) { mut v =>
             v.el("ol", "steps", "steps") { mut v =>
@@ -194,6 +195,7 @@ priv fn events(m: Model, mut v: vein.View<Msg>) {
 
 pub fn heard_words(m: Model) -> str {
     if m.at.live.len() == 0 { return "Publish the app, so that Stripe's events can reach it." }
+    if m.is_private() { return "The published app is private, so Stripe's events can't reach it." }
     if !m.vault.heard_asked { return "Asking the published app about events..." }
     let h = m.vault.heard ?? return "The published app didn't say whether it takes events. If it is from before you set this up, publish again."
     if !h.on { return "The published app doesn't have the signing secret yet. Publish again." }
@@ -251,6 +253,7 @@ pub fn domain_list(m: Model, mut v: vein.View<Msg>) {
     v.text("h2", "h", "", "Domains")
     note(m.vault.note, mut v)
     if m.at.live.len() == 0 { v.text("p", "off", "hint", "Publish the app first. Then it can answer at a domain of your own, such as www.example.com."); return }
+    if m.is_private() { v.text("p", "private", "note", "The published app is private. Publish it for anyone with the address first. Then it can answer at a domain of your own."); return }
     v.text("p", "about", "hint", "The app is at ${m.at.live}. It can also answer at a domain you own.")
     if !m.at.running {
         v.form("add-domain", "line-form", .Data(.AddDomain)) { mut v =>

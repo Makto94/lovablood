@@ -29,6 +29,7 @@ case "$*" in
   "config list"*) echo '{"core":{"account":"someone@example.com","project":"my-shop-1"}}' ;;
   # Closing without reading would sometimes look like a refusal.
   "secrets versions add"*) cat > /dev/null ;;
+  "auth print-identity-token"*) echo me.and-only_me ;;
   "run deploy"*) echo "https://club.example.run.app" ;;
 esac
 `)
@@ -36,9 +37,12 @@ esac
 // hold a secret come in on standard input.
 const curl = execFileSync('which', ['curl'], { encoding: 'utf8' }).trim()
 put('curl', `#!/bin/sh
-case "$*" in *club.example.run.app*) echo '<meta name="generator" content="lovablood">'; exit ;; *"-K -") ;; *) exec ${curl} "$@" ;; esac
+# The app is private: a stranger gets 403, and the person's own sign-in the page.
+case "$*" in *%{http_code}*club.example.run.app*) printf 403; exit ;; esac
+case "$*" in *club.example.run.app*) echo 'a stranger got in'; exit ;; *"-K -") ;; *) exec ${curl} "$@" ;; esac
 config=$(cat)
-case "$config" in *club.example.run.app/_manage*) ;; *) printf '%s\n' "$config" | ${curl} "$@"; exit ;; esac
+case "$config" in *club.example.run.app*"Bearer me.and-only_me"*) ;; *club.example.run.app*) exit 1 ;; esac
+case "$config" in *club.example.run.app/_manage*) ;; *club.example.run.app*) echo '<meta name="generator" content="lovablood">'; exit ;; *) printf '%s\n' "$config" | ${curl} "$@"; exit ;; esac
 cat "$(printf '%s\n' "$config" | sed -n 's/^data-binary = "@\\(.*\\)"$/\\1/p')" >> ${sent}
 while [ $# -gt 0 ]; do [ "$1" = -o ] && echo '[]' > "$2"; shift; done
 printf '200 application/json'
@@ -308,6 +312,7 @@ try {
   // Publishing: the person decides, in the studio.
   r = await agent.use('publish_app', { app: 'club' })
   assert.match(r.text, /waits for the person/)
+  assert.match((await questions('club')).at(-1).question, /my-shop-1 \(us-central1\), only for you\. Allow it\?$/)
   await agent.use('publish_app', { app: 'club' })
   assert.equal((await questions('club')).length, 1, 'the same step was asked for twice')
   assert.equal((await status('club')).waiting_for_the_person.length, 1)
@@ -331,6 +336,7 @@ try {
   await page.getByRole('button', { name: 'Submit', exact: true }).click()
   for (let i = 0; i < 100 && !(s = await status('club')).live; i++) await sleep(200)
   assert.equal(s.live, 'https://club.example.run.app')
+  assert.ok(s.live_is_private && gcloud().some(c => /^run deploy .* --no-allow-unauthenticated /.test(c)) && !gcloud().some(c => / --allow-unauthenticated/.test(c)))
   assert.ok(s.live_is_latest && s.waiting_for_the_person.length === 0)
   const before = gcloud().length
   const old = (await questions('club')).at(-1).id
@@ -338,6 +344,13 @@ try {
   await sleep(500)
   assert.equal(gcloud().length, before, 'an answer worked twice')
   console.log('ok  publishing waits for the person, "no" is the default, and one yes works once')
+
+  // Opening it to others is another question, and says so.
+  await agent.use('publish_app', { app: 'club', public: true })
+  const open = (await questions('club')).at(-1)
+  assert.match(open.question, /open to anyone with the address/)
+  assert.match(open.options[1].about, /anyone with the address can open it/)
+  assert.equal((await answer('club', open.id, "Don't allow it")).status, 200)
 
   // An agent goes on working after it asked. What the person didn't read about, a yes doesn't start.
   await agent.use('publish_app', { app: 'club' })

@@ -21,6 +21,7 @@ const put = (name, text) => { writeFileSync(join(bin, name), text); chmodSync(jo
 put('gcloud', `#!/bin/sh
 echo "$*" >> ${calls}
 case "$*" in
+  "auth print-identity-token"*) echo me.and-only_me ;;
   "config list"*) echo '{"core":{"account":"someone@example.com","project":"my-shop-1"}}' ;;
   "services enable cloudscheduler"*) [ -e ${home}/refuse-api ] && { echo "ERROR: (gcloud.services.enable) PERMISSION_DENIED: Not allowed to enable it" >&2; exit 1; }; true ;;
   "scheduler jobs"*)
@@ -46,12 +47,17 @@ case "$*" in
     [ $verb = create ] && { touch "$thing"; exit; }
     [ -e "$thing" ] || { case $kind in account) why="PERMISSION_DENIED: (or it may not exist)" ;; app) why="Cannot find service [$name]" ;; *) why="$name not found: 404." ;; esac; echo "ERROR: (gcloud) $why" >&2; exit 1; }
     [ $verb = delete ] && mv "$thing" ${home}/gone; true ;;
-  "run deploy"*) [ -e ${home}/refuse ] && { echo "Building..." >&2; echo "ERROR: (gcloud.run.deploy) PERMISSION_DENIED" >&2; exit 1; }; touch ${things}/app-$3; [ -e ${home}/half ] && { echo "ERROR: the app didn't start" >&2; exit 1; }; echo "https://app-duel.example.run.app" ;;
+  "run deploy"*) [ -e ${home}/refuse ] && { echo "Building..." >&2; echo "ERROR: (gcloud.run.deploy) PERMISSION_DENIED" >&2; exit 1; }; touch ${things}/app-$3; case "$*" in *--no-allow-unauthenticated*) touch ${home}/private ;; *) rm -f ${home}/private ;; esac; [ -e ${home}/half ] && { echo "ERROR: the app didn't start" >&2; exit 1; }; echo "https://app-duel.example.run.app" ;;
 esac
 `)
 // The address is made up, so the check that the app answers there is played as well.
 put('curl', `#!/bin/sh
-echo '<meta name="generator" content="lovablood">'
+page='<meta name="generator" content="lovablood">'
+case "$*" in
+  *"-K -"*) grep -q 'X-Serverless-Authorization: Bearer me.and-only_me' && echo "$page" ;;
+  *%{http_code}*) [ -e ${home}/private ] && [ ! -e ${home}/open-anyway ] && printf 403 || printf 200 ;;
+  *) [ -e ${home}/private ] || echo "$page" ;;
+esac
 `)
 const port = await freePort()
 const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home }, stdio: ['ignore', 'ignore', 'inherit'] })
@@ -85,12 +91,14 @@ try {
 
   await press('Publish')
   await page.getByText('someone@example.com').waitFor()
+  await page.getByLabel('Who can open it').selectOption('everyone')
   await page.locator('[data-key=publish-now]').click()
   await page.getByText('Open live app').waitFor()
   await shot('published')
   const deploys = asked().filter(c => c.startsWith('run deploy'))
-  assert.equal(new Set(deploys).size, 1, 'the service changed its name')
-  assert.match(deploys[0], /^run deploy app-duel-[a-z]{6} --source=\S+ --project=my-shop-1 --region=us-central1 --allow-unauthenticated .* --max-instances=2 /)
+  assert.equal(new Set(deploys.map(c => c.split(' ')[2])).size, 1, 'the service changed its name')
+  assert.match(deploys[0], / --no-allow-unauthenticated /, 'without a choice it is private')
+  assert.match(deploys.at(-1), /^run deploy app-duel-[a-z]{6} --source=\S+ --project=my-shop-1 --region=us-central1 --allow-unauthenticated .* --max-instances=2 /)
   assert.ok(!asked().some(c => /storage|secrets|iam/.test(c)), 'an app that keeps nothing got a bucket')
   assert.ok(!asked().some(c => /scheduler/.test(c)), 'an app without jobs got a timer')
   assert.ok(existsSync(join(deploys[0].match(/--source=(\S+)/)[1], 'Dockerfile')))
@@ -109,10 +117,11 @@ try {
   const plan = JSON.parse(readFileSync(own('plan.json'), 'utf8'))
   const declare = jobs => writeFileSync(own('plan.json'), JSON.stringify({ ...plan, jobs }))
   const half = { name: 'morning', does: 'Cleanup', table: 'visits', days: 9, at: '08:30', zone: 'Europe/Oslo' }
-  const idle = async () => { for (let i = 0; i < 100; i++) { const p = await (await fetch(`http://localhost:${port}/api/p/${id}`)).json(); if (!p.running) return p; await new Promise(r => setTimeout(r, 100)) } throw new Error('it never ended') }
-  const publish = async () => {
+  const idle = async () => { for (let i = 0; i < 700; i++) { const p = await (await fetch(`http://localhost:${port}/api/p/${id}`)).json(); if (!p.running) return p; await new Promise(r => setTimeout(r, 100)) } throw new Error('it never ended') }
+  const publish = async (who = 'everyone') => {
     const from = asked().length, seen = (await idle()).events.length
     await press('Publish')
+    await page.locator('[data-key=cloud-who]').selectOption(who)
     await page.locator('[data-key=publish-now]').click()
     for (let i = 0; i < 100 && (await idle()).events.length < seen + 3; i++) await new Promise(r => setTimeout(r, 50))
     const p = await idle()
@@ -121,6 +130,64 @@ try {
   const offline = async button => { const seen = (await idle()).events.length; await press('Publish'); await press(button); for (let i = 0; i < 100 && (await idle()).events.length < seen + 2; i++) await new Promise(r => setTimeout(r, 50)); const p = await idle(); return { p, said: p.events.slice(seen) } }
   const service = place().service, address = 'https://app-duel.example.run.app'
   const enable = 'services enable cloudscheduler.googleapis.com --project=my-shop-1 --quiet'
+
+  {
+    // Private, which is what a new app is without a choice.
+    const until = async (what, why) => { for (let i = 0; i < 700; i++) { if (await what()) return; await new Promise(r => setTimeout(r, 100)) } throw new Error(why) }
+    const who = () => page.getByLabel('Who can open it').inputValue()
+    const last = async () => (await idle()).events.at(-1)
+    const mine = `gcloud run services proxy ${service} --project=my-shop-1 --region=us-central1 --port=8095`
+    let from = asked().length
+    await press('Publish')
+    await page.getByText('someone@example.com').waitFor()
+    assert.equal(await who(), 'me')
+    await page.getByText(/^Only your Google account will be able to open the app\./).waitFor()
+    await shot('publish-private')
+    await page.locator('[data-key=publish-now]').click()
+    await until(async () => (await last()).kind === 'live', 'the private app never went live')
+    const made_calls = asked().slice(from)
+    assert.ok(made_calls.some(c => /^run deploy .* --no-allow-unauthenticated /.test(c)) && !made_calls.some(c => / --allow-unauthenticated/.test(c)))
+    assert.ok(made_calls.includes(`run services add-iam-policy-binding ${service} --region=us-central1 --member=user:someone@example.com --role=roles/run.invoker --project=my-shop-1 --quiet`))
+    assert.ok(!made_calls.some(c => /allUsers|me\.and-only_me/.test(c)))
+    assert.deepEqual([place().who, (await idle()).opens_with], ['me', mine])
+    assert.ok(!readFileSync(own('events.jsonl'), 'utf8').includes('me.and-only_me'), 'the proof of who the person is got into the record')
+    await press('Open live app')
+    await page.getByText(mine, { exact: true }).waitFor()
+    assert.equal(await page.locator('a[href="https://app-duel.example.run.app"]').count(), 0, 'a link that only says Forbidden')
+    await shot('share-private')
+    await press('Done')
+    console.log('ok  a new app is private: a stranger is turned away, and only the person is let in')
+
+    // What was not chosen stays as it is, and an app from before there was a choice stays open.
+    const ask = async body => { const seen = (await idle()).events.length; const a = await fetch(`http://localhost:${port}/api/p/${id}/ask`, { method: 'POST', headers: { 'x-lovablood': '1' }, body: JSON.stringify({ mode: 'publish', new: 'my-shop-1', pick: 'us-central1', ...body }) }); if (a.status === 200) await until(async () => { const p = await idle(); return p.events.length > seen + 2 }, 'nothing was published'); return a.status }
+    assert.equal(await ask({ who: 'anybody' }), 409)
+    from = asked().length
+    await ask({})
+    assert.ok(asked().slice(from).some(c => /--no-allow-unauthenticated/.test(c)))
+    await ask({ who: 'everyone' })
+    assert.deepEqual([place().who, (await idle()).opens_with], ['everyone', ''])
+    const { who: _who, ...silent } = place()
+    writeFileSync(own('publish.json'), JSON.stringify(silent))
+    from = asked().length
+    await ask({})
+    assert.ok(asked().slice(from).some(c => / --allow-unauthenticated/.test(c)))
+    assert.equal(place().who, 'everyone')
+    // Google says that it is done, and still lets a stranger in. That is never called private.
+    writeFileSync(join(home, 'open-anyway'), '')
+    await page.locator('a[data-key=live]').waitFor()
+    await press('Publish')
+    await page.getByText('someone@example.com').waitFor()
+    assert.equal(await who(), 'everyone')
+    await page.getByLabel('Who can open it').selectOption('me')
+    await page.locator('[data-key=publish-now]').click()
+    await until(async () => (await last()).kind === 'fail', 'an open app was called private')
+    assert.match((await last()).text, /could not confirm that it is private/)
+    assert.equal(place().who, 'everyone')
+    rmSync(join(home, 'open-anyway'))
+    await offline('Take it offline')
+    assert.equal(place().who, '')
+    console.log('ok  only a choice changes who can open it, and an app that stays open is not called private')
+  }
 
   await press('Publish')
   await page.getByText('someone@example.com').waitFor()
@@ -304,6 +371,17 @@ try {
   assert.ok(asked().slice(mark).some(c => c.startsWith('secrets versions add')), 'the new secret is empty')
   await offline('Take it offline')
   console.log('ok  after that, publishing makes everything anew')
+
+  // The timer of a private app calls as the app's own account, which may open that one app.
+  declare([half])
+  mark = asked().length
+  r = await publish('me')
+  assert.equal(r.p.timer, true)
+  assert.ok(asked().slice(mark).includes(`run services add-iam-policy-binding ${service} --region=us-central1 --member=serviceAccount:${account} --role=roles/run.invoker --project=my-shop-1 --quiet`))
+  assert.match(r.calls.at(-1), new RegExp(` --oidc-service-account-email=${account} --oidc-token-audience=${address} `))
+  declare([])
+  await offline('Take it offline')
+  console.log("ok  a private app's timer proves who it is")
 
   // From before there was a list: named as far as it is known, and never deleted. Publishing again changes nothing about that.
   const { made: _, noted, ...before } = place()

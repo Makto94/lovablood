@@ -373,7 +373,8 @@ priv fn stage_bar(m: Model, mut v: vein.View<Msg>) {
             }
         }
         v.el("span", "ship", "ship") { mut v =>
-            if m.at.live.len() > 0 { v.tip("The published app, in a new tab"); v.link("live", "quiet live", m.at.live, "Open live app") }
+            if m.is_private() { v.tip("The published app, which only you can open"); v.button("live-private", "quiet live", "Open live app", .ShowShare(true)) }
+            else if m.at.live.len() > 0 { v.tip("The published app, in a new tab"); v.link("live", "quiet live", m.at.live, "Open live app") }
             v.tip("Share the app or its code")
             v.button("share", "pill", "Share", .ShowShare(true))
             v.tip("Put the app online, on your own Google Cloud")
@@ -449,8 +450,9 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
                 } else if e.kind == "answer" { answered(e.text, "e$i", mut v) }
                 else if e.kind == "live" {
                     v.el("p", "e$i", class) { mut v =>
-                        v.text("span", "said", "", "Your app is live: ")
-                        v.link("address", "", e.text, e.text)
+                        // The address alone would only say Forbidden.
+                        if m.is_private() { v.text("span", "said", "", "Your app is live, only for you. "); v.button("how", "quiet", "How to open it", .ShowShare(true)) }
+                        else { v.text("span", "said", "", "Your app is live: "); v.link("address", "", e.text, e.text) }
                     }
                 } else if e.kind == "github" {
                     v.el("p", "e$i", "event live") { mut v =>
@@ -776,8 +778,9 @@ priv fn more(m: Model, mut v: vein.View<Msg>) {
                 v.text("h2", "h", "", "Publishing")
                 if m.at.live.len() > 0 {
                     v.el("p", "at", "") { mut v => v.link("address", "live", m.at.live, m.at.live) }
+                    v.text("p", "who", "hint", if m.is_private() { "Only you can open it." } else { "Anyone with the address can open it." })
                     v.text("p", "latest", "hint", if m.at.live_is_latest { "The latest version is live, in your own Google Cloud." } else { "An older version is live, in your own Google Cloud." })
-                } else { v.text("p", "off", "hint", "This app isn't published. It can run in your own Google Cloud, at an address that anyone can open.") }
+                } else { v.text("p", "off", "hint", "This app isn't published. It can run in your own Google Cloud, only for you or at an address that anyone can open.") }
                 v.button("section-publish", "pill blood", if m.at.live.len() > 0 { "Manage" } else { "Publish" }, .ShowPublish(true))
             } else if m.section == "ai" {
                 v.text("h2", "h", "", "AI")
@@ -848,14 +851,19 @@ priv fn share(m: Model, mut v: vein.View<Msg>) {
     corner("share", "models share", "Share this project", m.closing == "share", .ShowShare(false), mut v) { mut v =>
         v.text("h2", "share-title", "", "Share this project")
         v.text("h3", "h-link", "", "The app")
-        if m.at.live.len() > 0 {
+        if m.is_private() {
+            v.text("p", "private", "hint", "Only you can open it, with your Google account. Run this in a terminal on your computer, and keep it running. gcloud may ask to install a part first.")
+            v.text("code", "opens-with", "command", m.at.opens_with)
+            v.button("copy", "pill", if m.copied { "Copied" } else { "Copy command" }, .CopyLink)
+            v.el("p", "then", "hint") { mut v => v.text("span", "t", "", "Then open "); v.link("local", "", "http://localhost:$PROXY_PORT", "localhost:$PROXY_PORT"); v.text("span", "u", "", ". To share the app, publish it for anyone with the address.") }
+        } else if m.at.live.len() > 0 {
             v.el("div", "link-row", "row") { mut v =>
                 v.link("link", "live", m.at.live, m.at.live)
                 v.button("copy", "pill", if m.copied { "Copied" } else { "Copy link" }, .CopyLink)
             }
             v.text("p", "reach", "hint", if m.at.live_is_latest { "Anyone with the link can open it." } else { "Anyone with the link can open it. It shows an older version until you publish again." })
         } else {
-            v.text("p", "off", "hint", "Publish it first, and you get a link that anyone can open.")
+            v.text("p", "off", "hint", "Publish it first, and choose there who can open it.")
             v.button("share-publish", "pill blood", "Publish...", .ShowPublish(true))
         }
         v.text("h3", "h-file", "", "The project")
@@ -1007,6 +1015,9 @@ priv fn publish(m: Model, mut v: vein.View<Msg>) {
             if !known { regions.push((m.cloud.zone.clone(), m.cloud.zone.clone())) }
             v.aria("label", "Where it runs")
             v.select("cloud-region", "", "Region", m.cloud.zone, regions, { move s => .CloudRegion(s) })
+            v.text("label", "who-label", "", "Who can open it")
+            v.aria("label", "Who can open it")
+            v.select("cloud-who", "", "Who", m.cloud_who, [("me", "Only me"), ("everyone", "Anyone with the address")], { move s => .CloudWho(s) })
             let bad = serious(m.vault.findings)
             if bad > 0 {
                 v.el("div", "unsafe", "note row") { mut v =>
@@ -1018,7 +1029,7 @@ priv fn publish(m: Model, mut v: vein.View<Msg>) {
             for j in m.vault.setup.jobs { if j.does == .Cleanup { wipes.push("${job_title(j)}.") } }
             if wipes.len() > 0 { v.text("p", "cleanups", "note", "This version deletes data by itself. ${std.text.join(wipes, " ")} In the published app that begins a day after it first has this cleanup. People may still count on those rows, so check the days.") }
             if m.vault.setup.jobs.len() > 0 { v.text("p", "jobs-hint", "hint", TIMER_WORDS) }
-            v.text("p", "cloud-hint", "hint", "Anyone with the link will be able to open the app. It runs in your account on Cloud Run and stops when nobody uses it. Google may charge you for building and traffic. The first time takes several minutes.")
+            v.text("p", "cloud-hint", "hint", "${if m.cloud_who == "everyone" { "Anyone with the link will be able to open the app." } else { "Only your Google account will be able to open the app. Visitors, a domain of your own and Stripe's events need \"Anyone with the address\"." }} It runs in your account on Cloud Run and stops when nobody uses it. Google may charge you for building and traffic. The first time takes several minutes.")
         }
         if m.at.timer_left { v.text("p", "timer-left", "note", "The app is offline, but its timer is still in your Google Cloud and may cost money.") }
         v.el("div", "publish-row", "row") { mut v =>

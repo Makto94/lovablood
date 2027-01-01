@@ -32,7 +32,7 @@ pub fn offers() -> Vec<Offer> {
         Offer { name: "export_app", about: "Pack the latest version as a tar.gz that builds and runs without Lovablood.", fields: APP, required: "app", reads: true }
         Offer { name: "send_to_github", about: "Ask the person to send every version to a private repository in their GitHub account. It starts when they allow it in the studio.", fields: "$APP,${r#""name":{"type":"string","description":"For a new repository. Later versions go to the same one"}"#}", required: "app", reads: false }
         Offer { name: "app_data", about: "See and change what an app keeps. where: preview (test data, changes at once), live (the published app; reading works at once, changes wait for the person) or secrets (names only). op: overview, visits (live, by day), orders, mail (the last emails), rows (table, skip), insert (table, row), update (table, id, row), delete (table, id), users, add-user (email, admin), set-admin (id, admin), new-password (id), delete-user (id), files, delete-file (id). Values of secrets can't be read or set here: the person types them in the studio.", fields: "$APP,${r#""where":{"type":"string","enum":["preview","live","secrets"]},"op":{"type":"string"},"table":{"type":"string"},"id":{"type":"string"},"row":{"type":"object"},"email":{"type":"string"},"admin":{"type":"boolean"},"skip":{"type":"integer"}"#}", required: "app", reads: false }
-        Offer { name: "publish_app", about: "Ask the person to put the latest version online in their own Google Cloud. It starts when they allow it in the studio. Without cloud_project and region, their gcloud settings are used.", fields: "$APP,${r#""cloud_project":{"type":"string"},"region":{"type":"string"}"#}", required: "app", reads: false }
+        Offer { name: "publish_app", about: "Ask the person to put the latest version online in their own Google Cloud. It starts when they allow it in the studio. A new app is private: only their Google account opens it. public: true opens it to anyone with the address, so set it only when the person asked for that. Without it a live app stays as it is. Without cloud_project and region, their gcloud settings are used.", fields: "$APP,${r#""cloud_project":{"type":"string"},"region":{"type":"string"},"public":{"type":"boolean"}"#}", required: "app", reads: false }
         Offer { name: "unpublish_app", about: "Ask the person to take the app offline. It starts when they allow it in the studio.", fields: APP, required: "app", reads: false }
         Offer { name: "automations", about: "Requests that Lovablood's own AI gets on a schedule. What an app should do on time for its users is a job in app.data() instead: see blood_guide. op: list, add (app, text, mode, every: hour, day or week; waits for the person). day and week can have a time: at (09:00) and zone (the person's, such as America/New_York), and week then a day (monday). Also pause (id) and remove (id).", fields: "\"op\":{\"type\":\"string\",\"enum\":[\"list\",\"add\",\"pause\",\"remove\"]},$APP,${r#""id":{"type":"string"},"text":{"type":"string"},"mode":{"type":"string","enum":["build","plan","chat"]},"every":{"type":"string","enum":["hour","day","week"]},"at":{"type":"string","description":"24-hour time such as 09:00. Without it, runs count from now"},"day":{"type":"string","enum":["monday","tuesday","wednesday","thursday","friday","saturday","sunday"]},"zone":{"type":"string","description":"The person's time zone, by its IANA name. Ask if you don't know it"},"provider":{"type":"string"},"model":{"type":"string"}"#}", required: "op", reads: false }
     ]
@@ -100,13 +100,13 @@ struct Happened { kind: str, text: str, ok: bool }
 struct Status {
     app: str, name: str, working: bool, preview: str, studio: str
     unfinished_change: bool, waiting_for_the_person: Vec<str> = []
-    live: str, live_is_latest: bool, versions: Vec<studio.Version> = [], last: Vec<Happened> = []
+    live: str, live_is_private: bool, live_is_latest: bool, versions: Vec<studio.Version> = [], last: Vec<Happened> = []
 }
 
 priv fn status(id: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
     let dir = dir_of(id)
     let place = place_of(dir)
-    let s = Status { app: id.clone(), name: name_of(dir, id), working: running(dir) is .Some(_), preview: preview_link(id), studio: studio_address(), unfinished_change: draft_of(dir) is .Some(_), live: place.url.clone(), live_is_latest: false }
+    let s = Status { app: id.clone(), name: name_of(dir, id), working: running(dir) is .Some(_), preview: preview_link(id), studio: studio_address(), unfinished_change: draft_of(dir) is .Some(_), live: place.url.clone(), live_is_private: place.url.len() > 0 && is_private(place), live_is_latest: false }
     for a in approvals(dir) { s.waiting_for_the_person.push(a.question.clone()) }
     for v in versions(dir) { if s.versions.len() < 10 { s.versions.push(v.clone()) } }
     s.live_is_latest = place.url.len() > 0 && s.versions.len() > 0 && s.versions[0].sha == place.sha
@@ -201,7 +201,9 @@ pub fn use_offer(name: str, x: std.json.Value, by: str) -> (str, bool)
             if zone.len() == 0 { zone = c.zone.clone() }
             if !valid_cloud_name(to) || !valid_cloud_name(zone) { return ("Give a Google Cloud project and a region.", false) }
             let timer = plan_of(dir).jobs.len() > 0
-            wait_for_person(dir, "$by wants to publish this app to your Google Cloud project $to ($zone). Allow it?", "The latest version goes online, where anyone with the address can open it. Google may charge your account.${if timer { " ${studio.TIMER_WORDS}" } else { "" }}", Step { kind: "publish", to, zone, timer })
+            let who = next_who(place_of(dir), match part(x, "public").as_bool() { .Some(true) => "everyone", .Some(false) => "me", .None => "" })
+            let open = who == "everyone"
+            wait_for_person(dir, "$by wants to publish this app to your Google Cloud project $to ($zone)${if open { ", open to anyone with the address" } else { ", only for you" }}. Allow it?", "The latest version goes online, where ${if open { "anyone with the address" } else { "only your Google account" }} can open it. Google may charge your account.${if timer { " ${studio.TIMER_WORDS}" } else { "" }}", Step { kind: "publish", to, zone, timer, who })
         }
         "unpublish_app" => {
             let place = place_of(dir)
