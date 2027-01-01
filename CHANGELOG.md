@@ -42,7 +42,7 @@ Until this is released, the installer and `lob update` take the newest code.
 - Publish to your own Google Cloud, connect a domain, take the app offline, and delete what publishing left. This has not been tried on the real Google Cloud yet.
 - Duplicate or delete a project, and bring an older one up to date.
 - A project takes about 40 MB of disk for the compiler's cache, where it once took 300, and one that rests for a month frees it.
-- New apps are made with Blood 0.0.29. An older one keeps working, and moves there when you bring it up to date.
+- New apps are made with Blood 0.0.30. An older one keeps working, and moves there when you bring it up to date.
 
 **Around it**
 

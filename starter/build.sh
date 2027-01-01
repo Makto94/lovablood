@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the app into dist/. It needs Blood 0.0.29 (https://blood-lang.org), clang 16+ and wasm-ld, not Lovablood.
+# Builds the app into dist/. It needs Blood 0.0.30 (https://blood-lang.org), clang 16+ and wasm-ld, not Lovablood.
 set -eu
 cd "$(dirname "$0")"
 BLOOD=${BLOOD:-blood}

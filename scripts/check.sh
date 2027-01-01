@@ -9,7 +9,7 @@ set -eu
 # Blood refuses folders that others can write to, also those that a test makes.
 umask 022
 cd "$(dirname "$0")/.."
-BLOOD=${BLOOD:-"$HOME/.blood/toolchains/v0.0.29/blood"}
+BLOOD=${BLOOD:-"$HOME/.blood/toolchains/v0.0.30/blood"}
 export BLOOD_TOOLCHAIN=local
 
 # The suites of part $1 of $2. Whatever is in tests/ is one, except what is named here: what suites share,

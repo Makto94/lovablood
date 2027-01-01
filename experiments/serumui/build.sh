@@ -1,6 +1,6 @@
 #!/bin/sh
 # Checks, tests, and builds the SerumUI Vein experiment using this repo's `vein/` and `starter/`.
-# Needs Blood 0.0.29 (https://blood-lang.org), clang 16+, and wasm-ld. No AI key is needed.
+# Needs Blood 0.0.30 (https://blood-lang.org), clang 16+, and wasm-ld. No AI key is needed.
 set -eu
 DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$DIR/../.." && pwd)"

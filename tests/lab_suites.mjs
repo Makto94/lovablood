@@ -25,7 +25,7 @@ const port = await freePort(), at = `http://localhost:${port}`
 
 const starts = '// It starts dist/' + 'lovablood\n', page = `const { chromium } = createRequire(import.meta.url)(${"'play" + "wright'"})\n`
 const files = {
-  'workspace.blood': 'Workspace { members: ["small"], toolchain: "0.0.29" }\n', 'package.lock': '// pack-one\nLock { deps: [] }\n', '.gitignore': '/dist/\n/studio/web/web.blood\n/studio/web/smoke_tests.blood\n',
+  'workspace.blood': 'Workspace { members: ["small"], toolchain: "0.0.30" }\n', 'package.lock': '// pack-one\nLock { deps: [] }\n', '.gitignore': '/dist/\n/studio/web/web.blood\n/studio/web/smoke_tests.blood\n',
   'scripts/build.sh': 'set -eu\nmkdir -p dist/share/studio\necho x >dist/lovablood; chmod +x dist/lovablood; echo wasm >dist/share/studio/app.wasm\n',
   'small/package.blood': 'Package { name: "small" }\n', 'small/small.blood': 'namespace small\n\npub fn hello() -> str { "Hello" }\n', 'small/small_tests.blood': 'namespace small\n\ntest "it says something" { assert hello().len() > 0 }\n', 'starter/web/web.blood': '// app.\n', 'starter/web/smoke_tests.blood': '// app.\n', 'studio/web/style.css': 'a {}\n',
   'docs/a.md': 'A\n', 'docs/b.md': 'B\n', 'docs/slow.md': 'Slow\n', 'AGENTS.md': 'Small.\n', 'docs/architecture.md': 'Small.\n',

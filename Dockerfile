@@ -38,8 +38,8 @@ COPY scripts/compile.sh scripts/
 # here by itself. It is our own code, at the path that the sandbox uses later.
 RUN scripts/compile.sh \
  && mkdir -p dist/share/seed-db/db /work && cp -R vein starter/app starter/web /work/ && cd /work \
- && echo 'Workspace { members: ["vein", "app", "web"], toolchain: "0.0.29" }' > workspace.blood \
- && B="/opt/.blood/toolchains/v0.0.29/blood --db /opt/lovablood/dist/share/seed-db/db" \
+ && echo 'Workspace { members: ["vein", "app", "web"], toolchain: "0.0.30" }' > workspace.blood \
+ && B="/opt/.blood/toolchains/v0.0.30/blood --db /opt/lovablood/dist/share/seed-db/db" \
  && $B check && $B test && $B build web --cdylib --target wasm32-unknown-unknown -o /tmp/app.wasm \
  && chmod -R a+rX /opt/lovablood && rm -rf /opt/.cache/blood /work /tmp/app.wasm
 COPY . .
@@ -47,7 +47,7 @@ COPY . .
 RUN scripts/pack.sh && find . ! -perm -o=r -exec chmod a+rX {} +
 
 USER lovablood
-ENV HOME=/home/lovablood LOVABLOOD_TOOLCHAIN=/opt/.blood/toolchains/v0.0.29 LOVABLOOD_CONTAINER=1 DISABLE_AUTOUPDATER=1
+ENV HOME=/home/lovablood LOVABLOOD_TOOLCHAIN=/opt/.blood/toolchains/v0.0.30 LOVABLOOD_CONTAINER=1 DISABLE_AUTOUPDATER=1
 WORKDIR /home/lovablood
 VOLUME /home/lovablood
 EXPOSE 4600
