@@ -337,7 +337,8 @@ priv fn stage_bar(m: Model, mut v: vein.View<Msg>) {
         }
         v.aria("label", "Views")
         v.el("nav", "panes", "tabs") { mut v =>
-            v.toggle("preview", if m.at.lab.on { "i i-file" } else { "i i-globe" }, if m.at.lab.on { "Change" } else { "Preview" }, m.pane == .Preview, .ShowPane(.Preview))
+            // The app's frame is "preview". The focus goes there by its key, so the two can't share one.
+            v.toggle("preview-tab", if m.at.lab.on { "i i-file" } else { "i i-globe" }, if m.at.lab.on { "Change" } else { "Preview" }, m.pane == .Preview, .ShowPane(.Preview))
             v.toggle("code", "i i-code", "Code", m.pane == .Code, .ShowPane(.Code))
             v.toggle("more", "i i-layers", "More", m.pane == .More, .ShowPane(.More))
         }

@@ -192,7 +192,7 @@ try {
     await page.getByLabel('Your own address').fill('owner@example.com')
     await page.getByRole('button', { name: 'Save' }).click()
     await page.getByText('From Steps <hello@example.com>.').waitFor()
-    await page.locator('.tabs [data-key=preview]').click()
+    await page.locator('.tabs [data-key=preview-tab]').click()
     await page.getByRole('button', { name: 'Publish', exact: true }).click()
     await page.getByText(/^This version deletes data by itself. Delete rows of questions added more than 30 days ago\./).waitFor()
     await page.getByText(/sets up one Cloud Scheduler timer/).waitFor()

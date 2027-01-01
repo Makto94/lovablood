@@ -222,7 +222,7 @@ try {
     assert.equal(await page.getByText(/aren't checked/).count(), 0)
     // The person who uses the app reads the reason as text.
     const app = page.frameLocator('iframe[data-key=preview]')
-    if (!await app.getByLabel('Class').isVisible()) await page.locator('.tabs [data-key=preview]').click()
+    if (!await app.getByLabel('Class').isVisible()) await page.locator('.tabs [data-key=preview-tab]').click()
     await app.getByLabel('Class').fill('yoga')
     await app.getByRole('button', { name: 'Join' }).click()
     await app.getByText('Sign in first.').waitFor()

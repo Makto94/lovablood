@@ -45,6 +45,9 @@ try {
   env.DISPLAY = ':' + await firstLine(start('Xvfb', ['-displayfd', '1', '-screen', '0', '1400x950x24', '-nolisten', 'tcp'], ['ignore', 'pipe', 'ignore']))
   env.DBUS_SESSION_BUS_ADDRESS = await firstLine(start('dbus-daemon', ['--session', '--nofork', '--print-address'], ['ignore', 'pipe', 'ignore']))
   start('openbox', [])
+  // Orca reads a new page aloud to its end. Without a voice it never gets there, and keeps the arrow keys for reading until then.
+  mkdirSync(join(home, '.local/share/orca'), { recursive: true })
+  writeFileSync(join(home, '.local/share/orca/orca-customizations.py'), 'import orca.settings\norca.settings.sayAllOnLoad = False\n')
   // Orca writes its log in big pieces. With a line at a time, it can be read while it runs.
   const lines = 'import builtins, runpy, sys; real = open; builtins.open = lambda f, m="r", *a, **k: real(f, m, 1) if m == "w" and not a and not k else real(f, m, *a, **k); sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name="__main__")'
   start(process.env.PYTHON ?? '/usr/bin/python3', ['-c', lines, '/usr/bin/orca', '--replace', '--debug-file', log], ['ignore', 'inherit', 'inherit'])

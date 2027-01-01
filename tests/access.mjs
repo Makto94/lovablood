@@ -268,22 +268,27 @@ try {
   // The browser doesn't let a frame take the focus by itself before someone was in it, also not with Tab on
   // the way. Looking into it counts too, so nothing here may do so before the arrow key.
   const point = async () => { await press('More options'); await press('Point at something in the app'); await page.getByText('Selecting in the app').waitFor() }
+  // One application in another, or Orca may go on reading: see veintap/preview.js.
+  const picking = app.getByRole('application', { name: 'Selecting in the app', exact: true }).getByRole('application', { name: /Escape stops/ })
   const spoken = async () => (await app.locator('[role=status]').allTextContents()).join(' ')
+  await page.evaluate(() => { self.went = []; addEventListener('focusin', e => self.went.push(e.target.textContent.trim())) })
   await point()
   await page.waitForFunction(() => document.activeElement.localName === 'iframe')
+  // Here the frame may pull the focus over by itself. With a real screen reader it stayed where the studio had put it.
+  assert.ok(!(await page.evaluate(() => self.went)).includes('Preview'), 'the focus went to the tab Preview, not into the app')
   await later(500)
   await key('ArrowDown')
-  await app.getByRole('application', { name: /Escape stops/ }).waitFor()
-  assert.equal(await app.getByRole('application').evaluate(n => n.contains(document.activeElement)), true, 'a screen reader keeps the arrow keys')
+  await picking.waitFor()
+  assert.equal(await picking.evaluate(n => n.contains(document.activeElement)), true, 'a screen reader keeps the arrow keys')
   assert.match(await spoken(), /\w/, 'nobody hears where the arrow keys are')
   await key('Escape')
   await page.getByText('Selecting in the app').waitFor({ state: 'detached' })
   // Afterwards it is a page again, which a screen reader can read.
-  await app.locator('[role=application]').waitFor({ state: 'detached' })
+  await app.locator('[role=application]').first().waitFor({ state: 'detached' })
   assert.equal(await focused(), 'More options')
   await press('More options'); await press('Comment on things in the app')
   await page.getByText('Selecting in the app').waitFor()
-  await app.getByRole('application').waitFor()
+  await picking.waitFor()
   await key('Escape')
   await page.getByText('Selecting in the app').waitFor({ state: 'detached' })
   assert.equal(await focused(), 'More options')
@@ -291,7 +296,7 @@ try {
   await screen('workspace')
   await around()
   await point()
-  await app.getByRole('application').waitFor()
+  await picking.waitFor()
   await screen('selecting')
   await later(300)
   for (let i = 0; i < 30 && !(await spoken()).includes('h1'); i++) { await key('ArrowDown'); await later(100) }
@@ -324,7 +329,7 @@ try {
   await app.getByText("Can't decide?").waitFor({ state: 'attached' })
   await hears('Finished. The app has a new version.')
   assert.ok(await focused(), 'the focus went away with a restored version')
-  for (const s of ['Database', 'Users', 'Storage', 'Secrets', 'Analytics', 'SEO', 'Emails', 'Jobs', 'Payments', 'Domains', 'Security', 'Files', 'Publishing', 'AI', 'Usage']) {
+  for (const s of ['Database', 'Users', 'Storage', 'Backups', 'Secrets', 'Analytics', 'SEO', 'Emails', 'Jobs', 'Payments', 'Domains', 'Security', 'Files', 'Publishing', 'AI', 'Usage']) {
     await press(s)
     await page.waitForLoadState('networkidle')
     await screen(s)

@@ -261,7 +261,7 @@ try {
     await page.getByText("The published app's sitemap lists 1 page.").waitFor()
     await page.getByText("The preview's sitemap lists 1 page.").waitFor()
     if (shots) await page.screenshot({ path: join(shots, 'seo.png') })
-    await page.locator('.tabs [data-key=preview]').click()
+    await page.locator('.tabs [data-key=preview-tab]').click()
   })
 
   await step('an unreachable bucket is said, and nothing is lost', async () => {
@@ -388,7 +388,7 @@ try {
     await page.getByText(/published app's server is older than this/).waitFor()
     assert.equal(await page.getByRole('button', { name: 'Download a backup' }).count() + await page.getByLabel('Put a backup back').count(), 0)
     rmSync(join(home, 'old'))
-    await page.locator('.tabs [data-key=preview]').click()
+    await page.locator('.tabs [data-key=preview-tab]').click()
   })
 
   await step('an app starts again with more data than 20 MB', async () => {

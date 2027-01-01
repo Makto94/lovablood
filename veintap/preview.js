@@ -90,8 +90,12 @@ addEventListener('message', async ({ source, data }) => {
 })
 
 // Screen readers keep the arrow keys for reading, except in an application. So the app is one while someone selects in it.
+// The page around it is one too: when the focus comes from the studio straight to an application, Orca takes that for a new
+// page and may go on reading. To something inside an application it gives the arrow keys.
 const OWN = ['role', 'aria-label', 'tabindex', 'style']
 addEventListener('veintap:activated', () => {
+  document.body.setAttribute('role', 'application')
+  document.body.setAttribute('aria-label', 'Selecting in the app')
   root.setAttribute('role', 'application')
   root.setAttribute('aria-label', 'Up and down go out and in, left and right go along, Control and C select, Enter comments, Escape stops')
   root.tabIndex = -1
@@ -106,6 +110,7 @@ addEventListener('veintap:deactivated', async () => {
   setTimeout(() => {
     if (it?.isActive()) return
     for (const name of OWN) root.removeAttribute(name)
+    for (const name of ['role', 'aria-label']) document.body.removeAttribute(name)
     tell('unpick')
   }, 50)
 })

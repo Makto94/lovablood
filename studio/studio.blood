@@ -894,7 +894,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if m.picking { stop_picking(mut m, mut cmds) }
             m.pane_back = pane.place() < m.pane.place()
             m.pane = pane
-            cmds.focus_if_lost("preview")
+            cmds.focus_if_lost("preview-tab")
         }
         .ShowWidth(width) => m.width = width
         .PickInApp => into_app(mut m, "veintap:pick", mut cmds)
@@ -1074,7 +1074,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             cmds.fetch("POST", "/api/p/${m.at.id}/answer", std.json.encode(a), .Answered)
         }
         .Answered => if cmds.reply.ok() { m.visit += 1; refresh(m, mut cmds) } else { m.note = why(cmds.reply) }
-        .CloseCheckout => { m.checkout = ""; cmds.focus_if_lost("preview") }
+        .CloseCheckout => { m.checkout = ""; cmds.focus_if_lost("preview-tab") }
         .FixCrash => {
             m.mode = "build"
             m.draft = "The app crashed in the preview: ${m.crash}. Find out why, add a test that catches it, and fix it."
