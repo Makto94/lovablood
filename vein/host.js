@@ -289,6 +289,8 @@ function random(low, high) {
 
 const byKey = key => root.querySelector(`[data-key="${CSS.escape(key)}"]`)
 
+// Apps show the body of whatever failed, so the app's own server not answering needs a sentence too.
+const NO_ANSWER = 'There was no answer. Check your connection and try again.'
 async function run(c) {
   const answer = (status, text) => send(2, c.id, status, text)
   if (c.op === 'after') setTimeout(() => answer(0, ''), Number(c.a))
@@ -307,7 +309,7 @@ async function run(c) {
       answer(r.status, r.ok ? '' : text)
       // Stripe's page doesn't open inside a frame, so there the parent page offers it.
       if (r.ok && url.startsWith('https://')) { if (parent === window) location.assign(url); else parent.postMessage(JSON.stringify({ vein: 'pay', text: url }), '*') }
-    } catch { answer(0, '') }
+    } catch { answer(0, NO_ANSWER) }
   } else if (c.op === 'data') {
     const name = c.a === 'list' && JSON.parse(c.b).table, seen = watched.get(name)
     if (name && !seen) unmarked.add(name)
@@ -315,7 +317,7 @@ async function run(c) {
       const r = await server('_data/' + c.a + (seen ? '?marks' : ''), { method: 'POST', body: c.b }), text = await r.text()
       if (seen) listed(seen, r.headers.get('x-mark'))
       answer(r.status, text)
-    } catch { if (seen) listed(seen, null); answer(0, '') }
+    } catch { if (seen) listed(seen, null); answer(0, NO_ANSWER) }
   } else if (c.op === 'save') {
     try { localStorage.setItem('vein:' + c.a, c.b) } catch { memory.set(c.a, c.b) }
   } else if (c.op === 'load') {
