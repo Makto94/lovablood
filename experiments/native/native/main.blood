@@ -16,7 +16,7 @@ fn default_store_path() -> str needs { std.sys.Env } {
 }
 
 fn use_hand_view() -> bool needs { std.sys.Env } {
-    if std.sys.Env.arg(1) == .Some("--hand") { return true }
+    if std.sys.Env.arg(0) == .Some("--hand") { return true }
     std.sys.Env.var("LOVABLOOD_VIEW") == .Some("hand")
 }
 
