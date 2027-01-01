@@ -6,7 +6,9 @@ namespace lovablood
 
 /// The largest attachment. Providers refuse bigger pictures; the browser makes most of them smaller first.
 pub const MAX_FILE: u64 = 3_700_000
-pub const MAX_FILES: u64 = 5
+/// What a model is shown of one request's pictures and PDFs: providers refuse very large requests. It hears of the rest by name.
+const MAX_SHOWN: u64 = 50
+const MAX_SHOWN_BYTES: u64 = 18_500_000
 priv const MAX_TEXT: u64 = 60_000
 
 @derive(Eq, Show)
@@ -95,7 +97,7 @@ pub fn bytes_sent(name: str, base64: str) -> Vec<u8> fails { ProviderError } {
 /// Keeps an agent's files as attachments, with the rules of an upload, and returns their new names.
 /// A mistake in one of them refuses them all, and keeps nothing.
 pub fn keep_sent_files(dir: str, list: Vec<SentFile>) -> Vec<str> needs { std.sys.Fs, std.sys.Env, std.sys.Clock } fails { ProviderError } {
-    if list.len() > MAX_FILES { fail ProviderError { message: "Attach up to $MAX_FILES files at a time." } }
+    if list.len() > studio.MOST_FILES { fail ProviderError { message: studio.TOO_MANY_FILES } }
     let good: Vec<(str, Vec<u8>)> = []
     for f in list {
         if f.name.trim().len() == 0 { fail ProviderError { message: "Give each file a name." } }
@@ -131,13 +133,18 @@ pub fn take(dir: str, names: Vec<str>) -> bool needs { std.sys.Process, std.sys.
 pub fn message_with(dir: str, format: Format, text: str, names: Vec<str>) -> str needs { std.sys.Fs } fails { ProviderError } {
     if names.len() == 0 { return user_message(text) }
     let blocks: Vec<str> = []
-    let words = "$text\n\nThe person attached these files to this request: ${std.text.join(names, ", ")}. They show what is wanted."
-    if names.any({ n => studio.is_picture(n) }) { words.push(" When a picture itself belongs in the app, such as a logo or a photo, place it with use_picture. A sketch or a screenshot only shows what to build.") }
+    let texts = ""
+    let (shown, shown_bytes, left_out) = (0u64, 0u64, 0u64)
     for n in names {
         let b = std.sys.Fs.read(attached(dir, n)) catch { _ => fail ProviderError { message: "The attached file $n is gone. Attach it again." } }
         let kind = kind_of(b.view_of()) ?? fail ProviderError { message: "The attached file $n can't be read." }
+        if kind != .Text {
+            if shown >= MAX_SHOWN || shown_bytes + b.len() > MAX_SHOWN_BYTES { left_out += 1; continue }
+            shown += 1
+            shown_bytes += b.len()
+        }
         match kind {
-            .Text => words.push("\n\n<attachment name=\"$n\">\n${clip(std.text.from_utf8_lossy(b.view_of()), MAX_TEXT)}\n</attachment>")
+            .Text => texts.push("\n\n<attachment name=\"$n\">\n${clip(std.text.from_utf8_lossy(b.view_of()), MAX_TEXT)}\n</attachment>")
             .Picture(t) => {
                 let data = std.enc.base64_str(b.view_of(), .Standard)
                 blocks.push(match format {
@@ -154,8 +161,16 @@ pub fn message_with(dir: str, format: Format, text: str, names: Vec<str>) -> str
             }
         }
     }
-    blocks.push("{\"type\":\"text\",\"text\":${std.json.encode(words)}}")
+    blocks.push("{\"type\":\"text\",\"text\":${std.json.encode("$text${files_words(names, left_out)}$texts")}}")
     "{\"role\":\"user\",\"content\":[${std.text.join(blocks, ",")}]}"
+}
+
+/// What a model reads about the files of a request, of which it can't see `left_out`.
+pub fn files_words(names: Vec<str>, left_out: u64) -> str {
+    let s = "\n\nThe person attached these files to this request: ${std.text.join(names, ", ")}. They show what is wanted."
+    if names.any({ n => studio.is_picture(n) }) { s.push(" When a picture itself belongs in the app, such as a logo or a photo, place it with use_picture. A sketch or a screenshot only shows what to build.") }
+    if left_out > 0 { s.push(" There are too many to show you at once, so you can't see the last $left_out of the pictures and PDFs here. You can still place those pictures by name. If what is in them matters, say which ones you didn't see.") }
+    s
 }
 
 /// The project's attachments, newest first: their names begin with the time.

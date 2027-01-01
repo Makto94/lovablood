@@ -1,0 +1,25 @@
+namespace lovablood
+
+priv fn e(kind: str, text: str) -> studio.Event { studio.Event { kind: kind.clone(), text: text.clone() } }
+
+test "only a failure at the end of a turn holds back what waits" {
+    assert(ended_badly([e("user", "a"), e("fail", "No."), e("usage", "1 in")]))
+    assert(ended_badly([e("user", "a"), e("fail", "No."), e("step", "Wrote x")]))
+    assert(!ended_badly([e("user", "a"), e("fail", "No."), e("user", "b"), e("version", "b")]))
+    assert(!ended_badly([]))
+}
+
+test "a model hears of files that it can't see" {
+    assert(!files_words(["1-a.txt"], 0).contains("use_picture"))
+    assert(!files_words(["1-a.png"], 0).contains("too many"))
+    assert(files_words(["1-a.png", "2-b.png"], 1).contains("can't see the last 1 of"))
+}
+
+test "what gcloud prints about a sign-in is understood" {
+    let r = read_cloud_signin("Go to the following link in your browser, and complete the sign-in prompts:\n\n    https://accounts.google.com/o/oauth2/auth?a=1\n\nOnce finished, enter", true)
+    std.test.assert_eq("the link", r.link, "https://accounts.google.com/o/oauth2/auth?a=1")
+    assert(r.working && !r.signed_in)
+    let bad = read_cloud_signin("https://accounts.google.com/o\nERROR: There was a problem with web authentication.\nERROR: (gcloud.auth.login) (invalid_grant) Malformed auth code.", false)
+    assert(bad.note.contains("didn't accept that code") && !bad.signed_in)
+    assert(read_cloud_signin("https://accounts.google.com/o\n", false).signed_in)
+}

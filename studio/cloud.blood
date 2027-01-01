@@ -1,0 +1,80 @@
+/// Signing in to Google Cloud inside the publish window: Google's page shows a code, and it is pasted here.
+namespace studio
+
+@derive(Eq)
+pub enum CloudMsg { Step(str), Stepped, Loaded, Tick, Code(str) }
+
+pub struct CloudSignIn { pub now: SignIn = SignIn {}, pub code: str = "", pub note: str = "", pub sent: bool = false }
+
+priv fn ask_signin(mut cmds: vein.Cmds<Msg>) { cmds.fetch("GET", "/api/cloud/signin", "", .Cloud(.Loaded)) }
+
+/// Asks who is signed in, for the window that is open.
+pub fn look_at_cloud(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    m.cloud_loaded = false
+    cmds.fetch("GET", "/api/cloud", "", .CloudLoaded)
+}
+
+/// Gives up a sign-in that nobody waits for any more.
+pub fn leave_cloud_signin(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    if m.cloud_signin.now.working { cmds.fetch("POST", "/api/cloud/signin", std.json.encode(SignInStep { op: "stop" }), .Cloud(.Stepped)) }
+    m.cloud_signin = CloudSignIn {}
+}
+
+pub fn on_cloud(mut m: Model, move msg: CloudMsg, mut cmds: vein.Cmds<Msg>) {
+    let s = m.cloud_signin.clone()
+    match msg {
+        .Step(op) => {
+            if op == "code" && s.code.trim().len() == 0 { return }
+            if op == "start" { s.now = SignIn { working: true } }
+            s.note = ""
+            s.sent = op == "code"
+            cmds.fetch("POST", "/api/cloud/signin", std.json.encode(SignInStep { op: op.clone(), code: if op == "code" { s.code.trim() } else { "" } }), .Cloud(.Stepped))
+            s.code = ""
+        }
+        .Stepped => if m.publish_open && s.now.working {
+            if cmds.reply.ok() { if !s.sent { ask_signin(mut cmds) } } else {
+                s.note = why(cmds.reply)
+                // A code that can't be right leaves the link as it is.
+                if !s.sent { s.now = SignIn {} }
+                s.sent = false
+            }
+        }
+        .Loaded => if m.publish_open && s.now.working {
+            if cmds.reply.ok() { s.now = std.json.decode<SignIn>(cmds.reply.body) ?? SignIn {} } else { s.now = SignIn {}; s.note = why(cmds.reply) }
+            if s.now.working { cmds.after(1000, .Cloud(.Tick)) }
+            else {
+                s.sent = false
+                if s.now.note.len() > 0 { s.note = s.now.note.clone() }
+                // gcloud itself says who is signed in now.
+                if s.now.signed_in { m.cloud_signin = CloudSignIn {}; look_at_cloud(mut m, mut cmds); return }
+            }
+        }
+        .Tick => if m.publish_open && s.now.working { ask_signin(mut cmds) }
+        .Code(text) => s.code = text
+    }
+    m.cloud_signin = s
+}
+
+/// Why it isn't signed in, for the line that a screen reader says by itself.
+pub fn signed_out_words(m: Model) -> str {
+    if m.cloud.container { "This Lovablood runs in a Docker container on your computer. It can't see the Google Cloud sign-in you already have outside, so it needs one of its own, once." } else { "Lovablood publishes through Google's own program gcloud, which isn't signed in on this computer yet." }
+}
+
+pub fn cloud_signin(m: Model, mut v: vein.View<Msg>) {
+    let s = m.cloud_signin
+    note_at("cloud-problem", s.note, mut v)
+    let asking = s.now.working && s.now.link.len() == 0
+    v.status("cloud-progress", if !s.now.working { "no-note" } else if s.sent || asking { "hint" } else { "unseen" }, if !s.now.working { "" } else if s.sent { "Checking the code..." } else if asking { "Asking Google for a link..." } else { "The link is ready." })
+    if s.now.working && !s.sent && !asking {
+        v.el("ol", "steps", "steps") { mut v =>
+            v.el("li", "one", "") { mut v => v.link("open-google", "pill blood", s.now.link, "Open Google's sign-in page") }
+            v.el("li", "two", "") { mut v =>
+                v.text("p", "paste", "", "Copy the code it shows and paste it here.")
+                v.form("cloud-code-form", "row", .Cloud(.Step("code"))) { mut v =>
+                    v.field("cloud-code", "", "password", "The code", s.code, { move t => .Cloud(.Code(t)) })
+                    v.button("cloud-send-code", "pill dark", "Sign in", .Cloud(.Step("code")))
+                }
+            }
+        }
+    } else if !s.now.working { v.button("cloud-start", "pill blood", if s.note.len() > 0 { "Get a new link" } else { "Sign in to Google Cloud" }, .Cloud(.Step("start"))) }
+}

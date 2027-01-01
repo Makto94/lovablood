@@ -1,0 +1,104 @@
+/// Writing on while Lovablood works: what is sent waits above the box, and goes out by itself when its turn comes.
+/// Enter puts it there. Cmd+Enter, or Ctrl+Enter, gives it to the model at once, which reads it with its next step.
+namespace studio
+
+@derive(Eq)
+pub enum QueueMsg {
+    /// Sends the words in the box without waiting.
+    AtOnce
+    Sent
+    /// Gives a waiting request to the model at once, or starts it when nothing runs.
+    Now(str)
+    /// Takes one out. `true` puts its words and files back into the box.
+    Take(str, bool)
+    Changed
+    /// The answer to a request that was taken back, with the project it is from.
+    Back(str)
+}
+
+priv fn step(m: Model, id: str, op: str, move then: QueueMsg, mut cmds: vein.Cmds<Msg>) {
+    cmds.fetch("POST", "/api/p/${m.at.id}/queue", std.json.encode(QueueStep { id: id.clone(), op: op.clone() }), .Queue(move then))
+}
+
+/// Sends a request while another one is being worked on. If that has ended meanwhile, this one starts.
+pub fn ask_later(mut m: Model, move a: Ask, mut cmds: vein.Cmds<Msg>) {
+    if m.busy { return }
+    m.busy = true
+    m.note = ""
+    cmds.fetch("POST", "/api/p/${m.at.id}/ask", std.json.encode(a), .Queue(.Sent))
+}
+
+pub fn on_queue(mut m: Model, move msg: QueueMsg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .AtOnce => send_draft(mut m, "now", mut cmds)
+        .Sent => {
+            m.busy = false
+            if !cmds.reply.ok() { m.note = why(cmds.reply); return }
+            clear_box(mut m)
+            drop_look(mut m, mut cmds)
+            drop_pick(mut m)
+            m.aloud.said = "Added. Lovablood goes on working."
+            cmds.focus_if_lost("draft")
+            reload_now(mut m, mut cmds)
+        }
+        .Now(id) => step(m, id, "now", .Changed, mut cmds)
+        .Take(id, back) => step(m, id, "remove", if back { .Back(m.at.id.clone()) } else { .Changed }, mut cmds)
+        .Changed => {
+            if cmds.reply.ok() { cmds.focus_if_lost("draft") } else { m.note = why(cmds.reply) }
+            reload_now(mut m, mut cmds)
+        }
+        .Back(project) => {
+            if project != m.at.id { return }
+            if !cmds.reply.ok() { m.note = why(cmds.reply); reload_now(mut m, mut cmds); return }
+            let w = std.json.decode<Waiting>(cmds.reply.body) ?? return
+            let before = m.draft.clone()
+            m.draft = if m.draft.trim().len() > 0 { "${w.ask.text}\n\n${m.draft}" } else { w.ask.text.clone() }
+            words_changed(mut m, before)
+            m.mode = w.ask.mode.clone()
+            for f in w.ask.files { attach_known(mut m, f) }
+            cmds.focus("draft")
+            reload_now(mut m, mut cmds)
+        }
+    }
+}
+
+/// Whether what is in the box could go out, if only nothing ran.
+pub fn Model.has_words(m: Model) -> bool { m.draft.trim().len() > 0 || m.files.len() > 0 }
+
+/// Under the words, while something runs: what Enter does, and the way past the queue.
+pub fn when_line(m: Model, mut v: vein.View<Msg>) {
+    if !m.at.running || !m.has_words() { return }
+    v.el("div", "when", "when row") { mut v =>
+        v.text("span", "when-hint", "hint", "Enter: after this is done")
+        v.aria("keyshortcuts", "Meta+Enter Control+Enter")
+        v.tip("Cmd+Enter or Ctrl+Enter. The work goes on and takes it in.")
+        v.button("send-now", "pill small", "Send now", .Queue(.AtOnce))
+    }
+}
+
+/// What waits, above the box.
+pub fn queue(m: Model, mut v: vein.View<Msg>) {
+    if m.at.queue.len() == 0 { return }
+    v.aria("label", "Waiting requests")
+    v.el("section", "queue", "queue") { mut v =>
+        v.text("h2", "queue-title", "", if m.at.running { "Next" } else { "Not sent yet" })
+        v.el("ol", "queue-list", "") { mut v =>
+            for w in m.at.queue {
+                v.el("li", "wait-${w.id}", "") { mut v =>
+                    v.text("p", "what", "", w.ask.text)
+                    let n = w.ask.files.len()
+                    let parts: Vec<str> = []
+                    if n > 0 { parts.push(if n == 1 { "1 file" } else { "$n files" }) }
+                    if w.now { parts.push("Goes in with the next step") }
+                    else if m.at.running && w.held { parts.push("Waits for you") }
+                    if parts.len() > 0 { v.text("span", "state", "hint", std.text.join(parts, " · ")) }
+                    v.el("div", "acts", "row") { mut v =>
+                        if !w.now { v.button("now", "pill small", if m.at.running { "Send now" } else { "Send this" }, .Queue(.Now(w.id.clone()))) }
+                        v.button("edit", "quiet", "Edit", .Queue(.Take(w.id.clone(), true)))
+                        v.button("remove", "quiet", "Remove", .Queue(.Take(w.id.clone(), false)))
+                    }
+                }
+            }
+        }
+    }
+}

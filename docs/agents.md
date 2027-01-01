@@ -92,7 +92,7 @@ A site can have several pages with their own addresses, and descriptions for sea
 { "app": "club", "text": "Use these opening hours", "files": [{ "name": "hours.txt", "text": "Open from seven" }] }
 ```
 
-A PDF or a picture goes as `base64` instead of `text`. The limits are those of the studio: 5 files for a request, 3.7 MB each, and only PDFs, text and PNG, JPEG, GIF or WebP pictures, by what is in them. PDFs work with Claude Code and Anthropic. A path or a web address is never followed.
+A PDF or a picture goes as `base64` instead of `text`. The limits are those of the studio: 3.7 MB for each file, 100 files for a request, and only PDFs, text and PNG, JPEG, GIF or WebP pictures, by what is in them. The model sees the first 50 pictures and PDFs, up to 18.5 MB together, and hears of the rest by name. PDFs work with Claude Code and Anthropic. A path or a web address is never followed.
 
 ### An app that is already there
 
