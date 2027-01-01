@@ -7,11 +7,14 @@ pub const TITLE: str = "A cube in Blood"
 /// The camera distance the scene starts at, and returns to on Reset view.
 priv const START_DISTANCE: f32 = 5.8
 
+priv const NO_WEBGL: str = "This scene needs WebGL2, which this browser does not provide."
+priv const LOST: str = "The 3D view lost its graphics context. Reload the page, or hide and show the scene, to see it again."
+
 /// What the app keeps on its server, and who may see it. Nothing yet.
 pub fn data() -> vein.Data { vein.Data {} }
 
 @derive(Eq)
-pub enum Msg { Canvas(str), Reset }
+pub enum Msg { Canvas(str), Reset, Toggle }
 
 pub enum Status { Waiting, Ready, Unavailable }
 
@@ -25,6 +28,8 @@ pub struct Model {
     pub width: u32 = 640
     pub height: u32 = 400
     pub status: Status = .Waiting
+    pub hidden: bool = false
+    pub notice: str = ""
     /// The WebGL handles are kept here so a drag doesn't rebuild them. They are only read by `render`.
     pub program: u32 = 0
     pub vao: u32 = 0
@@ -37,12 +42,14 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
     v.describe("An interactive coloured cube drawn in Blood with WebGL2.")
     v.el("main", "page", "page") { mut v =>
         v.text("h1", "title", "", "A cube in Blood")
-        v.text("p", "intro", "intro", "Drag the cube, or use the arrow keys or WASD. Scroll or press + and - to change the camera distance.")
-        v.canvas("scene", "scene", "Interactive 3D cube. Drag it or use the arrow keys and WASD to turn it; scroll or press plus and minus to change the camera distance.", { move text => Msg.Canvas(text) })
-        if m.status is .Unavailable {
-            v.text("p", "fallback", "fallback", "This scene needs WebGL2, which this browser does not provide.")
+        v.text("p", "intro", "intro", "Drag the cube, or use the arrow keys or WASD. With the cube focused, scroll or press + and - to change the camera distance.")
+        if !m.hidden {
+            v.canvas("scene", "scene", "Interactive 3D cube. Drag it or use the arrow keys and WASD to turn it; with it focused, scroll or press plus and minus to change the camera distance.", { move text => Msg.Canvas(text) })
         }
+        let notice = if !m.hidden && m.status is .Unavailable { m.notice.clone() } else { "" }
+        v.status("fallback", "fallback", notice)
         v.el("div", "controls", "controls") { mut v =>
+            v.button("toggle", "toggle", if m.hidden { "Show scene" } else { "Hide scene" }, .Toggle)
             v.button("reset", "reset", "Reset view", .Reset)
         }
     }
@@ -72,21 +79,35 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
     match msg {
         .Reset => {
             reset(mut m)
-            cmds.focus("scene")
+            if !m.hidden { cmds.focus("scene") }
+        }
+        .Toggle => {
+            m.hidden = !m.hidden
+            m.dragging = false
+            if !m.hidden {
+                m.status = .Waiting
+                m.notice = ""
+            }
         }
         .Canvas(text) => {
             let e = std.json.decode<vein.CanvasEvent>(text) ?? vein.CanvasEvent {}
             if e.kind == "mounted" {
                 m.status = .Ready
+                m.notice = ""
+                m.program = 0
+                m.vao = 0
+                m.dragging = false
                 if e.width > 0 { m.width = e.width }
                 if e.height > 0 { m.height = e.height }
-                cmds.focus("scene")
             } else if e.kind == "resize" {
                 if e.width > 0 { m.width = e.width }
                 if e.height > 0 { m.height = e.height }
             } else if e.kind == "unavailable" {
                 m.status = .Unavailable
                 m.dragging = false
+                m.program = 0
+                m.vao = 0
+                m.notice = if e.reason == "lost" { LOST } else { NO_WEBGL }
             } else if e.kind == "pointerdown" {
                 m.dragging = true
                 m.last_x = e.x
@@ -114,6 +135,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
 /// Draws the cube. The browser-only `vein_paint` export calls this after each message;
 /// `blood check` and the server never call it, so the app stays usable without WebGL.
 pub fn render(mut m: Model) needs { webgl.WebGl } {
+    if m.hidden { return }
     if m.status is .Waiting { return }
     if m.status is .Unavailable { return }
     let ctx = webgl.WebGl.create_context(c"scene")

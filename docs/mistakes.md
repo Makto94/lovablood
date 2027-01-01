@@ -69,6 +69,8 @@ If a name isn't on these pages, look it up before you use it: `blood_lookup` wit
 - **Keeping the first answer of `cmds.now` for ever.** It doesn't move on. A page that stays open past midnight asks again, from `cmds.after(60_000, .Clock)`.
 - **Resetting a list at midnight.** The app may be closed then. Keep the date with each tick, and compare it with today's.
 - **`std.rand.seeded(1)` for a dice roll.** The same start gives the same numbers every time. Start from an answer of `cmds.random`.
+- **Keeping WebGL handles across a canvas being shown again.** Every `mounted` event means a new WebGL2 context and new handles. Reset program, VAO, buffer and texture handles on `mounted`; `resize` keeps them.
+- **Using pointer and drawing-buffer units as if they were the same.** `x`, `y` and wheel `delta` from a canvas are CSS pixels; `width` and `height` are the drawing buffer in device pixels.
 
 ## What an app can't do
 

@@ -3,6 +3,9 @@
 const enc = new TextEncoder(), dec = new TextDecoder()
 const base = new URL('.', import.meta.url)
 const root = document.getElementById('app')
+// A canvas has no CSS size of its own, so its drawing buffer would feed back into the layout and grow.
+// The rule is first and has zero specificity, so any rule in the app's CSS overrides it.
+document.head.prepend(Object.assign(document.createElement('style'), { textContent: ':where(canvas[data-canvas]) { display: block; width: 100%; aspect-ratio: 16 / 10; }' }))
 const memory = new Map()
 // The server drew the page, so it can be pressed before the app below is here. Such a press waits for it, once for each button.
 // Links and forms are left alone: the browser has followed or sent them by itself.
@@ -206,18 +209,29 @@ const glContexts = new Map()
 let liveGl = null
 function webGlContext(canvas) {
   let state = glContexts.get(canvas)
-  if (state) return state
+  if (state) return state.lost ? null : state
   let gl = null
   try { gl = canvas.getContext('webgl2', { antialias: true, alpha: false }) } catch { gl = null }
   if (!gl) return null
   const host = createWebGlHost(gl, () => wasm.memory)
-  state = { gl, env: host.env }
+  state = { gl, env: host.env, canvas, lost: false }
   glContexts.set(canvas, state)
+  canvas.addEventListener('webglcontextlost', () => {
+    // Restoring a lost context can come later. For now the app is told it is gone; this context stays
+    // lost, and showing the canvas again makes a new one and sends `mounted`.
+    if (state.lost) return
+    state.lost = true
+    if (liveGl === state) liveGl = null
+    const seen = canvasSizes.get(canvas)
+    if (seen) seen.state = false
+    if (canvas.isConnected) sendCanvas(canvas, 'unavailable', { reason: 'lost' })
+  })
   return state
 }
 
 const glImports = {
   gl_create_context(ptr) {
+    liveGl = null
     const key = readMemCString(ptr)
     const canvas = root.querySelector(`canvas[data-key="${CSS.escape(key)}"]`)
     if (!canvas) return 0
@@ -275,6 +289,9 @@ function step() {
   const all = JSON.parse(read((p, n) => wasm.vein_cmds(session, p, n)))
   for (const c of all) if (c.op === 'watch') watch(c.a, Number(c.b))
   for (const c of all) run(c)
+  // A canvas that has just appeared is announced before the app paints it, so `mounted` is handled
+  // and its new handles are in place before the first draw.
+  syncCanvases()
   // A WebGL scene is painted after the HTML is in place. Only modules that export `vein_paint`
   // (the 3D demo) have a scene to paint; every other app is untouched.
   if (wasm.vein_paint) wasm.vein_paint(session)
@@ -303,13 +320,15 @@ function fitCanvas(canvas) {
 function sendCanvas(canvas, kind, extra = {}) {
   const index = Number(canvas.dataset.canvas)
   if (!Number.isFinite(index) || dead) return
-  send(5, index, 0, JSON.stringify({ kind, x: 0, y: 0, width: canvas.width, height: canvas.height, key: '', button: 0, delta: 0, repeat: false, ...extra }))
+  send(5, index, 0, JSON.stringify({ kind, x: 0, y: 0, width: canvas.width, height: canvas.height, key: '', button: 0, delta: 0, repeat: false, reason: '', ...extra }))
 }
 function syncCanvases() {
   for (const [canvas] of canvasSizes) {
     if (canvas.isConnected) continue
     canvasSizes.delete(canvas)
+    const state = glContexts.get(canvas)
     glContexts.delete(canvas)
+    if (liveGl === state) liveGl = null
     canvasResize?.unobserve(canvas)
   }
   for (const canvas of root.querySelectorAll('canvas[data-canvas]')) {
@@ -319,7 +338,8 @@ function syncCanvases() {
       const state = webGlContext(canvas)
       canvasSizes.set(canvas, { w, h, state: !!state })
       canvasResize?.observe(canvas)
-      sendCanvas(canvas, state ? 'mounted' : 'unavailable', { width: w, height: h })
+      if (state) sendCanvas(canvas, 'mounted', { width: w, height: h })
+      else sendCanvas(canvas, 'unavailable', { width: w, height: h, reason: 'unsupported' })
     } else if (seen.w !== w || seen.h !== h) {
       seen.w = w
       seen.h = h
@@ -358,14 +378,15 @@ for (const what of ['pointerup', 'pointercancel']) addEventListener(what, e => {
 })
 root.addEventListener('wheel', e => {
   const canvas = e.target.closest?.('canvas[data-canvas]')
-  if (!canvas) return
+  if (!canvas || document.activeElement !== canvas) return
   e.preventDefault()
-  sendCanvas(canvas, 'wheel', { ...canvasPoint(canvas, e), delta: e.deltaY })
+  const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1
+  sendCanvas(canvas, 'wheel', { ...canvasPoint(canvas, e), delta: e.deltaY * unit })
 }, { passive: false })
 root.addEventListener('keydown', e => {
   const canvas = e.target.closest?.('canvas[data-canvas]')
-  if (!canvas) return
-  if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key.startsWith('Arrow') || e.key === ' ')) e.preventDefault()
+  if (!canvas || e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault()
   sendCanvas(canvas, 'keydown', { key: e.key, repeat: e.repeat })
 })
 

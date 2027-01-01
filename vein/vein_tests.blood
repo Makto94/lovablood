@@ -32,7 +32,7 @@ test "a canvas sends its events to the message the app chose" {
     let v = View.new<TMsg>()
     v.canvas("scene", "big", "A cube", { move s => TMsg.Typed("canvas:$s") })
     assert v.canvases == 1 && v.inputs == 0
-    assert v.out == "<canvas data-key=\"scene\" class=\"big\" aria-label=\"A cube\" tabindex=\"0\" data-canvas=\"0\"></canvas>"
+    assert v.out == "<canvas data-key=\"scene\" class=\"big\" role=\"img\" aria-label=\"A cube\" tabindex=\"0\" data-canvas=\"0\"></canvas>"
     let ask = View.canvas_asking<TMsg>(0, "mounted")
     ask.canvas("scene", "big", "A cube", { move s => TMsg.Typed("canvas:$s") })
     assert ask.found == Option.Some(TMsg.Typed("canvas:mounted"))

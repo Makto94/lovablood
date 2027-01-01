@@ -399,14 +399,23 @@ pub fn View.frame<Msg>(mut v: View<Msg>, key: str, class: str, src: str, title: 
     v.close("iframe")
 }
 
-/// A canvas for a scene drawn by WebGL. `send` receives JSON text for each event on it: `mounted`,
-/// `resize` and `unavailable` notices from the host, and `pointerdown`, `pointermove`, `pointerup`,
-/// `pointercancel`, `wheel` and `keydown` from the person using it. Decode it as `vein.CanvasEvent`.
-/// `label` says what the canvas shows, for people who can't see it. The canvas has a `tabindex`, so
-/// it can receive keyboard input; its width and height are owned by the host.
+/// A canvas for a scene drawn by WebGL. `send` receives JSON text for each event on it, decoded as
+/// `vein.CanvasEvent`: `mounted`, `resize` and `unavailable` notices from the host, and `pointerdown`,
+/// `pointermove`, `pointerup`, `pointercancel`, `wheel` and `keydown` from the person using it. Every
+/// `mounted` means the canvas has a new WebGL2 context and new handles: reset any program, VAO, buffer
+/// or texture handle from before. `resize` changes only the drawing buffer. `unavailable` has
+/// `reason` `"unsupported"` when WebGL2 cannot be created or `"lost"` after `webglcontextlost`; a lost
+/// context is not restored until the canvas is mounted again. `x` and `y` are CSS pixels relative to
+/// the canvas; `width` and `height` are the drawing buffer in device pixels (the CSS size times the
+/// pixel ratio, at most 2). `delta` is a wheel's vertical amount in CSS pixels. Wheel is captured only
+/// while the canvas has focus, and keys with Ctrl, Meta or Alt are not sent. `label` says what the
+/// canvas shows, for people who can't see it. The canvas has `tabindex="0"` and `role="img"`, so it
+/// can receive keyboard input; its width and height are owned by the host, and its CSS size is the
+/// app's, with a 16/10 default any rule can override.
 pub fn View.canvas<Msg>(mut v: View<Msg>, key: str, class: str, label: str, send: (move str) -> Msg) {
     let named = v.named()
     v.open("canvas", key, class)
+    v.attr("role", "img")
     v.label(named, label)
     v.attr("tabindex", "0")
     let n = v.canvases
