@@ -318,3 +318,20 @@ test "a backup says what the file holds, and nothing is replaced without a secon
     on(mut m, .Data(.Live(false)), mut c)
     assert c.wire.len() == before + 1 && m.vault.live
 }
+
+test "a guessed number in a CSV says so beside the column, until someone chooses" {
+    let m = Model { section: "database", pane: .More }
+    m.at.id = "x"
+    m.vault.loaded = true
+    m.vault.table = "messages"
+    m.vault.overview = Overview { csv: true, tables: [TableInfo { name: "messages", rule: "Wall", rows: 0 }] }
+    m.vault.csv = .Some(CsvLook { id: "f", table: "messages", rows: 1, columns: [CsvColumn { name: "name", to: "name", kind: "text", guess: true }, CsvColumn { name: "contact", to: "contact", kind: "whole", guess: true }] })
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.split("This is a guess").len() == 2 && v.out.contains("Phone numbers and postal codes are usually Text.")
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Data(.Csv(.Kind(1, "whole"))), mut c)
+    let chosen = vein.View.new<Msg>()
+    draw(m, mut chosen)
+    assert !chosen.out.contains("This is a guess")
+}

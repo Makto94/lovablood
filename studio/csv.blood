@@ -3,9 +3,10 @@
 namespace studio
 
 /// A column of the file. `to` is the field that it goes to, or empty when it is left out. `kind` is `text`,
-/// `number`, `whole`, `yes` or `json`. Empty lets the server choose.
+/// `number`, `whole`, `yes` or `json`. Empty lets the server choose. `guess` says that it chose from the file
+/// alone, because no row has a value in this field yet.
 @derive(std.Json, Eq)
-pub struct CsvColumn { pub name: str = "", pub to: str = "", pub kind: str = "" }
+pub struct CsvColumn { pub name: str = "", pub to: str = "", pub kind: str = "", pub guess: bool = false }
 
 /// What would happen if the file went in now. `first` has the first rows, with a cell for each column that
 /// goes somewhere. `wrong` counts all problems, and `problems` says the first ones.
@@ -101,6 +102,7 @@ pub fn on_csv(mut m: Model, move msg: CsvMsg, mut cmds: vein.Cmds<Msg>) {
             let .Some(l) = m.vault.csv.clone() else { return }
             if i >= l.columns.len() || m.vault.csv_busy.len() > 0 { return }
             l.columns[i].kind = kind
+            l.columns[i].guess = false
             check_csv(mut m, l, mut cmds)
         }
         .Checked(visit) => {
@@ -203,6 +205,7 @@ priv fn csv_import(m: Model, l: CsvLook, mut v: vein.View<Msg>) {
                     if !l.fields.contains(c.name) { options.push((c.name.clone(), "New field ${c.name}")) }
                     v.select("to", "", "Where ${c.name} goes", c.to, options, { move s => .Data(.Csv(.Goes(i, s))) })
                     if c.to.len() > 0 { v.select("kind", "", "What ${c.name} is", c.kind, KINDS, { move s => .Data(.Csv(.Kind(i, s))) }) }
+                    if c.to.len() > 0 && c.guess && (c.kind == "whole" || c.kind == "number") { v.text("span", "guess", "hint", "This is a guess, because no row has a value here yet to compare with. Phone numbers and postal codes are usually Text. If the app expects another kind, it can't read the table.") }
                 }
             }
         }
