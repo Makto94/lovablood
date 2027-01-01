@@ -20,8 +20,16 @@ test "a note that could not be saved is still in the field" {
     let c = vein.Cmds.new<Msg>()
     on(mut m, .Add, mut c)
     assert m.busy
-    answer(mut m, mut c, 0, "There was no answer.", .Changed)
+    answer(mut m, mut c, 0, "There was no answer.", .Added)
     assert m.draft == "Milk" && !m.busy
+}
+
+test "deleting a note keeps what is being typed, in a new note and in another one" {
+    let m = Model { draft: "Bread", editing: "b", text: "Eggs and", deleting: "a" }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Sure("a"), mut c)
+    answer(mut m, mut c, 200, "", .Deleted)
+    assert m.draft == "Bread" && m.editing == "b" && m.text == "Eggs and" && m.deleting == ""
 }
 
 test "deleting takes two presses" {
