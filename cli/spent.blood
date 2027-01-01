@@ -1,0 +1,82 @@
+/// What the last request to a model has used, written down after each answer. So the numbers are there while the
+/// work still runs, and also after it was stopped. scripts/measure.mjs keeps its budget with them.
+namespace lovablood
+
+priv fn spent_file(dir: str) -> str { own(dir, "spent.json") }
+
+pub fn spent_of(dir: str) -> studio.Spent needs { std.sys.Fs } {
+    std.json.decode<studio.Spent>(read_or(spent_file(dir), "")) ?? studio.Spent {}
+}
+
+/// Every request begins at nothing, before anyone can see that it runs.
+pub fn forget_spent(dir: str) needs { std.sys.Fs } { std.sys.Fs.remove(spent_file(dir)) ?? () }
+
+/// Under another name first, so that nobody reads half of it.
+pub fn note_spent(dir: str, s: studio.Spent) needs { std.sys.Fs } {
+    let next = "${spent_file(dir)}.new"
+    std.sys.write_text(next, std.json.encode(s)) catch { _ => return }
+    std.sys.Fs.rename(next, spent_file(dir)) ?? ()
+}
+
+/// The model that a provider says answered. It can be another one than the name that someone chose.
+pub fn answered_by(mut s: studio.Spent, model: str) {
+    if model.len() == 0 || s.models.contains(model) { return }
+    s.models.push(model.clone())
+}
+
+pub fn add_answer(mut s: studio.Spent, a: Answer) {
+    s.answers += 1
+    if a.tokens_in + a.tokens_out == 0 { s.uncounted += 1 }
+    s.tokens_in += a.tokens_in
+    s.cached += a.cached
+    s.written += a.written
+    s.tokens_out += a.tokens_out
+    answered_by(mut s, a.model)
+}
+
+/// Counts from the lines that Claude Code prints while it works. True when `line` changed something. The result at
+/// the end of a run has the same numbers once more, and `settle_run` puts those in their place.
+pub fn add_line(mut s: studio.Spent, line: str) -> bool {
+    if !(line.contains("\"message_start\"") || line.contains("\"message_delta\"") || line.contains("\"api_retry\"")) { return false }
+    let v = std.json.decode<std.json.Value>(line) catch { _ => return false }
+    if at_str(v, "type") == "system" && at_str(v, "subtype") == "api_retry" { s.retries += 1; return true }
+    if at_str(v, "type") != "stream_event" { return false }
+    let e = v.get("event") ?? return false
+    if at_str(e, "type") == "message_start" {
+        let m = e.get("message") ?? return false
+        let u = m.get("usage") ?? std.json.Value.Null
+        s.answers += 1
+        s.cached += at_u64(u, "cache_read_input_tokens")
+        s.written += at_u64(u, "cache_creation_input_tokens")
+        s.tokens_in += all_in(u)
+        answered_by(mut s, at_str(m, "model"))
+        return true
+    }
+    if at_str(e, "type") != "message_delta" { return false }
+    s.tokens_out += at_u64(e.get("usage") ?? std.json.Value.Null, "output_tokens")
+    true
+}
+
+/// Puts the numbers that a whole run ended with in the place of those counted on the way. `before` is from before it.
+pub fn settle_run(mut s: studio.Spent, before: studio.Spent, r: Said) {
+    if r.tokens_in + r.tokens_out == 0 { return }
+    s.tokens_in = before.tokens_in + r.tokens_in
+    s.cached = before.cached + r.cached
+    s.written = before.written + r.written
+    s.tokens_out = before.tokens_out + r.tokens_out
+}
+
+/// The scheme, the name and the port of an address. Whatever else is in it could be a secret.
+pub fn origin_of(address: str) -> str {
+    let p = address.splitn("://", 2)
+    if p.len() < 2 { return "" }
+    let all = p[1].splitn("/", 2)[0].splitn("?", 2)[0].splitn("#", 2)[0].clone()
+    let at = all.split("@")
+    "${p[0]}://${at[at.len() - 1]}"
+}
+
+/// Where Claude Code sends its requests, or nothing when that is another cloud's own way.
+pub fn claude_address() -> str needs { std.sys.Env } {
+    for other in ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX", "CLAUDE_CODE_USE_FOUNDRY"] { if env_or(other, "").len() > 0 { return "" } }
+    origin_of(env_or("ANTHROPIC_BASE_URL", "https://api.anthropic.com"))
+}

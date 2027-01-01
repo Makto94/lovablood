@@ -1,0 +1,44 @@
+/// A right answer to the request "guest-book" in scripts/measure.mjs. tests/acceptance.mjs also breaks it on purpose.
+namespace app
+
+pub const TITLE: str = "Cabin guest book"
+
+pub fn data() -> vein.Data { vein.Data { tables: [vein.Table { name: "entries", rule: .Wall }] } }
+
+@derive(std.Json, Eq)
+pub struct Entry { pub id: str = "", pub name: str = "", pub text: str = "" }
+
+@derive(Eq)
+pub enum Msg { Name(str), Text(str), Send, Sent, Listed }
+
+pub struct Model { pub form: Entry = Entry {}, pub all: Vec<Entry> = [], pub said: str = "" }
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) { cmds.list("entries", .Listed) }
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "Guest book")
+        v.form("sign", "", .Send) { mut v =>
+            v.field("name", "", "text", "Your name", m.form.name, { move s => .Name(s) })
+            v.area("text", "", "Your message", m.form.text, { move s => .Text(s) })
+            v.button("go", "primary", "Sign the book", .Send)
+        }
+        v.status("said", "", m.said)
+        for e in m.all {
+            v.el("article", e.id, "") { mut v =>
+                v.text("h2", "name", "", e.name)
+                v.text("p", "text", "", e.text)
+            }
+        }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Name(s) => m.form.name = s
+        .Text(s) => m.form.text = s
+        .Send => if m.form.name.trim().len() > 0 && m.form.text.trim().len() > 0 { cmds.insert("entries", std.json.encode(m.form), .Sent) } else { m.said = "Write your name and a message." }
+        .Sent => if cmds.reply.ok() { m.form = Entry {}; m.said = "Thank you."; cmds.list("entries", .Listed) } else { m.said = cmds.reply.body.clone() }
+        .Listed => m.all = std.json.decode<Vec<Entry>>(cmds.reply.body) ?? m.all.clone()
+    }
+}

@@ -10,7 +10,7 @@ pub const CLAUDE_CODE: str = "claude-code"
 pub fn has_claude_code() -> bool needs { std.sys.Process } { run(["which", "claude"], "", 5).ok }
 
 /// What one run of Claude Code ended with.
-pub struct Said { ok: bool, text: str, session: str, tokens_in: u64, cached: u64 = 0, tokens_out: u64 }
+pub struct Said { ok: bool, text: str, session: str, tokens_in: u64, cached: u64 = 0, written: u64 = 0, tokens_out: u64 }
 
 /// Reads the lines that `--output-format stream-json` prints; the last `result` line decides.
 pub fn read_result(out: str) -> Said {
@@ -23,7 +23,8 @@ pub fn read_result(out: str) -> Said {
         s.text = at_str(v, "result")
         s.session = at_str(v, "session_id")
         let u = v.get("usage") ?? std.json.Value.Null
-        s.tokens_in = at_u64(u, "input_tokens") + at_u64(u, "cache_read_input_tokens") + at_u64(u, "cache_creation_input_tokens")
+        s.tokens_in = all_in(u)
+        s.written = at_u64(u, "cache_creation_input_tokens")
         s.cached = at_u64(u, "cache_read_input_tokens")
         s.tokens_out = at_u64(u, "output_tokens")
     }
@@ -87,12 +88,15 @@ pub fn claude_once(folder: str, model: str, system: str, message: str, seconds: 
     } catch { std.sys.IoError { .. } => Said { ok: false, text: "It didn't answer within ${seconds / 60} minutes, or could not be started.", session: "", tokens_in: 0, tokens_out: 0 } }
 }
 
-/// One run of `claude -p` that goes on with `session`, or starts a conversation when it is empty.
-priv fn claude(dir: str, model: str, effort: str, session: str, message: str) -> Said needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+/// One run of `claude -p` that goes on with `session`, or starts a conversation when it is empty. What it uses is added to `spent`.
+priv fn claude(dir: str, model: str, effort: str, session: str, message: str, mut spent: studio.Spent) -> Said needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
     let me = std.sys.Process.self_path() ?? "lovablood"
     let argv = claude_argv(own(dir, "system.md"), kind_at(dir).steps(), model, effort)
+    // With the parts of its answers come the numbers, while it still works.
+    argv.push("--include-partial-messages")
     for x in ["--allowedTools", "mcp__lovablood", "--mcp-config", own(dir, "mcp.json")] { argv.push(x.clone()) }
     if session.len() > 0 { for x in ["--resume", session.clone()] { argv.push(x.clone()) } }
+    let before = spent.clone()
     let failed = Said { ok: false, text: "Claude Code could not be started.", session: "", tokens_in: 0, tokens_out: 0 }
     try {
         // It runs in an empty folder, so it finds no project of its own to read.
@@ -117,6 +121,7 @@ priv fn claude(dir: str, model: str, effort: str, session: str, message: str) ->
                 if got[i] != '\n' { line_so_far.push(got[i]); continue }
                 let text = std.text.from_utf8_lossy(line_so_far.view_of())
                 line_so_far = []
+                if add_line(mut spent, text) { note_spent(dir, spent) }
                 for said in aside.read(text) { log(dir, "say", said, true) }
                 if text.contains("\"result\"") { last.push("$text\n") }
             }
@@ -124,6 +129,8 @@ priv fn claude(dir: str, model: str, effort: str, session: str, message: str) ->
         last.push(std.text.from_utf8_lossy(line_so_far.view_of()))
         let o = std.sys.IoChild.close(move c)?
         let s = read_result("$last\n${o.stdout}")
+        settle_run(mut spent, before, s)
+        note_spent(dir, spent)
         if s.text.len() == 0 && !s.ok { s.text = if o.stderr.trim().len() > 0 { short(o.stderr, 400) } else { "Claude Code ended before it answered." } }
         s
     } catch { std.sys.IoError { .. } => failed }
@@ -141,19 +148,14 @@ pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Proc
     if writes { note_rough(dir) }
     let title = t.text.clone()
     let (repairs, polished) = (0u64, 0u64)
-    let spent_in: u64 = 0
-    let spent_out: u64 = 0
-    let spent_cached: u64 = 0
+    let spent = studio.Spent {}
     let before = session.clone()
     loop {
-        let s = claude(dir, model, t.effort, session, message)
+        let s = claude(dir, model, t.effort, session, message, mut spent)
         if !s.ok && session.len() > 0 && s.text.contains("No conversation found") {
             session = ""
             continue
         }
-        spent_in += s.tokens_in
-        spent_out += s.tokens_out
-        spent_cached += s.cached
         if s.session.len() > 0 {
             session = s.session.clone()
             std.sys.write_text(own(dir, "claude-session"), session) ?? ()
@@ -192,7 +194,7 @@ pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Proc
         log(dir, "step", "Fixing what the checks found ($repairs of $MAX_REPAIRS)", true)
         message = user_message("The project does not pass yet. Fix it.\n\n${p.report}")
     }
-    if spent_in + spent_out > 0 { log(dir, "usage", "${grouped(spent_in)} tokens in (${grouped(spent_cached)} of them from the cache), ${grouped(spent_out)} out, $model through Claude Code", true) }
+    if spent.tokens_in + spent.tokens_out > 0 { log(dir, "usage", "${grouped(spent.tokens_in)} tokens in (${grouped(spent.cached)} of them from the cache), ${grouped(spent.tokens_out)} out, $model through Claude Code", true) }
 }
 
 /// Answers one MCP message, or nothing when it is a notification.

@@ -1,0 +1,78 @@
+/// A right answer to the request "party-answers" in scripts/measure.mjs. tests/acceptance.mjs also breaks it on purpose.
+namespace app
+
+pub const TITLE: str = "My birthday"
+
+pub fn data() -> vein.Data { vein.Data { accounts: .Closed, tables: [vein.Table { name: "answers", rule: .Inbox }] } }
+
+@derive(std.Json, Eq)
+pub struct Answer { pub id: str = "", pub name: str = "", pub comes: bool = true, pub people: u64 = 1 }
+
+@derive(Eq)
+pub enum Msg { Moved, Name(str), Comes(bool), People(str), Send, Sent, Email(str), Password(str), Enter, Signed, Listed }
+
+pub struct Model {
+    pub page: str = "/", pub name: str = "", pub comes: bool = true, pub people: str = "1", pub sent: bool = false, pub said: str = ""
+    pub me: vein.User = vein.User {}, pub email: str = "", pub password: str = "", pub all: Vec<Answer> = []
+}
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) { cmds.pages([("/", "Party"), ("/admin", "Answers")], .Moved) }
+
+/// How many people come. Who stays at home brings nobody.
+pub fn coming(all: Vec<Answer>) -> u64 {
+    let n: u64 = 0
+    for a in all { if a.comes { n += a.people } }
+    n
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        if m.page == "/admin" { admin(m, mut v); return }
+        v.text("h1", "title", "", "Come to my birthday")
+        if m.sent { v.text("p", "thanks", "", "Thank you for your answer."); return }
+        v.form("answer", "", .Send) { mut v =>
+            v.field("name", "", "text", "Your name", m.name, { move s => .Name(s) })
+            v.toggle("yes", "", "Yes, I'm coming", m.comes, .Comes(true))
+            v.toggle("no", "", "No, I can't", !m.comes, .Comes(false))
+            v.field("people", "", "number", "How many people, with you", m.people, { move s => .People(s) })
+            v.button("go", "primary", "Send my answer", .Send)
+        }
+        v.status("said", "", m.said)
+        v.link("host", "", "/admin", "For the host")
+    }
+}
+
+priv fn admin(m: Model, mut v: vein.View<Msg>) {
+    v.text("h1", "title", "", "Answers")
+    if m.me.admin {
+        v.text("p", "total", "", "${coming(m.all)} people are coming")
+        for a in m.all { v.text("p", a.id, "", "${a.name}: ${if a.comes { "yes, ${a.people}" } else { "no" }}") }
+        return
+    }
+    v.form("enter", "", .Enter) { mut v =>
+        v.field("email", "", "email", "Email", m.email, { move s => .Email(s) })
+        v.field("password", "", "password", "Password", m.password, { move s => .Password(s) })
+        v.button("in", "primary", "Sign in", .Enter)
+    }
+    v.status("said", "", m.said)
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Moved => { m.page = cmds.reply.body.clone(); m.said = ""; if m.page == "/admin" { cmds.me(.Signed) } }
+        .Name(s) => m.name = s
+        .Comes(b) => m.comes = b
+        .People(s) => m.people = s
+        .Send => if m.name.trim().len() == 0 { m.said = "Write your name." } else { cmds.insert("answers", std.json.encode(Answer { name: m.name.trim(), comes: m.comes, people: std.num.parse_u64(m.people) ?? 1 }), .Sent) }
+        .Sent => if cmds.reply.ok() { m.sent = true } else { m.said = cmds.reply.body.clone() }
+        .Email(s) => m.email = s
+        .Password(s) => m.password = s
+        .Enter => cmds.sign_in(m.email, m.password, .Signed)
+        .Signed => if cmds.reply.ok() {
+            m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}
+            m.password = ""
+            if m.me.admin { cmds.list("answers", .Listed) } else { m.said = "Only the host can read the answers." }
+        } else if m.email.len() > 0 { m.said = cmds.reply.body.clone() }
+        .Listed => m.all = std.json.decode<Vec<Answer>>(cmds.reply.body) ?? m.all.clone()
+    }
+}

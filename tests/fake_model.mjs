@@ -42,7 +42,7 @@ export function fakeModel(script, ollama) {
     } else {
       const message = { role: 'assistant', content: next.text ?? null }
       if (next.tool) message.tool_calls = [{ id, type: 'function', function: { name: next.tool, arguments: JSON.stringify(next.input ?? {}) } }]
-      res.end(JSON.stringify({ choices: [{ finish_reason: next.cut ? 'length' : next.tool ? 'tool_calls' : 'stop', message }], usage: { prompt_tokens: tokens, completion_tokens: 5 } }))
+      res.end(JSON.stringify({ choices: [{ finish_reason: next.cut ? 'length' : next.tool ? 'tool_calls' : 'stop', message }], usage: 'usage' in next ? next.usage : { prompt_tokens: tokens, completion_tokens: 5 } }))
     }
   })
   return new Promise(done => server.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${server.address().port}`, seen, script, close: () => { server.closeAllConnections(); server.close() } })))

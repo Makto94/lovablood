@@ -1,0 +1,47 @@
+{
+  "about": "Dollars for a million tokens, for --prices in scripts/measure.mjs. Look at the source again before you rely on one.",
+  "date": "2027-01-01",
+  "models": {
+    "claude-opus-5-6": {
+      "in": 4,
+      "out": 20,
+      "cached": 0.2,
+      "written": 5,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    "claude-sonnet-5-6": {
+      "in": 2,
+      "out": 10,
+      "cached": 0.1,
+      "written": 2.5,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing"
+    },
+    "claude-haiku-5-5": {
+      "in": 0.5,
+      "out": 2.5,
+      "cached": 0.05,
+      "written": 0.625,
+      "source": "https://platform.claude.com/docs/en/about-claude/pricing (the higher prices, for requests over 100,000 tokens)"
+    },
+    "gpt-6.2-sol": {
+      "in": 2,
+      "out": 10,
+      "cached": 0.1,
+      "written": 2.5,
+      "source": "https://developers.openai.com/api/docs/pricing (requests over 272,000 tokens cost more)"
+    },
+    "gemini-4-hydrogen": {
+      "in": 1.5,
+      "out": 7.5,
+      "cached": 0.075,
+      "written": 1.875,
+      "source": "https://aistudio.google.com/docs/pricing (what goes into the cache costs more from 2027-01-12, and is counted so already)"
+    },
+    "z-ai/glm-5.4": {
+      "in": 1.4,
+      "out": 4.4,
+      "cached": 0.26,
+      "source": "https://openrouter.ai/api/v1/models"
+    }
+  }
+}
