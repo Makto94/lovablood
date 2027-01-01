@@ -139,6 +139,8 @@ try {
   // The studio can't tell the picker's own button and keys from the app, so it asks.
   await page.getByText('Selected in the app', { exact: true }).waitFor()
   assert.equal(await place.count(), 0)
+  const words = await page.locator('.offer .lines').evaluate(n => ({ room: n.clientWidth / n.parentElement.clientWidth, cut: n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight, drawn: getComputedStyle(n, '::before').content }))
+  assert.ok(words.room > .8 && !words.cut && words.drawn === 'none', `what was selected can't be read: ${JSON.stringify(words)}`)
   if (shots) await page.screenshot({ path: join(shots, 'offer.png') })
   const both = await placed(add)
   await page.getByPlaceholder('What should change about 2 elements?').waitFor()

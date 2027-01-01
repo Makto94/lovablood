@@ -36,7 +36,7 @@ priv fn side_item(key: str, sign: str, label: str, on_now: bool, move msg: Msg, 
 /// Opens and closes the column on the left. Its three lines become an arrow while it is open.
 priv fn shelf_button(m: Model, key: str, mut v: vein.View<Msg>) {
     v.aria("expanded", if m.shelf { "true" } else { "false" })
-    v.press(key, "bare", "Show or hide the sidebar", .ShowShelf) { mut v => v.trusted("<i class=\"lines\" aria-hidden=\"true\"><b></b></i>") }
+    v.press(key, "bare", "Show or hide the sidebar", .ShowShelf) { mut v => v.trusted("<i class=\"burger\" aria-hidden=\"true\"><b></b></i>") }
 }
 
 /// The column on the left: whole at home, and in a project a rail of its icons that someone can open.
