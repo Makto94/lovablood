@@ -43,15 +43,17 @@ Once it is built, `blood run server` in the project's folder starts it too, with
 
 ## Edit it in Fleam
 
-[Fleam](https://github.com/anartz/Blood-Ide) is a code editor for Blood, made by someone else. It is not part of Lovablood.
+[Fleam](https://github.com/anartz/Fleam-Code-Editor) is a code editor for Blood, made by someone else. It is not part of Lovablood.
 
-1. In Lovablood, press Share and then "Download the project". Unpack the file.
-2. [Download Fleam](https://github.com/anartz/Blood-Ide#download). Version 1.1.3 comes with Blood 0.0.28, and new projects are made for 0.0.30, so change the unpacked copy:
-   - In `workspace.blood`, set `toolchain` to `"0.0.28"`.
-   - Run `blood pkg update` with Blood 0.0.28.
-
-   A Fleam that comes with Blood 0.0.30 won't need this step. A project from an older Lovablood may ask for Blood 0.0.25. Bring it up to date in Lovablood first.
-3. Open the folder in Fleam and run `./build.sh` once in its terminal. It needs Clang 16 or newer and `wasm-ld`.
+1. In Lovablood, press Share and then "Download the project". Unpack the file. If an older Lovablood made the project, bring it up to date in Lovablood first.
+2. [Download Fleam](https://github.com/anartz/Fleam-Code-Editor#download), version 1.1.4 or newer. It comes with Blood 0.0.30, which new projects are made for. On Linux, one line from that page installs it.
+3. Open the folder in Fleam and run `./build.sh` once in its terminal. It needs Clang 16 or newer and `wasm-ld`: on Ubuntu, `sudo apt install clang lld`. Apple's tools have no `wasm-ld`, so a Mac also needs `brew install llvm lld`.
 4. Press F5 and open `http://localhost:8080`.
 
-A breakpoint stops in the server's code, not in what runs in the browser. Fleam's author tried these steps on Linux with an exported app, whose own code needed no change ([issue 81](https://github.com/adirbenyossef/lovablood/issues/81)).
+F8 runs the tests. For a breakpoint, press F9 on a line and start with F6. It stops in the server's code, not in what runs in the browser.
+
+| System | What was tried |
+|---|---|
+| Linux, 64-bit PC | The build, F5, F8 and a breakpoint, by us on 2027-01-01 with Fleam 1.1.5 on Ubuntu 24.04, in a virtual display. Fleam's author tried it with earlier versions ([issue 81](https://github.com/adirbenyossef/lovablood/issues/81)) |
+| Mac with Apple silicon | Nobody has told us that they tried it. Fleam asks for macOS 15 and Apple's tools 16.3 to run programs |
+| Intel Mac | Nobody has told us that they tried it. Blood has no official compiler for it. Fleam brings one of its own and calls it experimental. It asks for macOS 13.5 to run programs |
