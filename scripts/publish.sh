@@ -27,7 +27,7 @@ for no in claude gcloud; do ! command -v $no || { echo "$no must not be in this 
 cd /opt/lovablood
 [ -d dist/share/seed-db/db ] && [ -s dist/share/COMMIT ] && [ -s LICENSE ]
 grep -q 'MIT License' /usr/share/doc/gh/LICENSE
-[ -s /opt/.blood/toolchains/v0.0.28/LICENSE ] && [ -s /opt/.blood/toolchains/v0.0.28/THIRD-PARTY-NOTICES.md ]
+[ -s /opt/.blood/toolchains/v0.0.30/LICENSE ] && [ -s /opt/.blood/toolchains/v0.0.30/THIRD-PARTY-NOTICES.md ]
 gh --version
 dist/lovablood 4600 &
 for _ in $(seq 40); do curl -fs http://localhost:4600/ | grep -qi lovablood && { echo "It starts and answers"; exit; }; sleep 0.5; done

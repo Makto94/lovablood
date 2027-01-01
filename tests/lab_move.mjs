@@ -27,7 +27,7 @@ const greet = (hello, bye) => lines('namespace small', '', `pub fn hello() -> st
 const lock = pack => `// ${pack}\nLock { deps: [] }\n`
 const BUILD = lines('set -eu', '# As in the real one: other packages than the source asks for would need the network.', 'cmp package.lock dist/share/pkgs/package.lock', 'ls dist/share/pkgs/$(sed -n s,//.,,p package.lock) >/dev/null', 'if [ -f slow ]; then sleep 60; fi', 'mkdir -p dist/share/studio', 'cat small/small.blood docs/notes.md >dist/lovablood; chmod +x dist/lovablood; echo wasm >dist/share/studio/app.wasm')
 const first = {
-  'workspace.blood': 'Workspace { members: ["small"], toolchain: "0.0.28" }\n', 'package.lock': lock('pack-one'), 'scripts/build.sh': BUILD, '.gitignore': '/dist/\n/studio/web/web.blood\n/studio/web/smoke_tests.blood\n',
+  'workspace.blood': 'Workspace { members: ["small"], toolchain: "0.0.30" }\n', 'package.lock': lock('pack-one'), 'scripts/build.sh': BUILD, '.gitignore': '/dist/\n/studio/web/web.blood\n/studio/web/smoke_tests.blood\n',
   'small/package.blood': 'Package { name: "small" }\n', 'small/small.blood': greet('Hello', 'Bye'), 'small/small_tests.blood': 'namespace small\n\ntest "it says something" { assert hello().len() > 0 }\n',
   'starter/web/web.blood': '// app.\n', 'starter/web/smoke_tests.blood': '// app.\n', 'studio/web/style.css': 'a {}\n', 'docs/notes.md': lines('# Notes', '', 'One'), 'docs/old.md': 'Old\n', 'docs/gone.md': 'Gone\n',
   'AGENTS.md': 'The first source.\n', 'docs/architecture.md': 'Small.\n',
