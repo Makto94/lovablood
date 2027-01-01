@@ -283,7 +283,7 @@ try {
     assert.equal(await page.locator('.bar [data-key=close-pane]').count(), 0, `${pane} has a cross again`)
     await shot(pane.toLowerCase())
   }
-  await page.locator('.tabs [data-key=preview]').click()
+  await page.locator('.tabs [data-key=preview-tab]').click()
   await line.dblclick()
   await still()
   // A frame that loads is white, so nobody sees it before the app has drawn itself.
