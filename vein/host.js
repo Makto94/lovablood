@@ -984,7 +984,10 @@ addEventListener('drop', e => {
 // A form that is switched off has no message to send.
 root.addEventListener('submit', e => { e.preventDefault(); if (e.target.dataset.submit) send(0, e.target.dataset.submit) })
 // Browsers send a form with two fields only through a submit button, and Vein draws none. Enter opens a choice of files or colors.
+// The keyboard on a phone's screen has no Shift+Enter, so there Enter adds a line to a text area and a button sends the form.
+const touch = matchMedia('(hover: none) and (pointer: coarse)')
 root.addEventListener('keydown', e => {
+  if (touch.matches && !e.metaKey && !e.ctrlKey && e.target.matches('textarea')) return
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches('textarea:enabled, input:enabled:not([type=file], [type=color])') && e.target.form) {
     e.preventDefault()
     // With Cmd or Ctrl it presses the button that names these keys, if the form has one.

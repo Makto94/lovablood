@@ -100,6 +100,7 @@ service. `send` gets a `Speech` as JSON. Browsers that can't do it get `no-voice
 `v.form(key: str, class: str, move msg: Msg, body: (mut View<Msg>) -> ())`
 
 Groups fields so that Enter sends `msg`. In a text area, Enter sends and Shift+Enter adds a line.
+On a phone or tablet Enter adds a line there, so give a form with a text area a button that sends it.
 
 `v.dialog(key: str, class: str, title: str, move close: Msg, body: (mut View<Msg>) -> ())`
 
