@@ -55,9 +55,13 @@ pub fn on_cloud(mut m: Model, move msg: CloudMsg, mut cmds: vein.Cmds<Msg>) {
     m.cloud_signin = s
 }
 
+/// Why it isn't signed in, for the line that a screen reader says by itself.
+pub fn signed_out_words(m: Model) -> str {
+    if m.cloud.container { "This Lovablood runs in a Docker container on your computer. It can't see the Google Cloud sign-in you already have outside, so it needs one of its own, once." } else { "Lovablood publishes through Google's own program gcloud, which isn't signed in on this computer yet." }
+}
+
 pub fn cloud_signin(m: Model, mut v: vein.View<Msg>) {
     let s = m.cloud_signin
-    v.text("p", "about", "hint", if m.cloud.container { "This Lovablood runs in a Docker container on your computer. It can't see the Google Cloud sign-in you already have outside, so it needs one of its own, once." } else { "Lovablood publishes through Google's own program gcloud, which isn't signed in on this computer yet." })
     note_at("cloud-problem", s.note, mut v)
     let asking = s.now.working && s.now.link.len() == 0
     v.status("cloud-progress", if !s.now.working { "no-note" } else if s.sent || asking { "hint" } else { "unseen" }, if !s.now.working { "" } else if s.sent { "Checking the code..." } else if asking { "Asking Google for a link..." } else { "The link is ready." })

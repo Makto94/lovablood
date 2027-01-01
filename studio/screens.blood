@@ -1006,7 +1006,7 @@ priv fn publish(m: Model, mut v: vein.View<Msg>) {
         let known_problem = m.cloud_loaded && m.cloud.problem.len() > 0
 // The window is read when it opens, with this line in it. What comes after it is said by itself.
         if !m.cloud_loaded { v.text("p", "looking", "hint", "Looking for your Google Cloud sign-in...") }
-        v.status("cloud-state", if !m.cloud_loaded || signed_out { "no-note" } else if known_problem { "note" } else { "hint" }, if !m.cloud_loaded || signed_out { "" } else if known_problem { m.cloud.problem.clone() } else { "Signed in as ${m.cloud.account}" })
+        v.status("cloud-state", if !m.cloud_loaded { "no-note" } else if signed_out { "hint" } else if known_problem { "note" } else { "hint" }, if !m.cloud_loaded { "" } else if signed_out { signed_out_words(m) } else if known_problem { m.cloud.problem.clone() } else { "Signed in as ${m.cloud.account}" })
         if signed_out { cloud_signin(m, mut v) }
         if m.cloud_loaded && !known_problem {
             v.text("label", "project-label", "", "Google Cloud project")
