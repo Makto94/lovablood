@@ -2,17 +2,17 @@
 # Measures Lovablood with a real model, apart from any Lovablood that is already on this computer.
 # Everything it makes is in the folder ~/lovablood-measure and in Docker under the name "lovablood-measure".
 # It never touches the container, image or volume called "lovablood", nor port 4600.
-#   bash measure-isolated.sh up         make the checkout, the image and the container (10 to 20 minutes, no model)
+#   bash measure-isolated.sh up [COMMIT]   make the checkout, the image and the container (10 to 20 minutes, no model).
+#                                       It takes the newest main, or the commit of an older run that you want to repeat
 #   bash measure-isolated.sh signin     sign in to Claude Code inside that container. For a person, in a terminal
 #   bash measure-isolated.sh baseline   the two apps with Claude Code, at most 2,800,000 tokens
 #   bash measure-isolated.sh others     the same two apps with OpenAI, Gemini and OpenRouter, at most $3.70, $2.70 and $2.70.
 #                                       Only after a baseline in which both apps work, and only those that have a key there
 #   bash measure-isolated.sh status     what is running, and who can answer
-#   bash measure-isolated.sh down       keep the reports in ~/lovablood-measure-reports, remove all the rest
+#   bash measure-isolated.sh down       keep the reports in a new folder in ~/lovablood-measure-reports, remove all the rest
 set -euo pipefail
 NAME=lovablood-measure
 PORT=4700
-COMMIT=c45cf96bd5c244a0aafb4e4ac6c57bcea96456fe
 DIR=$HOME/$NAME
 KEEP=$HOME/$NAME-reports
 REPO=$DIR/repo
@@ -37,8 +37,9 @@ up() {
   ! curl -s -o /dev/null "http://localhost:$PORT/" || die "Something else uses port $PORT."
   mkdir "$DIR" && touch "$MINE"
   git clone -q https://github.com/adirbenyossef/lovablood "$REPO"
-  git -C "$REPO" checkout -q "$COMMIT"
-  echo "$COMMIT" >"$REPO/COMMIT"
+  git -C "$REPO" checkout -q --detach "${1:-origin/main}" || { rm -rf "$DIR"; die "There is no commit $1."; }
+  git -C "$REPO" rev-parse HEAD >"$REPO/COMMIT"
+  echo "Lovablood and its checks are from commit $(cat "$REPO/COMMIT")"
   # The independent checks and their example apps stay outside of the image, so nothing in there can read or change them.
   cp "$REPO/Dockerfile" "$DIR/Dockerfile"
   { cat "$REPO/.dockerignore"; printf '%s\n' tests scripts/acceptance.mjs scripts/measure.mjs scripts/report.mjs scripts/measured docs/measure.md docs/measurements; } >"$DIR/Dockerfile.dockerignore"
@@ -94,7 +95,15 @@ others() {
 down() {
   need
   [ -e "$MINE" ] || die "$DIR wasn't made by this script, so nothing was removed."
-  if ls "$REPO"/docs/measurements/20*-* >/dev/null 2>&1; then mkdir -p "$KEEP" && cp "$REPO"/docs/measurements/20*-* "$KEEP/" && echo "The reports are in $KEEP"; fi
+  # A folder for each round: two rounds of one day have reports with the same names. Without a whole copy nothing goes.
+  if ls "$REPO"/docs/measurements/20*-* >/dev/null 2>&1; then
+    mkdir -p "$KEEP" || die "$KEEP can't be made, so nothing was removed."
+    round=$(mktemp -d "$KEEP/$(date +%Y-%m-%d-%H%M%S)-XXXX") || die "The reports can't be kept, so nothing was removed."
+    for f in "$REPO"/docs/measurements/20*-*; do
+      cp "$f" "$round/" && cmp -s "$f" "$round/$(basename "$f")" || die "$f can't be kept, so nothing was removed."
+    done
+    echo "The reports are in $round"
+  fi
   docker exec "$NAME" claude auth logout >/dev/null 2>&1 || true
   docker rm -f "$NAME" >/dev/null 2>&1 || true
   docker volume rm "$NAME" >/dev/null 2>&1 || true
@@ -104,7 +113,7 @@ down() {
 }
 
 case "${1:-}" in
-  up) up ;;
+  up) up "${2:-}" ;;
   signin) need; docker exec -it "$NAME" claude auth login ;;
   baseline) baseline ;;
   others) others ;;
