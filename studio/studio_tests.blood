@@ -471,3 +471,28 @@ test "an agent's address waits on the start screen, and no choice carries over t
     assert posted.len() == 1 && posted[0].c.contains("\"text\":\"Don't allow it\"")
     assert m.open_question() is .None
 }
+
+test "a reload draws the place that was open, and nothing before it" {
+    let cases: Vec<(str, u64, str)> = [("", 200, "class=\"home"), ("one", 200, "class=\"space"), ("one", 404, "class=\"home"), ("one", 0, "class=\"space")]
+    for (place, status, shows) in cases {
+        let m = Model {}
+        let c = vein.Cmds.new<Msg>()
+        start(mut m, mut c)
+        c.reply = vein.Reply { status: 200, body: place.clone() }
+        on(mut m, .PlaceLoaded, mut c)
+        if place.len() > 0 {
+            assert !home_page(m).contains("class=\"home") && !home_page(m).contains("class=\"space")
+            c.reply = vein.Reply { status, body: "{\"id\":\"one\",\"name\":\"One\"}" }
+            on(mut m, .ProjectLoaded(m.visit), mut c)
+        }
+        assert home_page(m).contains(shows)
+    }
+    // A server that doesn't answer leaves nobody in front of an empty page.
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    start(mut m, mut c)
+    c.reply = vein.Reply { status: 200, body: "one" }
+    on(mut m, .PlaceLoaded, mut c)
+    on(mut m, .Wake, mut c)
+    assert home_page(m).contains("class=\"space")
+}

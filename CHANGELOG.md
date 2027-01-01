@@ -23,6 +23,7 @@ Until this is released, the installer and `lob update` take the newest code.
 - Drag the line between the conversation and the app to give either one more room. It says when the app is as wide as a tablet or a phone, and a double click brings the usual width back.
 - Every button that only shows an icon says what it does when you point at it. The first one waits a moment, the next ones come at once.
 - The conversation slides away and back when you hide or show it, and its button stays where it is.
+- A reload brings you straight back into the project you had open.
 - Your projects are always one click away, in a rail on the left. Point at one to read its name, or open it with the button.
 - Point at something in the preview with Veintap, drag over several things, or comment on one after the other. The AI gets the file, line and function that drew them, and what goes along stays in sight until you send or remove it. Change a text, or the colors, size and spacing of one element, in place without AI. Or work in the Code view, which can search inside files.
 

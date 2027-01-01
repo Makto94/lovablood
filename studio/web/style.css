@@ -281,7 +281,7 @@ svg { display: block; }
 .burger::before { top: 0; } .burger b { top: 5px; } .burger::after { top: 10px; width: 10px; }
 [aria-expanded=true] > .burger::before { width: 9px; transform: translateY(2.2px) rotate(-40deg); } [aria-expanded=true] > .burger::after { width: 9px; transform: translateY(-2.2px) rotate(40deg); }
 .alone { grid-template: "shelf who" 48px "shelf side" minmax(0, 1fr) / auto minmax(0, 1fr); }
-.space { transition: --open .34s cubic-bezier(.2, .9, .3, 1); } .no-talk { --open: 0; }
+.space { animation: appear .22s ease-out; transition: --open .34s cubic-bezier(.2, .9, .3, 1); } .no-talk { --open: 0; }
 .side { opacity: var(--open); transition: visibility .34s; } .no-talk .side { visibility: hidden; }
 /* The app lies over the place of the conversation, and its edge takes the conversation along. Both are as wide as all
    but the rail, so 100% is less here than in --talk. */

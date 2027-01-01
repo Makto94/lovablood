@@ -122,6 +122,8 @@ priv fn improve_button(m: Model, mut v: vein.View<Msg>) {
 /// too, unseen. It holds the box open at first when someone goes to the shorter one, so that the box can glide.
 priv fn improve_words(m: Model, hint: str, mut v: vein.View<Msg>) {
     v.el("div", "words", "words") { mut v =>
+        // The hint changes when work starts and ends, which the live region says already.
+        if m.at.id.len() > 0 { v.aria("label", "Your request") }
         v.area("draft", "draft", hint, m.draft, { move s => .Draft(s) })
         if !m.can_improve() { return }
         let i = m.improve

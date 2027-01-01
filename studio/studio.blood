@@ -21,6 +21,8 @@ pub enum Msg {
     PlaceLoaded
     GoHome
     OpenProject(str)
+    /// Waited long enough for the project that was open before a reload.
+    Wake
     Tick(u64)
     ProjectLoaded(u64)
     Created
@@ -147,6 +149,9 @@ pub enum Msg {
 pub struct Model {
     pub home: Home = Home {}
     pub loaded: bool = false
+    /// The page has just been loaded, and it isn't known yet what was open. Nothing is drawn until then, or someone
+    /// who reloads a project would see the start screen first.
+    pub waking: bool = false
     pub draft: str = ""
     /// Files for the next request, in the order they were added.
     pub files: Vec<vein.Upload> = []
@@ -258,16 +263,20 @@ pub struct Model {
 }
 
 const WATCH_MS: u64 = 3000
+/// How long a reload waits for its project before the screen comes without it.
+const WAKE_MS: u64 = 2000
 
 /// The option that counts for this question now.
 pub fn Model.picked(m: Model, q: Question) -> str { if m.choice.len() > 0 && m.choice_for == q.id { m.choice.clone() } else { q.pick.clone() } }
 
-pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
+pub fn start(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+    m.waking = true
     cmds.fetch("GET", "/api/home", "", .HomeLoaded)
     cmds.load("choice", .ChoiceLoaded)
     cmds.load("effort", .Models(.EffortLoaded))
     cmds.load("place", .PlaceLoaded)
     cmds.load("talk", .TalkWidthLoaded)
+    cmds.after(WAKE_MS, .Wake)
 }
 
 /// The chosen provider, if it exists.
@@ -600,7 +609,13 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             let p = cmds.reply.body.splitn(" ", 2)
             if p.len() == 2 { m.source = p[0].clone(); m.model = p[1].clone() }
         }
-        .PlaceLoaded => if cmds.reply.body == CONNECTORS_PLACE { on_page(mut m, .Open("connectors"), mut cmds) } else if cmds.reply.body.len() > 0 { let id = cmds.reply.body.clone(); open_project(mut m, id, mut cmds) }
+        .PlaceLoaded => {
+            let place = cmds.reply.body.clone()
+            // A project is drawn once it is there.
+            if place.len() == 0 || place == CONNECTORS_PLACE { m.waking = false }
+            if place == CONNECTORS_PLACE { on_page(mut m, .Open("connectors"), mut cmds) } else if place.len() > 0 { open_project(mut m, place, mut cmds) }
+        }
+        .Wake => m.waking = false
         .GoHome => {
             m.visit += 1
             m.at = Project {}
@@ -628,6 +643,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Tick(visit) => if visit == m.visit && m.at.id.len() > 0 { refresh(m, mut cmds) }
         .ProjectLoaded(visit) => {
             if visit != m.visit { return }
+            m.waking = false
             if cmds.reply.status == 404 { on(mut m, .GoHome, mut cmds); return }
             if cmds.reply.ok() {
                 let before = m.at.events.len()

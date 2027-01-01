@@ -66,8 +66,18 @@ try {
 
   await drag(620)
   const kept = await wide('.side')
+  // Every screen that is drawn on the way back into the project.
+  await page.addInitScript(() => {
+    if (top !== self) return
+    window.drawn = []
+    new MutationObserver(() => {
+      const now = document.querySelector('.home') ? 'home' : document.querySelector('.space.alone') ? 'a project without its app' : document.querySelector('.space') ? 'the project' : ''
+      if (now && window.drawn.at(-1) !== now) window.drawn.push(now)
+    }).observe(document, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
+  })
   await page.reload()
   await app.getByRole('button', { name: 'Add', exact: true }).waitFor()
+  assert.deepEqual(await page.evaluate(() => window.drawn), ['the project'], 'a reload shows another screen first')
   near(await wide('.side'), kept, 'after a reload')
   await line.dblclick()
   await still()
@@ -75,7 +85,7 @@ try {
   await page.reload()
   await app.getByRole('button', { name: 'Add', exact: true }).waitFor()
   near(await wide('.side'), usual, 'the usual width after a reload')
-  console.log('ok  the width is kept, and a double click brings the usual one back')
+  console.log('ok  a reload goes straight back into the project, with the width that was kept, and a double click brings the usual one back')
 
   await line.focus()
   const share = async () => +await line.getAttribute('aria-valuenow')
@@ -237,11 +247,11 @@ try {
   }
   console.log('ok  every screen fits at each width, with the line beside the app')
 
-  // A window rises a little as it opens.
+  // This window grows a little from its button as it opens.
   await page.getByRole('button', { name: 'Share', exact: true }).click()
   const box = page.getByRole('dialog')
   const moves = () => box.evaluate(n => n.getAnimations().map(a => a.animationName).join())
-  assert.equal(await moves(), 'rise')
+  assert.equal(await moves(), 'open')
   await page.keyboard.press('Escape')
   await box.waitFor({ state: 'detached' })
   await page.emulateMedia({ reducedMotion: 'reduce' })
