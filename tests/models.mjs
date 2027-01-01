@@ -89,6 +89,8 @@ try {
   await press('Connect another')
   await button('Claude Code').click()
   await button('Sign in').waitFor()
+  const [name, sign] = [await button('Claude Code').boundingBox(), await button('Sign in').boundingBox()]
+  assert.ok(sign.x >= name.x + name.width && Math.abs(sign.y + sign.height / 2 - name.y - name.height / 2) < 2, '"Sign in" is not beside the name of its provider')
   await press('Local model')
   await page.getByText('Nothing answers yet.').waitFor()
   await press('Google Gemini')

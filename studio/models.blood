@@ -327,10 +327,14 @@ priv fn connect_list(m: Model, mut v: vein.View<Msg>) {
     for s in m.home.sources {
         if m.registered(s) { continue }
         let open = s.id == m.picker.at
-        v.aria("expanded", if open { "true" } else { "false" })
-        v.press("add-${s.id}", if open { "model-row open" } else { "model-row" }, "", .Models(.At(s.id.clone()))) { mut v =>
-            icon(mark_of(s.id), mut v)
-            v.text("span", "name", "called", s.label)
+        v.el("div", "line-${s.id}", "provider-line") { mut v =>
+            v.aria("expanded", if open { "true" } else { "false" })
+            v.press("add-${s.id}", if open { "model-row open" } else { "model-row" }, "", .Models(.At(s.id.clone()))) { mut v =>
+                icon(mark_of(s.id), mut v)
+                v.text("span", "name", "called", s.label)
+            }
+            // A sign-in is one press, so it stays beside the name. A key needs its field below.
+            if !s.needs_key && s.id != "local" && s.ready { v.button("models-signin", "pill", "Sign in", .ShowSignIn(true)) }
         }
         if open { v.el("div", "needs-${s.id}", "needs") { mut v => connect_form(m, s, mut v) } }
     }
@@ -344,7 +348,6 @@ priv fn connect_form(m: Model, s: Source, mut v: vein.View<Msg>) {
     }
     if !s.needs_key {
         v.text("p", "claude-hint", "hint", if s.ready { "Uses your Claude plan through Claude Code. It isn't signed in here yet." } else { "Claude Code isn't installed on this computer. Install it and reload this page." })
-        if s.ready { v.button("models-signin", "pill", "Sign in", .ShowSignIn(true)) }
         return
     }
     v.form("key-form", "key-form", .SaveKey) { mut v =>
