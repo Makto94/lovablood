@@ -21,7 +21,7 @@ pub enum Msg { Moved, Name(str), Contact(str), Text(str), Send, Sent, Email(str)
 
 pub struct Model {
     pub page: str = "/", pub lost: bool = false
-    pub form: Message = Message {}, pub sent: bool = false, pub said: str = ""
+    pub form: Message = Message {}, pub sending: bool = false, pub sent: bool = false, pub said: str = ""
     pub me: vein.User = vein.User {}, pub email: str = "", pub password: str = "", pub inbox: Vec<Message> = []
 }
 
@@ -56,7 +56,7 @@ priv fn contact(m: Model, mut v: vein.View<Msg>) {
         v.field("name", "", "text", "Your name", m.form.name, { move s => .Name(s) })
         v.field("contact", "", "text", "Email or phone", m.form.contact, { move s => .Contact(s) })
         v.area("text", "", "What would you like?", m.form.text, { move s => .Text(s) })
-        v.button("send", "primary", "Send", .Send)
+        v.button("send", "primary", if m.sending { "Sending..." } else { "Send" }, .Send)
     }
     if m.said.len() > 0 { v.text("p", "said", "problem", m.said) }
 }
@@ -100,11 +100,14 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Name(s) => m.form.name = s
         .Contact(s) => m.form.contact = s
         .Text(s) => m.form.text = s
-        .Send => {
+        .Send => if !m.sending {
             m.said = missing(m.form)
-            if m.said.len() == 0 { cmds.insert("messages", std.json.encode(m.form), .Sent) }
+            if m.said.len() == 0 { m.sending = true; cmds.insert("messages", std.json.encode(m.form), .Sent) }
         }
-        .Sent => if cmds.reply.ok() { m.sent = true; m.form = Message {} } else { m.said = cmds.reply.body.clone() }
+        .Sent => {
+            m.sending = false
+            if cmds.reply.ok() { m.sent = true; m.form = Message {} } else { m.said = cmds.reply.body.clone() }
+        }
         .Email(s) => m.email = s
         .Password(s) => m.password = s
         .SignIn => cmds.sign_in(m.email, m.password, .Signed)
