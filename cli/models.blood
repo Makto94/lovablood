@@ -1,0 +1,56 @@
+/// What each provider offers, asked from the provider itself, so that a new model needs no new Lovablood.
+namespace lovablood
+
+/// Someone looks at the open picker while this runs.
+const LIST_SECONDS: u64 = 20
+
+const MOST_MODELS: u64 = 600
+
+/// Parts of names of models that write no code. OpenAI and Google list them with the others and say nothing about it.
+const OTHER_WORK: Vec<str> = ["embed", "whisper", "tts", "dall-e", "moderation", "image", "imagen", "audio", "realtime", "transcribe", "sora", "veo", "lyria", "aqa", "babbage", "davinci", "-live", "robotics", "computer-use"]
+
+pub fn list_models(id: str) -> studio.ModelList needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    if id == CLAUDE_CODE {
+        // Claude Code has no list to ask for. These names always mean the newest of each.
+        let all = studio.ModelList { source: id.clone() }
+        for x in studio.FAMILIES { all.list.push(studio.Listed { id: x.clone() }) }
+        return all
+    }
+    let .Some(p) = provider(id) else { return studio.ModelList { source: id.clone(), why: "There is no such provider." } }
+    if !ready(p) { return studio.ModelList { source: id.clone(), why: "${p.label} needs a key." } }
+    let (status, body) = send(p, key_of(p), if p.format == .Anthropic { "${p.base}/models?limit=1000" } else { "${p.base}/models" }, "", "", LIST_SECONDS)
+    let out = studio.ModelList { source: id.clone() }
+    if status == 200 { out.list = read_models(p, body) }
+    else if status == TOO_LONG { out.why = "${p.label} didn't say which models it has." }
+    // The interface shows no answer of 300 bytes or more.
+    else { out.why = short(explain(p, status, body), 280) }
+    // The model we know works, whatever the list says.
+    if p.model.len() > 0 && !out.list.any({ x => x.id == p.model }) {
+        let with: Vec<studio.Listed> = [studio.Listed { id: p.model.clone() }]
+        for x in out.list { with.push(x.clone()) }
+        out.list = with
+    }
+    out
+}
+
+/// The models in a provider's answer that can write code with tools, as far as the answer tells.
+pub fn read_models(p: Provider, body: str) -> Vec<studio.Listed> {
+    let v = std.json.decode<std.json.Value>(body) ?? std.json.Value.Null
+    let found: Vec<(u64, studio.Listed)> = []
+    for x in items_at(v, "data") {
+        if found.len() >= MOST_MODELS { break }
+        let id = at_str(x, "id")
+        if id.starts_with("models/") { id = id["models/".len()..id.len()].clone() }
+        // The choice is kept as two words, and a name with a space would be read as another one.
+        if id.len() == 0 || id.len() > 200 || std.bytes.of_str(id).any({ b => b <= 32 || b == 127 }) { continue }
+        if (p.id == "openai" || p.id == "gemini") && OTHER_WORK.any({ w => id.contains(w) }) { continue }
+        if p.id == "openrouter" && !items_at(x, "supported_parameters").any({ s => s is .Str("tools") }) { continue }
+        let name = at_str(x, if p.format == .Anthropic { "display_name" } else { "name" })
+        found.push((at_u64(x, "created"), studio.Listed { id, name: short(name, 100) }))
+    }
+    // OpenAI lists in no order. The others begin with what is new.
+    if p.id == "openai" { found.sort_by_key({ x => std.u64.MAX - x.0 }) }
+    let out: Vec<studio.Listed> = []
+    for x in found { out.push(x.1.clone()) }
+    out
+}

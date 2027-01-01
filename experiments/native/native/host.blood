@@ -16,11 +16,13 @@ fn load_store_file(path: str) -> Map<str, str> needs { std.sys.Fs } {
 
 fn save_store_file(path: str, store: Map<str, str>) needs { std.sys.Fs, std.sys.Stdio } {
     if path.is_empty() { return }
-    try {
-        let parent = std.path.parent(path)?
-        std.sys.Fs.make_dir_all(parent)?
-    } catch {
-        _ => std.sys.Stdio.eprintln("native_app: failed to create store directory for ${path}")
+    let parent = try { std.path.parent(path)? } catch { _ => "" }
+    if !parent.is_empty() {
+        try {
+            std.sys.Fs.make_dir_all(parent)?
+        } catch {
+            _ => std.sys.Stdio.eprintln("native_app: failed to create store directory for ${path}")
+        }
     }
     let encoded = std.json.encode<Map<str, str>>(store)
     try {

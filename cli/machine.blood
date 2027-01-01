@@ -2,7 +2,7 @@
 namespace lovablood
 
 /// The Blood release that every new project is pinned to.
-pub const BLOOD_VERSION: str = "0.0.28"
+pub const BLOOD_VERSION: str = "0.0.30"
 
 pub struct Ran { ok: bool, out: str, err: str, ms: u64 }
 
@@ -52,7 +52,7 @@ priv fn finish(move cmd: std.sys.Command, seconds: u64) -> Ran needs { std.sys.P
 }
 
 /// The workspace a sandbox sees: the app and its browser build, which need nothing from the network.
-const PREVIEW_WORKSPACE: str = "Workspace { members: [\"vein\", \"app\", \"web\"], toolchain: \"0.0.28\" }\n"
+const PREVIEW_WORKSPACE: str = "Workspace { members: [\"vein\", \"app\", \"web\"], toolchain: \"0.0.30\" }\n"
 
 /// What isolates project code here: bubblewrap on Linux, `sandbox-exec` on macOS.
 @derive(Copy, Eq)

@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
-import { blood, cleanUp, freePort } from './suite.mjs'
+import { blood, chooseModel, cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -101,7 +101,7 @@ try {
   await post('/api/projects', { mode: 'chat', text: 'Another app', provider: 'none', files: [other] })
 
   await page.goto(at)
-  await press('Models'); await press('Anthropic'); await press('Done')
+  await chooseModel(page, 'Anthropic', 'claude-opus-5-6')
   await page.getByLabel('Attach pictures, PDFs or text files').setInputFiles([join(home, 'Our logo.png'), join(home, 'notes.txt')])
   await page.locator('.file img').waitFor()
   await page.locator('.file:not(.waiting)', { hasText: 'notes.txt' }).waitFor()

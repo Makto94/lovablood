@@ -47,18 +47,51 @@ pub fn Aside.read(mut a: Aside, line: str) -> Vec<str> {
     out
 }
 
-/// One run of `claude -p` that goes on with `session`, or starts a conversation when it is empty.
-priv fn claude(dir: str, model: str, session: str, message: str) -> Said needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
-    let me = std.sys.Process.self_path() ?? "lovablood"
+/// What every run of `claude -p` has in common: the person's sign-in, and nothing else of theirs.
+priv fn claude_argv(system: str, steps: u64, model: str, effort: str) -> Vec<str> {
     // An API key in the environment would silently be billed instead of the person's own plan.
-    let argv: Vec<str> = [
-        "env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN", "ENABLE_TOOL_SEARCH=false", "claude", "-p"
+    let argv: Vec<str> = ["env", "-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN", "ENABLE_TOOL_SEARCH=false"]
+    // Not as an argument: a Claude Code that doesn't know it would refuse to start.
+    if studio.is_effort(effort) && studio.takes_effort(CLAUDE_CODE, model) { argv.push("CLAUDE_CODE_EFFORT_LEVEL=$effort") }
+    let rest: Vec<str> = [
+        "claude", "-p"
         "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"
-        "--tools", "", "--allowedTools", "mcp__lovablood", "--permission-mode", "dontAsk"
-        "--setting-sources", "", "--strict-mcp-config", "--mcp-config", own(dir, "mcp.json")
+        "--tools", "", "--permission-mode", "dontAsk", "--setting-sources", "", "--strict-mcp-config"
         "--settings", "{\"autoMemoryEnabled\":false,\"includeGitInstructions\":false,\"disableClaudeAiConnectors\":true}"
-        "--system-prompt-file", own(dir, "system.md"), "--max-turns", "${kind_at(dir).steps()}", "--model", model.clone()
+        "--system-prompt-file", system.clone(), "--max-turns", "$steps", "--model", model.clone()
     ]
+    for x in rest { argv.push(x.clone()) }
+    argv
+}
+
+/// The line that brings a message. `client_composed` keeps "@name" and "/name" in the person's words as plain text.
+priv fn claude_line(message: str) -> str { "{\"type\":\"user\",\"message\":$message,\"parent_tool_use_id\":null,\"client_composed\":true}\n" }
+
+/// One answer without any tool and outside of a project, from the empty folder `folder`. Claude Code keeps no record of it.
+pub fn claude_once(folder: str, model: str, system: str, message: str, seconds: u64) -> Said needs { std.sys.Process, std.sys.Fs } {
+    try {
+        let file = std.path.join(folder, "system.md")
+        std.sys.write_text(file, system)?
+        let argv = claude_argv(file, 1, model, "medium")
+        argv.push("--no-session-persistence")
+        let cmd = std.sys.argv_command(argv)
+        std.sys.in_dir(mut cmd, folder)
+        std.sys.timeout(mut cmd, seconds * 1_000_000_000)
+        let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+        // One that ended early says why in what it printed.
+        try { c.write_all(claude_line(message))? } catch { std.sys.IoError { .. } => () }
+        let o = std.sys.IoChild.close(move c)?
+        let s = read_result(o.stdout)
+        if s.text.len() == 0 && !s.ok { s.text = if o.stderr.trim().len() > 0 { short(o.stderr, 200) } else { "It ended before it answered." } }
+        s
+    } catch { std.sys.IoError { .. } => Said { ok: false, text: "It didn't answer within ${seconds / 60} minutes, or could not be started.", session: "", tokens_in: 0, tokens_out: 0 } }
+}
+
+/// One run of `claude -p` that goes on with `session`, or starts a conversation when it is empty.
+priv fn claude(dir: str, model: str, effort: str, session: str, message: str) -> Said needs { std.sys.Process, std.sys.Fs, std.sys.Env, std.sys.Clock } {
+    let me = std.sys.Process.self_path() ?? "lovablood"
+    let argv = claude_argv(own(dir, "system.md"), kind_at(dir).steps(), model, effort)
+    for x in ["--allowedTools", "mcp__lovablood", "--mcp-config", own(dir, "mcp.json")] { argv.push(x.clone()) }
     if session.len() > 0 { for x in ["--resume", session.clone()] { argv.push(x.clone()) } }
     let failed = Said { ok: false, text: "Claude Code could not be started.", session: "", tokens_in: 0, tokens_out: 0 }
     try {
@@ -70,9 +103,7 @@ priv fn claude(dir: str, model: str, session: str, message: str) -> Said needs {
         std.sys.in_dir(mut cmd, own(dir, "claude"))
         std.sys.timeout(mut cmd, 3_600_000_000_000)
         let c = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
-        // `client_composed` keeps "@name" and "/name" in the person's words as plain text.
-        let line = "{\"type\":\"user\",\"message\":$message,\"parent_tool_use_id\":null,\"client_composed\":true}\n"
-        try { c.write_all(line)? } catch { std.sys.IoError { .. } => () }
+        try { c.write_all(claude_line(message))? } catch { std.sys.IoError { .. } => () }
         c.close_stdin()
         let last = ""
         let aside = Aside {}
@@ -115,7 +146,7 @@ pub fn converse_claude(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Proc
     let spent_cached: u64 = 0
     let before = session.clone()
     loop {
-        let s = claude(dir, model, session, message)
+        let s = claude(dir, model, t.effort, session, message)
         if !s.ok && session.len() > 0 && s.text.contains("No conversation found") {
             session = ""
             continue

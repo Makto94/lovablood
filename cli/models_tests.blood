@@ -1,0 +1,35 @@
+namespace lovablood
+
+priv fn maker(id: str) -> Provider {
+    for p in providers() { if p.id == id { return p.clone() } }
+    providers()[0].clone()
+}
+
+priv fn ids_of(id: str, body: str) -> str {
+    let out: Vec<str> = []
+    for x in read_models(maker(id), body) { out.push(x.id.clone()) }
+    std.text.join(out, " ")
+}
+
+test "only models that can build are listed, as far as the provider tells" {
+    std.test.assert_eq("openai", ids_of("openai", r#"{"data":[{"id":"gpt-old","created":1},{"id":"gpt-new","created":9},{"id":"text-embedding-3","created":5},{"id":"gpt-image-2","created":5},{"id":"whisper-1","created":5}]}"#), "gpt-new gpt-old")
+    std.test.assert_eq("gemini", ids_of("gemini", r#"{"data":[{"id":"models/gemini-pro"},{"id":"models/veo-3"}]}"#), "gemini-pro")
+    std.test.assert_eq("openrouter", ids_of("openrouter", r#"{"data":[{"id":"a/b","supported_parameters":["tools"]},{"id":"a/c","supported_parameters":["seed"]},{"id":"a/d"}]}"#), "a/b")
+    std.test.assert_eq("local", ids_of("local", r#"{"data":[{"id":"qwen3:latest"}]}"#), "qwen3:latest")
+}
+
+test "a list from outside can't break the choice that is saved" {
+    std.test.assert_eq("names", ids_of("local", r#"{"data":[{"id":"two words"},{"id":"line\nbreak"},{"id":""},{"id":7},{"id":"fine"}]}"#), "fine")
+    std.test.assert_eq("no list", ids_of("local", "<html>"), "")
+}
+
+test "effort reaches Anthropic and Claude Code, and only in words that they know" {
+    for x in [("claude-opus-5-6", "xhigh", "xhigh", "32000"), ("claude-opus-5-6", "", "medium", "16000"), ("claude-opus-5-6", "x\"y", "medium", "16000"), ("claude-opus-4-8", "low", "low", "16000"), ("claude-haiku-4-5", "high", "", "16000")] {
+        let v = std.json.decode<std.json.Value>(request_body(maker("anthropic"), x.0, "s", [], [user_message("hi")], x.1))?
+        std.test.assert_eq("${x.0} ${x.1}", at_str(v.get("output_config") ?? std.json.Value.Null, "effort"), x.2)
+        std.test.assert_eq("room", "${at_u64(v, "max_tokens")}", x.3)
+    }
+    assert !request_body(maker("openai"), "claude-opus-5-6", "s", [], [user_message("hi")], "high").contains("effort")
+    assert claude_argv("s", 1, "opus", "high").contains("CLAUDE_CODE_EFFORT_LEVEL=high")
+    assert !std.text.join(claude_argv("s", 1, "opus", "high; x"), " ").contains("EFFORT")
+}

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 /// The pinned compiler, or the one `BLOOD` names, as in scripts/check.sh. Lovablood itself wants its folder.
-const named = process.env.BLOOD || join(process.env.HOME, '.blood/toolchains/v0.0.28/blood')
+const named = process.env.BLOOD || join(process.env.HOME, '.blood/toolchains/v0.0.30/blood')
 export const blood = realpathSync(execFileSync('sh', ['-c', 'command -v "$0"', named], { encoding: 'utf8' }).trim())
 export const toolchain = dirname(blood)
 // A suite that passes `process.env` on passes these on too.
@@ -19,6 +19,17 @@ export function pathWithClaude(home) {
   mkdirSync(bin, { recursive: true })
   writeFileSync(join(bin, 'claude'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
   return `${bin}:${process.env.PATH}`
+}
+
+/// Chooses a model in the panel beside the sidebar, by its exact name.
+export async function chooseModel(page, provider, model) {
+  await page.getByRole('button', { name: 'Models', exact: true }).click()
+  await page.getByRole('button', { name: provider, exact: true }).click()
+  const search = page.getByLabel('Search models and providers')
+  await search.fill(model)
+  await search.press('Enter')
+  await page.locator('.model-row.on').waitFor()
+  await page.keyboard.press('Escape')
 }
 
 const taken = new Set()

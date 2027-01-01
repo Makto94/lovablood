@@ -12,7 +12,7 @@ a { color: var(--accent); }
 button, input, textarea, select { font: inherit; color: inherit; }
 input, textarea, select { width: 100%; padding: 11px 12px; border: 1px solid #858d97; border-radius: 8px; background: var(--paper); }
 textarea { min-height: 130px; }
-button, a.primary, .upload { display: inline-block; padding: 11px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); cursor: pointer; }
+button, .primary, .upload { display: inline-block; padding: 11px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); cursor: pointer; }
 .primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; text-decoration: none; }
 .plain { border-color: transparent; color: var(--accent); padding: 11px 8px; }
 .choice.on { background: var(--ink); border-color: var(--ink); color: #fff; }

@@ -1,0 +1,99 @@
+/// Rewrites someone's words into a request that is ready to build from, with the model they chose. They are for a new
+/// app, or for a change to one. Nothing is built here: the text goes back into the box, where the person reads it,
+/// changes it, and sends it or not. The instructions are in `prompts/improve.md`.
+///
+/// The model gets no tools, so whatever the words say, all it can do is write.
+namespace lovablood
+
+/// More than this is a document. It belongs in an attached file.
+const MOST_WORDS: u64 = 12_000
+
+/// Someone waits for this in front of the box, so it gives up much sooner than a build.
+const IMPROVE_SECONDS: u64 = 180
+const IMPROVE_SECONDS_LOCAL: u64 = 900
+
+/// Room for the thinking that some local models do first.
+const IMPROVE_TOKENS_LOCAL: u64 = 4000
+
+pub fn improve(text: str) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let r = std.json.decode<studio.Rough>(text) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+    if r.text.trim().len() == 0 { return http.Response.text(409, "Write what you want to build first.") }
+    if r.text.len() > MOST_WORDS { return http.Response.text(409, "That is too long to improve. Send it as it is, or attach it as a file.") }
+    let better = improved(r) catch {
+        // The interface shows no answer of 300 bytes or more.
+        ProviderError { message } => return http.Response.text(409, short(message, 280))
+    }
+    http.Response.text(200, better)
+}
+
+priv fn improved(r: studio.Rough) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { ProviderError } {
+    let system = read_or(std.path.join(share_dir(), "improve.md"), "")
+    if system.len() == 0 { fail ProviderError { message: "Lovablood's instructions for this are missing. Install it again." } }
+    // A folder for this one request, since two windows can ask at once.
+    let made = run(["mktemp", "-d"], "", 10)
+    let folder = made.out.trim()
+    if !made.ok || folder.len() == 0 { fail ProviderError { message: "There is no room for a temporary file on this computer." } }
+    defer { let _ = run(["rm", "-rf", "--", folder.clone()], "", 30) }
+    let said = if r.provider == CLAUDE_CODE { improve_claude(r, system, folder)? } else { improve_api(r, system, folder)? }
+    let better = only_words(said)
+    if better.len() == 0 { fail ProviderError { message: "The model answered without a word. Try again, or choose another model." } }
+    better
+}
+
+priv fn improve_api(r: studio.Rough, system: str, folder: str) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Env } fails { ProviderError } {
+    let .Some(p) = provider(r.provider) else { fail ProviderError { message: "Choose a model first." } }
+    if !ready(p) { fail ProviderError { message: "${p.label} needs a key. Add it in the model menu." } }
+    let model = if r.model.len() > 0 { r.model.clone() } else { p.model.clone() }
+    if model.len() == 0 { fail ProviderError { message: "Name the ${p.label} model to use in the model menu." } }
+    let body = request_body(p, model, system, [], [user_message(improve_text(r))], "")
+    if p.id == LOCAL { body = limited(body, IMPROVE_TOKENS_LOCAL) }
+    let seconds = if p.id == LOCAL { IMPROVE_SECONDS_LOCAL } else { IMPROVE_SECONDS }
+    // Asked once: whoever waits can press again, and nobody pays for three tries they didn't see.
+    let (status, out) = send(p, key_of(p), "${p.base}${p.path()}", body, std.path.join(folder, "request.json"), seconds)
+    if status == TOO_LONG { fail ProviderError { message: "${p.label} took longer than ${seconds / 60} minutes, so I stopped waiting. Try again, or choose a faster model." } }
+    if status != 200 { fail ProviderError { message: explain(p, status, out) } }
+    let a = parse_answer(p, out)?
+    if a.refused { fail ProviderError { message: "The model declined this request." } }
+    if a.cut_off { fail ProviderError { message: "$model wrote on without coming to an end. Try again, or choose another model." } }
+    a.text
+}
+
+priv fn improve_claude(r: studio.Rough, system: str, folder: str) -> str needs { std.sys.Fs, std.sys.Process } fails { ProviderError } {
+    if !has_claude_code() { fail ProviderError { message: "Claude Code isn't installed on this computer." } }
+    let s = claude_once(folder, if r.model.len() > 0 { r.model.clone() } else { "opus" }, system, user_message(improve_text(r)), IMPROVE_SECONDS)
+    if !s.ok { fail ProviderError { message: if wants_signin(s.text) { studio.SIGN_IN_FIRST.clone() } else { "Claude Code: ${s.text}" } } }
+    s.text
+}
+
+/// What the model reads: who gets its text next, what is attached, and the person's words, marked as such.
+pub fn improve_text(r: studio.Rough) -> str {
+    let s = if r.app.len() > 0 { "The app is there already, and the request is a change to it. ${if r.mode == "plan" { "The agent that reads your text first answers with a plan, and changes nothing yet." } else { "The agent that reads your text changes the app right away." }}" }
+        else if r.mode == "plan" { "The agent that reads your text first answers with a plan, and builds nothing yet." } else { "The agent that reads your text builds the app right away." }
+    if r.files.len() > 0 {
+        let names: Vec<str> = []
+        for f in r.files { names.push(short(f, 80)) }
+        s.push("\n\nThe person attached files. The agent will see them and you can't, so refer to them and don't guess what they show: ${std.text.join(names, ", ")}")
+    }
+    if r.app.len() > 0 {
+        s.push("\n\n<app>\n${short(r.app, 120)}\n</app>")
+        let asked = ""
+        for b in r.before { asked.push("\n- ${short(b.replace("\n", " "), 300)}") }
+        if asked.len() > 0 { s.push("\n\nWhat the person asked for before, oldest first:\n<before>$asked\n</before>") }
+    }
+    s.push("\n\n<request>\n${r.text.trim()}\n</request>")
+    s
+}
+
+/// The answer without what some models put around it: their thinking, or a code block.
+pub fn only_words(said: str) -> str {
+    let t = said.trim()
+    if t.starts_with("<think>") {
+        let end = t.find("</think>") ?? return ""
+        t = t[end + "</think>".len()..t.len()].trim()
+    }
+    if t.starts_with("```") && t.ends_with("```") && t.len() > 6 {
+        let line = t.find("\n") ?? return t
+        if line < t.len() - 3 { t = t[line..t.len() - 3].trim() }
+    }
+    t
+}

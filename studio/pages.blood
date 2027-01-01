@@ -152,7 +152,7 @@ pub fn on_page(mut m: Model, move msg: PageMsg, mut cmds: vein.Cmds<Msg>) {
         .Zone => if cmds.reply.ok() { m.pages.new.zone = cmds.reply.body.clone() }
         .Mode(mode) => m.pages.new.mode = mode
         .Schedule => {
-            if !m.can_build() { m.models_open = true; return }
+            if !m.can_build() { ask_for_model(mut m, mut cmds); return }
             if m.pages.new.text.trim().len() == 0 { return }
             let a = m.pages.new.clone()
             if a.every == "hour" { a.at = "" } else if a.at.len() == 0 { m.pages.note = "Choose a time."; return }
@@ -162,6 +162,7 @@ pub fn on_page(mut m: Model, move msg: PageMsg, mut cmds: vein.Cmds<Msg>) {
             a.text = a.text.trim()
             a.provider = m.source.clone()
             a.model = m.model.trim()
+            a.effort = m.effort()
             ask_automations(mut m, AutomationAsk { op: "add", new: a }, mut cmds)
         }
         .Pause(id, on_now) => ask_automations(mut m, AutomationAsk { op: "on", id, on: on_now }, mut cmds)

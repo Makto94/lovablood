@@ -215,7 +215,7 @@ try {
   await page.getByText(/is open in the preview\. Reload the preview/).waitFor()
   assert.equal(await state(), was)
   // Whoever was signed in signs in again.
-  await press('Back to the preview')
+  await press('Preview')
   await page.frames().find(f => f.url().includes('/preview/')).evaluate(() => location.reload())
   await app.getByLabel('Email').waitFor()
   assert.equal(await app.getByText('Signed in as sam@example.com').count(), 0, 'a session outlived the backup')

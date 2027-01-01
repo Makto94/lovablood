@@ -11,6 +11,8 @@ export function fakeModel(script, ollama) {
     let raw = ''
     for await (const c of req) raw += c
     if (ollama && req.url.startsWith('/api/')) { ollamaSays(ollama, req.url, raw ? JSON.parse(raw) : {}, res); return }
+    // What the picker in the studio asks for.
+    if (!raw && /\/models(\?|$)/.test(req.url)) { res.end(JSON.stringify({ data: (ollama ? Object.keys(ollama.models) : ['claude-opus-5-6', 'scripted']).map(id => ({ id })) })); return }
     if (!raw) { res.writeHead(404).end('{}'); return }
     const body = JSON.parse(raw)
     const anthropic = /\/messages(\?|$)/.test(req.url)

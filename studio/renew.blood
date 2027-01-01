@@ -29,7 +29,7 @@ pub struct RenewLook {
 /// The press of the button. `replace` are the clashes where the person takes the new file. With a
 /// provider, its model may adapt the app's code.
 @derive(std.Json)
-pub struct RenewAsk { pub id: str, pub sha: str, pub replace: Vec<str> = [], pub provider: str = "", pub model: str = "" }
+pub struct RenewAsk { pub id: str, pub sha: str, pub replace: Vec<str> = [], pub provider: str = "", pub model: str = "", pub effort: str = "" }
 
 @derive(Eq)
 pub enum RenewMsg {
@@ -91,12 +91,12 @@ pub fn on_renew(mut m: Model, move msg: RenewMsg, mut cmds: vein.Cmds<Msg>) {
         .Go(adapt) => {
             let l = m.renew.look
             if m.busy || m.at.running || !m.renew.loaded || !l.offered || l.problem.len() > 0 { return }
-            if adapt && !m.can_build() { m.renew.open = false; m.models_open = true; return }
+            if adapt && !m.can_build() { m.renew.open = false; ask_for_model(mut m, mut cmds); return }
             if adapt && m.needs_signin() { m.renew.open = false; open_signin(mut m, mut cmds); return }
             m.busy = true
             m.renew.note = ""
             let a = RenewAsk { id: l.id.clone(), sha: l.sha.clone(), replace: m.renew.replace.clone() }
-            if adapt { a.provider = m.source.clone(); a.model = m.model.trim() }
+            if adapt { a.provider = m.source.clone(); a.model = m.model.trim(); a.effort = m.effort() }
             cmds.fetch("POST", "/api/p/${m.at.id}/renew", std.json.encode(a), .Renew(.Started(m.at.id.clone())))
         }
         .Started(id) => if id == m.at.id {

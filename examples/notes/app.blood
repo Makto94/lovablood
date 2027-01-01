@@ -18,7 +18,7 @@ pub enum Screen { SignIn, SignUp, Forgot, Code }
 @derive(Eq)
 pub enum Msg {
     Email(str), Password(str), Code(str), Show(Screen), Enter, Signed, CodeSent, SignOut, SignedOut
-    Draft(str), Add, Edit(str), Edited(str), Save, Cancel, Delete(str), Sure(str), Changed, Listed
+    Draft(str), Add, Edit(str), Edited(str), Save, Cancel, Delete(str), Sure(str), Added, Saved, Deleted, Listed
 }
 
 pub struct Model {
@@ -94,6 +94,13 @@ priv fn notes(m: Model, mut v: vein.View<Msg>) {
     }
 }
 
+/// Gets the list again after a change, or says what went wrong.
+priv fn went_well(mut m: Model, mut cmds: vein.Cmds<Msg>) -> bool {
+    m.said = if cmds.reply.ok() { "" } else { cmds.reply.body.clone() }
+    if cmds.reply.ok() { cmds.list("notes", .Listed) }
+    cmds.reply.ok()
+}
+
 pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
     match msg {
         .Email(s) => m.email = s
@@ -125,11 +132,14 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .CodeSent => if cmds.reply.ok() { m.screen = .Code; m.said = "If you have an account, a code is on its way." } else { m.said = cmds.reply.body.clone() }
         .SignOut => cmds.sign_out(.SignedOut)
-        .SignedOut => { m.me = vein.User {}; m.notes = [] }
+        .SignedOut => {
+            if !cmds.reply.ok() { m.said = cmds.reply.body.clone(); return }
+            m = Model { ready: true }
+        }
         .Draft(s) => m.draft = s
         .Add => if m.draft.trim().len() > 0 && !m.busy {
             m.busy = true
-            cmds.insert("notes", std.json.encode(Note { text: m.draft.trim() }), .Changed)
+            cmds.insert("notes", std.json.encode(Note { text: m.draft.trim() }), .Added)
         }
         .Edit(id) => {
             for n in m.notes { if n.id == id { m.text = n.text.clone() } }
@@ -137,19 +147,13 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .Edited(s) => m.text = s
         .Cancel => m.editing = ""
-        .Save => if m.editing.len() > 0 && m.text.trim().len() > 0 { cmds.update("notes", m.editing, std.json.encode(Note { text: m.text.trim() }), .Changed) }
+        .Save => if m.editing.len() > 0 && m.text.trim().len() > 0 { cmds.update("notes", m.editing, std.json.encode(Note { text: m.text.trim() }), .Saved) }
         .Delete(id) => m.deleting = id
-        .Sure(id) => cmds.delete("notes", id, .Changed)
-        .Changed => {
-            m.busy = false
-            // What was typed stays when saving failed, so nothing has to be typed again.
-            if !cmds.reply.ok() { m.said = cmds.reply.body.clone(); return }
-            m.said = ""
-            m.draft = ""
-            m.editing = ""
-            m.deleting = ""
-            cmds.list("notes", .Listed)
-        }
+        .Sure(id) => cmds.delete("notes", id, .Deleted)
+        // Each answer clears only its own field, and only when it went well, so nothing has to be typed again.
+        .Added => { m.busy = false; if went_well(mut m, mut cmds) { m.draft = "" } }
+        .Saved => if went_well(mut m, mut cmds) { m.editing = "" }
+        .Deleted => if went_well(mut m, mut cmds) { m.deleting = "" }
         .Listed => if cmds.reply.ok() { m.notes = std.json.decode<Vec<Note>>(cmds.reply.body) ?? [] } else { m.said = cmds.reply.body.clone() }
     }
 }

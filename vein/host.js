@@ -48,6 +48,8 @@ function step() {
   const had = root.contains(document.activeElement) && document.activeElement !== root ? document.activeElement : held
   morph(root, signed(read((p, n) => wasm.vein_html(session, p, n))))
   settle(had)
+  divideAll()
+  retip()
   // What is watched first, so that a list which the same message asked for counts as watched.
   const all = JSON.parse(read((p, n) => wasm.vein_cmds(session, p, n)))
   for (const c of all) if (c.op === 'watch') watch(c.a, Number(c.b))
@@ -79,6 +81,8 @@ function settle(had) {
   for (const w of over.splice(0).reverse()) {
     if (w.node.isConnected) over.unshift(w)
     else if (!back?.isConnected) back = w.from
+    // Who comes back to a button from its menu knows what it is.
+    if (!w.node.isConnected) quiet = tippable(back)
   }
   const fresh = [...root.querySelectorAll('[data-close]')].filter(n => !over.some(w => w.node === n))
   for (const node of fresh) over.push({ node, from: back })
@@ -143,12 +147,12 @@ function patch(have, want) {
   if (have.nodeType !== 1) { if (have.data !== want.data) have.data = want.data; return }
   // Whether a <details> is open is up to the reader, so a redraw leaves it alone. Without its tabindex a heading would lose the focus.
   const stays = a => a.name === 'open' && have.localName === 'details' || a.name === 'tabindex' && have === document.activeElement
-    || ['style', 'data-dragging'].includes(a.name) && 'feel' in have.dataset || ['data-holding', 'data-armed'].includes(a.name) && 'hold' in have.dataset
+    || ['style', 'data-dragging'].includes(a.name) && 'feel' in have.dataset || ['aria-valuenow', 'data-dragging', 'data-gliding'].includes(a.name) && 'divide' in have.dataset || ['style', 'data-shown', 'data-gliding', 'data-side'].includes(a.name) && 'tips' in have.dataset || ['data-holding', 'data-armed'].includes(a.name) && 'hold' in have.dataset
   for (const a of [...have.attributes]) if (!want.hasAttribute(a.name) && !stays(a)) have.removeAttribute(a.name)
   for (const a of want.attributes) if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value)
   if (have.tagName === 'TEXTAREA') { if (have.value !== want.value) have.value = want.value; return }
   if (have.tagName === 'INPUT') { if (have.value !== want.value) have.value = want.value; return }
-  if (have.tagName === 'IFRAME') return
+  if (have.tagName === 'IFRAME' || 'tips' in have.dataset) return
   children(have, want)
   if (have.tagName === 'SELECT' && have.value !== want.value) have.value = want.value
 }
@@ -289,6 +293,8 @@ function random(low, high) {
 
 const byKey = key => root.querySelector(`[data-key="${CSS.escape(key)}"]`)
 
+// Apps show the body of whatever failed, so the app's own server not answering needs a sentence too.
+const NO_ANSWER = 'There was no answer. Check your connection and try again.'
 async function run(c) {
   const answer = (status, text) => send(2, c.id, status, text)
   if (c.op === 'after') setTimeout(() => answer(0, ''), Number(c.a))
@@ -307,7 +313,7 @@ async function run(c) {
       answer(r.status, r.ok ? '' : text)
       // Stripe's page doesn't open inside a frame, so there the parent page offers it.
       if (r.ok && url.startsWith('https://')) { if (parent === window) location.assign(url); else parent.postMessage(JSON.stringify({ vein: 'pay', text: url }), '*') }
-    } catch { answer(0, '') }
+    } catch { answer(0, NO_ANSWER) }
   } else if (c.op === 'data') {
     const name = c.a === 'list' && JSON.parse(c.b).table, seen = watched.get(name)
     if (name && !seen) unmarked.add(name)
@@ -315,7 +321,7 @@ async function run(c) {
       const r = await server('_data/' + c.a + (seen ? '?marks' : ''), { method: 'POST', body: c.b }), text = await r.text()
       if (seen) listed(seen, r.headers.get('x-mark'))
       answer(r.status, text)
-    } catch { if (seen) listed(seen, null); answer(0, '') }
+    } catch { if (seen) listed(seen, null); answer(0, NO_ANSWER) }
   } else if (c.op === 'save') {
     try { localStorage.setItem('vein:' + c.a, c.b) } catch { memory.set(c.a, c.b) }
   } else if (c.op === 'load') {
@@ -431,6 +437,143 @@ for (const what of ['pointerup', 'pointercancel']) addEventListener(what, e => {
   put(dragged.node, { tilt: '0deg' })
   delete dragged.node.dataset.dragging
   dragged = null
+})
+
+// The bubble of `tips`. Once one was there it is warm, and the next one comes at once.
+let tipped = null, tipping = 0, warm = 0, quiet = null
+const bubble = () => root.querySelector('[data-tips]')
+// The words of an element that nobody can read: they have no size, or go beyond its edge.
+function unread(node) {
+  const all = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), edge = node.getBoundingClientRect().right, out = []
+  while (all.nextNode()) {
+    const words = document.createRange(), text = all.currentNode, end = Math.min(edge, text.parentNode.getBoundingClientRect().right) + 1
+    words.selectNodeContents(text)
+    const at = [...words.getClientRects()]
+    if (text.data.trim() && !(at.length && at.every(r => r.width > 2 && r.right <= end))) out.push(text.data.trim())
+  }
+  return out.join(' ')
+}
+function tipOf(node) {
+  // The browser's own would come too.
+  if (node.title) { node.dataset.title = node.title; node.removeAttribute('title') }
+  if (node.ariaExpanded === 'true') return ''
+  const words = unread(node)
+  return node.dataset.tip || (words || !node.textContent.trim() ? node.ariaLabel || node.dataset.title || words : '')
+}
+function tip(node) {
+  if (node === tipped || node && node === quiet) return
+  quiet = null
+  clearTimeout(tipping)
+  const show = bubble(), text = show && node ? tipOf(node) : ''
+  if (!text) return untip()
+  const ready = tipped || Date.now() - warm < 400
+  tipping = setTimeout(() => place(node, text), ready ? 0 : 450)
+}
+function place(node, text) {
+  const show = bubble()
+  if (!show || !node.isConnected) return untip()
+  show.toggleAttribute('data-gliding', !!tipped)
+  tipped = node
+  show.textContent = text
+  const a = node.getBoundingClientRect(), b = { width: show.offsetWidth, height: show.offsetHeight }, GAP = 8
+  let side = getComputedStyle(node).getPropertyValue('--tip-side').trim() || 'bottom'
+  if (side === 'bottom' && a.bottom + GAP + b.height > innerHeight - 4) side = 'top'
+  if (side === 'top' && a.top - GAP - b.height < 4) side = 'bottom'
+  const inside = (at, size, all) => Math.round(Math.max(8, Math.min(at, all - size - 8)))
+  show.dataset.side = side
+  show.style.left = (side === 'right' ? a.right + GAP : inside(a.left + a.width / 2 - b.width / 2, b.width, innerWidth)) + 'px'
+  show.style.top = (side === 'right' ? inside(a.top + a.height / 2 - b.height / 2, b.height, innerHeight) : side === 'top' ? a.top - GAP - b.height : a.bottom + GAP) + 'px'
+  show.dataset.shown = ''
+}
+function untip() {
+  clearTimeout(tipping)
+  if (tipped) { warm = Date.now(); bubble()?.removeAttribute('data-shown') }
+  tipped = null
+}
+// After a redraw, what it names may be gone or have another name.
+function retip() {
+  if (!tipped) return
+  const text = tipped.isConnected ? tipOf(tipped) : ''
+  if (!text) untip()
+  else if (bubble()?.textContent !== text) place(tipped, text)
+}
+const tippable = n => n?.closest?.('[data-tip], button, a[href], label[data-files]')
+addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && !dividing) tip(tippable(e.target)) })
+document.documentElement.addEventListener('pointerleave', untip)
+addEventListener('focusin', e => { if (e.target.matches?.(':focus-visible')) tip(tippable(e.target)) })
+addEventListener('focusout', untip)
+// What was pressed has done its work, so it stays without one until the pointer comes back.
+addEventListener('pointerdown', e => { quiet = tippable(e.target); untip(); warm = 0 }, true)
+addEventListener('keydown', e => { if (['Escape', 'Enter', ' '].includes(e.key)) untip() }, true)
+for (const what of ['scroll', 'blur', 'resize']) addEventListener(what, untip, { capture: what === 'scroll', passive: true })
+
+// A divider sizes what is before it. The app's style sets the limits, so the sizes are read back from the page.
+let dividing = null
+const sizes = node => [node.previousElementSibling, node.nextElementSibling].map(n => Math.round(n?.getBoundingClientRect().width ?? 0))
+function divide(node, size) {
+  const style = document.documentElement.style, name = '--divide-' + node.dataset.key
+  if (size > 0) style.setProperty(name, size + 'px')
+  else style.removeProperty(name)
+  const [before, after] = sizes(node)
+  style.setProperty(name + '-rest', after)
+  node.setAttribute('aria-valuenow', Math.round(100 * before / (before + after || 1)))
+  return before
+}
+// Goes there in one go, and then once more from where it was, so that the style can let it glide.
+function glide(node, size) {
+  const from = +node.dataset.divide
+  clearTimeout(node.gliding)
+  delete node.dataset.gliding
+  const to = divide(node, size) && size && sizes(node)[0], rest = sizes(node)[1]
+  document.documentElement.style.setProperty('--divide-' + node.dataset.key, from ? from + 'px' : 'initial')
+  sizes(node)
+  node.dataset.gliding = ''
+  node.gliding = setTimeout(() => { delete node.dataset.gliding }, 400)
+  divide(node, to)
+  document.documentElement.style.setProperty('--divide-' + node.dataset.key + '-rest', rest)
+  keep(node, to)
+}
+function keep(node, size) {
+  node.dataset.divide = size
+  send(1, node.dataset.input, 0, String(size))
+}
+function divideAll() {
+  for (const node of root.querySelectorAll('[data-divide]')) {
+    const now = document.documentElement.style.getPropertyValue('--divide-' + node.dataset.key) || '0px'
+    if (dividing?.node !== node && !(node.hasAttribute('aria-valuenow') && now === node.dataset.divide + 'px')) divide(node, +node.dataset.divide)
+  }
+}
+root.addEventListener('pointerdown', e => {
+  const node = !e.button && e.target.closest('[data-divide]')
+  if (!node) return
+  e.preventDefault()
+  node.focus({ focusVisible: false })
+  // Otherwise a frame beside it would take the pointer.
+  node.setPointerCapture(e.pointerId)
+  dividing = { node, id: e.pointerId, from: sizes(node)[0], x: e.clientX, to: 0, drawn: 0 }
+})
+addEventListener('pointermove', e => {
+  if (e.pointerId !== dividing?.id || e.clientX === dividing.x && !dividing.to) return
+  dividing.node.dataset.dragging = ''
+  dividing.to = Math.max(1, dividing.from + e.clientX - dividing.x)
+  // A mouse moves more often than the screen is drawn.
+  dividing.drawn ||= requestAnimationFrame(() => { if (dividing) { dividing.drawn = 0; divide(dividing.node, dividing.to) } })
+})
+for (const what of ['pointerup', 'pointercancel']) addEventListener(what, e => {
+  if (e.pointerId !== dividing?.id) return
+  const { node, to } = dividing
+  dividing = null
+  delete node.dataset.dragging
+  if (to && node.isConnected) { const size = divide(node, to); divide(node, size); keep(node, size) }
+})
+root.addEventListener('dblclick', e => { const node = e.target.closest('[data-divide]'); if (node) glide(node, 0) })
+root.addEventListener('keydown', e => {
+  const node = e.target.closest?.('[data-divide]')
+  if (!node || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
+  e.preventDefault()
+  // From where it is going, also while it is still on its way.
+  const now = +node.dataset.divide || sizes(node)[0], step = e.shiftKey ? 64 : 16
+  glide(node, Math.max(1, { ArrowLeft: now - step, ArrowRight: now + step, Home: 1, End: innerWidth }[e.key]))
 })
 
 const input = e => { const t = e.target.closest('[data-input]'); if (t && t.tagName !== 'IFRAME' && !t.dataset.files) send(1, t.dataset.input, 0, t.value) }

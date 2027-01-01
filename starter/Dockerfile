@@ -1,7 +1,7 @@
 # Builds and runs the app anywhere that runs containers, such as Google Cloud Run.
 FROM ubuntu:24.04 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates clang curl git lld tzdata tzdata-legacy
-RUN curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.28/tools/install/install.sh -o /tmp/install.sh && sh /tmp/install.sh --version 0.0.28
+RUN curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.sh -o /tmp/install.sh && sh /tmp/install.sh --version 0.0.30
 COPY . /src
 WORKDIR /src
 # The computer that builds may be newer than the one that runs.

@@ -45,7 +45,7 @@ const forget = () => page.getByRole('button', { name: /^Remove / }).click()
 const add = () => page.getByRole('button', { name: 'Add to your request' }).click()
 /// What the server answered about the element, which is what the model will get.
 const placed = async act => { const [answer] = await Promise.all([page.waitForResponse(r => r.url().endsWith('/place')), act()]); assert.equal(answer.status(), 200); return answer.text() }
-const start = async () => { await app.locator('h1[data-veintap]').waitFor(); await page.getByRole('button', { name: 'Select', exact: true }).click(); await app.getByRole('button', { name: 'Stop picking' }).waitFor() }
+const start = async () => { await app.locator('h1[data-veintap]').waitFor(); await page.getByRole('button', { name: 'More options', exact: true }).click(); await page.getByRole('button', { name: 'Point at something in the app' }).click(); await app.getByRole('button', { name: 'Stop picking' }).waitFor() }
 async function select(where) {
   await start()
   // Veintap lies over the app while it is on, so that the app hears nothing.
@@ -139,6 +139,8 @@ try {
   // The studio can't tell the picker's own button and keys from the app, so it asks.
   await page.getByText('Selected in the app', { exact: true }).waitFor()
   assert.equal(await place.count(), 0)
+  const words = await page.locator('.offer .lines').evaluate(n => ({ room: n.clientWidth / n.parentElement.clientWidth, cut: n.scrollWidth > n.clientWidth || n.scrollHeight > n.clientHeight, drawn: getComputedStyle(n, '::before').content }))
+  assert.ok(words.room > .8 && !words.cut && words.drawn === 'none', `what was selected can't be read: ${JSON.stringify(words)}`)
   if (shots) await page.screenshot({ path: join(shots, 'offer.png') })
   const both = await placed(add)
   await page.getByPlaceholder('What should change about 2 elements?').waitFor()

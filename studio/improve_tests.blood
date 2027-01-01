@@ -1,0 +1,157 @@
+namespace studio
+
+priv fn rough_idea() -> Model {
+    let m = Model { draft: "a clock", source: "x", model: "x-1" }
+    m.home.sources = [Source { id: "x", label: "X", model: "x-1", ready: true, needs_key: true, key_env: "X" }]
+    m
+}
+
+priv fn improve_press(mut m: Model, move msg: ImproveMsg) -> vein.Cmds<Msg> {
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Improve(move msg), mut c)
+    c
+}
+
+priv fn improved_as(mut m: Model, turn: u64, status: u64, body: str) {
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status, body: body.clone() }
+    on(mut m, .Improve(.Done(turn)), mut c)
+}
+
+priv fn home_page(m: Model) -> str {
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    v.out
+}
+
+test "improving asks the chosen model once, and builds nothing" {
+    let m = rough_idea()
+    let c = improve_press(mut m, .Go)
+    assert c.wire.len() == 1 && c.wire[0].b == "/api/improve" && improve_press(mut m, .Go).wire.len() == 0
+    let r = std.json.decode<Rough>(c.wire[0].c)?
+    assert r.text == "a clock" && r.provider == "x" && r.model == "x-1" && r.mode == "build"
+    assert home_page(m).contains("X is filling in the details")
+    improved_as(mut m, m.improve.turn, 200, "A clock that rings.")
+    assert m.draft == "A clock that rings." && !m.busy && m.at.id.len() == 0
+    assert home_page(m).contains("Improved by X")
+}
+
+test "both texts stay, with what was changed in them" {
+    let m = rough_idea()
+    let _ = improve_press(mut m, .Go)
+    improved_as(mut m, m.improve.turn, 200, "A clock that rings.")
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Draft("A clock that rings twice."), mut c)
+    let _ = improve_press(mut m, .Show(false))
+    assert m.draft == "a clock"
+    let _ = improve_press(mut m, .Show(true))
+    assert m.draft == "A clock that rings twice."
+}
+
+test "another try starts from the person's words, unless they changed the improved ones" {
+    let m = rough_idea()
+    let _ = improve_press(mut m, .Go)
+    improved_as(mut m, m.improve.turn, 200, "A clock that rings.")
+    assert std.json.decode<Rough>(improve_press(mut m, .Go).wire[0].c)?.text == "a clock"
+    improved_as(mut m, m.improve.turn, 200, "A loud clock.")
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Draft("A loud red clock."), mut c)
+    assert std.json.decode<Rough>(improve_press(mut m, .Go).wire[0].c)?.text == "A loud red clock."
+}
+
+test "an answer never replaces words that were typed, stopped, sent or left meanwhile" {
+    for how in ["typed", "stopped", "sent", "left"] {
+        let m = rough_idea()
+        let _ = improve_press(mut m, .Go)
+        let turn = m.improve.turn
+        let c = vein.Cmds.new<Msg>()
+        if how == "typed" { on(mut m, .Draft("a clock!"), mut c) }
+        else if how == "stopped" { on(mut m, .Improve(.Stop), mut c) }
+        else if how == "sent" { on(mut m, .Send, mut c) }
+        else { on(mut m, .OpenProject("one"), mut c) }
+        assert !m.improve.working
+        let before = m.draft.clone()
+        improved_as(mut m, turn, 200, "Something else.")
+        std.test.assert_eq(how, m.draft, before)
+    }
+}
+
+test "deleting either text, or writing over it, begins anew" {
+    for mine in [true, false] {
+        for now in ["", " ", "B", "Budget for a trip"] {
+            let m = rough_idea()
+            let _ = improve_press(mut m, .Go)
+            improved_as(mut m, m.improve.turn, 200, "Big clock that rings at seven every morning.")
+            if mine { let _ = improve_press(mut m, .Show(false)) }
+            let c = vein.Cmds.new<Msg>()
+            on(mut m, .Draft(now.clone()), mut c)
+            assert m.improve.better.len() == 0 && m.improve.mine.len() == 0 && !m.improve.shows_better && !home_page(m).contains("improve-which")
+            on(mut m, .Draft("a budget"), mut c)
+            let again = improve_press(mut m, .Go)
+            assert again.wire.len() == 1 && std.json.decode<Rough>(again.wire[0].c)?.text == "a budget"
+        }
+    }
+    // An edit is no new beginning.
+    let m = rough_idea()
+    let _ = improve_press(mut m, .Go)
+    improved_as(mut m, m.improve.turn, 200, "Big clock that rings at seven every morning.")
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Draft("Big clock that rings at seven."), mut c)
+    assert m.improve.mine == "a clock"
+}
+
+test "a failure says why and keeps the words" {
+    let m = rough_idea()
+    let _ = improve_press(mut m, .Go)
+    improved_as(mut m, m.improve.turn, 409, "X refused the key.")
+    assert m.note == "X refused the key." && m.draft == "a clock" && !m.improve.working
+}
+
+/// The page with the + of the box open.
+priv fn plus_page(m: Model) -> str {
+    let open = m.clone()
+    open.menu = PLUS.clone()
+    home_page(open)
+}
+
+test "at home both are in the box itself, and in a project under the +" {
+    let home = home_page(rough_idea())
+    assert !home.contains("data-key=\"plus\"") && home.contains("data-key=\"attach\"") && home.contains("data-key=\"improve\"") && home.count("data-files=\"/api/files\"") == 1
+    let inside = rough_idea()
+    inside.at = Project { id: "a", name: "A" }
+    assert home_page(inside).contains("data-key=\"plus\"") && !home_page(inside).contains("data-key=\"improve\"")
+}
+
+test "improving needs words and a model, and a question is asked as it is" {
+    let m = rough_idea()
+    m.draft = " "
+    let c = improve_press(mut m, .Go)
+    assert c.wire.len() == 1 && c.wire[0].op == "focus" && c.wire[0].a == "draft" && !m.improve.working && m.menu.len() == 0
+    m.draft = "a clock"
+    m.home.sources[0].ready = false
+    m.menu = PLUS.clone()
+    assert improve_press(mut m, .Go).wire.len() == 0 && m.menu == IN_BOX
+    assert plus_page(rough_idea()).contains("data-key=\"improve\"")
+    let chat = rough_idea()
+    chat.mode = "chat"
+    assert !plus_page(chat).contains("data-key=\"improve\"")
+}
+
+test "a change to an app is improved with its name and what was asked before" {
+    let m = rough_idea()
+    m.at = Project { id: "a", name: "Clock" }
+    for i in 0..9 { m.at.events.push(Event { kind: "user", text: "wish $i" }); m.at.events.push(Event { kind: "say", text: "done" }) }
+    assert plus_page(m).contains("data-key=\"improve\"")
+    m.menu = PLUS.clone()
+    let c = improve_press(mut m, .Go)
+    let r = std.json.decode<Rough>(c.wire[0].c)?
+    assert m.menu.len() == 0 && r.app == "Clock" && r.before.len() == 6 && r.before[0] == "wish 3" && r.before[5] == "wish 8"
+    improved_as(mut m, m.improve.turn, 200, "A clock that rings.")
+    assert m.draft == "A clock that rings." && home_page(m).contains("improve-which")
+    // Once it is sent, both texts are done with.
+    let d = vein.Cmds.new<Msg>()
+    on(mut m, .Send, mut d)
+    d.reply = vein.Reply { status: 200, body: "" }
+    on(mut m, .Asked, mut d)
+    assert m.draft.len() == 0 && m.improve.better.len() == 0
+}

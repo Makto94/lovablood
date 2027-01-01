@@ -24,3 +24,19 @@ test "a failed refresh keeps the photos" {
     on(mut m, .Listed, mut c)
     assert m.photos.len() == 1
 }
+
+test "signing out leaves nothing of one person for the next, and a failure is not taken for it" {
+    let m = Model { me: vein.User { id: "u", email: "ana@example.com" }, email: "ana@example.com", url: "_files/x", about: "Us", photos: [Photo { id: "a" }] }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .SignOut, mut c)
+    assert c.wire.len() == 1
+    c.reply = vein.Reply { status: 0, body: "There was no answer." }
+    on(mut m, .SignedOut, mut c)
+    assert m.me.id == "u" && m.said == "There was no answer."
+    c.reply = vein.Reply { status: 200 }
+    on(mut m, .SignedOut, mut c)
+    assert m.me.id == "" && m.email == "" && m.said == "" && m.url == "" && m.about == "" && m.photos.len() == 1
+    let v = vein.View.new<Msg>()
+    draw(Model { me: vein.User { id: "u" } }, mut v)
+    assert v.out.contains("Sign out")
+}

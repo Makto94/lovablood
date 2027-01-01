@@ -96,7 +96,7 @@ priv fn tick() needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock }
             if a.on && there && (running(dir) is .Some(_)) { next.push(Next { id: a.id.clone(), at }); continue }
             if a.on && there {
                 log(dir, "user", "${a.text}\n\nSent by an automation", true)
-                let _ = start(dir, studio.Ask { mode: a.mode.clone(), text: a.text.clone(), provider: a.provider.clone(), model: a.model.clone() })
+                let _ = start(dir, studio.Ask { mode: a.mode.clone(), text: a.text.clone(), provider: a.provider.clone(), model: a.model.clone(), effort: a.effort.clone() })
             }
             // If the zone's rules are gone, the old rhythm goes on.
             at = next_time(a, now) ?? after(at, step, now)

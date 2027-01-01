@@ -119,7 +119,7 @@ try {
   console.log('ok  an address that leads nowhere, asks for a sign-in, moved, is too large or holds something else gets its own sentence')
 
   await page.goto(at)
-  await press('Open a git address')
+  await press('Git')
   const field = page.getByLabel('https://github.com/someone/their-app')
   await field.fill(from + '/private/app.git'); await press('Open')
   await page.getByText('the site asks for a sign-in').waitFor()

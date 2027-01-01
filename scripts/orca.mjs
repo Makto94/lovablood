@@ -57,8 +57,9 @@ try {
   // Choosing the model is the same for every walk, so it is done here.
   await page.getByRole('button', { name: 'Models', exact: true }).click()
   await page.getByRole('button', { name: 'Local model' }).click()
-  await page.getByLabel("The model's exact name").fill('scripted')
-  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await page.getByLabel('Search models and providers').fill('scripted')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('Escape')
   print('open', await heard(1500))
   const press = async (key, quiet) => { execFileSync('xdotool', ['key', '--clearmodifiers', key], { env }); return heard(quiet) }
   for (const step of steps) {

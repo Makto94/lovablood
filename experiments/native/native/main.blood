@@ -1,4 +1,6 @@
 /// Opens `examples/tip-splitter` in a native GPU window on Blood 0.0.28.
+/// By default it renders through the generic `vein.View` -> `ui.View` bridge (`bridge.blood`).
+/// Pass `--hand` (or set `LOVABLOOD_VIEW=hand`) to open the hand-written view (`view.blood`).
 namespace native_app
 
 fn default_store_path() -> str needs { std.sys.Env } {
@@ -13,22 +15,44 @@ fn default_store_path() -> str needs { std.sys.Env } {
     "tip-splitter.json"
 }
 
+fn use_hand_view() -> bool needs { std.sys.Env } {
+    if std.sys.Env.arg(0) == .Some("--hand") { return true }
+    std.sys.Env.var("LOVABLOOD_VIEW") == .Some("hand")
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost } {
         let host = init(default_store_path())
         let win = ui.Window.open(440.0, 560.0, app.TITLE, .Dark, .Standard)
         if !win.is_open() { return 2u8 }
-        let scene = ui.Scene.open<app.Msg>(1024, 440.0, 560.0)
-        win.run_with(
-            mut scene,
-            mut host,
-            4,
-            |h, mut v| { draw_native(h.model, mut v) },
-            |mut h, move msg, move cmds| {
-                dispatch(mut h, move msg)
-                cmds
-            },
-        )
+        if use_hand_view() {
+            let scene = ui.Scene.open<app.Msg>(1024, 440.0, 560.0)
+            win.run_with(
+                mut scene,
+                mut host,
+                4,
+                |h, mut v| { draw_native(h.model, mut v) },
+                |mut h, move msg, move cmds| {
+                    dispatch(mut h, move msg)
+                    cmds
+                },
+            )
+        } else {
+            let scene = ui.Scene.open<BridgeMsg<app.Msg>>(1024, 440.0, 560.0)
+            win.run_with(
+                mut scene,
+                mut host,
+                4,
+                |h, mut v| { draw_vein_tree(h.model, app.draw, mut v) },
+                |mut h, move bmsg, move cmds| {
+                    match move bmsg {
+                        .App(msg) => dispatch(mut h, move msg)
+                        .Noop => ()
+                    }
+                    cmds
+                },
+            )
+        }
         win.close()
         0u8
     }

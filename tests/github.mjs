@@ -128,7 +128,7 @@ const dialog = page.getByRole('dialog')
 try {
   await until('the servers', () => Promise.all([fetch(at), fetch(`http://localhost:${dockerPort}`), fetch(`http://localhost:${barePort}`)]).then(() => true, () => false))
   await page.goto(at)
-  await page.getByRole('button', { name: /Duel example/ }).click()
+  await page.getByRole('button', { name: 'An example' }).click()
   await page.locator('.event.version').waitFor({ timeout: 60000 })
   await until('the example', async () => !(await project('duel')).running)
 
