@@ -91,3 +91,13 @@ test "the confirm page asks the host for the token kept from the link fragment" 
     answer(mut m, mut c, 200, "abc_DEF-123", .TokenLoaded)
     assert m.token == "abc_DEF-123" && m.link == "abc_DEF-123"
 }
+
+test "a pasted link replaces an old token kept from the link fragment" {
+    let m = Model { ready: true, screen: .Confirm, token: "old_token", link: "old_token", confirm_password: "correct horse battery" }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Link("http://localhost:8787/confirm#token=new_token".clone()), mut c)
+    assert m.token == "" && m.link.contains("new_token")
+    on(mut m, .Submit, mut c)
+    assert m.busy && c.wire.len() == 1 && c.wire[0].b == "/api/auth/sign-up/confirm"
+    assert c.wire[0].c.contains("new_token") && !c.wire[0].c.contains("old_token")
+}
