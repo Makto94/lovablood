@@ -248,16 +248,21 @@ try {
   console.log('ok  every screen fits at each width, with the line beside the app')
 
   // This window grows a little from its button as it opens.
-  await page.getByRole('button', { name: 'Share', exact: true }).click()
+  // The page writes down what moves, because the movement can be over before anyone looks.
+  await page.evaluate(() => { window.moved = []; addEventListener('animationstart', e => { if (e.target.matches('[role=dialog]')) window.moved.push(e.animationName) }, true) })
   const box = page.getByRole('dialog')
-  const moves = () => box.evaluate(n => n.getAnimations().map(a => a.animationName).join())
+  const moves = async () => {
+    await page.evaluate(() => { window.moved = [] })
+    await page.getByRole('button', { name: 'Share', exact: true }).click()
+    await box.waitFor()
+    await page.waitForTimeout(300)
+    await page.keyboard.press('Escape')
+    await box.waitFor({ state: 'detached' })
+    return page.evaluate(() => window.moved.join())
+  }
   assert.equal(await moves(), 'open')
-  await page.keyboard.press('Escape')
-  await box.waitFor({ state: 'detached' })
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.getByRole('button', { name: 'Share', exact: true }).click()
   assert.equal(await moves(), '', 'it moves for someone who asked for less motion')
-  await page.keyboard.press('Escape')
   console.log('ok  windows open with a short movement, and with none for people who asked for that')
   assert.deepEqual(errors, [])
 } catch (e) {

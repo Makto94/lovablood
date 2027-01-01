@@ -234,14 +234,15 @@ svg { display: block; }
 .front { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr); background: var(--side); }
 .home { --glow: #fff; overflow-y: auto; display: flex; flex-direction: column; margin: 8px 8px 8px 0; border: 1px solid var(--line); border-radius: 16px;
   background: radial-gradient(58% 62% at 50% 4%, var(--glow) 42%, transparent), radial-gradient(46% 42% at 0 58%, #ff9aa9 0, transparent), radial-gradient(46% 42% at 100% 58%, #ff9aa9 0, transparent), linear-gradient(var(--glow) 12%, #ffdfe3 40%, #ff8c9c 60%, #dc1d3b 82%, #a30b24); }
-.center { flex: none; display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 724px; min-height: calc(100vh - 178px); margin: 0 auto; padding: 24px 24px 60px; }
+/* It leaves room for the first row of projects under it. */
+.center { flex: none; display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 724px; min-height: calc(100vh - 360px); margin: 0 auto; padding: 24px 24px 36px; }
 .headline { margin-bottom: 24px; text-align: center; font-size: clamp(27px, 3vw, 33px); line-height: 1.15; letter-spacing: -.025em; font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 14px; }
 .git-form { justify-content: center; gap: 8px; margin-top: 12px; } .git-form input { flex: 0 1 380px; min-width: 0; min-height: 34px; padding: 0 14px; border: 1px solid var(--off); border-radius: 99px; background: var(--card); } .git-hint { margin-top: 8px; text-align: center; color: inherit; }
 .chip { display: inline-flex; align-items: center; gap: 7px; min-height: 33px; padding: 0 14px 0 11px; border-radius: 99px; background: #ffffffb8; color: #171717; font-weight: 500; }
 .chip::before { width: 16px; height: 16px; }
 .chip:hover { background: #fff; }
-.panel { flex: 1 0 auto; width: calc(100% - 64px); max-width: 1480px; margin: 0 auto; padding: 22px 24px 32px; border-radius: 26px 26px 0 0; background: var(--stage); }
+.panel { flex: 1 0 auto; width: calc(100% - 64px); max-width: 1480px; margin: 0 auto; padding: 22px 24px 20px; border-radius: 26px 26px 0 0; background: var(--stage); }
 .browse { background: var(--stage); } .browse .panel { width: 100%; }
 [data-key=panel-bar] { margin-bottom: 18px; } [data-key=panel-tabs] { border-color: var(--off); }
 .find { width: 120px; min-width: 0; padding: 0 6px 0 16px; border: 0; outline-offset: -2px; border-radius: 99px; background: none; }

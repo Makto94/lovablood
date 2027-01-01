@@ -118,7 +118,11 @@ try {
   await page.locator('[data-key=brand]').click()
   await page.getByRole('button', { name: 'Duel', exact: true }).waitFor()
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'the first screen is wider than a phone')
-  await page.setViewportSize({ width: 1360, height: 850 })
+  for (const [width, height] of [[1920, 1035], [1440, 900], [1280, 720], [1360, 850]]) {
+    await page.setViewportSize({ width, height })
+    const over = await page.locator('.home').evaluate(n => n.scrollHeight - n.clientHeight)
+    assert.ok(over <= 0, `the first screen and a row of projects are ${over} pixels too high for ${width} x ${height}`)
+  }
   await page.emulateMedia({ colorScheme: 'dark' })
   await shot('home-dark')
   await page.locator('.project').click()
