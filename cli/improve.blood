@@ -1,5 +1,5 @@
-/// Rewrites someone's first words into a request that is ready to build from, with the model they chose.
-/// Nothing is built here and no project exists yet: the text goes back into the box, where the person reads it,
+/// Rewrites someone's words into a request that is ready to build from, with the model they chose. They are for a new
+/// app, or for a change to one. Nothing is built here: the text goes back into the box, where the person reads it,
 /// changes it, and sends it or not. The instructions are in `prompts/improve.md`.
 ///
 /// The model gets no tools, so whatever the words say, all it can do is write.
@@ -67,11 +67,18 @@ priv fn improve_claude(r: studio.Rough, system: str, folder: str) -> str needs {
 
 /// What the model reads: who gets its text next, what is attached, and the person's words, marked as such.
 pub fn improve_text(r: studio.Rough) -> str {
-    let s = if r.mode == "plan" { "The agent that reads your text first answers with a plan, and builds nothing yet." } else { "The agent that reads your text builds the app right away." }
+    let s = if r.app.len() > 0 { "The app is there already, and the request is a change to it. ${if r.mode == "plan" { "The agent that reads your text first answers with a plan, and changes nothing yet." } else { "The agent that reads your text changes the app right away." }}" }
+        else if r.mode == "plan" { "The agent that reads your text first answers with a plan, and builds nothing yet." } else { "The agent that reads your text builds the app right away." }
     if r.files.len() > 0 {
         let names: Vec<str> = []
         for f in r.files { names.push(short(f, 80)) }
         s.push("\n\nThe person attached files. The agent will see them and you can't, so refer to them and don't guess what they show: ${std.text.join(names, ", ")}")
+    }
+    if r.app.len() > 0 {
+        s.push("\n\n<app>\n${short(r.app, 120)}\n</app>")
+        let asked = ""
+        for b in r.before { asked.push("\n- ${short(b.replace("\n", " "), 300)}") }
+        if asked.len() > 0 { s.push("\n\nWhat the person asked for before, oldest first:\n<before>$asked\n</before>") }
     }
     s.push("\n\n<request>\n${r.text.trim()}\n</request>")
     s

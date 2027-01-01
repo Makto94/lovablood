@@ -1,4 +1,4 @@
-/// "Improve" on the start screen: the chosen model turns a few first words into a fuller request. It comes back
+/// "Improve" in the + of the box: the chosen model turns a few words into a fuller request. It comes back
 /// into the box and is sent only when the person sends it. Their own words stay one press away.
 namespace studio
 
@@ -14,7 +14,13 @@ pub enum ImproveMsg {
 
 /// What the server rewrites. `files` are only names: the one who builds gets the files themselves.
 @derive(std.Json)
-pub struct Rough { pub text: str, pub mode: str = "build", pub provider: str = "", pub model: str = "", pub files: Vec<str> = [] }
+pub struct Rough { pub text: str, pub mode: str = "build", pub provider: str = "", pub model: str = "", pub files: Vec<str> = []
+    /// The app that is to be changed and what was asked of it lately, oldest first. Empty for a new one.
+    pub app: str = "", pub before: Vec<str> = []
+}
+
+/// So many of the last requests go along. Without them nobody knows what "make it bigger" means.
+const MOST_BEFORE: u64 = 6
 
 pub struct Improve {
     /// Counts requests, so that an answer nobody waits for any more is dropped.
@@ -32,8 +38,16 @@ pub struct Improve {
     pub is_first: bool = false
 }
 
-/// Only where a project begins. A question is asked as it is.
-pub fn Model.can_improve(m: Model) -> bool { m.at.id.len() == 0 && m.mode != "chat" }
+/// A question is asked as it is.
+pub fn Model.can_improve(m: Model) -> bool { m.mode != "chat" }
+
+/// What was asked in this project lately, each cut short.
+priv fn Model.asked_before(m: Model) -> Vec<str> {
+    let all: Vec<str> = []
+    for e in m.at.events { if e.kind == "user" { all.push(e.text[0..e.text.floor_char_boundary(300)].clone()) } }
+    let from = if all.len() > MOST_BEFORE { all.len() - MOST_BEFORE } else { 0 }
+    all[from..all.len()].to_vec()
+}
 
 /// What to improve now. An improved text that nobody touched stands for the words it came from, so another press
 /// gives another try and not a copy of a copy.
@@ -71,6 +85,7 @@ priv fn words_changed(mut m: Model, before: str) {
 pub fn on_improve(mut m: Model, move msg: ImproveMsg, mut cmds: vein.Cmds<Msg>) {
     match msg {
         .Go => {
+            if m.menu == PLUS { m.menu = "" }
             let text = m.rough()
             if m.busy || m.improve.working || !m.can_improve() || text.trim().len() == 0 { return }
             if !m.can_build() { ask_for_model(mut m, mut cmds); return }
@@ -82,7 +97,7 @@ pub fn on_improve(mut m: Model, move msg: ImproveMsg, mut cmds: vein.Cmds<Msg>) 
             m.improve.by = m.writer()
             let files: Vec<str> = []
             for f in m.files { files.push(f.name.clone()) }
-            cmds.fetch("POST", "/api/improve", std.json.encode(Rough { text, mode: m.mode.clone(), provider: m.source.clone(), model: m.model.trim(), files }), .Improve(.Done(m.improve.turn)))
+            cmds.fetch("POST", "/api/improve", std.json.encode(Rough { text, mode: m.mode.clone(), provider: m.source.clone(), model: m.model.trim(), files, app: m.at.name.clone(), before: m.asked_before() }), .Improve(.Done(m.improve.turn)))
         }
         .Stop => stop_improving(mut m)
         .Done(turn) => {
@@ -107,15 +122,16 @@ pub fn on_improve(mut m: Model, move msg: ImproveMsg, mut cmds: vein.Cmds<Msg>) 
     }
 }
 
-priv fn improve_button(m: Model, mut v: vein.View<Msg>) {
-    if !m.can_improve() { return }
-    // One button for both, so the keyboard's place stays while the model writes.
-    if m.improve.working {
-        v.press("improve", "round improve on", "Stop improving", .Improve(.Stop)) { mut v => v.trusted("<i class=\"halt\" aria-hidden=\"true\"></i>") }
-        return
-    }
+priv fn improve_item(m: Model, mut v: vein.View<Msg>) {
+    if !m.can_improve() || m.improve.working { return }
     v.disabled(m.busy || m.draft.trim().len() == 0)
-    v.press("improve", "round improve", "Improve my request", .Improve(.Go)) { mut v => icon("wand", mut v) }
+    v.button("improve", "menu-item i i-wand", "Improve my request", .Improve(.Go))
+}
+
+/// Only while the model writes.
+priv fn improve_stop(m: Model, mut v: vein.View<Msg>) {
+    if !m.improve.working { return }
+    v.press("improve-stop", "round improve on", "Stop improving", .Improve(.Stop)) { mut v => v.trusted("<i class=\"halt\" aria-hidden=\"true\"></i>") }
 }
 
 /// The box's text. While the model writes, grey lines stand where its text will be. The other of the two texts is there

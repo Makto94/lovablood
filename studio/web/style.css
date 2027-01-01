@@ -1,4 +1,4 @@
-@font-face { font-family: "Hanken Grotesk"; src: url("hanken-grotesk.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "Hanken Grotesk"; src: url("hanken-grotesk.woff2") format("woff2"); font-weight: 100 900; font-display: block; }
 :root {
   --chrome: #f4f4f4; --side: #efefef; --stage: #fbfbfb; --card: #fff; --ink: #171717; --soft: #666; --line: #e2e2e2; --press: #e7e7e7;
   --blood: #c8102e; --red: #c8102e; --deep: #8f0a20; --wash: #fdebee; --edge: #f0a3ae; --good: #1f7a45; --off: #828282;
@@ -119,6 +119,7 @@ svg { display: block; }
 @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.985); } }
 @keyframes slide { from { transform: translateX(-100%); } }
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 9px; text-align: left; font-weight: 500; }
+.menu-item:disabled { background: none; color: color-mix(in srgb, var(--soft) 75%, transparent); cursor: default; }
 .menu-item::before { width: 17px; height: 17px; color: var(--soft); }
 .menu-item:hover, .choice:hover { background: var(--press); }
 .choice { position: relative; display: block; width: 100%; padding: 7px 34px 7px 10px; border-radius: 9px; text-align: left; }
@@ -129,16 +130,16 @@ svg { display: block; }
 .composer { border: 1px solid var(--off); border-radius: 22px; background: var(--card); padding: 10px; box-shadow: 0 1px 2px #0000000f, 0 2px 8px #0000000a; }
 .composer:has(textarea:focus-visible) { outline: 2px solid var(--ink); }
 .composer textarea { display: block; width: 100%; min-height: 44px; max-height: 40vh; field-sizing: content; resize: none; border: 0; outline: 0; background: none; padding: 5px 6px; }
-.composer > .row { flex-wrap: wrap; justify-content: flex-start; } .composer .mode { white-space: nowrap; }
-.composer > .row { gap: 6px; } .composer .pill.small, .composer .mode { padding-inline: 8px; }
+.composer > .row { justify-content: flex-start; } .composer .mode { white-space: nowrap; } .drop { display: none; }
+.composer [data-key=mode-spot] { margin-left: auto; }
+.composer > .row { gap: 4px; } .composer .pill.small, .composer .mode { padding-inline: 7px; }
 .composer.big { border-color: var(--soft); border-radius: 28px; padding: 14px; box-shadow: 0 1px 2px #0000001a, 0 18px 50px #5a08172e; }
 .composer.big textarea { min-height: 54px; font-size: 17px; }
-.composer.big .round, .composer.big .mode { border-color: transparent; }
-/* Improving the words on the start screen */
+.composer .round, .composer .mode { border-color: transparent; } .composer .spot { flex: none; } .composer .mode::after { margin-left: 6px; }
+.composer:not(.big) { padding: 9px; } .composer:not(.big) .round { width: 30px; }
+/* Improving the words */
 .improve { position: relative; color: var(--red); transition: background .15s, color .15s; }
-.improve .i::before { width: 18px; height: 18px; }
 .improve:hover:enabled { background: var(--wash); }
-.improve:disabled { background: none; color: var(--off); cursor: default; }
 .improve.on { background: var(--wash); } .halt { width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
 .improve.on::before { content: ""; position: absolute; inset: -1px; border: 2px solid transparent; border-top-color: currentColor; border-right-color: currentColor; border-radius: 50%; animation: turn .9s linear infinite; }
 /* The words fade into grey lines, the box makes room, and the new text comes in from the top while the choice between
@@ -173,13 +174,18 @@ svg { display: block; }
 
 /* Who writes the code: in the box, and larger beside the sidebar */
 .box { position: relative; }
-.connect { padding: 5px 8px; color: var(--red); font-weight: 600; }
-/* On a line of its own where it would push the send button off the other one. */
-.composer:not(.big) .connect { order: -1; flex-basis: 100%; text-align: left; }
+/* Its name gives way before anything else in the row does. */
+.model { display: flex; align-items: center; gap: 5px; flex: 0 1 auto; min-width: 0; min-height: 33px; padding: 0 4px; border-radius: 99px; white-space: nowrap; transition: background .15s; animation: appear .2s; }
+.model:is(:hover, [aria-expanded=true]) { background: var(--press); }
+.model .i::before { display: block; width: 17px; height: 17px; } .model .called { overflow: hidden; text-overflow: ellipsis; font-weight: 600; } .model .how { flex: none; color: var(--soft); }
+.model::after { content: ""; flex: none; width: 6px; height: 6px; margin: -3px 1px 0 0; border: solid var(--soft); border-width: 0 1.6px 1.6px 0; rotate: 45deg; transition: rotate .2s, margin .2s; }
+.model[aria-expanded=true]::after { rotate: 225deg; margin-top: 4px; }
+.model.none { display: block; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; color: var(--red); font-weight: 600; } .model.none::after { content: none; }
+/* Where both don't fit, the effort goes to a second line that nobody sees. */
+.model .says { display: flex; flex-wrap: wrap; gap: 0 6px; min-width: 0; height: 1lh; overflow: hidden; } .model .called { max-width: 100%; }
 .picker { position: absolute; z-index: 9; left: 0; bottom: 54px; display: flex; flex-direction: column; width: min(430px, 100%); height: min(390px, 48vh); min-height: 250px; overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--card); box-shadow: 0 1px 3px #0000001a, 0 18px 54px #00000038; animation: pick-rise .14s ease-out; }
 /* The start page has its room below the box, and a project above it. */
 .big + .picker { top: calc(100% + 8px); bottom: auto; height: min(390px, 58vh); }
-.picker-more { flex: none; padding: 5px; border-top: 1px solid var(--line); }
 .picker.aside { position: fixed; inset: 0; margin: auto; width: min(880px, calc(100vw - 48px)); height: min(680px, calc(100vh - 48px)); border-radius: 22px; }
 .veil:has(+ .picker.aside) { background: #0006; }
 .picker-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 4px 18px; } .picker-head h2 { font-size: 18px; letter-spacing: -.015em; font-weight: 650; }
@@ -215,12 +221,16 @@ svg { display: block; }
 @keyframes pick-rise { from { opacity: 0; translate: 0 5px; } }
 
 /* The column on the left */
-.shelf { display: flex; flex-direction: column; min-height: 0; padding: 12px 8px 8px; background: var(--side); }
-.places { display: grid; gap: 1px; margin-top: 14px; }
+.shelf { display: flex; flex-direction: column; min-height: 0; padding: 12px 9px 8px; background: var(--side); }
+.places { display: grid; gap: 2px; margin-top: 14px; }
 .side-item, .project { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 32px; padding: 0 8px; border-radius: 9px; text-align: left; }
 .side-item::before { width: 17px; height: 17px; }
 .side-item:hover, .project:hover { background: var(--press); }
 .side-item.on, .project.on { background: #0000001a; font-weight: 600; }
+/* The same at home and in a project. */
+.shelf .brand { gap: 12px; padding: 5px 8px; }
+.shelf .side-item, .shelf .project { gap: 14px; min-height: 36px; padding: 0 10px; } .shelf .project { gap: 13px; padding: 0 9px; }
+.shelf .side-item::before { width: 18px; height: 18px; } .shelf .project b { width: 20px; height: 20px; }
 .shelf h2 { margin: 22px 8px 6px; font-size: 14px; font-weight: 500; color: var(--soft); }
 .shelf ul { flex: 1; overflow-y: auto; list-style: none; padding: 0; }
 .project b { flex: none; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 5px; background: var(--card); font-size: 12px; font-weight: 600; }
@@ -236,29 +246,43 @@ svg { display: block; }
 .front { flex: 1; min-height: 0; display: grid; grid-template-columns: 236px minmax(0, 1fr); background: var(--side); }
 /* A project that was open is there before this ends, so nobody sees the start screen on the way. */
 .front.waking { animation: appear .2s .6s backwards; }
+/* The bar has its place also when there is nothing to scroll, so a shorter list moves nothing. It fades in with each list. */
+@property --thumb { syntax: "<color>"; inherits: false; initial-value: transparent; }
+.home:not(.page) { --thumb: color-mix(in srgb, var(--ink) 26%, transparent); scrollbar-width: thin; scrollbar-gutter: stable both-edges; scrollbar-color: var(--thumb) transparent; transition: --thumb .25s; animation: thumb-mine .7s .12s ease-out backwards; }
+.home:not(.page):hover { --thumb: color-mix(in srgb, var(--ink) 42%, transparent); } .home.examples:not(.page) { animation-name: thumb-examples; }
+@keyframes thumb-mine { from { --thumb: transparent; } } @keyframes thumb-examples { from { --thumb: transparent; } }
 .home { --glow: #fff; overflow-y: auto; display: flex; flex-direction: column; margin: 8px 8px 8px 0; border: 1px solid var(--line); border-radius: 16px;
   background: radial-gradient(58% 62% at 50% 4%, var(--glow) 42%, transparent), radial-gradient(46% 42% at 0 58%, #ff9aa9 0, transparent), radial-gradient(46% 42% at 100% 58%, #ff9aa9 0, transparent), linear-gradient(var(--glow) 12%, #ffdfe3 40%, #ff8c9c 60%, #dc1d3b 82%, #a30b24); }
 /* It leaves room for the first row of projects under it. */
 .center { flex: none; display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 724px; min-height: calc(100vh - 360px); margin: 0 auto; padding: 24px 24px 36px; }
 .headline { margin-bottom: 24px; text-align: center; font-size: clamp(27px, 3vw, 33px); line-height: 1.15; letter-spacing: -.025em; font-weight: 600; }
 /* The tray comes out from under the box. It has no opacity or transform of its own, or it would lie on the box. */
-.tray { margin: -28px 0 0; padding: 28px 0 0; border: 1px solid color-mix(in srgb, var(--ink) 13%, transparent); border-radius: 0 0 28px 28px; background: linear-gradient(light-dark(#ffffff66, #ffffff17) 28px, color-mix(in srgb, var(--card) 62%, transparent) 64px); box-shadow: inset 0 -1px color-mix(in srgb, var(--card) 70%, transparent), 0 14px 34px #5a081712; animation: slide-out .55s cubic-bezier(.2, .9, .3, 1); }
-.tray-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 8px 9px 8px 20px; }
-.lead { margin-right: auto; color: color-mix(in srgb, var(--ink) 68%, transparent); font-size: 14px; }
-.start { display: inline-flex; align-items: center; gap: 7px; min-height: 34px; padding: 0 12px 0 10px; border-radius: 12px; font-size: 14.5px; font-weight: 500; white-space: nowrap; transition: background .16s, color .16s; }
-.start:last-child { border-bottom-right-radius: 19px; }
-.start::before, .start.attach::before { width: 16px; height: 16px; opacity: .7; transition: opacity .16s, color .16s, transform .28s cubic-bezier(.2, .9, .3, 1); }
-.start:is(:hover, .on, :focus-within) { background: color-mix(in srgb, var(--ink) 8%, transparent); } .start:is(:hover, .on, :focus-within)::before { color: var(--red); opacity: 1; }
+.tray { margin: -28px 28px 0; padding: 28px 0 0; border: 1px solid color-mix(in srgb, var(--ink) 15%, transparent); border-radius: 0 0 22px 22px; background: color-mix(in srgb, var(--card) 72%, transparent); box-shadow: 0 16px 36px #5a081717; animation: slide-out .55s cubic-bezier(.2, .9, .3, 1); }
+/* The ways share the room evenly, whatever they are called. */
+.tray-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 6px 6px 18px; }
+.lead { margin-right: 10px; color: color-mix(in srgb, var(--ink) 72%, transparent); font-size: 14px; white-space: nowrap; }
+.start { display: inline-flex; flex: 1 1 auto; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 12px; border-radius: 11px; color: var(--ink); font-size: 14.5px; font-weight: 500; line-height: 1; white-space: nowrap; transition: background .16s, color .16s; }
+.start:last-child { border-bottom-right-radius: 16px; }
+.start.i::before { width: 18px; height: 18px; color: color-mix(in srgb, var(--ink) 78%, transparent); transition: color .16s, transform .28s cubic-bezier(.2, .9, .3, 1); }
+.start:is(:hover, .on, :focus-within) { background: color-mix(in srgb, var(--ink) 8%, transparent); } .start:is(:hover, .on, :focus-within).i::before { color: var(--red); }
 .start.i-play:hover::before { transform: translateX(2px); } .start.i-folder:hover::before { transform: translateY(-2px); } .start.i-branch:hover::before { transform: rotate(-10deg); } .start.i-drop:hover::before { transform: translateY(2px); }
 .start:active { background: color-mix(in srgb, var(--ink) 14%, transparent); } .start:disabled { opacity: 1; }
 .git { max-height: 120px; padding: 12px 14px 14px; border-top: 1px solid color-mix(in srgb, var(--ink) 11%, transparent); overflow: clip; overflow-clip-margin: 4px; animation: unfold .34s cubic-bezier(.2, .9, .3, 1); }
 .git-form { gap: 8px; } .git-form input { flex: 1; min-width: 0; min-height: 36px; padding: 0 14px; border: 1px solid var(--off); border-radius: 99px; background: var(--card); } .git-hint { margin: 8px 6px 0; color: color-mix(in srgb, var(--ink) 72%, transparent); }
-@keyframes slide-out { from { margin: -84px 0 56px; } }
+@keyframes slide-out { from { margin: -84px 28px 56px; } }
 .panel { flex: 1 0 auto; width: calc(100% - 64px); max-width: 1480px; margin: 0 auto; padding: 22px 24px 20px; border-radius: 26px 26px 0 0; background: var(--stage); }
 .browse { background: var(--stage); } .browse .panel { width: 100%; }
 [data-key=panel-bar] { margin-bottom: 18px; } [data-key=panel-tabs] { border-color: var(--off); }
 .find { width: 120px; min-width: 0; padding: 0 6px 0 16px; border: 0; outline-offset: -2px; border-radius: 99px; background: none; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 22px 18px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 22px 18px; animation: from-left .36s cubic-bezier(.2, .9, .3, 1); } .examples .cards { animation-name: from-right; }
+@keyframes from-left { from { opacity: 0; transform: translateX(-12px); } } @keyframes from-right { from { opacity: 0; transform: translateX(12px); } }
+/* One pill glides to the tab that is open. Without anchors, each tab has its own. */
+@supports (anchor-name: --tab) {
+  [data-key=panel-tabs] { position: relative; isolation: isolate; anchor-scope: --tab; } [data-key=panel-tabs] .on { anchor-name: --tab; background: none; border-color: transparent; }
+  [data-key=panel-tabs]::before { content: ""; position: absolute; position-anchor: --tab; z-index: -1; inset: anchor(top) anchor(right) anchor(bottom) anchor(left); border: 1px solid var(--off); border-radius: 99px; background: var(--card); transition: inset .34s cubic-bezier(.2, .9, .3, 1); }
+}
+.unsure [data-key=panel-tabs]::before { display: none; }
+[data-key=panel-tabs] button { transition: color .2s; }
 .card { position: relative; min-width: 0; }
 .thumb { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 10; overflow: hidden; border: 1px solid var(--line); border-radius: 14px; background: var(--card); transition: border-color .15s; }
 .thumb iframe { position: absolute; top: 0; left: 0; width: 400%; height: 400%; border: 0; background: #fff; transform: scale(.25); transform-origin: 0 0; pointer-events: none; }
@@ -266,6 +290,8 @@ svg { display: block; }
 .thumb svg { width: 34px; fill: var(--press); }
 .words p { padding: 16px 20px; color: var(--soft); font-size: 16px; line-height: 1.45; text-wrap: pretty; }
 .card-name { display: block; width: 100%; padding: 9px 3px 0; text-align: left; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* So that its ring isn't cut off at the edge of the window. */
+.card-name { scroll-margin: 12px; }
 .card-name::after { content: ""; position: absolute; inset: 0; border-radius: 14px; }
 .card:hover .thumb { border-color: var(--off); }
 .card-about, .card-needs { padding: 0 3px; color: var(--soft); font-size: 14px; }
@@ -275,22 +301,25 @@ svg { display: block; }
 /* Workspace */
 /* How far the conversation is open. It moves between 0 and 1, and everything beside the conversation follows it. */
 @property --open { syntax: "<number>"; inherits: true; initial-value: 1; }
-.space { --talk: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 432px)); flex: 1; min-height: 0; display: grid; grid-template: "shelf who bar" 48px "shelf side stage" minmax(0, 1fr) / auto var(--talk) minmax(0, 1fr); }
-.with-shelf { --talk: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 612px)); }
-/* A rail of icons. Pointing at it opens it over the page, and the button keeps it open, with everything else beside it. */
-.space > .shelf { grid-area: shelf; z-index: 6; width: 56px; padding: 8px 9px; background: var(--chrome); overflow: hidden; white-space: nowrap; --names: 0; --rest: hidden; transition: width .34s cubic-bezier(.2, .9, .3, 1), margin .34s cubic-bezier(.2, .9, .3, 1), box-shadow .3s, border-radius .3s; }
-.space.with-shelf > .shelf { width: 236px; --names: 1; --rest: visible; }
-.space .shelf :is(h2, .word, .gift, [data-key=label]) { opacity: var(--names); transition: opacity .2s; } .space .shelf :is(h2, .gift) { visibility: var(--rest); }
-/* Its place in the page stays as narrow as the rail. After a press that closes it, it waits until the mouse is off the button. */
+.space { --talk: clamp(320px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(320px, 100% - 432px)); flex: 1; min-height: 0; display: grid; grid-template: "shelf who bar" 48px "shelf side stage" minmax(0, 1fr) / auto var(--talk) minmax(0, 1fr); }
+.with-shelf { --talk: clamp(320px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(320px, 100% - 612px)); }
+/* Its names come once there is room for them, and go before it gets narrow, so no cut letters show. */
+/* A rail of icons. Pointing at it opens it, and the button keeps it open. Everything else moves aside both times. */
+.space > .shelf { grid-area: shelf; z-index: 6; width: 56px; padding: 8px 9px; background: var(--chrome); overflow: hidden; white-space: nowrap; --names: 0; --rest: hidden; --fade: .12s; --late: 0s; transition: width .46s cubic-bezier(.3, .6, .15, 1); }
+.space.with-shelf > .shelf { width: 236px; --names: 1; --rest: visible; --fade: .24s; --late: .16s; }
+/* From home, where the column is whole, it folds into the rail. */
+@starting-style { .space.came > .shelf { width: 236px; } .space.came .shelf :is(h2, .word, .gift, [data-key=label]) { opacity: 1; } }
+.space .shelf :is(h2, .word, .gift, [data-key=label]) { opacity: var(--names); transition: opacity var(--fade) var(--late), visibility var(--fade) var(--late); } .space .shelf :is(h2, .gift) { visibility: var(--rest); }
+/* After a press that closes it, it waits until the mouse is off the button. */
 @media (hover: hover) and (min-width: 801px) {
-  .space:not(.with-shelf) > .shelf:is(:hover:not(:has([data-key=rail-menu]:focus:hover)), :has(:focus-visible:not([data-key=rail-menu]))) { width: 236px; margin-right: -180px; --names: 1; --rest: visible; border-radius: 0 18px 18px 0; box-shadow: 1px 0 var(--line), 18px 0 50px #0000002e; transition-delay: .09s; }
+  .space:not(.with-shelf) > .shelf:is(:hover:not(:has([data-key=rail-menu]:focus:hover)), :has(:focus-visible:not([data-key=rail-menu]))) { width: 236px; --names: 1; --rest: visible; --fade: .24s; --late: .2s; transition-delay: .09s; }
 }
 /* Its names are in it then. */
 .space:has(> .shelf:is(:hover, :has(:focus-visible))) ~ .tips { visibility: hidden; }
 .composer { --tip-side: top; }
 .space .shelf > * { flex: none; } .space .shelf > ul { flex: 1; overflow: hidden auto; scrollbar-width: none; }
-.space .shelf > .bare { margin: 0 0 6px 2px; } .space .brand { gap: 12px; padding: 5px 8px; } .space .places { margin-top: 8px; gap: 2px; }
-.space .shelf .side-item, .space .shelf .project { gap: 14px; min-height: 36px; padding: 0 10px; overflow: hidden; } .space .shelf .project { padding: 0 9px; }
+.space .shelf > .bare { margin: 0 0 6px 2px; } .space .places { margin-top: 8px; }
+.space .shelf :is(.side-item, .project) { overflow: hidden; }
 .space .shelf h2 { margin: 12px 8px 6px; }
 .space .shelf .project { position: relative; } .space .shelf .busy-dot { position: absolute; top: 8px; left: 25px; margin: 0; box-shadow: 0 0 0 2px var(--chrome); }
 .space .shelf .project.on b { background: var(--blood); color: #fff; }
@@ -299,12 +328,13 @@ svg { display: block; }
 .burger::before { top: 0; } .burger b { top: 5px; } .burger::after { top: 10px; width: 10px; }
 [aria-expanded=true] > .burger::before { width: 9px; transform: translateY(2.2px) rotate(-40deg); } [aria-expanded=true] > .burger::after { width: 9px; transform: translateY(-2.2px) rotate(40deg); }
 .alone { grid-template: "shelf who" 48px "shelf side" minmax(0, 1fr) / auto minmax(0, 1fr); }
-.space { animation: appear .22s ease-out; transition: --open .34s cubic-bezier(.2, .9, .3, 1); } .no-talk { --open: 0; }
-.side { opacity: var(--open); transition: visibility .34s; } .no-talk .side { visibility: hidden; }
+.who, .bar, .side, .stage { animation: appear .22s ease-out; }
+.space { --glide: .56s cubic-bezier(.45, .05, .15, 1); transition: --open var(--glide); } .no-talk { --open: 0; }
+.side { opacity: var(--open); transition: visibility .56s; } .no-talk .side { visibility: hidden; }
 /* The app lies over the place of the conversation, and its edge takes the conversation along. Both are as wide as all
    but the rail, so 100% is less here than in --talk. */
 @media (min-width: 801px) {
-  .space:not(.alone) { --beside: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 376px)); }
+  .space:not(.alone) { --beside: clamp(320px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(320px, 100% - 376px)); }
   .space:not(.alone) > .side { grid-column: side-start / stage-end; position: relative; width: var(--beside); left: calc(var(--beside) * (var(--open) - 1)); }
   .space > .stage { grid-column: side-start / stage-end; margin-left: calc(var(--beside) * var(--open) + 8px * (1 - var(--open))); }
   .space:has(> .divider[data-gliding]) > :is(.side, .stage) { transition: width .32s cubic-bezier(.2, .9, .3, 1), margin-left .32s cubic-bezier(.2, .9, .3, 1); }
@@ -315,9 +345,10 @@ svg { display: block; }
 .who-end { display: flex; margin-left: auto; }
 .bar { grid-area: bar; position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; padding-right: 8px; }
 .tabs { display: inline-flex; flex: none; border: 1px solid var(--line); border-radius: 99px; background: var(--side); }
-.tabs button { position: relative; display: flex; align-items: center; gap: 6px; min-height: 33px; margin: -1px; padding: 0 11px; border: 1px solid transparent; border-radius: 99px; font-size: 0; color: var(--soft); }
+.tabs button { position: relative; display: flex; align-items: center; gap: 6px; min-height: 33px; margin: -1px; padding: 0 11px; border: 1px solid transparent; border-radius: 99px; font-size: 0; color: var(--soft); transition: font-size .36s cubic-bezier(.25, .7, .2, 1), padding .36s cubic-bezier(.25, .7, .2, 1), background .28s, border-color .28s, color .2s; }
 .tabs button::before { width: 17px; height: 17px; }
 .tabs button:hover { color: var(--ink); }
+.tabs { white-space: nowrap; } .bar > .tabs ~ * { animation: appear .34s .06s ease-out backwards; }
 .tabs .on, .tabs .on:hover { background: var(--wash); border-color: var(--edge); color: var(--red); font-size: 15px; font-weight: 500; padding: 0 13px 0 10px; }
 .address { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .place { display: flex; align-items: center; width: clamp(120px, 15vw, 250px); padding-right: 32px; border-radius: 99px; background: var(--card); }
@@ -330,7 +361,7 @@ svg { display: block; }
 
 /* Between the conversation and the app: a thread of light with a grip on it. Easier to hit than to see. */
 /* It ends where the app begins, so that it never takes a click from the app. */
-.divider { grid-area: stage; z-index: 4; justify-self: start; position: relative; width: 15px; margin: 0 0 8px -15px; cursor: col-resize; touch-action: none; outline: 0; animation: appear .2s .24s backwards; }
+.divider { grid-area: stage; z-index: 4; justify-self: start; position: relative; width: 15px; margin: 0 0 8px -15px; cursor: col-resize; touch-action: none; outline: 0; animation: appear .2s .46s backwards; }
 /* One grip in the middle of the gap, and no line: the app's own edge is the line, and lights up while it moves. */
 .divider::after { content: ""; position: absolute; top: 50%; left: 10px; translate: -50% -50%; width: 4px; height: 36px; border-radius: 99px; background: color-mix(in srgb, var(--ink) 24%, transparent); transition: width .2s, height .34s cubic-bezier(.2, .9, .3, 1), background .18s; }
 .divider:is(:hover, :focus-visible)::after { width: 5px; height: 64px; background: var(--blood); }
@@ -354,6 +385,8 @@ svg { display: block; }
 .alone .side { width: 100%; max-width: 790px; margin: 0 auto; padding-bottom: 14px; }
 .talk { flex: 1; overflow-y: auto; padding: 8px 6px 18px 12px; display: flex; flex-direction: column; align-items: flex-start; gap: 13px; overflow-wrap: anywhere; }
 .event.user { align-self: flex-end; max-width: 78%; margin-bottom: 16px; padding: 12px 17px; border: 1px solid var(--line); border-radius: 22px 22px 5px 22px; background: var(--card); white-space: pre-wrap; }
+.event.user { max-width: min(78%, 620px); } .event:is(.say, .plan, .fail, .live) { max-width: 680px; }
+.talk { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--ink) 24%, transparent) transparent; }
 .event.say p + p, .event.plan p + p, .box p + p { margin-top: 8px; }
 .event .item, .box .item { padding-left: 1.1em; text-indent: -.8em; }
 .event .item::before, .box .item::before { content: "•  "; color: var(--off); }
@@ -362,7 +395,8 @@ svg { display: block; }
 .event.plan .pill { margin-top: 14px; }
 .event.stop, .work, .working { color: var(--soft); text-align: left; padding: 0; }
 .work:hover, .working:hover { color: var(--ink); }
-.event.version { display: flex; align-items: center; gap: 11px; width: 100%; padding: 12px 15px; border: 1px solid var(--line); border-radius: 16px; background: var(--card); font-weight: 500; text-align: left; }
+/* As wide as their words, like what the person sent. Lines of text end where they are still easy to read. */
+.event.version { display: flex; align-items: center; gap: 11px; width: fit-content; max-width: min(88%, 620px); padding: 10px 17px 10px 15px; border: 1px solid var(--line); border-radius: 5px 20px 20px; background: var(--card); font-weight: 500; text-align: left; }
 .event.version:hover { border-color: var(--off); }
 .event.version::before, .bead { content: ""; flex: none; width: 10px; height: 10px; border-radius: 0 50% 50%; rotate: 45deg; background: var(--blood); }
 .event.fail, .event.live { padding: 11px 15px; border-radius: 14px; background: var(--wash); color: var(--ink); font-weight: 400; }
@@ -404,6 +438,13 @@ button.option:hover { background: var(--chrome); }
 
 .stage { grid-area: stage; position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 0 8px 8px 0; border: 1px solid var(--line); border-radius: 16px; background: var(--stage); overflow: hidden; }
 .layer { flex: 1; min-height: 0; display: flex; flex-direction: column; } .layer.gone { display: none; }
+/* The views cross over: the new one comes from the side of its button, and the app fades above it or below. */
+.stage { --from: 20px; } .stage.back-to { --from: -20px; }
+.stage > .layer ~ * { animation: view-in .42s cubic-bezier(.25, .7, .2, 1); }
+.stage > .layer { transition: opacity .34s ease, transform .42s cubic-bezier(.25, .7, .2, 1), display .42s allow-discrete; }
+.stage > .layer.gone { position: absolute; z-index: 1; inset: 0; opacity: 0; transform: translateX(-20px); pointer-events: none; }
+@starting-style { .stage.back-to > .layer:not(.gone) { opacity: 0; transform: translateX(-20px); } }
+@keyframes view-in { from { opacity: 0; transform: translateX(var(--from)); } }
 .screen { flex: 1; min-height: 0; display: flex; }
 .screen iframe { width: 100%; height: 100%; border: 0; background: #fff; }
 .screen.tablet, .screen.phone { align-self: center; width: calc(100% - 28px); max-width: 768px; margin: 14px; border: 1px solid var(--line); border-radius: 22px; overflow: hidden; }
@@ -484,6 +525,10 @@ button.option:hover { background: var(--chrome); }
 .models { width: min(460px, 100%); max-height: 100%; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 22px; box-shadow: 0 20px 60px #0000002e; }
 .corner .models { width: min(400px, 100%); }
 .back { animation: appear .16s ease-out; } .back > .models { overscroll-behavior: contain; animation: rise .24s cubic-bezier(.2, .9, .3, 1); } .back.corner > .models { transform-origin: top right; animation-name: open; }
+/* A press beside the window closes it, and it goes back to its button. SHUT_MS in studio.blood is as long. */
+.outside { position: absolute; inset: 0; cursor: default; } .back > .models { position: relative; }
+.back.shut { pointer-events: none; } .back.shut > .models { animation: shut .2s cubic-bezier(.5, 0, .8, .4) forwards; } @keyframes shut { to { opacity: 0; transform: scale(.94) translateY(-6px); } }
+.veil:hover ~ .tips, .back:has(> .outside:hover) ~ .tips { visibility: hidden; }
 .models h2 { font-size: 20px; letter-spacing: -.02em; font-weight: 650; margin-bottom: 12px; }
 .models label { display: block; margin: 14px 0 6px; font-weight: 500; }
 .note.row { justify-content: space-between; } .event.signin { display: flex; align-items: center; gap: 14px; justify-content: space-between; }
@@ -537,7 +582,7 @@ button.option:hover { background: var(--chrome); }
 .attach { position: relative; cursor: pointer; }
 .attach.i::before { width: 17px; height: 17px; }
 .attach input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; font-size: 0; }
-.attach:focus-within { outline: 2px solid var(--blood); outline-offset: 2px; }
+.attach:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
 .attached, .sent-files { display: flex; flex-wrap: wrap; gap: 8px; }
 .attached { padding: 2px 4px 8px; }
 .sent-files { align-self: flex-end; justify-content: flex-end; align-items: flex-end; margin: 18px 0 8px; }
@@ -552,7 +597,6 @@ button.option:hover { background: var(--chrome); }
 [data-dropping] .composer { border-color: var(--blood); box-shadow: 0 0 0 3px var(--wash); }
 @keyframes beat { 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) { .file.waiting { animation: none; } }
-.round.attach span { display: none; }
 .voice.i::before { width: 17px; height: 17px; }
 .voice.on { background: var(--blood); color: #fff; border-color: transparent; animation: beat 1.4s ease-in-out infinite; }
 .no-voice [data-voice] { display: none; }

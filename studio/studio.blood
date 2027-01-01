@@ -6,6 +6,9 @@ pub const TITLE: str = "Lovablood"
 @derive(Copy, Eq)
 pub enum Pane { Preview, Code, More, Details }
 
+/// Where it is in the bar, from the left.
+fn Pane.place(p: Pane) -> u64 { match p { .Preview => 0, .Code => 1, .More => 2, .Details => 3 } }
+
 @derive(Copy, Eq)
 pub enum Width { Desktop, Tablet, Phone }
 
@@ -36,6 +39,8 @@ pub enum Msg {
     RemoveFile(str)
     FileRemoved
     ShowShare(bool)
+    /// The window that was closed has faded away.
+    Shut
     CopyLink
     Opened(str)
     /// Opens the field for a git address, or closes it.
@@ -152,6 +157,10 @@ pub struct Model {
     /// The page has just been loaded, and it isn't known yet what was open. Until then the start screen is there but
     /// held back, or someone who reloads a project would see it first. The server draws the page like this too.
     pub waking: bool = false
+    /// Whether it is known where the person was.
+    pub placed: bool = false
+    /// Whether the project was opened from home, so that the column there can fold into the rail.
+    pub came: bool = false
     pub draft: str = ""
     /// Files for the next request, in the order they were added.
     pub files: Vec<vein.Upload> = []
@@ -183,6 +192,8 @@ pub struct Model {
     pub busy: bool = false
     pub note: str = ""
     pub pane: Pane = .Preview
+    /// The view before was further right, so the new one comes from the left.
+    pub pane_back: bool = false
     pub width: Width = .Desktop
     /// The person started Veintap from the studio, and it hasn't ended. Only then does the preview's word count at once:
     /// the app in it can post whatever the picker can.
@@ -221,6 +232,8 @@ pub struct Model {
     pub publish_open: bool = false
     pub leaving: Leaving = Leaving {}
     pub share_open: bool = false
+    /// The window that is fading away, `share` or `publish`.
+    pub closing: str = ""
     pub copied: bool = false
     pub listening: bool = false
     pub cloud_loaded: bool = false
@@ -265,6 +278,8 @@ pub struct Model {
 const WATCH_MS: u64 = 3000
 /// How long a reload waits for its project before the screen comes without it.
 const WAKE_MS: u64 = 2000
+/// As long as `.back.shut` takes in the style.
+const SHUT_MS: u64 = 200
 
 /// The option that counts for this question now.
 pub fn Model.picked(m: Model, q: Question) -> str { if m.choice.len() > 0 && m.choice_for == q.id { m.choice.clone() } else { q.pick.clone() } }
@@ -375,7 +390,14 @@ priv fn refresh(m: Model, mut cmds: vein.Cmds<Msg>) {
     cmds.fetch("GET", "/api/p/${m.at.id}", "", .ProjectLoaded(m.visit))
 }
 
+/// Keeps a window that was closed on the page until it has faded away.
+priv fn shut(mut m: Model, what: str, mut cmds: vein.Cmds<Msg>) {
+    m.closing = what.clone()
+    cmds.after(SHUT_MS, .Shut)
+}
+
 priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
+    m.came = m.at.id.len() == 0 && !m.waking
     m.visit += 1
     m.at = Project { id: id.clone() }
     m.aloud = Aloud {}
@@ -403,6 +425,7 @@ priv fn open_project(mut m: Model, id: str, mut cmds: vein.Cmds<Msg>) {
     m.github = Github {}
     m.renew = Renew {}
     m.share_open = false
+    m.closing = ""
     m.menu = ""
     m.choice = ""
     m.own_answer = ""
@@ -447,9 +470,9 @@ priv fn send_draft(mut m: Model, mut cmds: vein.Cmds<Msg>) {
     if m.source == "claude-code" && text == "/login" { m.draft = ""; open_signin(mut m, mut cmds); return }
     if m.needs_signin() { open_signin(mut m, mut cmds); return }
     let a = Ask { mode: m.mode.clone(), text, provider: m.source.clone(), model: m.model.trim(), effort: m.effort(), pick: m.place.clone(), files }
+    stop_improving(mut m)
     if m.at.id.len() == 0 {
         m.busy = true
-        stop_improving(mut m)
         cmds.fetch("POST", "/api/projects", std.json.encode(a), .Created)
     } else { ask(mut m, move a, mut cmds) }
 }
@@ -581,6 +604,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             let first = !m.loaded
             if first { cmds.fetch("GET", "/api/opening", "", .Watched) }
             m.loaded = true
+            if m.placed && m.at.id.len() == 0 { m.waking = false }
             if !cmds.reply.ok() { m.note = why(cmds.reply); return }
             m.home = std.json.decode<Home>(cmds.reply.body) ?? Home {}
             if m.source.len() == 0 {
@@ -611,8 +635,9 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .PlaceLoaded => {
             let place = cmds.reply.body.clone()
-            // A project is drawn once it is there.
-            if place.len() == 0 || place == CONNECTORS_PLACE { m.waking = false }
+            m.placed = true
+            // A project is drawn once it is there, and home once its projects are.
+            if place == CONNECTORS_PLACE || (place.len() == 0 && m.loaded) { m.waking = false }
             if place == CONNECTORS_PLACE { on_page(mut m, .Open("connectors"), mut cmds) } else if place.len() > 0 { open_project(mut m, place, mut cmds) }
         }
         .Wake => m.waking = false
@@ -678,6 +703,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.busy = false
             if cmds.reply.ok() {
                 m.draft = ""
+                end_improving(mut m)
                 m.files.clear()
                 // A look that was saved stays on screen until the new version is there.
                 if !m.look.saving { drop_look(mut m, mut cmds) }
@@ -695,6 +721,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .Attached(line) => {
             let u = std.json.decode<vein.Upload>(line) catch { _ => return }
             if !u.done {
+                if m.menu == PLUS { m.menu = "" }
                 if m.files.len() >= 5 { m.note = "Attach up to 5 files at a time." } else { m.note = ""; m.files.push(move u) }
                 return
             }
@@ -737,7 +764,11 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             cmds.fetch("POST", "/api/p/${m.at.id}/files/$name/remove", "", .FileRemoved)
         }
         .FileRemoved => { m.visit += 1; refresh(m, mut cmds) }
-        .ShowShare(open) => { m.share_open = open; m.copied = false }
+        .ShowShare(open) => {
+            if open { m.copied = false; m.closing = "" } else if m.share_open { shut(mut m, "share", mut cmds) }
+            m.share_open = open
+        }
+        .Shut => m.closing = ""
         .CopyLink => { cmds.to_clipboard(m.at.live); m.copied = true }
         .Opened(line) => {
             let u = std.json.decode<vein.Upload>(line) catch { _ => return }
@@ -861,6 +892,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .ShowPane(pane) => {
             if m.picking { stop_picking(mut m, mut cmds) }
+            m.pane_back = pane.place() < m.pane.place()
             m.pane = pane
             cmds.focus_if_lost("preview")
         }
@@ -943,11 +975,13 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .Export => { m.menu = ""; cmds.open("/api/p/${m.at.id}/export") }
         .ShowPublish(open) => {
+            if !open && m.publish_open { shut(mut m, "publish", mut cmds) }
             m.publish_open = open
-            m.leaving = Leaving {}
             m.share_open = false
-            m.cloud_loaded = false
             if open {
+                m.closing = ""
+                m.leaving = Leaving {}
+                m.cloud_loaded = false
                 cmds.fetch("GET", "/api/cloud", "", .CloudLoaded)
                 cmds.fetch("POST", "/api/p/${m.at.id}/data/security", "{}", .Data(.Loaded("security", m.asking())))
                 // The window says what the app does by itself.

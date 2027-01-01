@@ -1,5 +1,5 @@
-/// Who writes the code: the provider, its model and how hard it thinks. The same picker opens from the + of the box
-/// that people type in, and larger beside the sidebar. What a provider offers comes from the provider, so the list is never ours to keep.
+/// Who writes the code: the provider, its model and how hard it thinks. The same picker opens from the model's name
+/// in the box that people type in, and larger beside the sidebar. What a provider offers comes from the provider, so the list is never ours to keep.
 namespace studio
 
 /// A model that a provider offers, with the provider's own name for it if there is one.
@@ -11,11 +11,19 @@ pub struct Listed { pub id: str, pub name: str = "" }
 pub struct ModelList { pub source: str, pub list: Vec<Listed> = [], pub why: str = "" }
 
 /// The names of the two places where the picker opens. They are names of menus, so that only one is ever open.
-pub const IN_BOX: str = "plus"
+pub const IN_BOX: str = "model"
 pub const ASIDE: str = "models-aside"
+
+/// The menu of the + in the box.
+pub const PLUS: str = "plus"
 
 /// How hard a model thinks: as the providers call it, and in words.
 pub const EFFORTS: Vec<(str, str)> = [("low", "Low"), ("medium", "Medium"), ("high", "High"), ("xhigh", "Extra high"), ("max", "Max")]
+
+/// The same, where there is little room.
+priv fn short_effort(level: str) -> str {
+    match level { "low" => "Low", "medium" => "Med", "high" => "High", "xhigh" => "X-high", "max" => "Max", _ => "" }
+}
 
 /// The names that always mean the newest model of a family, in Claude Code.
 pub const FAMILIES: Vec<str> = ["opus", "sonnet", "haiku", "fable"]
@@ -237,8 +245,36 @@ priv fn mark_of(source: str) -> str {
 /// What is missing before anything can be built.
 pub fn Model.missing_model(m: Model) -> str { if m.chosen() is .Some(s) { if m.registered(s) { return "Choose a model" } }; "Connect a model" }
 
+/// The chosen model's name, as its provider calls it where that is known.
+priv fn Model.model_called(m: Model) -> str {
+    let id = m.model.trim()
+    for l in m.picker.lists { if l.source == m.source { for x in l.list { if x.id == id { return model_name(x.id, x.name) } } } }
+    model_name(id, "")
+}
+
+/// Who writes the code, in the box. It opens the picker.
+priv fn model_button(m: Model, mut v: vein.View<Msg>) {
+    if !m.loaded { return }
+    v.aria("expanded", if m.menu == IN_BOX { "true" } else { "false" })
+    if !m.can_build() {
+        v.tip("Choose who writes the code")
+        v.button("model", "model none", m.missing_model(), .Models(.Open(IN_BOX.clone())))
+        return
+    }
+    let how = short_effort(m.effort())
+    v.tip(if how.len() > 0 { "Choose the model and how hard it thinks" } else { "Choose the model" })
+    v.press("model", "model", "", .Models(.Open(IN_BOX.clone()))) { mut v =>
+        icon(mark_of(m.source), mut v)
+        v.text("span", "model-is", "unseen", "Model: ")
+        v.el("span", "model-says", "says") { mut v =>
+            v.text("strong", "model-name", "called", m.model_called())
+            if how.len() > 0 { v.text("span", "model-how", "how", how) }
+        }
+    }
+}
+
 priv fn picker(m: Model, aside: bool, mut v: vein.View<Msg>) {
-    v.popup(if aside { "models" } else { "plus-menu" }, if aside { "picker aside" } else { "picker" }, if aside { "Models" } else { "More options" }, .Menu("")) { mut v =>
+    v.popup(if aside { "models" } else { "model-menu" }, if aside { "picker aside" } else { "picker" }, if aside { "Models" } else { "Choose the model" }, .Menu("")) { mut v =>
         if aside {
             v.el("div", "picker-head", "picker-head") { mut v =>
                 v.text("h2", "picker-title", "", "Models")
@@ -279,9 +315,6 @@ priv fn picker(m: Model, aside: bool, mut v: vein.View<Msg>) {
             v.el("div", "offers", "offers") { mut v => offers(m, aside, mut v) }
         }
         if m.can_build() && m.effort().len() > 0 { effort_row(m, mut v) }
-        if !aside && m.at.preview.len() > 0 {
-            v.el("div", "picker-more", "picker-more") { mut v => v.button("plus-pick", "menu-item i i-pick", "Point at something in the app", .PickInApp); v.button("plus-comment", "menu-item i i-ask", "Comment on things in the app", .CommentInApp) }
-        }
     }
 }
 

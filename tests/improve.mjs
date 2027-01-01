@@ -1,4 +1,4 @@
-// "Improve" on the start screen: a few first words become a full request in the box, with the model that is chosen,
+// "Improve" in the + of the box: a few words become a full request in the box, with the model that is chosen,
 // and nothing is built before the person sends it. The model is scripted, and `claude` is a stand-in.
 //   node tests/improve.mjs [FOLDER FOR SCREENSHOTS]
 // In the Lab: after a change to cli/improve, cli/claude_code, cli/provider, prompts/improve.md, studio/improve, studio/screens
@@ -60,6 +60,9 @@ const shot = async name => { if (shots) { await page.waitForTimeout(1100); await
 const press = name => page.getByRole('button', { name, exact: true }).click()
 const draft = page.locator('[data-key=draft]')
 const improve = page.getByRole('button', { name: 'Improve my request' })
+// It is in the menu of the +, which closes again when it is pressed.
+const open = async () => { if (!await improve.count()) await press('More options'); await improve.waitFor() }
+const go = async () => { await open(); await improve.click() }
 const line = page.locator('[data-key=improve-said]')
 const said = text => page.waitForFunction(t => document.querySelector('[data-key=improve-said]').textContent === t, text)
 const holds = text => page.waitForFunction(t => document.querySelector('[data-key=draft]').value === t, text)
@@ -77,8 +80,10 @@ try {
 
   await page.goto(at)
   await chooseModel(page, 'Anthropic', 'claude-opus-5-6')
+  await open()
   assert.ok(await improve.isDisabled(), 'there is nothing to improve yet')
   await shot('1-empty')
+  await page.keyboard.press('Escape')
   await draft.fill(ROUGH)
   await shot('2-words')
   // How the box looks in each frame, from the press to the new text.
@@ -93,12 +98,13 @@ try {
     }
     look()
   }))
-  await improve.focus(); await page.keyboard.press('Enter')
+  await open(); await improve.focus(); await page.keyboard.press('Enter')
   await said('Anthropic is filling in the details...')
-  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'improve', 'the keyboard lost its place')
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'plus', 'the keyboard lost its place')
   await shot('3-working')
   await holds(BETTER)
   await said('Improved by Anthropic. Change what you like.')
+  assert.equal(await page.locator('.tips[data-shown]').count(), 0, 'the name of the + lies over the text')
   const way = await frames, heights = way.map(f => f.box), jumps = heights.slice(1).map((h, i) => h - heights[i])
   assert.ok(way.some(f => !f.came && f.bones === 1 && f.words === 'rgba(0, 0, 0, 0)'), 'no grey lines in the place of the words')
   assert.equal(way.at(-1).bones, 0, 'the grey lines stay')
@@ -132,7 +138,7 @@ try {
   await press('My words'); await holds(ROUGH)
   await press('Improved'); await holds(BETTER + ' Yes.')
   await press('My words')
-  await improve.click(); await holds(AGAIN)
+  await go(); await holds(AGAIN)
   assert.ok(JSON.stringify(model.seen[1].body.messages).includes(ROUGH))
   console.log('ok  both texts stay one press apart, with what was changed in them')
 
@@ -142,25 +148,25 @@ try {
     await draft.press('Control+A'); await draft.press('Backspace')
     assert.equal(await page.locator('[data-key=improve-which]').count(), 0, `"${shown}" was deleted, and both texts are still offered`)
     assert.equal((await line.textContent()).trim(), '')
-    assert.ok(await improve.isDisabled())
-    await draft.pressSequentially('x'); assert.ok(await improve.isEnabled(), 'new words can\'t be improved')
-    model.script.unshift({ text: AGAIN }); await draft.fill(kept); await improve.click(); await holds(AGAIN)
+    await open(); assert.ok(await improve.isDisabled()); await page.keyboard.press('Escape')
+    await draft.pressSequentially('x'); await open(); assert.ok(await improve.isEnabled(), 'new words can\'t be improved'); await page.keyboard.press('Escape')
+    model.script.unshift({ text: AGAIN }); await draft.fill(kept); await go(); await holds(AGAIN)
   }
   await draft.press('Control+A'); await draft.pressSequentially('Something else')
   assert.equal(await page.locator('[data-key=improve-which]').count(), 0, 'words written over the improved ones count as improved')
-  model.script.unshift({ text: AGAIN }); await improve.click(); await holds(AGAIN)
+  model.script.unshift({ text: AGAIN }); await go(); await holds(AGAIN)
   model.seen.splice(2)
   console.log('ok  deleting either text, or writing over it, begins anew')
 
-  await improve.click(); await asks(3)
+  await go(); await asks(3)
   await press('Stop improving')
   await holds(AGAIN)
-  await improve.click(); await asks(4)
+  await go(); await asks(4)
   await draft.fill('something else')
   await page.waitForTimeout(1800)
   assert.equal(await draft.inputValue(), 'something else', 'a late answer took the place of typed words')
   assert.equal(await page.getByRole('button', { name: 'Stop improving' }).count(), 0)
-  await improve.click()
+  await go()
   await page.getByText('this key was refused').waitFor()
   assert.equal(await draft.inputValue(), 'something else')
   await shot('6-failed')
@@ -171,24 +177,34 @@ try {
   await chooseModel(page, 'OpenAI', 'gpt-x')
   await press('Build'); await page.locator('[data-key=mode-plan]').click()
   await draft.fill(ROUGH)
-  await improve.click(); await holds(AGAIN)
+  await go(); await holds(AGAIN)
   const chat = model.seen[5].body
   assert.ok(!('tools' in chat) && chat.model === 'gpt-x' && chat.messages[0].role === 'system')
   assert.match(chat.messages[1].content, /first answers with a plan/)
   await press('Plan'); await page.locator('[data-key=mode-chat]').click()
-  assert.equal(await improve.count(), 0, 'a question has nothing to improve')
+  await press('More options'); assert.equal(await improve.count(), 0, 'a question has nothing to improve'); await page.keyboard.press('Escape')
   await press('Chat'); await page.locator('[data-key=mode-plan]').click()
   await press('Build it')
   await page.getByText('Here is the plan.').waitFor()
   assert.ok(JSON.stringify(model.seen[6].body.messages).includes(AGAIN), 'the agent got other words than the box held')
-  assert.equal(await improve.count(), 0, 'it is for the start screen')
   assert.equal((await projects()).length, 1)
   console.log('ok  the common format works too, and what the box holds is what the agent in the new project gets')
+
+  await page.getByRole('button', { name: 'Send', exact: true }).waitFor()
+  model.script.push({ text: 'Make the countdown twice as large.' })
+  await draft.fill('make it bigger')
+  await go(); await holds('Make the countdown twice as large.')
+  const change = model.seen[7].body.messages[1].content
+  assert.match(change, /The app is there already/); assert.ok(change.includes('<before>') && change.includes('make it bigger'))
+  await shot('8-in-a-project')
+  await press('My words'); await holds('make it bigger')
+  await draft.fill('')
+  console.log('ok  a change in a project is improved too, with what was asked before')
 
   await press('Show or hide the sidebar'); await press('Lovablood home')
   await chooseModel(page, 'Claude Code', 'opus')
   await draft.fill('/help me time @coffee')
-  await improve.click(); await holds('A timer that Claude Code described.')
+  await go(); await holds('A timer that Claude Code described.')
   const args = readFileSync(join(home, 'arguments'), 'utf8')
   assert.match(args, /--tools\n\n/); assert.match(args, /--max-turns\n1\n/); assert.match(args, /--no-session-persistence/)
   assert.ok(!args.includes('mcp__lovablood') && !args.includes('coffee'))

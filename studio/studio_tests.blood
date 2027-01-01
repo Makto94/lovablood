@@ -472,6 +472,18 @@ test "an agent's address waits on the start screen, and no choice carries over t
     assert m.open_question() is .None
 }
 
+test "no list is open at home before the projects are here" {
+    for has in [true, false] {
+        let m = Model {}
+        let page = home_page(m)
+        assert !page.contains("class=\"cards\"") && page.contains("home unsure")
+        m.loaded = true
+        if has { m.home.projects = [Card { id: "one", name: "One" }] }
+        let then = home_page(m)
+        assert !then.contains("unsure") && then.contains("home examples") == !has && then.contains("cards-examples") == !has
+    }
+}
+
 test "a reload draws the place that was open, and nothing before it" {
     let cases: Vec<(str, u64, str)> = [("", 200, "class=\"home"), ("one", 200, "class=\"space"), ("one", 404, "class=\"home"), ("one", 0, "class=\"space")]
     for (place, status, shows) in cases {
@@ -481,6 +493,12 @@ test "a reload draws the place that was open, and nothing before it" {
         assert home_page(m).contains("front waking")
         c.reply = vein.Reply { status: 200, body: place.clone() }
         on(mut m, .PlaceLoaded, mut c)
+        if place.len() == 0 {
+            // The column on the left comes with the projects in it.
+            assert home_page(m).contains("front waking")
+            c.reply = vein.Reply { status: 200, body: "{}" }
+            on(mut m, .HomeLoaded, mut c)
+        }
         if place.len() > 0 {
             assert !home_page(m).contains("class=\"home") && !home_page(m).contains("class=\"space")
             c.reply = vein.Reply { status, body: "{\"id\":\"one\",\"name\":\"One\"}" }

@@ -107,18 +107,42 @@ test "a failure says why and keeps the words" {
     assert m.note == "X refused the key." && m.draft == "a clock" && !m.improve.working
 }
 
-test "improving needs words and a model, and is only where a project begins" {
+/// The page with the + of the box open.
+priv fn plus_page(m: Model) -> str {
+    let open = m.clone()
+    open.menu = PLUS.clone()
+    home_page(open)
+}
+
+test "improving needs words and a model, and a question is asked as it is" {
     let m = rough_idea()
     m.draft = " "
     assert improve_press(mut m, .Go).wire.len() == 0 && m.menu.len() == 0
     m.draft = "a clock"
     m.home.sources[0].ready = false
+    m.menu = PLUS.clone()
     assert improve_press(mut m, .Go).wire.len() == 0 && m.menu == IN_BOX
-    assert home_page(rough_idea()).contains("data-key=\"improve\"")
+    assert plus_page(rough_idea()).contains("data-key=\"improve\"")
     let chat = rough_idea()
     chat.mode = "chat"
-    assert !home_page(chat).contains("data-key=\"improve\"")
-    let inside = rough_idea()
-    inside.at = Project { id: "a", name: "A" }
-    assert !home_page(inside).contains("data-key=\"improve\"")
+    assert !plus_page(chat).contains("data-key=\"improve\"")
+}
+
+test "a change to an app is improved with its name and what was asked before" {
+    let m = rough_idea()
+    m.at = Project { id: "a", name: "Clock" }
+    for i in 0..9 { m.at.events.push(Event { kind: "user", text: "wish $i" }); m.at.events.push(Event { kind: "say", text: "done" }) }
+    assert plus_page(m).contains("data-key=\"improve\"")
+    m.menu = PLUS.clone()
+    let c = improve_press(mut m, .Go)
+    let r = std.json.decode<Rough>(c.wire[0].c)?
+    assert m.menu.len() == 0 && r.app == "Clock" && r.before.len() == 6 && r.before[0] == "wish 3" && r.before[5] == "wish 8"
+    improved_as(mut m, m.improve.turn, 200, "A clock that rings.")
+    assert m.draft == "A clock that rings." && home_page(m).contains("improve-which")
+    // Once it is sent, both texts are done with.
+    let d = vein.Cmds.new<Msg>()
+    on(mut m, .Send, mut d)
+    d.reply = vein.Reply { status: 200, body: "" }
+    on(mut m, .Asked, mut d)
+    assert m.draft.len() == 0 && m.improve.better.len() == 0
 }

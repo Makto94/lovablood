@@ -81,6 +81,8 @@ function settle(had) {
   for (const w of over.splice(0).reverse()) {
     if (w.node.isConnected) over.unshift(w)
     else if (!back?.isConnected) back = w.from
+    // Who comes back to a button from its menu knows what it is.
+    if (!w.node.isConnected) quiet = tippable(back)
   }
   const fresh = [...root.querySelectorAll('[data-close]')].filter(n => !over.some(w => w.node === n))
   for (const node of fresh) over.push({ node, from: back })

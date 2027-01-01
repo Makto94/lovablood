@@ -15,7 +15,7 @@ const root = new URL('..', import.meta.url).pathname, shots = process.argv[2]
 if (shots) mkdirSync(shots, { recursive: true })
 const home = mkdtempSync(join(tmpdir(), 'lovablood-divide-'))
 const port = await freePort(), at = `http://localhost:${port}`
-const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home }, stdio: ['ignore', 'ignore', 'inherit'] })
+const server = spawn(join(root, 'dist/lovablood'), [String(port)], { env: { ...process.env, ANTHROPIC_API_KEY: 'made-up', LOVABLOOD_HOME: join(home, 'projects'), XDG_CONFIG_HOME: home }, stdio: ['ignore', 'ignore', 'inherit'] })
 const browser = await chromium.launch()
 const page = await browser.newPage({ viewport: { width: 1360, height: 850 } })
 page.setDefaultTimeout(15000)
@@ -29,6 +29,8 @@ const sign = () => page.locator('[data-key=turn] .i:visible').getAttribute('clas
 const says = () => page.locator('.size').evaluate(n => { const s = getComputedStyle(n); return s.opacity === '0' ? '' : JSON.parse(s.getPropertyValue('--as')) })
 const still = () => page.waitForFunction(() => !document.querySelector('[data-divide][data-gliding]') && !document.getAnimations().some(a => a instanceof CSSTransition))
 async function drag(to, hold = async () => {}) {
+  // Off the rail, which would open under the mouse.
+  await page.mouse.move(900, 300); await still()
   const b = await line.boundingBox()
   await page.mouse.move(b.x + b.width / 2, b.y + 200)
   await page.mouse.down()
@@ -40,12 +42,46 @@ try {
   for (let i = 0; i < 50; i++) { try { await fetch(at + '/api/home'); break } catch { await new Promise(r => setTimeout(r, 100)) } }
   const id = await (await fetch(at + '/api/projects', { method: 'POST', headers: { 'x-lovablood': '1' }, body: JSON.stringify({ text: 'Duel', provider: 'demo', pick: 'duel' }) })).text()
   for (let i = 0; i < 400 && (await (await fetch(`${at}/api/p/${id}`)).json()).running; i++) await new Promise(r => setTimeout(r, 150))
+  // At home, a reload goes to the person's projects without showing the examples on the way.
+  const second = await browser.newPage({ viewport: { width: 1360, height: 850 } })
+  await second.addInitScript(() => {
+    window.open_tabs = new Set()
+    window.bare = false
+    const look = () => { const f = document.querySelector('.front'); window.bare ||= !!f && getComputedStyle(f).opacity > 0 && !f.querySelector('.project'); for (const b of document.querySelectorAll('[data-key=panel-tabs] [aria-pressed=true]')) window.open_tabs.add(b.textContent); requestAnimationFrame(look) }
+    look()
+  })
+  // The server's answer comes late, as on a slow computer.
+  await second.route('**/api/home', async r => { await new Promise(done => setTimeout(done, 900)); await r.continue() })
+  for (let i = 0; i < 2; i++) {
+    await second.goto(at)
+    await second.getByRole('button', { name: 'My projects', pressed: true }).waitFor()
+    assert.deepEqual(await second.evaluate(() => [...window.open_tabs]), ['My projects'], 'the other tab was open first')
+  }
+  await second.unroute('**/api/home')
+  await second.route('**/api/home', async r => { await new Promise(done => setTimeout(done, 250)); await r.continue() })
+  await second.goto(at)
+  await second.getByRole('button', { name: 'My projects', pressed: true }).waitFor()
+  assert.equal(await second.evaluate(() => window.bare), false, 'the column came first and its projects later')
+  // The column on the left has the same sizes at home and in a project.
+  const sizes = p => p.evaluate(() => ['.side-item', '.project', '.project b', '.brand svg'].map(q => { const n = document.querySelector('.shelf ' + q), r = n.getBoundingClientRect(), s = getComputedStyle(n); return [q, r.height, s.gap, s.paddingLeft, s.fontSize, getComputedStyle(n, '::before').width].join(' ') }))
+  const at_home = await sizes(second)
+  // The ways to begin share the tray evenly: the room between them is the same everywhere.
+  const inside = await second.locator('.tray .start').evaluateAll(all => all.map(n => { const r = n.getBoundingClientRect(); return [r.left, r.right] }))
+  const gaps = inside.slice(1).map(([l], i) => l - inside[i][1]), tray = await second.locator('.tray').boundingBox()
+  assert.ok(Math.max(...gaps) - Math.min(...gaps) < 1 && tray.x + tray.width - inside.at(-1)[1] < 9, `the tray isn't filled evenly: ${gaps}`)
+  await second.close()
+  console.log('ok  a reload at home shows no other list on the way, and the tray is filled evenly')
+
   await page.goto(at)
   await page.locator('.project').first().click()
   const app = page.frameLocator('iframe[data-key=preview]')
   await app.getByRole('button', { name: 'Try it with dinner' }).click()
   await app.getByText('Tacos').waitFor()
+  // The column from home folds into the rail first.
+  await still()
   const usual = await wide('.side')
+  // At the usual width the model's name and its effort are both there.
+  assert.ok(await page.locator('.model').evaluate(n => { const box = n.querySelector('.says').getBoundingClientRect(), how = n.querySelector('.how'); return how && n.querySelector('.called').scrollWidth <= n.querySelector('.called').clientWidth + 1 && how.getBoundingClientRect().bottom <= box.bottom + 1 }), 'the effort has no room in the box')
 
   // To the right, over the app's own frame, which must not take the mouse.
   await drag(700, async () => { assert.equal(await says(), 'Tablet'); await shot('tablet') })
@@ -61,11 +97,20 @@ try {
   const fits = () => page.locator('.bar').evaluate(b => { const all = [...b.children].map(n => n.getBoundingClientRect()).filter(r => r.width); return all.every((r, i) => r.right <= innerWidth && (!i || r.left >= all[i - 1].right - 1)) })
   assert.ok(await fits(), 'the bar is wider than the app')
   await drag(20)
-  near(await wide('.side'), 300, 'the conversation at its smallest')
+  near(await wide('.side'), 320, 'the conversation at its smallest')
+  // The name of the model still fits there, and nothing touches its neighbour.
+  await page.mouse.move(900, 300); await still()
+  const tight = await page.evaluate(() => { const n = document.querySelector('.model .called'), b = [...document.querySelectorAll('.composer > .row > *')].filter(x => x.offsetWidth).map(x => x.getBoundingClientRect()), m = document.querySelector('.mode'); return [n.scrollWidth <= n.clientWidth, b.every((r, i) => !i || r.left >= b[i - 1].right), m.getBoundingClientRect().right <= m.parentNode.getBoundingClientRect().right + .5] })
+  assert.deepEqual(tight, [true, true, true], 'the box is too narrow for its buttons')
+  await shot('narrowest')
   console.log('ok  the line sizes the conversation and the app, within limits, and the app keeps its place')
 
   await drag(620)
   const kept = await wide('.side')
+  // A version is as wide as its words, also in a wide conversation.
+  const fit = await page.locator('.event.version').evaluate(n => { const r = document.createRange(); r.selectNodeContents(n); return [n.offsetWidth - r.getBoundingClientRect().width, n.offsetWidth / n.parentElement.clientWidth] })
+  assert.ok(fit[0] < 60 && fit[1] < .7, `the card of a version is stretched: ${fit}`)
+  await shot('wide-talk')
   // Every screen that is drawn on the way back into the project.
   await page.addInitScript(() => {
     if (top !== self) return
@@ -102,7 +147,7 @@ try {
   assert.ok(await share() > first, 'a screen reader hears nothing of it')
   await page.keyboard.press('Home')
   await still()
-  near(await wide('.side'), 300, 'Home')
+  near(await wide('.side'), 320, 'Home')
   await page.keyboard.press('End')
   await still()
   near(await wide('.stage'), 368, 'End')
@@ -117,7 +162,7 @@ try {
   await page.waitForTimeout(300)
   assert.ok(await page.evaluate(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return [.1, .5, .9].every(y => document.elementFromPoint(r.left + 2, r.top + r.height * y).closest('.stage')) }), 'the line covers the edge of the app')
 
-  // The rail: a name beside the icon that someone points at, and everything moves aside once it is opened.
+  // The rail: a name beside the icon that someone points at, and everything moves aside while it is open.
   await line.dblclick()
   await page.mouse.move(900, 500)
   await still()
@@ -149,7 +194,7 @@ try {
     count++
   }
   assert.ok(count > 10, `only ${count} were tried`)
-  await page.locator('[data-key=attach]').hover(); await named('Attach pictures, PDFs or text files'); await still(); await shot('tip-attach')
+  await page.locator('[data-key=model]').hover(); await page.waitForFunction(() => document.querySelector('.tips').textContent.startsWith('Choose ')); await still(); await shot('tip-model')
   await page.emulateMedia({ colorScheme: 'dark' }); await still(); await shot('tip-dark'); await page.emulateMedia({ colorScheme: null })
   // It goes with a press and with Escape, and an open menu needs none.
   await page.getByRole('button', { name: 'More options', exact: true }).hover(); await named('More options')
@@ -163,21 +208,22 @@ try {
   await page.keyboard.press('Escape')
   assert.equal(await tips.getAttribute('data-shown'), null, 'Escape leaves it there')
   console.log(`ok  a bubble explains each of ${count} buttons, at once after the first one, and goes when it should`)
-  // Pointing at the rail opens it over the page, which stays where it is. Its names are in it, so no bubble comes.
+  // Pointing at the rail opens it, and the conversation moves aside with it. Its names are in it, so no bubble comes.
   const frames = page.evaluate(() => new Promise(done => {
-    const all = [], from = performance.now(), look = () => { all.push([document.querySelector('.shelf').offsetWidth, document.querySelector('.side').getBoundingClientRect().left]); performance.now() - from < 1200 ? requestAnimationFrame(look) : done(all) }
+    const all = [], from = performance.now(), look = () => { all.push([document.querySelector('.shelf').offsetWidth, document.querySelector('.side').getBoundingClientRect().left, +getComputedStyle(document.querySelector('.shelf [data-key=label]')).opacity]); performance.now() - from < 1200 ? requestAnimationFrame(look) : done(all) }
     look()
   }))
   await rail.getByRole('button', { name: 'Connectors' }).hover()
   const over = await frames
-  assert.ok(over.every(([, side]) => Math.abs(side - 56) < 1), 'the page moves when someone only points at the rail')
+  assert.ok(over.every(([w, side]) => Math.abs(side - w) <= 1), 'the rail covers the conversation under the mouse')
   assert.ok(over.every(([w], i) => !i || w >= over[i - 1][0]) && new Set(over.map(([w]) => w)).size > 5, 'it jumps open')
+  assert.ok(over.every(([w, , names]) => names < .05 || w > 90), 'letters show before there is room for them')
   near(await wide('.shelf'), 236, 'the rail under the mouse')
   assert.equal(await rail.locator('[data-key=label]').first().evaluate(n => getComputedStyle(n).opacity), '1', 'its names are not there')
   assert.equal(await tips.evaluate(n => getComputedStyle(n).visibility), 'hidden', 'a bubble repeats the name')
   await shot('rail-over')
   await page.mouse.move(900, 500); await still()
-  near(await wide('.shelf'), 56, 'the rail without the mouse')
+  near(await wide('.shelf'), 56, 'the rail without the mouse'); near(await left(), 56, 'the conversation beside it again')
   // The button keeps it open, and a second press closes it, also while the mouse is still there.
   await opener.hover(); await still(); near(await wide('.shelf'), 236, 'the rail under the mouse, at its button')
   await opener.click(); await page.mouse.move(900, 500); await still(); near(await left(), 236, 'the conversation beside the kept column')
@@ -188,7 +234,7 @@ try {
   await head('History').focus(); await still(); near(await wide('.shelf'), 56, 'the rail without the keyboard')
   // On the way, the conversation begins where the rail ends, in every frame.
   const way = await opener.evaluate(b => new Promise(done => {
-    const all = [], from = performance.now(), look = () => { all.push([document.querySelector('.shelf').getBoundingClientRect().right, document.querySelector('.side').getBoundingClientRect().left]); performance.now() - from < 500 ? requestAnimationFrame(look) : done(all) }
+    const all = [], from = performance.now(), look = () => { all.push([document.querySelector('.shelf').getBoundingClientRect().right, document.querySelector('.side').getBoundingClientRect().left]); performance.now() - from < 800 ? requestAnimationFrame(look) : done(all) }
     b.click(); look()
   }))
   assert.ok(way.every(([a, b]) => Math.abs(a - b) < 1), 'the rail covers the conversation while it opens')
@@ -197,6 +243,7 @@ try {
   assert.equal(await opener.getAttribute('aria-expanded'), 'true')
   near(await left(), 236, 'the conversation beside the open column')
   await shot('rail-open')
+  assert.deepEqual(await sizes(page), at_home, 'the column has other sizes at home')
   // Closing it must not show names on the way.
   const popped = await opener.evaluate(b => new Promise(done => {
     let any = false
@@ -206,12 +253,14 @@ try {
   assert.equal(popped, false, 'a name pops up while it closes')
   await still()
   near(await left(), 56, 'after closing it')
-  console.log('ok  the rail opens over the page under the mouse, and its button keeps it open with everything moving aside')
+  console.log('ok  the rail opens under the mouse, and its button keeps it open, with everything moving aside')
 
   // The other screens follow the width they have.
   for (const pane of ['Code', 'More']) {
     await page.getByRole('button', { name: pane, exact: true }).click()
     await page.locator(pane === 'Code' ? '.code' : '.more').waitFor()
+    // It comes in from the side.
+    await page.waitForFunction(() => !document.querySelector('.stage').getAnimations({ subtree: true }).some(a => a.playState === 'running' && a.effect.getTiming().iterations === 1))
     assert.ok(await page.locator('.stage').evaluate(n => n.scrollWidth <= n.clientWidth), `${pane} is wider than its place`)
     await shot(pane.toLowerCase())
   }
@@ -234,7 +283,7 @@ try {
   const glide = async (name, to) => {
     const all = await page.getByRole('button', { name }).evaluate(b => new Promise(done => {
       const all = [], at = s => document.querySelector(s).getBoundingClientRect(), from = performance.now()
-      const look = () => { all.push({ edge: at('.stage').left, end: at('.side').right, button: b.getBoundingClientRect().left }); performance.now() - from < 600 ? requestAnimationFrame(look) : done(all) }
+      const look = () => { all.push({ edge: at('.stage').left, end: at('.side').right, button: b.getBoundingClientRect().left }); performance.now() - from < 900 ? requestAnimationFrame(look) : done(all) }
       look(); b.click()
     }))
     await still()
@@ -258,7 +307,7 @@ try {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `wider than ${width}`)
     assert.ok(await fits(), `the bar doesn't fit at ${width}`)
     assert.equal(await line.isVisible(), true)
-    const row = await page.evaluate(() => ['plus', 'voice', 'mode', 'send'].map(key => document.querySelector(`.composer [data-key=${key}]`)?.getBoundingClientRect()).filter(r => r?.width).map(r => r.top + r.height / 2))
+    const row = await page.evaluate(() => ['plus', 'model', 'voice', 'mode', 'send'].map(key => document.querySelector(`.composer [data-key=${key}]`)?.getBoundingClientRect()).filter(r => r?.width).map(r => r.top + r.height / 2))
     assert.ok(row.length >= 3 && Math.max(...row) - Math.min(...row) < 3, `the buttons under the box take two lines at ${width}`)
     await still()
     await shot('at-' + width)
@@ -279,6 +328,33 @@ try {
     return page.evaluate(() => window.moved.join())
   }
   assert.equal(await moves(), 'open')
+  // A press beside Share or Publish closes it, and it fades on the way out.
+  for (const name of ['Share', 'Publish']) {
+    await page.getByRole('button', { name, exact: true }).click(); await box.waitFor(); await page.waitForTimeout(300)
+    const faded = page.evaluate(() => new Promise(done => {
+      const all = [], look = () => { const n = document.querySelector('.back > .models'); if (!n) return done(all); all.push(+getComputedStyle(n).opacity); requestAnimationFrame(look) }
+      look()
+    }))
+    await box.click({ position: { x: 20, y: 8 } }); assert.equal(await box.count(), 1, `a press in ${name} closes it`)
+    await page.mouse.click(700, 500)
+    await box.waitFor({ state: 'detached' })
+    // What still fades is no window any more.
+    assert.equal(await page.evaluate(() => document.activeElement.textContent), name, 'the keyboard waits for the window to fade')
+    assert.ok((await faded).some(o => o > 0 && o < 1), `${name} goes at once`)
+  }
+  console.log('ok  a press beside Share or Publish closes it, with a short movement')
+  // Each view comes in while the one before is still there, and the app goes on behind them.
+  await app.getByRole('textbox').first().fill('Still here')
+  for (const [name, view] of [['Code', '.code'], ['More', '.more'], ['Code', '.code'], ['Preview', '.layer']]) {
+    const seen = await page.getByRole('button', { name, exact: true }).evaluate((b, view) => new Promise(done => {
+      const all = [], from = performance.now(), look = () => { const n = document.querySelector('.stage > ' + view); all.push(n ? +getComputedStyle(n).opacity : 0); performance.now() - from < 600 ? requestAnimationFrame(look) : done(all) }
+      b.click(); requestAnimationFrame(look)
+    }), view)
+    assert.ok(seen.filter(o => o > 0 && o < 1).length > 3 && seen.at(-1) === 1, `${name} comes at once`)
+    await still()
+  }
+  assert.equal(await app.getByRole('textbox').first().inputValue(), 'Still here', 'the app started again')
+  console.log('ok  Preview, Code and More cross over, and the app keeps its place')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   assert.equal(await moves(), '', 'it moves for someone who asked for less motion')
   console.log('ok  windows open with a short movement, and with none for people who asked for that')

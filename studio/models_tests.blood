@@ -134,8 +134,18 @@ test "the picker is not inside the form of the box" {
     let m = two_providers()
     m.menu = IN_BOX.clone()
     let page = screen_of(m)
-    let parts = page.split("data-key=\"plus-menu\"")
+    let parts = page.split("data-key=\"model-menu\"")
     assert parts.len() == 2 && parts[0].split("<form").len() == parts[0].split("</form>").len()
+}
+
+test "the box names its model and how hard it thinks, and says what is missing" {
+    let m = two_providers()
+    assert screen_of(m).contains("data-key=\"model-how\"") && screen_of(m).contains(">Med<")
+    m.source = "openai"
+    m.model = "gpt-x"
+    assert screen_of(m).contains(">gpt-x<") && !screen_of(m).contains("model-how")
+    m.home.sources.clear()
+    assert screen_of(m).contains("Connect a model") && !screen_of(m).contains("model-name")
 }
 
 test "only providers that work now are shown with models" {

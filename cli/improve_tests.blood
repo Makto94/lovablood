@@ -11,6 +11,16 @@ test "the model is told who reads its text, and the words stay marked as the per
     assert plan.contains("answers with a plan") && !plan.contains("attached")
 }
 
+test "for a change the model hears of the app and of what was asked before" {
+    let r = studio.Rough { text: "make it bigger", app: "Clock", before: ["a clock", "show the\nseconds"] }
+    let s = improve_text(r)
+    assert s.contains("changes the app right away") && s.contains("<app>\nClock\n</app>") && s.contains("- a clock\n- show the seconds\n</before>")
+    assert s.ends_with("<request>\nmake it bigger\n</request>")
+    r.mode = "plan"
+    assert improve_text(r).contains("changes nothing yet")
+    assert !improve_text(studio.Rough { text: "a clock" }).contains("<before>")
+}
+
 test "only the request itself reaches the box" {
     std.test.assert_eq("plain", only_words(" A timer.\n\nDone when:\n- it rings \n"), "A timer.\n\nDone when:\n- it rings")
     std.test.assert_eq("thinking", only_words("<think>\nHm.\n</think>\n\nA timer."), "A timer.")

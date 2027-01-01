@@ -22,8 +22,8 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
     if m.menu.len() > 0 { v.press("veil", "veil", "Close the menu", .Menu("")) { mut _v => } }
     if m.menu == ASIDE { picker(m, true, mut v) }
     if m.signin_open { signin(m, mut v) }
-    if m.publish_open { publish(m, mut v) }
-    if m.share_open { share(m, mut v) }
+    if m.publish_open || m.closing == "publish" { publish(m, mut v) }
+    if m.share_open || m.closing == "share" { share(m, mut v) }
     if m.delete_open { confirm_delete(m, mut v) }
     if m.github.open { github(m, mut v) }
     if m.renew.open { renew(m, mut v) }
@@ -108,13 +108,12 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
             improve_words(m, hint, mut v)
             improve_line(m, mut v)
             v.el("div", "row", "row") { mut v =>
-                v.aria("expanded", if m.menu == IN_BOX { "true" } else { "false" })
-                v.press("plus", "round", "More options", .Models(.Open(IN_BOX.clone()))) { mut v => icon("plus", mut v) }
-                v.files("attach", "round attach i i-clip", "Attach pictures, PDFs or text files", "/api/files", "", { move s => .Attached(s) })
-                v.voice("voice", if m.listening { "round voice i i-mic on" } else { "round voice i i-mic" }, if m.listening { "Stop listening" } else { "Speak. Your browser turns it into text, and may use an online service to do it." }, { move s => .Heard(s) })
-                improve_button(m, mut v)
-                if m.loaded && !m.can_build() { v.tip("Choose who writes the code"); v.button("connect", "connect", m.missing_model(), .Models(.Open(IN_BOX.clone()))) }
-                v.el("span", "mode-spot", "spot end") { mut v =>
+                // What is pasted or dropped needs it while the menu is closed.
+                v.files("drop", "drop", "Attach pictures, PDFs or text files", "/api/files", "", { move s => .Attached(s) })
+                plus_menu(m, mut v)
+                model_button(m, mut v)
+                improve_stop(m, mut v)
+                v.el("span", "mode-spot", "spot") { mut v =>
                     v.aria("expanded", if m.menu == "mode" { "true" } else { "false" })
                     for x in MODES { if x.0 == m.mode { v.tip(x.2); v.button("mode", "mode", x.1, .Menu("mode")) } }
                     if m.menu == "mode" {
@@ -129,12 +128,30 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
                         }
                     }
                 }
+                v.voice("voice", if m.listening { "round voice i i-mic on" } else { "round voice i i-mic" }, if m.listening { "Stop listening" } else { "Speak. Your browser turns it into text, and may use an online service to do it." }, { move s => .Heard(s) })
                 if m.at.running { v.press("stop", "round stop", "Stop", .Stop) { mut v => v.trusted("<i aria-hidden=\"true\"></i>") } }
                 else { v.press("send", if m.draft.trim().len() > 0 || m.files.len() > 0 { "send ready" } else { "send" }, if m.at.id.len() == 0 { "Build it" } else { "Send" }, .Send) { mut v => v.trusted(ARROW) } }
             }
         }
         // Not in the form: it has fields of its own, where Enter must not send the request.
         if m.menu == IN_BOX { picker(m, false, mut v) }
+    }
+}
+
+/// What can go along with a request, or be done to it.
+priv fn plus_menu(m: Model, mut v: vein.View<Msg>) {
+    v.el("span", "plus-spot", "spot") { mut v =>
+        v.aria("expanded", if m.menu == PLUS { "true" } else { "false" })
+        v.press("plus", "round", "More options", .Menu(PLUS.clone())) { mut v => icon("plus", mut v) }
+        if m.menu != PLUS { return }
+        v.popup("plus-menu", "menu up", "More options", .Menu("")) { mut v =>
+            v.files("attach", "menu-item attach i i-clip", "Attach pictures, PDFs or text files", "/api/files", "", { move s => .Attached(s) })
+            improve_item(m, mut v)
+            if m.at.preview.len() > 0 {
+                v.button("plus-pick", "menu-item i i-pick", "Point at something in the app", .PickInApp)
+                v.button("plus-comment", "menu-item i i-ask", "Comment on things in the app", .CommentInApp)
+            }
+        }
     }
 }
 
@@ -148,7 +165,12 @@ priv fn matches(m: Model, text: str) -> bool { m.find.trim().len() == 0 || text.
 priv fn home(m: Model, mut v: vein.View<Msg>) {
     v.el("div", "front", if m.waking { "front waking" } else { "front" }) { mut v =>
         shelf(m, mut v)
-        v.el("main", "home", if m.browse { "home browse" } else { "home" }) { mut v =>
+        // Until the projects are here, nobody knows which of the two lists comes first. So it shows neither.
+        let sure = m.loaded || m.tab.len() > 0
+        let mine = if m.tab.len() > 0 { m.tab == "mine" } else { m.home.projects.len() > 0 }
+        let class = if m.browse { "home browse" } else { "home" }
+        if !sure { class.push(" unsure") } else if !mine { class.push(" examples") }
+        v.el("main", "home", class) { mut v =>
             if m.open_question() is .Some(q) { v.el("div", "home-ask", "home-ask") { mut v => question(m, q, mut v) } }
             if m.getting && !m.git_open { v.text("p", "getting", "hint home-ask", "Getting the project. This can take up to a minute.") }
             if !m.browse {
@@ -163,17 +185,16 @@ priv fn home(m: Model, mut v: vein.View<Msg>) {
                 }
             }
             v.el("section", "panel", "panel") { mut v =>
-                let mine = if m.tab.len() > 0 { m.tab == "mine" } else { m.home.projects.len() > 0 }
                 v.el("div", "panel-bar", "row") { mut v =>
                     v.el("div", "panel-tabs", "seg") { mut v =>
                         v.field("find", "find", "search", "Search", m.find, { move s => .Find(s) })
-                        v.toggle("tab-mine", "", "My projects", mine, .Tab("mine"))
-                        v.toggle("tab-examples", "", "Examples", !mine, .Tab("examples"))
+                        v.toggle("tab-mine", "", "My projects", sure && mine, .Tab("mine"))
+                        v.toggle("tab-examples", "", "Examples", sure && !mine, .Tab("examples"))
                     }
                     if m.browse { v.button("browse", "quiet", "Close", .Browse(false)) } else { v.button("browse", "quiet more-arrow", "Browse all", .Browse(true)) }
                 }
                 if m.browse { note(m.note, mut v) }
-                v.el("div", "cards", "cards") { mut v => if mine { my_cards(m, mut v) } else { example_cards(m, mut v) } }
+                if sure { v.el("div", if mine { "cards" } else { "cards-examples" }, "cards") { mut v => if mine { my_cards(m, mut v) } else { example_cards(m, mut v) } } }
             }
         }
     }
@@ -234,6 +255,7 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
     let class = "space"
     if alone { class.push(" alone") }
     if m.shelf { class.push(" with-shelf") }
+    if m.came { class.push(" came") }
     if m.talk_hidden && !alone { class.push(" no-talk") }
     v.el("div", "space", class) { mut v =>
         shelf(m, mut v)
@@ -279,7 +301,7 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
         talk(m, mut v)
         if !alone {
             if !m.talk_hidden { v.tip("Drag to resize, double-click to reset"); v.divider("talk", "divider", "Width of the conversation", m.talk_width, { move s => .TalkWidth(s) }) }
-            v.el("main", "stage", "stage") { mut v =>
+            v.el("main", "stage", if m.pane_back { "stage back-to" } else { "stage" }) { mut v =>
                 // The app keeps running behind the other panes, so nobody loses their place in it.
                 v.el("div", "preview-pane", if m.pane == .Preview { "layer" } else { "layer gone" }) { mut v => if m.at.lab.on { lab_pane(m, mut v) } else { preview(m, mut v) } }
                 match m.pane {
@@ -801,32 +823,41 @@ priv fn shared_files(m: Model, mut v: vein.View<Msg>) {
     }
 }
 
+/// A window under the button that opened it. A press beside it closes it. What fades away then is only a picture of it:
+/// the keyboard is back on the button already, and a screen reader doesn't find it any more.
+priv fn corner(key: str, class: str, title: str, going: bool, close: Msg, mut v: vein.View<Msg>, body: (mut vein.View<Msg>) -> ()) {
+    if going { v.aria("hidden", "true") }
+    v.el("div", "$key-back", if going { "back corner shut" } else { "back corner" }) { mut v =>
+        if going { v.el("div", "$key-going", class, body); return }
+        v.press("$key-out", "outside", "Close the window", close.clone()) { mut _v => }
+        v.dialog("$key-box", class, title, close.clone(), body)
+    }
+}
+
 priv fn share(m: Model, mut v: vein.View<Msg>) {
-    v.el("div", "share-back", "back corner") { mut v =>
-        v.dialog("share-box", "models share", "Share this project", .ShowShare(false)) { mut v =>
-            v.text("h2", "share-title", "", "Share this project")
-            v.text("h3", "h-link", "", "The app")
-            if m.at.live.len() > 0 {
-                v.el("div", "link-row", "row") { mut v =>
-                    v.link("link", "live", m.at.live, m.at.live)
-                    v.button("copy", "pill", if m.copied { "Copied" } else { "Copy link" }, .CopyLink)
-                }
-                v.text("p", "reach", "hint", if m.at.live_is_latest { "Anyone with the link can open it." } else { "Anyone with the link can open it. It shows an older version until you publish again." })
-            } else {
-                v.text("p", "off", "hint", "Publish it first, and you get a link that anyone can open.")
-                v.button("share-publish", "pill blood", "Publish...", .ShowPublish(true))
+    corner("share", "models share", "Share this project", m.closing == "share", .ShowShare(false), mut v) { mut v =>
+        v.text("h2", "share-title", "", "Share this project")
+        v.text("h3", "h-link", "", "The app")
+        if m.at.live.len() > 0 {
+            v.el("div", "link-row", "row") { mut v =>
+                v.link("link", "live", m.at.live, m.at.live)
+                v.button("copy", "pill", if m.copied { "Copied" } else { "Copy link" }, .CopyLink)
             }
-            v.text("h3", "h-file", "", "The project")
-            v.text("p", "about", "hint", "One file with all the code. Someone else can open it in their own Lovablood and keep building. Your conversation, attached files and keys are not in it.")
-            v.button("download", "pill i i-down", "Download the project", .Export)
-            v.el("p", "editor", "hint") { mut v =>
-                v.text("span", "editor-how", "", "To edit the code yourself, unpack it and open the folder in Fleam, a code editor for Blood. ")
-                v.link("editor-link", "", "https://github.com/adirbenyossef/lovablood/blob/main/docs/project.md#edit-it-in-fleam", "See how")
-            }
-            v.el("div", "share-end", "row") { mut v =>
-                v.text("span", "gap", "", "")
-                v.button("share-done", "pill dark", "Done", .ShowShare(false))
-            }
+            v.text("p", "reach", "hint", if m.at.live_is_latest { "Anyone with the link can open it." } else { "Anyone with the link can open it. It shows an older version until you publish again." })
+        } else {
+            v.text("p", "off", "hint", "Publish it first, and you get a link that anyone can open.")
+            v.button("share-publish", "pill blood", "Publish...", .ShowPublish(true))
+        }
+        v.text("h3", "h-file", "", "The project")
+        v.text("p", "about", "hint", "One file with all the code. Someone else can open it in their own Lovablood and keep building. Your conversation, attached files and keys are not in it.")
+        v.button("download", "pill i i-down", "Download the project", .Export)
+        v.el("p", "editor", "hint") { mut v =>
+            v.text("span", "editor-how", "", "To edit the code yourself, unpack it and open the folder in Fleam, a code editor for Blood. ")
+            v.link("editor-link", "", "https://github.com/adirbenyossef/lovablood/blob/main/docs/project.md#edit-it-in-fleam", "See how")
+        }
+        v.el("div", "share-end", "row") { mut v =>
+            v.text("span", "gap", "", "")
+            v.button("share-done", "pill dark", "Done", .ShowShare(false))
         }
     }
 }
@@ -949,48 +980,46 @@ const REGIONS: Vec<(str, str)> = [
 ]
 
 priv fn publish(m: Model, mut v: vein.View<Msg>) {
-    v.el("div", "publish-back", "back corner") { mut v =>
-        v.dialog("publish-box", "models", "Put it on your Google Cloud", .ShowPublish(false)) { mut v =>
-            v.text("h2", "publish-title", "", "Put it on your Google Cloud")
-            let known_problem = m.cloud_loaded && m.cloud.problem.len() > 0
+    corner("publish", "models", "Put it on your Google Cloud", m.closing == "publish", .ShowPublish(false), mut v) { mut v =>
+        v.text("h2", "publish-title", "", "Put it on your Google Cloud")
+        let known_problem = m.cloud_loaded && m.cloud.problem.len() > 0
 // The window is read when it opens, with this line in it. What comes after it is said by itself.
-            if !m.cloud_loaded { v.text("p", "looking", "hint", "Looking for your Google Cloud sign-in...") }
-            v.status("cloud-state", if !m.cloud_loaded { "no-note" } else if known_problem { "note" } else { "hint" }, if !m.cloud_loaded { "" } else if known_problem { m.cloud.problem.clone() } else { "Signed in as ${m.cloud.account}" })
-            if m.cloud_loaded && !known_problem {
-                v.text("label", "project-label", "", "Google Cloud project")
-                v.aria("label", "Google Cloud project, the project's id")
-                v.field("cloud-project", "", "text", "The project's id", m.cloud.project, { move s => .CloudProject(s) })
-                v.text("label", "region-label", "", "Where it runs")
-                let known = false
-                for r in REGIONS { if r.0 == m.cloud.zone { known = true } }
-                let regions = REGIONS.clone()
-                if !known { regions.push((m.cloud.zone.clone(), m.cloud.zone.clone())) }
-                v.aria("label", "Where it runs")
-                v.select("cloud-region", "", "Region", m.cloud.zone, regions, { move s => .CloudRegion(s) })
-                let bad = serious(m.vault.findings)
-                if bad > 0 {
-                    v.el("div", "unsafe", "note row") { mut v =>
-                        v.text("b", "t", "", if bad == 1 { "Security found 1 thing to fix first." } else { "Security found $bad things to fix first." })
-                        v.button("see", "pill", "See it", .Section("security"))
-                    }
-                }
-                let wipes: Vec<str> = []
-                for j in m.vault.setup.jobs { if j.does == .Cleanup { wipes.push("${job_title(j)}.") } }
-                if wipes.len() > 0 { v.text("p", "cleanups", "note", "This version deletes data by itself. ${std.text.join(wipes, " ")} In the published app that begins a day after it first has this cleanup. People may still count on those rows, so check the days.") }
-                if m.vault.setup.jobs.len() > 0 { v.text("p", "jobs-hint", "hint", TIMER_WORDS) }
-                v.text("p", "cloud-hint", "hint", "Anyone with the link will be able to open the app. It runs in your account on Cloud Run and stops when nobody uses it. Google may charge you for building and traffic. The first time takes several minutes.")
-            }
-            if m.at.timer_left { v.text("p", "timer-left", "note", "The app is offline, but its timer is still in your Google Cloud and may cost money.") }
-            v.el("div", "publish-row", "row") { mut v =>
-                v.button("publish-cancel", "quiet", "Cancel", .ShowPublish(false))
-                if m.at.running { v.text("span", "wait", "hint", "Waiting for the current work to finish") }
-                if m.at.live.len() > 0 && !m.at.running { v.button("unpublish", "quiet", "Take it offline", .Unpublish) }
-                if m.at.timer_left && !m.at.running { v.button("drop-timer", "quiet", "Delete the timer", .Unpublish) }
-                if m.cloud_loaded && m.cloud.problem.len() == 0 && !m.at.running {
-                    v.button("publish-now", "pill blood", if m.at.live.len() == 0 { "Publish" } else if m.at.live_is_latest { "Publish again" } else { "Publish latest version" }, .Publish)
+        if !m.cloud_loaded { v.text("p", "looking", "hint", "Looking for your Google Cloud sign-in...") }
+        v.status("cloud-state", if !m.cloud_loaded { "no-note" } else if known_problem { "note" } else { "hint" }, if !m.cloud_loaded { "" } else if known_problem { m.cloud.problem.clone() } else { "Signed in as ${m.cloud.account}" })
+        if m.cloud_loaded && !known_problem {
+            v.text("label", "project-label", "", "Google Cloud project")
+            v.aria("label", "Google Cloud project, the project's id")
+            v.field("cloud-project", "", "text", "The project's id", m.cloud.project, { move s => .CloudProject(s) })
+            v.text("label", "region-label", "", "Where it runs")
+            let known = false
+            for r in REGIONS { if r.0 == m.cloud.zone { known = true } }
+            let regions = REGIONS.clone()
+            if !known { regions.push((m.cloud.zone.clone(), m.cloud.zone.clone())) }
+            v.aria("label", "Where it runs")
+            v.select("cloud-region", "", "Region", m.cloud.zone, regions, { move s => .CloudRegion(s) })
+            let bad = serious(m.vault.findings)
+            if bad > 0 {
+                v.el("div", "unsafe", "note row") { mut v =>
+                    v.text("b", "t", "", if bad == 1 { "Security found 1 thing to fix first." } else { "Security found $bad things to fix first." })
+                    v.button("see", "pill", "See it", .Section("security"))
                 }
             }
-            leftovers(m, mut v)
+            let wipes: Vec<str> = []
+            for j in m.vault.setup.jobs { if j.does == .Cleanup { wipes.push("${job_title(j)}.") } }
+            if wipes.len() > 0 { v.text("p", "cleanups", "note", "This version deletes data by itself. ${std.text.join(wipes, " ")} In the published app that begins a day after it first has this cleanup. People may still count on those rows, so check the days.") }
+            if m.vault.setup.jobs.len() > 0 { v.text("p", "jobs-hint", "hint", TIMER_WORDS) }
+            v.text("p", "cloud-hint", "hint", "Anyone with the link will be able to open the app. It runs in your account on Cloud Run and stops when nobody uses it. Google may charge you for building and traffic. The first time takes several minutes.")
         }
+        if m.at.timer_left { v.text("p", "timer-left", "note", "The app is offline, but its timer is still in your Google Cloud and may cost money.") }
+        v.el("div", "publish-row", "row") { mut v =>
+            v.button("publish-cancel", "quiet", "Cancel", .ShowPublish(false))
+            if m.at.running { v.text("span", "wait", "hint", "Waiting for the current work to finish") }
+            if m.at.live.len() > 0 && !m.at.running { v.button("unpublish", "quiet", "Take it offline", .Unpublish) }
+            if m.at.timer_left && !m.at.running { v.button("drop-timer", "quiet", "Delete the timer", .Unpublish) }
+            if m.cloud_loaded && m.cloud.problem.len() == 0 && !m.at.running {
+                v.button("publish-now", "pill blood", if m.at.live.len() == 0 { "Publish" } else if m.at.live_is_latest { "Publish again" } else { "Publish latest version" }, .Publish)
+            }
+        }
+        leftovers(m, mut v)
     }
 }

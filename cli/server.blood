@@ -28,7 +28,8 @@ priv fn shell(title: str, base: str, body: str) -> str {
 priv fn file(path: str) -> http.Response needs { std.sys.Fs } {
     let bytes = std.sys.Fs.read(path) catch { _ => return http.Response.text(404, "Not found.") }
     let kind = if path.ends_with(".wasm") { "application/wasm" } else if path.ends_with(".js") { "text/javascript" } else if path.ends_with(".css") { "text/css" } else if path.ends_with(".woff2") { "font/woff2" } else if path.ends_with(".png") { "image/png" } else { "text/plain; charset=utf-8" }
-    http.Response.bytes(200, move bytes).with_content_type(kind).with_header("cache-control", "no-cache")
+    // Text drawn before its font is there would jump, so the font is kept.
+    http.Response.bytes(200, move bytes).with_content_type(kind).with_header("cache-control", if path.ends_with(".woff2") { "max-age=604800" } else { "no-cache" })
 }
 
 priv fn upload(folder: str, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Clock, std.sys.Env } {
