@@ -65,6 +65,18 @@ const BROKEN = {
     ['comments under every recipe', 'if c.recipe == r.id {', 'if c.recipe.len() > 0 {', /under another recipe too/],
   ],
 }
+// Other right ways to build the same app, which the check has to find its way through.
+const ALSO = {
+  // A model built it so: the whole form in a fieldset, to switch it off while it saves, and in there a fieldset of stars.
+  // The name of the inner one says nothing about the title.
+  'reading-diary': [
+    ['the stars in a fieldset inside the form\'s own', [
+      ['v.form("book", "", .Save) { mut v =>', 'v.form("book", "", .Save) { mut v => v.el("fieldset", "all", "") { mut v =>'],
+      [/v\.select\("rating".*\n/, 'v.el("fieldset", "stars", "") { mut v =>\n v.text("legend", "name", "", "Rating")\n for n in ["1", "2", "3", "4", "5"] { v.button("star-$n", "", "$n stars", .Rating(n.clone())) }\n }\n'],
+      ['{ "Add book" }, .Save)\n', '{ "Add book" }, .Save)\n }\n'],
+    ]],
+  ],
+}
 const good = name => readFileSync(join(root, 'tests/measured', name + '.blood'), 'utf8')
 const only = process.argv.slice(2), names = Object.keys(BROKEN).filter(n => !only.length || only.includes(n))
 
@@ -94,6 +106,12 @@ try {
       await build(app, { 'app.blood': source, 'app_tests.blood': 'namespace app\n\ntest "it has a title" { assert TITLE.len() > 0 }\n' })
       const r = await verdict(app, name, 'works')
       assert.ok(r.did.length > 0)
+      for (const [what, changes] of ALSO[name] ?? []) {
+        let other = source
+        for (const [from, to] of changes) { assert.equal(other.split(from).length, 2, `${what}: the text to change isn't there once`); other = other.replace(from, () => to) }
+        await build(app, { 'app.blood': other })
+        await verdict(app, name, 'works')
+      }
       for (const [what, from, to, why] of BROKEN[name]) {
         assert.equal(source.split(from).length, 2, `${what}: the text to break isn't there once`)
         await build(app, { 'app.blood': source.replace(from, to).replace('pub lost: bool = false }', to.includes('m.seen') ? 'pub lost: bool = false, pub seen: bool = false }' : 'pub lost: bool = false }') })

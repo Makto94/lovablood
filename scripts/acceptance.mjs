@@ -26,7 +26,7 @@ function survey(all) {
     const own = /^(input|select|textarea)$/.test(tag)
     const name = n.getAttribute('aria-label') || by || (own ? [...n.labels ?? []].map(text).join(' ') || n.placeholder || n.title || '' : text(n) || n.title || n.querySelector('img')?.alt || '')
     const set = n.parentElement?.closest('fieldset,[role=group],[role=radiogroup]')
-    const group = set ? set.getAttribute('aria-label') || text(document.getElementById(set.getAttribute('aria-labelledby'))) || text(set.querySelector('legend')) : ''
+    const group = set ? set.getAttribute('aria-label') || text(document.getElementById(set.getAttribute('aria-labelledby'))) || text(set.querySelector(':scope > legend')) : ''
     const role = n.getAttribute('role') ?? ''
     return {
       i, tag, type, role, name: name.replace(/\s+/g, ' ').trim(), group, visible, off: !!n.disabled, value: own ? n.value : '',
