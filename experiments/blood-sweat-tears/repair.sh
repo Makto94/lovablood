@@ -33,10 +33,13 @@ JSON
   "$SWEAT" run "$run/plan.json" | tee "$run/sweat.txt" || true
   total=$((($(date +%s%N) - start) / 1000000))
   status=$(sed -n 's/^status: //p' "$run/sweat.txt")
+  tries=$(cat "$run/claude-ms" 2>/dev/null | wc -l)
+  # A seal counts as a repair only if the bug was in, the check noticed it, and Claude Code ran.
+  [ "$tries" -gt 0 ] && grep -q "^$bug: drip 1 of .* failed$" "$run/sweat.txt" || status="nothing-repaired"
+  [ -f "$run/bug-is-in" ] || status="bug-not-in"
   [ ! -f "$run/other-tools" ] || status=other-tools
   [ "$status" = sealed ] || failed=$((failed + 1))
   cost=$(cat "$run"/claude-*.jsonl 2>/dev/null | grep -o '"total_cost_usd":[0-9.e-]*' | cut -d: -f2 | awk '{s+=$1} END {printf "%.3f", s}')
-  tries=$(cat "$run/claude-ms" 2>/dev/null | wc -l)
   seals=$(cat "$run/seal-ms" 2>/dev/null | wc -l)
   echo "$bug,${status:-no-status},$tries,$(sum "$run/claude-ms"),$seals,$(sum "$run/seal-ms"),$(echo $total | awk '{printf "%.1f", $1/1000}'),$cost" | tee -a "$csv"
 done

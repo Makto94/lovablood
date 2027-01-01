@@ -40,3 +40,13 @@ new_app() {
 
 # change NAME FILE: sends bugs/FILE.json to Lovablood's change_app, the tool that an agent uses.
 change() { sed "s/@APP@/$1/" "$DIR/bugs/$2.json" | "$LOB" use change_app -; }
+
+# waiting NAME: whether Lovablood keeps a change aside that doesn't pass yet, as yes or no. Anything else it says,
+# or no answer, is "unknown", so that an error never reads as good news.
+waiting() {
+  case $("$LOB" use app_status "{\"app\":\"$1\"}" 2>/dev/null) in
+    *'"unfinished_change":true'*) echo yes ;;
+    *'"unfinished_change":false'*) echo no ;;
+    *) echo unknown ;;
+  esac
+}

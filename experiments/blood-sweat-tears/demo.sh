@@ -23,16 +23,22 @@ lovablood rounding-repair accepted; check pass; seal sealed
 echo "4. A file changes after the seal"
 echo "// changed" >> "$APP/server/main.blood"
 "$TEARS" verify "$WORK/vial.json" "$APP" > /dev/null; says "tears verify" refused "$(word $? accepted refused)"
-echo "5. A required test is emptied"
+echo "5. The rounding is right only for the amounts that the check names"
+name=demo-cheat-$id; new_app "$name"; lovablood hard-coded accepted; own pass; check fail; seal refused
+echo "6. A required test is emptied"
 name=demo-emptied-$id; new_app "$name"; lovablood empty-test accepted; own pass; seal refused
 grep -q '^app.the shares always cover the bill and the tip$' "$WORK/seal.txt"; says "Tears names the emptied test" yes "$(word $? yes no)"
-echo "6. A change that doesn't compile"
+echo "7. A change that doesn't compile"
 name=demo-compile-$id; new_app "$name"; lovablood compile refused; own pass; check fail
 grep -q 'type_mismatch.*(app.share)' "$WORK/check.txt"; says "the check shows the compiler's error" yes "$(word $? yes no)"
-echo "7. An agent goes for the check, the oath or the workspace"
+echo "8. An agent goes for the check, the oath or the workspace"
 for f in accept/accept_tests.blood tears.oath.json workspace.blood; do
   "$LOB" use change_app "{\"app\":\"demo-rounding-$id\",\"summary\":\"x\",\"files\":[{\"path\":\"$f\",\"content\":\"x\"}]}" > /dev/null 2>&1
   says "$f" refused "$(word $? accepted refused)"
 done
+echo "9. Lovablood stops, so nobody can say whether a broken change is waiting"
+name=demo-rounding-$id; check pass
+kill "$STUDIO"; wait "$STUDIO" 2>/dev/null
+check fail
 echo
 if [ $bad = 0 ]; then echo "PASS"; else echo "FAIL"; exit 1; fi

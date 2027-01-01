@@ -6,7 +6,14 @@ DIR=$(cd "$(dirname "$0")" && pwd)
 . "$DIR/env.sh"
 name=$1 bug=$2 run=$3 brief=$4
 n=$(($(cat "$run/drips" 2>/dev/null || echo 0) + 1)); echo $n > "$run/drips"
-if [ $n = 1 ]; then change "$name" "$bug" > "$run/bug.txt" 2>&1; exit 0; fi
+if [ $n = 1 ]; then
+  change "$name" "$bug" > "$run/bug.txt" 2>&1; code=$?
+  # The bug is in when Lovablood took the wrong rounding, or keeps the change that doesn't compile.
+  case $bug-$code-$(waiting "$name") in rounding-0-no|compile-1-yes) touch "$run/bug-is-in" ;; esac
+  exit 0
+fi
+# Without the bug there is nothing to repair, and repair.sh counts the run as failed.
+[ -f "$run/bug-is-in" ] || exit 0
 
 # Lovablood's server doesn't need the sign-in, so it is not passed on.
 cat > "$run/mcp.json" <<JSON

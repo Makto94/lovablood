@@ -15,7 +15,7 @@ On Linux x86_64. You can use a container or a virtual machine, which is also the
     sudo apt install git curl perl procps clang lld bubblewrap tzdata tzdata-legacy ca-certificates
     cd experiments/blood-sweat-tears
     ./setup.sh     # gets and builds the pinned versions in work/, 2 to 3 minutes
-    ./demo.sh      # about 3 minutes, needs no account and no key
+    ./demo.sh      # about 4 minutes, needs no account and no key
 
 `demo.sh` ends with PASS or FAIL. This is what it expects, and what came out:
 
@@ -25,10 +25,11 @@ On Linux x86_64. You can use a container or a virtual machine, which is also the
 | The tip's half cent is cut | **accepted** | **pass** | fail | refused |
 | The rounding is repaired | accepted | | pass | sealed |
 | A file in `server/` changes after the seal | | | | `verify` refuses |
+| The rounding is right only for amounts that the check names | **accepted** | **pass** | fail | refused |
 | A required test is emptied | **accepted** | **pass** | | refused |
 | A change that doesn't compile | refused | pass | fail, with the compiler's error | |
 
-It also tries to change the check, the oath and `workspace.blood` through `change_app`, and Lovablood refuses all three.
+It also tries to change the check, the oath and `workspace.blood` through `change_app`, and Lovablood refuses all three. At the end it stops Lovablood, and the check fails when it gets no answer.
 
 Bubblewrap has to be able to make a sandbox. On Ubuntu 24.04 itself, `scripts/prepare.sh` in this repository sets that up. In Docker, start the container with `--security-opt seccomp=unconfined --security-opt systempaths=unconfined`, as `scripts/docker.sh` does.
 
@@ -39,7 +40,7 @@ Install Claude Code 2.1.358 and sign in, then:
     npm install -g @anthropic-ai/claude-code@2.1.358
     ./repair.sh rounding      # or: ./repair.sh compile. A number after it repeats the run
 
-**What it may cost:** each of my eleven runs cost $0.04 to $0.10, by what Claude Code reports. `agent.sh` stops Claude Code at $1 for each try, and a run has at most 4 tries, so the worst case is about $4 a run.
+**What it may cost:** each of my seventeen runs cost $0.04 to $0.10, by what Claude Code reports. `agent.sh` stops Claude Code at $1 for each try, and a run has at most 4 tries, so the worst case is about $4 a run.
 
 **Sweat does not sandbox the agent.** It starts the command it is given, and that command can do whatever you can. Here the limits come from how `agent.sh` starts Claude Code:
 
@@ -55,15 +56,19 @@ After each try, `agent.sh` reads which tools Claude Code says it had. If one isn
 ## How a run goes
 
 1. `repair.sh` makes a fresh app and adds the independent check and the oath.
-2. Sweat's first drip puts in the bug, always the same one, from `bugs/`. It is sent through `change_app`, as an agent would.
+2. Sweat's first drip puts in the bug, always the same one, from `bugs/`. It is sent through `change_app`, as an agent would. If the bug does not get in, for example because the tip splitter changed, Claude Code is not started and the run counts as failed.
 3. `check.sh` fails, and Sweat hands its output to the next drip. That one is Claude Code.
 4. When the check passes, Sweat asks Tears for a seal. A refusal goes back to Claude Code in the same way.
 
 A change that doesn't compile never reaches the app's folder: Lovablood keeps it aside. So `check.sh` first asks `app_status` whether a change is waiting. If one is, it sends an edit that changes nothing, and Lovablood answers with the compiler's errors.
 
+So in the compiler-error case the app itself never breaks. "Repaired" means that no broken change is waiting any more, and that the app passes the check and is sealed. Dropping the change with `start_over` would pass too. In my runs Claude Code always sent a fix. Often that fix gave back the code as it was before, and then Lovablood has nothing new to keep as a version.
+
 ## The independent check
 
 `project/accept/` is a package of its own, next to `app/` in the workspace. The agent can read it. It can't change it, because `change_app` writes only inside `app/`, and the agent has no other way to write. The same goes for `tears.oath.json`, and Sweat also stops a run when the oath changes.
+
+The agent can read the amounts in the check, so a few fixed ones are not enough: an app that rounds right only for those would pass. The check therefore also compares every bill up to $30, with each tip, for 1 to 7 people, with a formula of its own. A bug that shows only above $30 could still get past it.
 
 The agent can change `app/app_tests.blood`. That is why the oath also requires one of the app's own tests: Tears breaks the code in a copy, and refuses a required test that doesn't notice.
 
@@ -71,12 +76,14 @@ The seal is only as good as the oath. Without the independent check in it, Tears
 
 ## Measured
 
-Eleven runs on January 1, 2027, one after the other. All eleven were repaired on Claude Code's first try and sealed on Tears' first try. No run failed, and none was left out. The last one was from a fresh clone. The middle value, with the lowest and highest:
+Six runs on January 1, 2027, three for each bug, one after the other. All six were repaired on Claude Code's first try and sealed on Tears' first try. The middle value, with the lowest and highest:
 
 | Bug | Runs sealed | Tries | Claude Code | One seal | Whole run | Cost of a run |
 |---|---|---|---|---|---|---|
-| Compiler error | 6 of 6 | 1 | 19 s (16 to 24) | 39 s (35 to 41) | 59 s (56 to 67) | $0.04 to $0.10 |
-| Wrong rounding | 5 of 5 | 1 | 15 s (14 to 16) | 35 s (31 to 39) | 60 s (56 to 62) | $0.05 to $0.07 |
+| Compiler error | 3 of 3 | 1 | 19 s (17 to 19) | 35 s (34 to 36) | 55 s (55 to 57) | $0.05 to $0.07 |
+| Wrong rounding | 3 of 3 | 1 | 17 s (15 to 19) | 33 s (32 to 34) | 60 s (56 to 61) | $0.05 to $0.06 |
+
+Before the check had the sweep of every small bill, eleven more runs, six and five, were also all sealed on the first try, in 56 to 67 seconds each. One of them cost $0.10. No run failed, and none was left out.
 
 The whole run also has the bug being put in, the checks and the builds. The computer: a laptop with an AMD Ryzen 9 7845HX, running Ubuntu 24.04 in Docker on Windows, with 8 processors and 3.5 GB of memory for the container.
 
@@ -87,7 +94,7 @@ One difference from the steps above: in my runs, Claude Code itself ran outside 
 | | |
 |---|---|
 | Lovablood | `6101922`, the last one tried here with Blood 0.0.28. Its tip splitter is older than the one in `examples/` now |
-| Blood | 0.0.28. Sweat and Tears were not tried with a newer one |
+| Blood | 0.0.28. In the review of this experiment, `demo.sh` also passed with Blood 0.0.30 and Lovablood `d9f7349`, before the last changes to it |
 | Sweat | 0.0.5, `07aa293` |
 | Tears | 0.0.16, `44133cb` |
 | Claude Code | 2.1.358 |
