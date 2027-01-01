@@ -17,7 +17,7 @@ pub fn data() -> vein.Data {
 pub struct Message { pub id: str = "", pub name: str = "", pub contact: str = "", pub text: str = "" }
 
 @derive(Eq)
-pub enum Msg { Moved, Name(str), Contact(str), Text(str), Send, Sent, Email(str), Password(str), SignIn, Signed, Listed }
+pub enum Msg { Moved, Name(str), Contact(str), Text(str), Send, Sent, Email(str), Password(str), SignIn, Signed, SignOut, SignedOut, Listed }
 
 pub struct Model {
     pub page: str = "/", pub lost: bool = false
@@ -69,8 +69,14 @@ priv fn inbox(m: Model, mut v: vein.View<Msg>) {
             v.field("password", "", "password", "Password", m.password, { move s => .Password(s) })
             v.button("in", "primary", "Sign in", .SignIn)
         }
-    } else if !m.me.admin { v.text("p", "not-you", "quiet", "Only the owner can read this.") }
-    else if m.inbox.len() == 0 { v.text("p", "empty", "quiet", "No messages yet.") }
+    } else {
+        v.el("p", "who", "row quiet") { mut v =>
+            v.text("span", "me", "", m.me.email)
+            v.button("out", "plain", "Sign out", .SignOut)
+        }
+    }
+    if m.me.id.len() > 0 && !m.me.admin { v.text("p", "not-you", "quiet", "Only the owner can read this.") }
+    else if m.me.admin && m.inbox.len() == 0 { v.text("p", "empty", "quiet", "No messages yet.") }
     for x in m.inbox {
         v.el("article", x.id, "card") { mut v =>
             v.text("h2", "from", "", x.name)
@@ -114,6 +120,14 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.password = ""
             m.said = ""
             if m.me.admin { cmds.list("messages", .Listed) }
+        }
+        .SignOut => cmds.sign_out(.SignedOut)
+        .SignedOut => {
+            if !cmds.reply.ok() { m.said = cmds.reply.body.clone(); return }
+            m.me = vein.User {}
+            m.email = ""
+            m.inbox = []
+            m.said = ""
         }
         .Listed => if cmds.reply.ok() { m.inbox = std.json.decode<Vec<Message>>(cmds.reply.body) ?? [] } else { m.said = cmds.reply.body.clone() }
     }

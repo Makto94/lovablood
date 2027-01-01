@@ -12,3 +12,19 @@ test "a second press doesn't open a second checkout" {
     on(mut m, .Buy("class"), mut c)
     assert c.wire.len() == 1
 }
+
+test "signing out leaves nothing of one person for the next, and a failure is not taken for it" {
+    let m = Model { me: vein.User { id: "u", email: "ana@example.com" }, email: "ana@example.com", orders: [vein.Order { price: "member", state: "paid" }] }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .SignOut, mut c)
+    assert c.wire.len() == 1
+    c.reply = vein.Reply { status: 0, body: "There was no answer." }
+    on(mut m, .SignedOut, mut c)
+    assert m.me.id == "u" && m.said == "There was no answer."
+    c.reply = vein.Reply { status: 200 }
+    on(mut m, .SignedOut, mut c)
+    assert m.me.id == "" && m.email == "" && m.said == "" && m.orders.len() == 0
+    let v = vein.View.new<Msg>()
+    draw(Model { me: vein.User { id: "u" } }, mut v)
+    assert v.out.contains("Sign out")
+}

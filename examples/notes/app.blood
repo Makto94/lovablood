@@ -125,7 +125,10 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         }
         .CodeSent => if cmds.reply.ok() { m.screen = .Code; m.said = "If you have an account, a code is on its way." } else { m.said = cmds.reply.body.clone() }
         .SignOut => cmds.sign_out(.SignedOut)
-        .SignedOut => { m.me = vein.User {}; m.notes = [] }
+        .SignedOut => {
+            if !cmds.reply.ok() { m.said = cmds.reply.body.clone(); return }
+            m = Model { ready: true }
+        }
         .Draft(s) => m.draft = s
         .Add => if m.draft.trim().len() > 0 && !m.busy {
             m.busy = true

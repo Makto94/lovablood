@@ -13,3 +13,22 @@ test "a failure keeps the letter and says so" {
     on(mut m, .Explained, mut c)
     assert !m.busy && m.said.len() > 0 && m.letter == "Dear sir"
 }
+
+test "signing out leaves nothing of one person for the next, and a failure is not taken for it" {
+    let m = Model { me: vein.User { id: "u", email: "ana@example.com" }, email: "ana@example.com", letter: "Dear sir", answer: "Pay.", busy: true }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .SignOut, mut c)
+    assert c.wire.len() == 1
+    c.reply = vein.Reply { status: 0, body: "There was no answer." }
+    on(mut m, .SignedOut, mut c)
+    assert m.me.id == "u" && m.said == "There was no answer."
+    c.reply = vein.Reply { status: 200 }
+    on(mut m, .SignedOut, mut c)
+    assert m.me.id == "" && m.email == "" && m.said == "" && m.letter == "" && m.answer == ""
+    c.reply = vein.Reply { status: 200, body: "{\"content\":[{\"text\":\"Pay by Friday.\"}]}" }
+    on(mut m, .Explained, mut c)
+    assert m.answer == ""
+    let v = vein.View.new<Msg>()
+    draw(Model { me: vein.User { id: "u" } }, mut v)
+    assert v.out.contains("Sign out")
+}
