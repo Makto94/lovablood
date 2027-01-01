@@ -1,6 +1,6 @@
 # For coding agents
 
-This is a web app written in [Blood](https://blood-lang.org) 0.0.28, made with Lovablood. The same code draws the page on the server and runs in the browser as WebAssembly.
+This is a web app written in [Blood](https://blood-lang.org) 0.0.29, made with Lovablood. The same code draws the page on the server and runs in the browser as WebAssembly.
 
 - Change only `app/`: `app.blood` (state, screens, `data()`), `app_tests.blood` and `style.css`. The other folders are the same in every project.
 - `app/app.blood` must keep `TITLE`, `data`, `Msg`, `Model`, `start`, `draw` and `on`. State lives in `Model`, `draw` only reads it, and `on` handles every message. There is no JavaScript to write.

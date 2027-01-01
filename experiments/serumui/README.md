@@ -14,7 +14,7 @@ SerumUI normally draws with Blood's `pkg/ui` (no CSS). Here, the component names
 
 ## Run it
 
-Needs Blood 0.0.28, `clang` 16+, and `wasm-ld`. No AI key is needed.
+Needs Blood 0.0.29, `clang` 16+, and `wasm-ld`. No AI key is needed.
 
 ```sh
 ./experiments/serumui/build.sh

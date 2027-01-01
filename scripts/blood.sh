@@ -13,8 +13,9 @@ dots=$(echo "$now" | sed 's/\./\\./g')
 
 # Left out is what says on which release something was once tried, which stays true, and experiments with a pin
 # of their own.
-for f in $(git grep -lE "(^|[^0-9.])$dots([^0-9]|\$)" -- . ':!CHANGELOG.md' ':!docs/support.md' ':!docs/mistakes.md' \
-  ':!starter/heart/people.blood' ':!scripts/blood.sh' ':!*package.lock' ':!npm' ':!experiments/phonema' ':!experiments/fleam'); do
+for f in $(git grep -lE "(^|[^0-9.])$dots([^0-9]|\$)" -- . ':!CHANGELOG.md' ':!docs/support.md' ':!docs/mistakes.md' ':!docs/architecture.md' \
+  ':!starter/heart/people.blood' ':!scripts/blood.sh' ':!*package.lock' ':!npm' ':!experiments/phonema' ':!experiments/fleam' \
+  ':!experiments/native' ':!experiments/veintap' ':!veintap'); do
   # Not "sed -i", which differs on a Mac. Writing into the file keeps its mode.
   sed -E "s/(^|[^0-9.])$dots([^0-9]|\$)/\1$new\2/g" "$f" >"$f.new"
   cat "$f.new" >"$f"

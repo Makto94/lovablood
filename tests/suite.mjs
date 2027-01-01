@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 
 /// The pinned compiler, or the one `BLOOD` names, as in scripts/check.sh. Lovablood itself wants its folder.
-const named = process.env.BLOOD || join(process.env.HOME, '.blood/toolchains/v0.0.28/blood')
+const named = process.env.BLOOD || join(process.env.HOME, '.blood/toolchains/v0.0.29/blood')
 export const blood = realpathSync(execFileSync('sh', ['-c', 'command -v "$0"', named], { encoding: 'utf8' }).trim())
 export const toolchain = dirname(blood)
 // A suite that passes `process.env` on passes these on too.
