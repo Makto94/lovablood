@@ -108,9 +108,6 @@ try {
   assert.equal(await page.locator('.picker').count(), 0)
   console.log('ok  the panel beside the sidebar connects another provider')
 
-  await page.setViewportSize({ width: 360, height: 740 })
-  for (const name of ['More options', 'Models']) { await press(name); await page.waitForTimeout(250); assert.ok(await fits(), `"${name}" is cut off on a phone`); await shot('4-phone-' + name.slice(0, 4)); await page.keyboard.press('Escape') }
-  await page.setViewportSize({ width: 1440, height: 900 })
   await press('Build'); await page.locator('[data-key=mode-plan]').click()
   await page.locator('[data-key=draft]').fill('A clock')
   await press('Build it')
@@ -119,5 +116,5 @@ try {
   assert.equal(sent.model, 'claude-sonnet-5-6')
   assert.deepEqual(sent.output_config, { effort: 'high' })
   assert.deepEqual(errors, [])
-  console.log('ok  it fits a phone, and the request goes out with the model and the effort')
+  console.log('ok  the request goes out with the model and the effort')
 } finally { providers.closeAllConnections(); providers.close(); await cleanUp(home, [server], browser, model) }

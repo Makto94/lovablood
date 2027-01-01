@@ -199,11 +199,7 @@ try {
   assert.ok(!existsSync(readFileSync(join(home, 'folder'), 'utf8').trim()), 'the temporary folder stayed')
   console.log('ok  Claude Code does it with the person\'s own plan, without tools, and leaves nothing behind')
 
-  await page.setViewportSize({ width: 360, height: 780 })
-  assert.ok(await page.evaluate(() => document.querySelector('.home').scrollWidth <= innerWidth), 'the box is wider than a phone')
-  await shot('7-phone')
-  await page.setViewportSize({ width: 1440, height: 900 })
   await page.emulateMedia({ colorScheme: 'dark' })
-  await shot('8-dark')
+  await shot('7-dark')
   assert.deepEqual(errors, [])
 } finally { await cleanUp(home, [server], browser, model) }

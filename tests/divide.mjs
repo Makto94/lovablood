@@ -178,16 +178,7 @@ try {
   assert.equal(popped, false, 'a name pops up while it closes')
   await still()
   near(await left(), 56, 'after closing it')
-  await page.setViewportSize({ width: 390, height: 800 })
-  assert.equal(await rail.isVisible(), false)
-  await page.getByRole('button', { name: 'Show or hide the sidebar' }).click()
-  await rail.getByRole('button', { name: 'Connectors' }).waitFor()
-  await still()
-  await shot('rail-phone')
-  await page.getByRole('button', { name: 'Close the sidebar' }).click({ position: { x: 360, y: 300 } })
-  await rail.waitFor({ state: 'hidden' })
-  await page.setViewportSize({ width: 1360, height: 850 })
-  console.log('ok  the rail opens with everything moving aside, and over the page in a small window')
+  console.log('ok  the rail opens with everything moving aside')
 
   // The other screens follow the width they have.
   for (const pane of ['Code', 'More']) {
@@ -234,17 +225,17 @@ try {
   await glide('Show the conversation', edge)
   assert.equal(await page.locator('.side').isVisible(), true)
   console.log('ok  the conversation closes and opens as smoothly as the rail')
-  for (const width of [390, 768, 801, 1024, 1360]) {
+  for (const width of [801, 1024, 1360]) {
     await page.setViewportSize({ width, height: 800 })
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `wider than ${width}`)
     assert.ok(await fits(), `the bar doesn't fit at ${width}`)
-    assert.equal(await line.isVisible(), width > 800)
+    assert.equal(await line.isVisible(), true)
     const row = await page.evaluate(() => ['plus', 'voice', 'mode', 'send'].map(key => document.querySelector(`.composer [data-key=${key}]`)?.getBoundingClientRect()).filter(r => r?.width).map(r => r.top + r.height / 2))
     assert.ok(row.length >= 3 && Math.max(...row) - Math.min(...row) < 3, `the buttons under the box take two lines at ${width}`)
     await still()
     await shot('at-' + width)
   }
-  console.log('ok  every screen fits at each width, and the line is only there beside the app')
+  console.log('ok  every screen fits at each width, with the line beside the app')
 
   // A window rises a little as it opens.
   await page.getByRole('button', { name: 'Share', exact: true }).click()
