@@ -1,15 +1,21 @@
 #!/usr/bin/env sh
-# Deploys ONE Lovablood app privately behind the unbypassable Blood quota-proxy on Google Cloud Run.
+# Deploys ONE exported stateless Lovablood app privately behind the Blood quota-proxy on Google Cloud Run.
+#
+# Notes:
+# - <exported-app-dir> must be an exported Lovablood app directory containing a Dockerfile
+#   (examples/* folders do not include a Dockerfile until exported).
+# - This script sets up NO GCS bucket: only use it for apps without persistent data (or where data
+#   resetting on container stop is acceptable).
 #
 # Usage:
-#   ./deploy-gcp.sh <gcp-project> <region> <app-source-dir> [app-slug]
+#   ./deploy-gcp.sh <gcp-project> <region> <exported-app-dir> [app-slug]
 #
 # Example:
-#   ./deploy-gcp.sh my-lovablood-project us-central1 ../../examples/notes notes-demo
+#   ./deploy-gcp.sh my-lovablood-project us-central1 ./my-exported-app notes-demo
 set -eu
 
 if [ "$#" -lt 3 ]; then
-    echo "Usage: $0 <gcp-project> <region> <app-source-dir> [app-slug]" >&2
+    echo "Usage: $0 <gcp-project> <region> <exported-app-dir> [app-slug]" >&2
     exit 1
 fi
 
@@ -17,6 +23,11 @@ PROJECT="$1"
 REGION="$2"
 APP_DIR="$3"
 SLUG="${4:-demo}"
+
+if [ ! -f "$APP_DIR/Dockerfile" ]; then
+    echo "FAIL: $APP_DIR/Dockerfile not found. Pass an exported Lovablood app folder (not an unexported examples/* folder)." >&2
+    exit 1
+fi
 
 PROXY_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 APP_SVC="app-${SLUG}"
@@ -125,4 +136,5 @@ if [ "$PROXY_CODE" != "200" ]; then
 fi
 echo ""
 echo "Done! Public URL: $PROXY_URL"
-echo "Hard caps: ${MAX_REQ} req/day, ${MAX_EGRESS} egress B/day, ${RATE_MIN} req/min/IP (per container lifetime when min-instances=0)."
+echo "Per-run limits (reset when Cloud Run scales to zero): ${MAX_REQ} req, ${MAX_EGRESS} egress bytes, ${RATE_MIN} req/min/IP."
+echo "Note: no GCS bucket was created (stateless apps only)."

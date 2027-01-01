@@ -2,8 +2,8 @@
 /// no unaudited TLS) with GCP Cloud Run OIDC Identity Token caching on real UTC wall-clock time.
 namespace quota_proxy
 
-const MAX_HEADER_DUMP_BYTES: u64 = 32_768
-const GFE_HEADER_OVERHEAD_BYTES: u64 = 256
+pub const MAX_HEADER_DUMP_BYTES: u64 = 32_768
+pub const GFE_HEADER_OVERHEAD_BYTES: u64 = 256
 
 /// Returns current Unix UTC epoch seconds using `std.sys.Clock.wall()` (NOT monotonic uptime).
 pub fn utc_now_s() -> u64 needs { std.sys.Clock } {
@@ -205,6 +205,7 @@ pub fn forward_request(
     query: str,
     req_headers: Vec<(str, str)>,
     body: [u8],
+    max_body_bytes: u64,
 ) -> UpstreamReply needs { std.sys.Process, std.sys.Fs, std.sys.Random, std.sys.Clock } {
     if !is_safe_path_and_query(path, query) {
         return UpstreamReply { status: 400, headers: [], body: std.bytes.of_str("Invalid request path."), wire_bytes: GFE_HEADER_OVERHEAD_BYTES + 21 }
@@ -270,10 +271,22 @@ pub fn forward_request(
             }
         }
 
+        let max_from_res = if max_body_bytes > GFE_HEADER_OVERHEAD_BYTES {
+            max_body_bytes - GFE_HEADER_OVERHEAD_BYTES
+        } else if max_body_bytes > 0 {
+            1
+        } else {
+            cfg.max_response_bytes
+        }
+        let effective_max = if max_from_res < cfg.max_response_bytes {
+            max_from_res
+        } else {
+            cfg.max_response_bytes
+        }
         let proto = if full_url.starts_with("https:") { "=https" } else { "=http" }
         let cmd = std.sys.argv_command([
             "curl", "-sS", "--globoff", "--path-as-is", "--noproxy", "*", "--max-redirs", "0",
-            "--max-time", "${cfg.timeout_s}", "--max-filesize", "${cfg.max_response_bytes}",
+            "--max-time", "${cfg.timeout_s}", "--max-filesize", "$effective_max",
             "--proto", proto, "-D", hdr_file.clone(), "-o", out_file.clone(),
             "-w", "%{http_code}", "-K", "-",
         ])

@@ -132,13 +132,28 @@ pub fn check_and_reserve(
         st.blocked_today += 1
         return .DailyRequestCap { used: st.requests_today, limit: cfg.max_requests_per_day, retry_after_s: retry_day }
     }
-    if cfg.max_egress_bytes_per_day > 0 && st.egress_bytes_today + st.egress_in_flight >= cfg.max_egress_bytes_per_day {
+    let used_egress = st.egress_bytes_today + st.egress_in_flight
+    let remaining_egress: u64 = if cfg.max_egress_bytes_per_day > used_egress {
+        cfg.max_egress_bytes_per_day - used_egress
+    } else {
+        0
+    }
+    if cfg.max_egress_bytes_per_day > 0 && remaining_egress == 0 {
         st.blocked_today += 1
         return .DailyEgressCap {
-            used: st.egress_bytes_today + st.egress_in_flight,
+            used: used_egress,
             limit: cfg.max_egress_bytes_per_day,
             retry_after_s: retry_day,
         }
+    }
+    let reserve: u64 = if cfg.max_egress_bytes_per_day > 0 {
+        if cfg.egress_reserve_bytes > 0 && cfg.egress_reserve_bytes < remaining_egress {
+            cfg.egress_reserve_bytes
+        } else {
+            remaining_egress
+        }
+    } else {
+        0
     }
 
     if cfg.rate_limit_per_ip_per_min > 0 {
@@ -161,12 +176,6 @@ pub fn check_and_reserve(
     }
 
     st.requests_today += 1
-    let reserve: u64 = if cfg.max_egress_bytes_per_day > 0 {
-        let rem = cfg.max_egress_bytes_per_day - (st.egress_bytes_today + st.egress_in_flight)
-        if cfg.egress_reserve_bytes < rem { cfg.egress_reserve_bytes } else { rem }
-    } else {
-        0
-    }
     st.egress_in_flight += reserve
     .Allow { reserved_egress: reserve }
 }

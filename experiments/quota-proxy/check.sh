@@ -113,25 +113,44 @@ kill "$PROXY_PID" 2>/dev/null || true
 wait "$PROXY_PID" 2>/dev/null || true
 PROXY_PID=""
 
-echo "==> 4. Testing daily egress byte cap (max 500 B/day)"
+echo "==> 4. Testing per-run egress byte limit & 20-way concurrent burst (no overshoot)"
 PORT="$PROXY_PORT_2" \
 UPSTREAM_URL="http://127.0.0.1:$MOCK_PORT" \
 PROXY_AUTH_MODE="header" \
 PROXY_AUTH_HEADER="X-Proxy-Test-Token" \
 PROXY_AUTH_TOKEN="$SECRET" \
 MAX_REQUESTS_PER_DAY=100 \
-MAX_EGRESS_BYTES_PER_DAY=500 \
+MAX_EGRESS_BYTES_PER_DAY=1200 \
+MAX_RESPONSE_BYTES=600 \
 RATE_LIMIT_PER_IP_PER_MIN=100 \
 "$BIN" >/dev/null 2>&1 &
 PROXY_PID=$!
 wait_http "http://127.0.0.1:$PROXY_PORT_2/healthz"
 
-# /big returns 256 B body + >=256 B header overhead (>500 B) -> 1st succeeds, 2nd returns 429 without waking upstream!
-assert_status "first /big response succeeds" "200" "$(curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PROXY_PORT_2/big")"
-assert_status "second /big blocked by daily egress cap" "429" "$(curl -sS -o /dev/null -w "%{http_code}" "http://127.0.0.1:$PROXY_PORT_2/big")"
-HITS=$(curl -fsS "http://127.0.0.1:$MOCK_PORT/_hits")
-[ "$HITS" = "4" ] || { echo "FAIL: upstream should have 4 total hits, got $HITS" >&2; exit 1; }
-echo "  ok: upstream stayed at 4 hits (egress-capped request never woke upstream)"
+# Fire 20 concurrent requests to /big (256 B body + header overhead ~530 B each).
+# Worst-case reservation caps concurrent admissions so total upstream hits cannot overshoot the 1200 B cap!
+HITS_BEFORE=$(curl -fsS "http://127.0.0.1:$MOCK_PORT/_hits")
+BURST_TMP=$(mktemp)
+BURST_PIDS=""
+i=0
+while [ "$i" -lt 20 ]; do
+    (curl -sS --max-time 5 -o /dev/null -w "%{http_code}\n" "http://127.0.0.1:$PROXY_PORT_2/big" >> "$BURST_TMP") &
+    BURST_PIDS="$BURST_PIDS $!"
+    i=$((i + 1))
+done
+for p in $BURST_PIDS; do
+    wait "$p" || true
+done
+OK_BURST=$(grep -c '^200$' "$BURST_TMP" || true)
+CAP_BURST=$(grep -c '^429$' "$BURST_TMP" || true)
+rm -f "$BURST_TMP"
+HITS_AFTER=$(curl -fsS "http://127.0.0.1:$MOCK_PORT/_hits")
+DELTA_HITS=$((HITS_AFTER - HITS_BEFORE))
+if [ "$OK_BURST" -lt 1 ] || [ "$DELTA_HITS" -gt 2 ] || [ "$CAP_BURST" -lt 18 ]; then
+    echo "FAIL: concurrent egress burst overshot cap (ok=$OK_BURST, 429=$CAP_BURST, upstream_delta=$DELTA_HITS)" >&2
+    exit 1
+fi
+echo "  ok: 20-way concurrent burst held egress cap (ok=$OK_BURST, 429=$CAP_BURST, upstream_hits_delta=$DELTA_HITS)"
 
 kill "$PROXY_PID" 2>/dev/null || true
 wait "$PROXY_PID" 2>/dev/null || true

@@ -152,7 +152,7 @@ layer ProxyWorker(
 
         let query = std.text.from_utf8_lossy(req.query())
         let headers = collect_safe_req_headers(req, raw_hdrs, ip)
-        let reply = forward_request(pcfg, oidc, method_str(req.method()), path, query, headers, body_bytes)
+        let reply = forward_request(pcfg, oidc, method_str(req.method()), path, query, headers, body_bytes, reserved_egress)
 
         let end_now_s = utc_now_s()
         std.sync.Shared.with_mutex(state, { mut st =>
@@ -313,12 +313,14 @@ pub fn main() -> u8 {
         let .Some(timeout_s) = parse_env_u64("UPSTREAM_TIMEOUT_S", 15) else { return 2 }
         let .Some(max_resp) = parse_env_u64("MAX_RESPONSE_BYTES", 4_194_304) else { return 2 }
 
+        // Reserve worst-case full reply size per in-flight request so concurrent bursts cannot overshoot the egress cap.
+        let worst_reply = max_resp + MAX_HEADER_DUMP_BYTES + GFE_HEADER_OVERHEAD_BYTES
         let qcfg = QuotaConfig {
             max_requests_per_day: max_req,
             max_egress_bytes_per_day: max_egr,
             max_req_body_bytes: max_body,
             rate_limit_per_ip_per_min: rate_min,
-            egress_reserve_bytes: if max_egr > 0 && max_egr < 65_536 { max_egr } else { 65_536 },
+            egress_reserve_bytes: if max_egr > 0 && max_egr < worst_reply { max_egr } else { worst_reply },
         }
 
         let auth_mode_str = std.sys.Env.var("PROXY_AUTH_MODE") ?? (if upstream.starts_with("https://") { "gcp-oidc" } else { "none" })

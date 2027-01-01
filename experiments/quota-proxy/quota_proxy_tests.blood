@@ -32,31 +32,51 @@ test "daily_request_cap_blocks_before_upstream_and_resets_at_utc_midnight" {
     assert(st.blocked_today == 0)
 }
 
-test "daily_egress_cap_reserves_in_flight_to_stop_concurrent_bursts" {
+test "daily_egress_cap_reserves_full_max_reply_to_stop_concurrent_bursts" {
     let t: u64 = 1_800_000_100
+    // Exact scenario from review: 5 MB cap with 4 MiB max reply and 40 concurrent requests.
+    // Only 1 request (4.22 MB reserved) may be in flight at once; 39 are refused immediately.
+    let reserve: u64 = 4_194_304 + MAX_HEADER_DUMP_BYTES + GFE_HEADER_OVERHEAD_BYTES
     let cfg = QuotaConfig {
         max_requests_per_day: 1000,
-        max_egress_bytes_per_day: 500,
+        max_egress_bytes_per_day: 5_000_000,
         max_req_body_bytes: 1024,
-        rate_limit_per_ip_per_min: 100,
-        egress_reserve_bytes: 300,
+        rate_limit_per_ip_per_min: 1000,
+        egress_reserve_bytes: reserve,
     }
     let st = QuotaState.new(t)
 
-    // Two concurrent requests reserve 300 + 200 = 500 bytes in-flight -> 3rd concurrent request blocked immediately!
-    let r1 = check_and_reserve(mut st, cfg, "198.51.100.8", 0, t)
-    assert(r1 == .Allow { reserved_egress: 300 })
-    let r2 = check_and_reserve(mut st, cfg, "198.51.100.8", 0, t)
-    assert(r2 == .Allow { reserved_egress: 200 })
-    let r3 = check_and_reserve(mut st, cfg, "198.51.100.8", 0, t)
-    assert(r3 is .DailyEgressCap { used: 500, limit: 500, .. })
+    // 40 concurrent requests arrive: req #1 reserves 4.22 MB, req #2 reserves the remaining ~0.77 MB
+    // (and curl --max-filesize is clamped to its reservation), and reqs #3..#40 are blocked immediately.
+    // Total reserved across ALL 40 concurrent requests NEVER exceeds the 5,000,000 B cap!
+    let allowed: u64 = 0
+    let blocked: u64 = 0
+    let total_reserved: u64 = 0
+    for _ in 0..40 {
+        match check_and_reserve(mut st, cfg, "198.51.100.8", 0, t) {
+            .Allow { reserved_egress } => {
+                allowed += 1
+                total_reserved += reserved_egress
+            }
+            .DailyEgressCap { .. } => { blocked += 1 }
+            _ => assert(false)
+        }
+    }
+    assert(allowed == 2)
+    assert(blocked == 38)
+    assert(total_reserved == 5_000_000)
+    assert(st.egress_in_flight == 5_000_000)
 
-    // Reconcile actual bytes (300 + 250 = 550 >= 500) -> remains blocked after release.
-    finish_egress(mut st, 300, 300, t + 1)
-    finish_egress(mut st, 200, 250, t + 1)
+    // Once both finish with 50 KiB each, unused reservation is refunded and subsequent requests proceed.
+    finish_egress(mut st, reserve, 51_200, t + 1)
+    finish_egress(mut st, 5_000_000 - reserve, 51_200, t + 1)
     assert(st.egress_in_flight == 0)
-    assert(st.egress_bytes_today == 550)
-    assert(check_and_reserve(mut st, cfg, "198.51.100.8", 0, t + 2) is .DailyEgressCap { used: 550, limit: 500, .. })
+    assert(st.egress_bytes_today == 102_400)
+    assert(check_and_reserve(mut st, cfg, "198.51.100.8", 0, t + 2) is .Allow { .. })
+
+    // Once actual usage reaches 5,000,000 B, next request is blocked immediately.
+    finish_egress(mut st, reserve, 4_897_600, t + 3)
+    assert(check_and_reserve(mut st, cfg, "198.51.100.8", 0, t + 4) is .DailyEgressCap { .. })
 }
 
 test "per_ip_rate_limit_ipv6_slash64_and_overflow_isolation" {
