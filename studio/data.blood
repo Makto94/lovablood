@@ -310,7 +310,11 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
             else if what == "jobs" { m.vault.jobs = std.json.decode<Vec<JobInfo>>(body) ?? [] }
             else if what == "orders" { m.vault.orders = std.json.decode<Vec<vein.Order>>(body) ?? [] }
             else if what == "secrets" { m.vault.secrets = std.json.decode<Vec<SecretInfo>>(body) ?? [] }
-            else if what == "rows:${m.vault.table}" { m.vault.rows = read_rows(body) }
+            else if what == "rows:${m.vault.table}" {
+                m.vault.rows = read_rows(body)
+                // The last rows of a page can be gone. Then the page before it is shown, with the rows counted again.
+                if m.vault.rows.len() == 0 && m.vault.skip > 0 { m.vault.skip -= std.num.min(m.vault.skip, PAGE); look(mut m, mut cmds) }
+            }
         }
         .Table(name) => {
             // Rows that are going in go where the screen says.
