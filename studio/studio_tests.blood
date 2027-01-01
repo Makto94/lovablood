@@ -108,7 +108,7 @@ test "selecting ends with a choice, Escape, typing, another screen or a new page
         on(mut m, .PickInApp, mut c)
         assert m.picking
         if how == "pick" { on(mut m, .FromPreview(send([remark("", "title")], false)), mut c) }
-        if how == "escape" { on(mut m, .FromPreview("{\"vein\":\"unpick\"}"), mut c); assert c.wire[c.wire.len() - 1].op == "focus" && c.wire[c.wire.len() - 1].a == "pick" }
+        if how == "escape" { on(mut m, .FromPreview("{\"vein\":\"unpick\"}"), mut c); assert c.wire[c.wire.len() - 1].op == "focus" && c.wire[c.wire.len() - 1].a == "plus" }
         if how == "typing" { on(mut m, .Draft("x"), mut c) }
         if how == "pane" { on(mut m, .ShowPane(.Code), mut c) }
         if how == "ready" { on(mut m, .FromPreview("{\"vein\":\"ready\"}"), mut c) }

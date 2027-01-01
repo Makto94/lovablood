@@ -268,7 +268,7 @@ try {
 
   // The browser doesn't let a frame take the focus by itself before someone was in it, also not with Tab on
   // the way. Looking into it counts too, so nothing here may do so before the arrow key.
-  const point = async () => { await press('Select'); await page.getByText('Selecting in the app').waitFor() }
+  const point = async () => { await press('More options'); await press('Point at something in the app'); await page.getByText('Selecting in the app').waitFor() }
   const spoken = async () => (await app.locator('[role=status]').allTextContents()).join(' ')
   await point()
   await page.waitForFunction(() => document.activeElement.localName === 'iframe')
@@ -281,7 +281,7 @@ try {
   await page.getByText('Selecting in the app').waitFor({ state: 'detached' })
   // Afterwards it is a page again, which a screen reader can read.
   await app.locator('[role=application]').waitFor({ state: 'detached' })
-  assert.equal(await focused(), 'Select')
+  assert.equal(await focused(), 'More options')
   await press('More options'); await press('Comment on things in the app')
   await page.getByText('Selecting in the app').waitFor()
   await app.getByRole('application').waitFor()

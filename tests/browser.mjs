@@ -69,7 +69,8 @@ try {
   ok('the app works in the preview')
 
   await app.locator('h1[data-veintap]').waitFor()
-  await page.getByRole('button', { name: 'Select', exact: true }).click()
+  await page.getByRole('button', { name: 'More options', exact: true }).click()
+  await page.getByRole('button', { name: 'Point at something in the app' }).click()
   // Veintap lies over the app while it is on.
   await app.getByRole('button', { name: 'Stop picking' }).waitFor()
   await app.getByText("Can't decide?").click({ force: true })

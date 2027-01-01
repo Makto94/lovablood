@@ -49,6 +49,7 @@ function step() {
   morph(root, signed(read((p, n) => wasm.vein_html(session, p, n))))
   settle(had)
   divideAll()
+  retip()
   // What is watched first, so that a list which the same message asked for counts as watched.
   const all = JSON.parse(read((p, n) => wasm.vein_cmds(session, p, n)))
   for (const c of all) if (c.op === 'watch') watch(c.a, Number(c.b))
@@ -144,12 +145,12 @@ function patch(have, want) {
   if (have.nodeType !== 1) { if (have.data !== want.data) have.data = want.data; return }
   // Whether a <details> is open is up to the reader, so a redraw leaves it alone. Without its tabindex a heading would lose the focus.
   const stays = a => a.name === 'open' && have.localName === 'details' || a.name === 'tabindex' && have === document.activeElement
-    || ['style', 'data-dragging'].includes(a.name) && 'feel' in have.dataset || ['aria-valuenow', 'data-dragging', 'data-gliding'].includes(a.name) && 'divide' in have.dataset || ['data-holding', 'data-armed'].includes(a.name) && 'hold' in have.dataset
+    || ['style', 'data-dragging'].includes(a.name) && 'feel' in have.dataset || ['aria-valuenow', 'data-dragging', 'data-gliding'].includes(a.name) && 'divide' in have.dataset || ['style', 'data-shown', 'data-gliding', 'data-side'].includes(a.name) && 'tips' in have.dataset || ['data-holding', 'data-armed'].includes(a.name) && 'hold' in have.dataset
   for (const a of [...have.attributes]) if (!want.hasAttribute(a.name) && !stays(a)) have.removeAttribute(a.name)
   for (const a of want.attributes) if (have.getAttribute(a.name) !== a.value) have.setAttribute(a.name, a.value)
   if (have.tagName === 'TEXTAREA') { if (have.value !== want.value) have.value = want.value; return }
   if (have.tagName === 'INPUT') { if (have.value !== want.value) have.value = want.value; return }
-  if (have.tagName === 'IFRAME') return
+  if (have.tagName === 'IFRAME' || 'tips' in have.dataset) return
   children(have, want)
   if (have.tagName === 'SELECT' && have.value !== want.value) have.value = want.value
 }
@@ -433,6 +434,74 @@ for (const what of ['pointerup', 'pointercancel']) addEventListener(what, e => {
   delete dragged.node.dataset.dragging
   dragged = null
 })
+
+// The bubble of `tips`. Once one was there it is warm, and the next one comes at once.
+let tipped = null, tipping = 0, warm = 0, quiet = null
+const bubble = () => root.querySelector('[data-tips]')
+// The words of an element that nobody can read: they have no size, or go beyond its edge.
+function unread(node) {
+  const all = document.createTreeWalker(node, NodeFilter.SHOW_TEXT), edge = node.getBoundingClientRect().right, out = []
+  while (all.nextNode()) {
+    const words = document.createRange(), text = all.currentNode, end = Math.min(edge, text.parentNode.getBoundingClientRect().right) + 1
+    words.selectNodeContents(text)
+    const at = [...words.getClientRects()]
+    if (text.data.trim() && !(at.length && at.every(r => r.width > 2 && r.right <= end))) out.push(text.data.trim())
+  }
+  return out.join(' ')
+}
+function tipOf(node) {
+  // The browser's own would come too.
+  if (node.title) { node.dataset.title = node.title; node.removeAttribute('title') }
+  if (node.ariaExpanded === 'true') return ''
+  const words = unread(node)
+  return node.dataset.tip || (words || !node.textContent.trim() ? node.ariaLabel || node.dataset.title || words : '')
+}
+function tip(node) {
+  if (node === tipped || node && node === quiet) return
+  quiet = null
+  clearTimeout(tipping)
+  const show = bubble(), text = show && node ? tipOf(node) : ''
+  if (!text) return untip()
+  const ready = tipped || Date.now() - warm < 400
+  tipping = setTimeout(() => place(node, text), ready ? 0 : 450)
+}
+function place(node, text) {
+  const show = bubble()
+  if (!show || !node.isConnected) return untip()
+  show.toggleAttribute('data-gliding', !!tipped)
+  tipped = node
+  show.textContent = text
+  const a = node.getBoundingClientRect(), b = { width: show.offsetWidth, height: show.offsetHeight }, GAP = 8
+  let side = getComputedStyle(node).getPropertyValue('--tip-side').trim() || 'bottom'
+  if (side === 'bottom' && a.bottom + GAP + b.height > innerHeight - 4) side = 'top'
+  if (side === 'top' && a.top - GAP - b.height < 4) side = 'bottom'
+  const inside = (at, size, all) => Math.round(Math.max(8, Math.min(at, all - size - 8)))
+  show.dataset.side = side
+  show.style.left = (side === 'right' ? a.right + GAP : inside(a.left + a.width / 2 - b.width / 2, b.width, innerWidth)) + 'px'
+  show.style.top = (side === 'right' ? inside(a.top + a.height / 2 - b.height / 2, b.height, innerHeight) : side === 'top' ? a.top - GAP - b.height : a.bottom + GAP) + 'px'
+  show.dataset.shown = ''
+}
+function untip() {
+  clearTimeout(tipping)
+  if (tipped) { warm = Date.now(); bubble()?.removeAttribute('data-shown') }
+  tipped = null
+}
+// After a redraw, what it names may be gone or have another name.
+function retip() {
+  if (!tipped) return
+  const text = tipped.isConnected ? tipOf(tipped) : ''
+  if (!text) untip()
+  else if (bubble()?.textContent !== text) place(tipped, text)
+}
+const tippable = n => n?.closest?.('[data-tip], button, a[href], label[data-files]')
+addEventListener('pointerover', e => { if (e.pointerType === 'mouse' && !dividing) tip(tippable(e.target)) })
+document.documentElement.addEventListener('pointerleave', untip)
+addEventListener('focusin', e => { if (e.target.matches?.(':focus-visible')) tip(tippable(e.target)) })
+addEventListener('focusout', untip)
+// What was pressed has done its work, so it stays without one until the pointer comes back.
+addEventListener('pointerdown', e => { quiet = tippable(e.target); untip(); warm = 0 }, true)
+addEventListener('keydown', e => { if (['Escape', 'Enter', ' '].includes(e.key)) untip() }, true)
+for (const what of ['scroll', 'blur', 'resize']) addEventListener(what, untip, { capture: what === 'scroll', passive: true })
 
 // A divider sizes what is before it. The app's style sets the limits, so the sizes are read back from the page.
 let dividing = null

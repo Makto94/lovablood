@@ -132,6 +132,8 @@ svg { display: block; }
 .mode:hover { background: var(--press); }
 .mode::after, .name::after { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 1px 3px 9px; border: solid var(--soft); border-width: 0 1.6px 1.6px 0; rotate: 45deg; }
 .connect { padding: 5px 8px; color: var(--red); font-weight: 600; }
+/* On a line of its own where it would push the send button off the other one. */
+.composer:not(.big) .connect { order: -1; flex-basis: 100%; text-align: left; } @media (max-width: 480px) { .composer .connect { order: -1; flex-basis: 100%; text-align: left; } }
 
 /* The column on the left */
 .shelf { display: flex; flex-direction: column; min-height: 0; padding: 12px 8px 8px; background: var(--side); }
@@ -181,17 +183,16 @@ svg { display: block; }
 .cards-title { grid-column: 1 / -1; } .cards-title:not(:first-child) { margin-top: 16px; } .cards-title h2 { font-size: 17px; font-weight: 600; }
 
 /* Workspace */
+/* How far the conversation is open. It moves between 0 and 1, and everything beside the conversation follows it. */
+@property --open { syntax: "<number>"; inherits: true; initial-value: 1; }
 .space { --talk: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 432px)); flex: 1; min-height: 0; display: grid; grid-template: "shelf who bar" 48px "shelf side stage" minmax(0, 1fr) / auto var(--talk) minmax(0, 1fr); }
 .with-shelf { --talk: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 612px)); }
-/* A rail of icons, each with its name beside it while someone points at it or comes with Tab. The button opens it, and
-   everything else moves aside with it. */
+/* A rail of icons. The button opens it, and everything else moves aside with it. */
 .space > .shelf { grid-area: shelf; z-index: 6; width: 56px; padding: 8px 9px; border-right: 1px solid var(--line); overflow: hidden; white-space: nowrap; transition: width .34s cubic-bezier(.2, .9, .3, 1); }
 .space.with-shelf > .shelf { width: 236px; }
-.space .shelf h2, .space .shelf .word, .space .gift { transition: opacity .22s .08s, visibility 0s; } .space .shelf [data-key=name] { animation: appear .22s .08s backwards; }
-.space:not(.with-shelf) .shelf :is(h2, .word, .gift) { opacity: 0; visibility: hidden; transition-delay: 0s; }
-.space:not(.with-shelf) .shelf :is(.side-item, .project) { anchor-name: --icon; anchor-scope: --icon; }
-.space:not(.with-shelf) .shelf [data-key=name] { position: fixed; position-anchor: --icon; left: 62px; top: anchor(center); translate: -4px -50%; padding: 4px 11px; border-radius: 9px; background: var(--ink); color: var(--card); font-size: 14px; font-weight: 500; box-shadow: 0 6px 20px #0000002e; opacity: 0; pointer-events: none; animation: none; transition: opacity .12s, translate .18s cubic-bezier(.2, .9, .3, 1); }
-.space:not(.with-shelf) .shelf :is(:hover, :focus-visible) > [data-key=name] { opacity: 1; translate: 0 -50%; }
+.space .shelf :is(h2, .word, .gift, [data-key=label]) { transition: opacity .22s .08s; }
+.space:not(.with-shelf) .shelf :is(h2, .word, .gift, [data-key=label]) { opacity: 0; transition: opacity .12s; } .space:not(.with-shelf) .shelf :is(h2, .gift) { visibility: hidden; }
+.space:not(.with-shelf) .shelf { --tip-side: right; } .composer { --tip-side: top; }
 .space .shelf > * { flex: none; } .space .shelf > ul { flex: 1; overflow: hidden auto; scrollbar-width: none; }
 .space .shelf > .bare { margin: 0 0 6px 2px; } .space .brand { gap: 12px; padding: 5px 8px; } .space .places { margin-top: 8px; gap: 2px; }
 .space .shelf .side-item, .space .shelf .project { gap: 14px; min-height: 36px; padding: 0 10px; overflow: hidden; } .space .shelf .project { padding: 0 9px; }
@@ -203,8 +204,16 @@ svg { display: block; }
 .lines::before { top: 0; } .lines b { top: 5px; } .lines::after { top: 10px; width: 10px; }
 [aria-expanded=true] > .lines::before { width: 9px; transform: translateY(2.2px) rotate(-40deg); } [aria-expanded=true] > .lines::after { width: 9px; transform: translateY(-2.2px) rotate(40deg); }
 .alone { grid-template: "shelf who" 48px "shelf side" minmax(0, 1fr) / auto minmax(0, 1fr); }
-.no-talk { --talk: 250px; grid-template-areas: "shelf who bar" "shelf stage stage"; }
-.no-talk .side { display: none; } .no-talk .stage { margin-left: 8px; }
+.space { transition: --open .34s cubic-bezier(.2, .9, .3, 1); } .no-talk { --open: 0; }
+.side { opacity: var(--open); transition: visibility .34s; } .no-talk .side { visibility: hidden; }
+/* The app lies over the place of the conversation, and its edge takes the conversation along. Both are as wide as all
+   but the rail, so 100% is less here than in --talk. */
+@media (min-width: 801px) {
+  .space:not(.alone) { --beside: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 376px)); }
+  .space:not(.alone) > .side { grid-column: side-start / stage-end; position: relative; width: var(--beside); left: calc(var(--beside) * (var(--open) - 1)); }
+  .space > .stage { grid-column: side-start / stage-end; margin-left: calc(var(--beside) * var(--open) + 8px * (1 - var(--open))); }
+  .space:has(> .divider[data-gliding]) > :is(.side, .stage) { transition: width .32s cubic-bezier(.2, .9, .3, 1), margin-left .32s cubic-bezier(.2, .9, .3, 1); }
+}
 .who { grid-area: who; display: flex; align-items: center; gap: 4px; padding: 0 10px; min-width: 0; }
 .title { min-width: 0; font: inherit; } .name { max-width: 100%; min-height: 32px; padding: 0 9px; border-radius: 99px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .name:hover { background: var(--press); }
@@ -215,8 +224,6 @@ svg { display: block; }
 .tabs button::before { width: 17px; height: 17px; }
 .tabs button:hover { color: var(--ink); }
 .tabs .on, .tabs .on:hover { background: var(--wash); border-color: var(--edge); color: var(--red); font-size: 15px; font-weight: 500; padding: 0 13px 0 10px; }
-.tabs button:not(.on)::after { content: attr(data-key); content: attr(data-key) / ""; position: absolute; z-index: 5; top: calc(100% + 6px); left: 50%; translate: -50% 0; padding: 3px 9px; border-radius: 8px; background: var(--ink); color: var(--card); font-size: 14px; text-transform: capitalize; opacity: 0; pointer-events: none; }
-.tabs button:hover::after, .tabs button:focus-visible::after { opacity: 1; transition: opacity .1s .3s; }
 .address { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .place { display: flex; align-items: center; width: clamp(120px, 15vw, 250px); padding-right: 32px; border-radius: 99px; background: var(--card); }
 .page { flex: 1; text-align: center; }
@@ -227,9 +234,10 @@ svg { display: block; }
 .live { color: var(--red); font-weight: 600; }
 
 /* Between the conversation and the app: a thread of light with a grip on it. Easier to hit than to see. */
-.divider { grid-area: stage; z-index: 4; justify-self: start; position: relative; width: 20px; margin: 0 0 8px -15px; cursor: col-resize; touch-action: none; outline: 0; }
-.divider::before { content: ""; position: absolute; inset: 0 auto 0 50%; width: 2px; translate: -50% 0; border-radius: 2px; background: linear-gradient(transparent, var(--blood) 22%, var(--blood) 78%, transparent); opacity: 0; scale: 1 .3; transition: opacity .2s, scale .32s cubic-bezier(.2, .9, .3, 1), filter .2s; }
-.divider::after { content: ""; box-sizing: border-box; position: absolute; top: 50%; left: 50%; translate: -50% -50%; width: 4px; height: 40px; border-radius: 99px; background: radial-gradient(circle, #fff 1.2px, transparent 1.7px) center / 100% 7px no-repeat, var(--off); background-size: 0 0, auto; opacity: .45; transition: width .24s cubic-bezier(.2, 1.3, .4, 1), height .24s cubic-bezier(.2, 1.3, .4, 1), opacity .15s, background-color .15s, box-shadow .2s; }
+/* It ends where the app begins, so that it never takes a click from the app. */
+.divider { grid-area: stage; z-index: 4; justify-self: start; position: relative; width: 15px; margin: 0 0 8px -15px; cursor: col-resize; touch-action: none; outline: 0; animation: appear .2s .24s backwards; }
+.divider::before { content: ""; position: absolute; inset: 0 auto 0 9px; width: 2px; translate: -50% 0; border-radius: 2px; background: linear-gradient(transparent, var(--blood) 22%, var(--blood) 78%, transparent); opacity: 0; scale: 1 .3; transition: opacity .2s, scale .32s cubic-bezier(.2, .9, .3, 1), filter .2s; }
+.divider::after { content: ""; box-sizing: border-box; position: absolute; top: 50%; left: 9px; translate: -50% -50%; width: 4px; height: 40px; border-radius: 99px; background: radial-gradient(circle, #fff 1.2px, transparent 1.7px) center / 100% 7px no-repeat, var(--off); background-size: 0 0, auto; opacity: .45; transition: width .24s cubic-bezier(.2, 1.3, .4, 1), height .24s cubic-bezier(.2, 1.3, .4, 1), opacity .15s, background-color .15s, box-shadow .2s; }
 .divider:hover::before, .divider:focus-visible::before, .divider[data-dragging]::before { opacity: .75; scale: 1 1; }
 .divider:hover::after, .divider:focus-visible::after, .divider[data-dragging]::after { width: 14px; height: 52px; opacity: 1; background: radial-gradient(circle, #fff 1.3px, transparent 1.8px) center / 100% 8px content-box repeat-y, linear-gradient(var(--blood), var(--deep)); padding: 14px 0; box-shadow: inset 0 1px #ffffff40, 0 2px 6px #0003, 0 6px 18px color-mix(in srgb, var(--blood) 35%, transparent); }
 .divider[data-dragging]::before { opacity: 1; filter: drop-shadow(0 0 5px var(--blood)); } .divider[data-dragging]::after { width: 12px; height: 64px; padding: 20px 0; }
@@ -370,6 +378,11 @@ button.option:hover { background: var(--chrome); }
 .timeline .box { display: block; margin: 5px 0; padding: 11px 14px; border: 1px solid var(--line); border-radius: 8px; font-weight: 400; }
 .box .answer { max-width: none; padding: 0; border: 0; background: none; }
 
+/* After `warm_tooltip` of SerumUI (github.com/rishabhx29/serumui), which draws it in a window of its own. */
+.tips { position: fixed; z-index: 12; top: 0; left: 0; width: max-content; max-width: 270px; padding: 6px 11px; border: 1px solid color-mix(in srgb, var(--blood) 40%, transparent); border-radius: 9px; background: color-mix(in srgb, var(--card) 94%, var(--ink)); color: var(--ink); font-size: 13.5px; font-weight: 500; line-height: 1.4; text-wrap: balance; overflow-wrap: anywhere; box-shadow: 0 5px 16px #00000038; pointer-events: none; opacity: 0; scale: .95; transform-origin: top; transition: opacity .1s, scale .1s; }
+.tips[data-side=top] { transform-origin: bottom; } .tips[data-side=right] { transform-origin: left; }
+.tips[data-shown] { opacity: 1; scale: 1; transition: opacity .14s, scale .2s cubic-bezier(.2, 1.2, .4, 1); } .tips[data-shown][data-gliding] { transition: left .18s cubic-bezier(.2, .9, .3, 1), top .18s cubic-bezier(.2, .9, .3, 1); }
+
 /* Dialogs */
 .back { position: fixed; z-index: 10; inset: 0; background: #0006; display: grid; place-items: center; padding: 16px; }
 .back.corner { background: none; place-items: start end; padding: 54px 10px 10px; }
@@ -414,7 +427,7 @@ button.option:hover { background: var(--chrome); }
   .center { padding-inline: 14px; min-height: calc(100vh - 210px); }
   .panel { width: 100%; padding: 16px 14px; }
   [data-key=panel-bar] { flex-wrap: wrap; } .find { width: 84px; }
-  .space, .space.no-talk { grid-template: "who" 44px "bar" 44px "stage" minmax(0, 1fr) "side" minmax(0, 46%) / minmax(0, 1fr); }
+  .space, .space.no-talk { grid-template: "who" 44px "bar" 44px "stage" minmax(0, 1fr) "side" minmax(0, calc(46% * var(--open))) / minmax(0, 1fr); }
   .space.alone { grid-template: "who" 44px "side" minmax(0, 1fr) / minmax(0, 1fr); }
   /* No room for a rail: the button in the bar brings the whole column, over everything. */
   .space:not(.with-shelf) > .shelf, .space .shelf > [data-key=rail-menu] { display: none; } .who > .bare[data-key=menu] { display: grid; }
@@ -423,7 +436,7 @@ button.option:hover { background: var(--chrome); }
   .who { padding: 0 6px; } .bar { padding: 0 8px; }
   .tabs .on, .tabs .on:hover { font-size: 0; padding: 0 11px; }
   .bar .ship [data-key=export], .bar-title, .open-file .hint { display: none; }
-  .stage { margin: 0 8px; } .no-talk .stage { margin-bottom: 8px; }
+  .stage { margin: 0 8px; } .no-talk .stage { margin-bottom: 8px; } .no-talk .side { overflow: clip; padding-block: 0; }
   .side { padding: 6px 8px 8px; } .side:has(.picked.open) .talk { display: none; }
   .divider { display: none; }
 }

@@ -27,7 +27,7 @@ const wide = what => page.locator(what).evaluate(n => n.getBoundingClientRect().
 const near = (a, b, why) => assert.ok(Math.abs(a - b) <= 2, `${why}: ${a}, not ${b}`)
 const sign = () => page.locator('[data-key=turn] .i:visible').getAttribute('class')
 const says = () => page.locator('.size').evaluate(n => { const s = getComputedStyle(n); return s.opacity === '0' ? '' : JSON.parse(s.getPropertyValue('--as')) })
-const still = () => page.waitForFunction(() => !document.querySelector('[data-gliding]') && !document.getAnimations().some(a => a instanceof CSSTransition))
+const still = () => page.waitForFunction(() => !document.querySelector('[data-divide][data-gliding]') && !document.getAnimations().some(a => a instanceof CSSTransition))
 async function drag(to, hold = async () => {}) {
   const b = await line.boundingBox()
   await page.mouse.move(b.x + b.width / 2, b.y + 200)
@@ -99,6 +99,11 @@ try {
   assert.ok(await line.evaluate(n => n === document.activeElement), 'the focus went away')
   console.log('ok  the arrow keys, Home and End do the same')
 
+  // The app keeps its own edge, also while the line is at its widest.
+  await line.hover()
+  await page.waitForTimeout(300)
+  assert.ok(await page.evaluate(() => { const r = document.querySelector('.stage').getBoundingClientRect(); return [.1, .5, .9].every(y => document.elementFromPoint(r.left + 2, r.top + r.height * y).closest('.stage')) }), 'the line covers the edge of the app')
+
   // The rail: a name beside the icon that someone points at, and everything moves aside once it is opened.
   await line.dblclick()
   await page.mouse.move(900, 500)
@@ -106,23 +111,52 @@ try {
   const rail = page.locator('.shelf'), left = () => page.locator('.side').evaluate(n => n.getBoundingClientRect().left)
   near(await wide('.shelf'), 56, 'the rail'); near(await wide('.shelf .brand svg'), 21, 'its drop'); near(await wide('.shelf .project b'), 19, 'the letter of a project'); near(await left(), 56, 'the conversation beside it')
   const opener = rail.getByRole('button', { name: 'Show or hide the sidebar' })
-  for (const [name, button] of [['Connectors', rail.getByRole('button', { name: 'Connectors' })], ['Duel', rail.getByRole('button', { name: 'Duel' })]]) {
-    const words = button.locator('[data-key=name]'), box = await button.boundingBox()
-    const shown = () => words.evaluate(n => +getComputedStyle(n).opacity)
-    assert.equal(await shown(), 0)
-    await button.hover()
-    await still()
-    assert.equal(await shown(), 1)
-    const at = await words.boundingBox()
-    assert.ok(at.x >= 56 && Math.abs(at.y + at.height / 2 - box.y - box.height / 2) < 3, `${name} is not beside its icon`)
-    near(await wide('.shelf'), 56, 'the rail opened by itself')
-  }
+  // One bubble names every button without words. The first one waits, and the next ones are there at once.
+  const tips = page.locator('.tips'), named = text => page.waitForFunction(text => { const n = document.querySelector('.tips'); return 'shown' in n.dataset && n.textContent === text }, text, { timeout: 3000 })
+  const beside = async button => { const a = await button.boundingBox(), b = await tips.boundingBox(); return b.x >= a.x + a.width && Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 4 }
+  await rail.getByRole('button', { name: 'Connectors' }).hover()
+  assert.equal(await tips.getAttribute('data-shown'), null, 'it came at once')
+  await named('Connectors')
+  await still()
+  assert.ok(await beside(rail.getByRole('button', { name: 'Connectors' })), 'it is not beside the icon')
+  near(await wide('.shelf'), 56, 'the rail opened by itself')
+  const since = Date.now()
+  await rail.getByRole('button', { name: 'Automations' }).hover()
+  await named('Automations')
+  assert.ok(Date.now() - since < 400, 'the next one waited again')
+  await still()
   await shot('rail-names')
+  await rail.locator('.project').hover()
+  await named('Duel')
+  // Each of them, wherever it is, whole and inside the window.
+  const bare = await page.locator('.who button, .bar button:not(.on), .bar a, .composer button, .composer label').all()
+  let count = 0
+  for (const b of bare) {
+    if (!await b.isVisible()) continue
+    await b.hover()
+    await page.waitForFunction(() => 'shown' in document.querySelector('.tips').dataset, null, { timeout: 2000 }).catch(() => {})
+    await still()
+    const t = await tips.evaluate(n => ({ shown: 'shown' in n.dataset, text: n.textContent, ...n.getBoundingClientRect().toJSON() })), words = await b.evaluate(n => n.ariaLabel || n.textContent)
+    if (!t.shown) { assert.fail(`nothing explains "${words}"`) }
+    assert.ok(t.left >= 0 && t.right <= 1360 && t.top >= 0 && t.bottom <= 850, `"${t.text}" is cut off`)
+    count++
+  }
+  assert.ok(count > 10, `only ${count} were tried`)
+  await page.locator('[data-key=attach]').hover(); await named('Attach pictures, PDFs or text files'); await still(); await shot('tip-attach')
+  await page.emulateMedia({ colorScheme: 'dark' }); await still(); await shot('tip-dark'); await page.emulateMedia({ colorScheme: null })
+  // It goes with a press and with Escape, and an open menu needs none.
+  await page.getByRole('button', { name: 'More options', exact: true }).hover(); await named('More options')
+  await page.mouse.down(); await page.mouse.up()
+  await page.locator('[data-key=plus-menu]').waitFor()
+  assert.equal(await tips.getAttribute('data-shown'), null)
+  await page.keyboard.press('Escape')
   await page.mouse.move(900, 500)
   await opener.focus()
   await page.keyboard.press('Tab'); await page.keyboard.press('Tab')
-  await still()
-  assert.equal(await rail.locator('[data-key=new] [data-key=name]').evaluate(n => getComputedStyle(n).opacity), '1', 'no name for the keyboard')
+  await named('New')
+  await page.keyboard.press('Escape')
+  assert.equal(await tips.getAttribute('data-shown'), null, 'Escape leaves it there')
+  console.log(`ok  a bubble explains each of ${count} buttons, at once after the first one, and goes when it should`)
   // On the way, the conversation begins where the rail ends, in every frame.
   const way = await opener.evaluate(b => new Promise(done => {
     const all = [], from = performance.now(), look = () => { all.push([document.querySelector('.shelf').getBoundingClientRect().right, document.querySelector('.side').getBoundingClientRect().left]); performance.now() - from < 500 ? requestAnimationFrame(look) : done(all) }
@@ -134,7 +168,13 @@ try {
   assert.equal(await opener.getAttribute('aria-expanded'), 'true')
   near(await left(), 236, 'the conversation beside the open column')
   await shot('rail-open')
-  await opener.click()
+  // Closing it must not show names on the way.
+  const popped = await opener.evaluate(b => new Promise(done => {
+    let any = false
+    const from = performance.now(), look = () => { any ||= 'shown' in document.querySelector('.tips').dataset; performance.now() - from < 700 ? requestAnimationFrame(look) : done(any) }
+    b.click(); look()
+  }))
+  assert.equal(popped, false, 'a name pops up while it closes')
   await still()
   near(await left(), 56, 'after closing it')
   await page.setViewportSize({ width: 390, height: 800 })
@@ -146,7 +186,7 @@ try {
   await page.getByRole('button', { name: 'Close the sidebar' }).click({ position: { x: 360, y: 300 } })
   await rail.waitFor({ state: 'hidden' })
   await page.setViewportSize({ width: 1360, height: 850 })
-  console.log('ok  the rail names its icons, opens with everything moving aside, and is a drawer on a phone')
+  console.log('ok  the rail opens with everything moving aside, and is a drawer on a phone')
 
   // The other screens follow the width they have.
   for (const pane of ['Code', 'More']) {
@@ -170,14 +210,36 @@ try {
   assert.equal(seen.end, '1')
   assert.ok(seen.all.every((o, i) => !i || o <= seen.all[i - 1]), 'the empty frame came into sight')
   console.log('ok  an app that loads shows no empty frame')
-  await page.getByRole('button', { name: 'Hide the conversation' }).click()
+  // The conversation leaves and comes back like the rail: the app's edge glides, and takes the conversation along.
+  const glide = async (name, to) => {
+    const all = await page.getByRole('button', { name }).evaluate(b => new Promise(done => {
+      const all = [], at = s => document.querySelector(s).getBoundingClientRect(), from = performance.now()
+      const look = () => { all.push({ edge: at('.stage').left, end: at('.side').right, button: b.getBoundingClientRect().left }); performance.now() - from < 600 ? requestAnimationFrame(look) : done(all) }
+      look(); b.click()
+    }))
+    await still()
+    const way = Math.sign(to - all[0].edge)
+    near(all.at(-1).edge, to, name)
+    assert.ok(all.every((f, i) => !i || (f.edge - all[i - 1].edge) * way > -1), `${name}: it goes back on the way`)
+    assert.ok(all.filter(f => Math.abs(f.edge - to) > 3 && Math.abs(f.edge - all[0].edge) > 3).length > 3, `${name}: it jumps`)
+    assert.ok(all.every(f => f.edge - f.end > -1 && f.edge - f.end < 9), `${name}: the conversation comes apart from the app`)
+    assert.ok(all.every(f => Math.abs(f.button - all[0].button) < 1), `${name}: the button moves away from the mouse`)
+  }
+  const edge = await page.locator('.stage').evaluate(n => n.getBoundingClientRect().left)
+  await glide('Hide the conversation', 64)
   assert.equal(await line.count(), 0)
-  await page.getByRole('button', { name: 'Show the conversation' }).click()
-  for (const width of [390, 768, 801, 1024]) {
+  assert.equal(await page.locator('.side').isVisible(), false)
+  await shot('no-talk')
+  await glide('Show the conversation', edge)
+  assert.equal(await page.locator('.side').isVisible(), true)
+  console.log('ok  the conversation closes and opens as smoothly as the rail')
+  for (const width of [390, 768, 801, 1024, 1360]) {
     await page.setViewportSize({ width, height: 800 })
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `wider than ${width}`)
     assert.ok(await fits(), `the bar doesn't fit at ${width}`)
     assert.equal(await line.isVisible(), width > 800)
+    const row = await page.evaluate(() => ['plus', 'voice', 'mode', 'send'].map(key => document.querySelector(`.composer [data-key=${key}]`)?.getBoundingClientRect()).filter(r => r?.width).map(r => r.top + r.height / 2))
+    assert.ok(row.length >= 3 && Math.max(...row) - Math.min(...row) < 3, `the buttons under the box take two lines at ${width}`)
     await shot('at-' + width)
   }
   console.log('ok  every screen fits from a phone to a desk, and the line is only there beside the app')
@@ -202,6 +264,6 @@ try {
   assert.deepEqual(errors, [])
 } catch (e) {
   await page.screenshot({ path: join(tmpdir(), 'failed-divide.png') }).catch(() => {})
-  if (shots) await shot('failed')
+  if (shots) await shot('failed').catch(() => {})
   console.log(errors); throw e
 } finally { await cleanUp(home, [server], browser) }

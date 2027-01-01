@@ -19,6 +19,8 @@ pub struct View<Msg> {
     priv says: Vec<(str, str)>
     /// What `feel` said about it.
     priv feels: str
+    /// What `tip` said about it.
+    priv hint: str
     /// Whether `disabled` switched the next element off.
     priv off: bool
     /// What search engines and shared links say about the page: see `describe`.
@@ -27,13 +29,13 @@ pub struct View<Msg> {
 }
 
 pub fn View.new<Msg>() -> View<Msg> {
-    View<Msg> { out: "", clicks: [], inputs: 0, want: std.u64.MAX, text: "", found: .None, says: [], feels: "", off: false, about: "", picture: "" }
+    View<Msg> { out: "", clicks: [], inputs: 0, want: std.u64.MAX, text: "", found: .None, says: [], feels: "", hint: "", off: false, about: "", picture: "" }
 }
 
 /// A view that asks input `index` which message `text` makes. Drawing again finds it, so a field's
 /// function can use anything `draw` can see and never has to be stored.
 pub fn View.asking<Msg>(index: u64, text: str) -> View<Msg> {
-    View<Msg> { out: "", clicks: [], inputs: 0, want: index, text: text.clone(), found: .None, says: [], feels: "", off: false, about: "", picture: "" }
+    View<Msg> { out: "", clicks: [], inputs: 0, want: index, text: text.clone(), found: .None, says: [], feels: "", hint: "", off: false, about: "", picture: "" }
 }
 
 /// Appends `s` with the five HTML-significant characters escaped, for text and quoted attributes.
@@ -72,6 +74,8 @@ priv fn View.open<Msg>(mut v: View<Msg>, tag: str, key: str, class: str) {
     for s in std.mem.replace(mut v.says, []) { v.attr("aria-${s.0}", s.1) }
     let feel = std.mem.replace(mut v.feels, "")
     if feel.len() > 0 { v.attr("data-feel", feel) }
+    let hint = std.mem.replace(mut v.hint, "")
+    if hint.len() > 0 { v.attr("data-tip", hint); v.attr("aria-description", hint) }
     // Without a type, the browser takes a button for the one that sends the form around it.
     if tag == "button" { v.attr("type", "button") }
     let off = std.mem.replace(mut v.off, false)
@@ -121,6 +125,10 @@ pub fn View.aria<Msg>(mut v: View<Msg>, name: str, value: str) { v.says.push((na
 /// dragged inside its container, with its way in `--x` and `--y` and its swing in `--tilt`. Both only decorate:
 /// `lean` and the swing are off for people who asked for less motion, and no message is sent.
 pub fn View.feel<Msg>(mut v: View<Msg>, how: str) { v.feels = how.clone() }
+
+/// Explains the next element in a few words, in the bubble that `tips` draws: `v.tip("Put the app online")` before a
+/// button. Screen readers say it after the name. A button that only shows an icon needs none: its name is used.
+pub fn View.tip<Msg>(mut v: View<Msg>, text: str) { v.hint = text.clone() }
 
 /// Switches the next element off while `on` is true: `v.disabled(m.saving)` before a button or a field. It
 /// then sends nothing, with the mouse or the keyboard, and gets its place back when it is on again. Before
@@ -346,6 +354,16 @@ pub fn View.divider<Msg>(mut v: View<Msg>, key: str, class: str, label: str, siz
     v.attr("data-divide", "$size")
     v.input_attr(send)
     v.out.push(">")
+    v.close("div")
+}
+
+/// The bubble that names what someone points at or reaches with Tab: every button and link that shows no words, and
+/// whatever has a `tip`. Draw it once, last on the page. The first one waits a moment and the next ones come at once.
+/// The host fills and places it, and its style has `position: fixed`. It is there while it has `data-shown`, and has
+/// `data-gliding` on its way from one to the next. `--tip-side: right` on an element, or `top`, asks for another side.
+pub fn View.tips<Msg>(mut v: View<Msg>, key: str, class: str) {
+    v.open("div", key, class)
+    v.out.push(" data-tips aria-hidden=\"true\">")
     v.close("div")
 }
 

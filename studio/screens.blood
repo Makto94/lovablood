@@ -25,11 +25,12 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
     if m.delete_open { confirm_delete(m, mut v) }
     if m.github.open { github(m, mut v) }
     if m.renew.open { renew(m, mut v) }
+    v.tips("tips", "tips")
 }
 
 priv fn side_item(key: str, sign: str, label: str, on_now: bool, move msg: Msg, mut v: vein.View<Msg>) {
     v.aria("pressed", if on_now { "true" } else { "false" })
-    v.press(key, "side-item i i-$sign", "", move msg) { mut v => v.text("span", "name", "", label) }
+    v.press(key, "side-item i i-$sign", "", move msg) { mut v => v.text("span", "label", "", label) }
 }
 
 /// Opens and closes the column on the left. Its three lines become an arrow while it is open.
@@ -54,7 +55,7 @@ priv fn shelf(m: Model, mut v: vein.View<Msg>) {
             side_item("connectors-item", "plug", "Connectors", m.pages.open == "connectors", .Page(.Open("connectors")), mut v)
             side_item("automations-item", "clock", "Automations", m.pages.open == "automations", .Page(.Open("automations")), mut v)
             // It opens a window, so it is never the place that someone is at.
-            v.press("models-item", "side-item i i-spark", "", .ShowModels(true)) { mut v => v.text("span", "name", "", "Models") }
+            v.press("models-item", "side-item i i-spark", "", .ShowModels(true)) { mut v => v.text("span", "label", "", "Models") }
         }
         if m.home.projects.len() > 0 {
             v.text("h2", "projects-title", "", "Projects")
@@ -64,7 +65,7 @@ priv fn shelf(m: Model, mut v: vein.View<Msg>) {
                         if p.id == m.at.id { v.aria("current", "true") }
                         v.press("open", if p.id == m.at.id { "project on" } else { "project" }, "", .OpenProject(p.id.clone())) { mut v =>
                             v.text("b", "letter", "", p.name[0..p.name.floor_char_boundary(1)].upper())
-                            v.text("span", "name", "", p.name)
+                            v.text("span", "label", "", p.name)
                             if p.id == m.at.id && m.at.running { v.trusted("<i class=\"busy-dot\" aria-hidden=\"true\"></i>") }
                         }
                     }
@@ -110,17 +111,16 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
                 if m.menu == "plus" {
                     v.popup("plus-menu", "menu up", "More options", .Menu("")) { mut v =>
                         v.button("model", "menu-item i i-spark", if m.can_build() { if m.chosen() is .Some(s) { "${s.label}: ${m.model}" } else { m.model.clone() } } else { "Connect a model" }, .ShowModels(true))
-                        if m.at.preview.len() > 0 { v.button("plus-comment", "menu-item i i-ask", "Comment on things in the app", .CommentInApp) }
+                        if m.at.preview.len() > 0 { v.button("plus-pick", "menu-item i i-pick", "Point at something in the app", .PickInApp); v.button("plus-comment", "menu-item i i-ask", "Comment on things in the app", .CommentInApp) }
                     }
                 }
             }
             v.files("attach", "round attach i i-clip", "Attach pictures, PDFs or text files", "/api/files", "", { move s => .Attached(s) })
             v.voice("voice", if m.listening { "round voice i i-mic on" } else { "round voice i i-mic" }, if m.listening { "Stop listening" } else { "Speak. Your browser turns it into text, and may use an online service to do it." }, { move s => .Heard(s) })
-            if m.at.preview.len() > 0 { v.toggle("pick", "pill small", "Select", m.picking, if m.picking { .StopPicking } else { .PickInApp }) }
-            if m.loaded && !m.can_build() { v.button("connect", "connect", "Connect a model", .ShowModels(true)) }
+            if m.loaded && !m.can_build() { v.tip("Choose who writes the code"); v.button("connect", "connect", "Connect a model", .ShowModels(true)) }
             v.el("span", "mode-spot", "spot end") { mut v =>
                 v.aria("expanded", if m.menu == "mode" { "true" } else { "false" })
-                for x in MODES { if x.0 == m.mode { v.button("mode", "mode", x.1, .Menu("mode")) } }
+                for x in MODES { if x.0 == m.mode { v.tip(x.2); v.button("mode", "mode", x.1, .Menu("mode")) } }
                 if m.menu == "mode" {
                     v.popup("mode-menu", "menu up right", "What a request does", .Menu("")) { mut v =>
                         for x in MODES {
@@ -237,6 +237,7 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
                 } else {
                     v.el("h1", "title", "title") { mut v =>
                         v.aria("expanded", if m.menu == "project" { "true" } else { "false" })
+                        v.tip("Rename, duplicate, delete and more")
                         v.button("name", "name", m.at.name, .Menu("project"))
                     }
                 }
@@ -264,7 +265,7 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
         if !alone { stage_bar(m, mut v) }
         talk(m, mut v)
         if !alone {
-            if !m.talk_hidden { v.divider("talk", "divider", "Width of the conversation", m.talk_width, { move s => .TalkWidth(s) }) }
+            if !m.talk_hidden { v.tip("Drag to resize, double-click to reset"); v.divider("talk", "divider", "Width of the conversation", m.talk_width, { move s => .TalkWidth(s) }) }
             v.el("main", "stage", "stage") { mut v =>
                 // The app keeps running behind the other panes, so nobody loses their place in it.
                 v.el("div", "preview-pane", if m.pane == .Preview { "layer" } else { "layer gone" }) { mut v => if m.at.lab.on { lab_pane(m, mut v) } else { preview(m, mut v) } }
@@ -302,7 +303,7 @@ priv fn stage_bar(m: Model, mut v: vein.View<Msg>) {
         if m.pane != .Preview {
             v.text("strong", "bar-title", "bar-title", if m.pane == .Code { "Code" } else { "More" })
             v.el("span", "ship", "ship") { mut v =>
-                if m.pane == .Code && !m.at.lab.on { v.button("export", "quiet i i-down", "Download", .Export) }
+                if m.pane == .Code && !m.at.lab.on { v.tip("All the code, in one file"); v.button("export", "quiet i i-down", "Download", .Export) }
                 v.press("close-pane", "round", if m.at.lab.on { "Back to the change" } else { "Back to the preview" }, .ShowPane(.Preview)) { mut v => icon("close", mut v) }
             }
             return
@@ -333,8 +334,10 @@ priv fn stage_bar(m: Model, mut v: vein.View<Msg>) {
             }
         }
         v.el("span", "ship", "ship") { mut v =>
-            if m.at.live.len() > 0 { v.link("live", "quiet live", m.at.live, "Open live app") }
+            if m.at.live.len() > 0 { v.tip("The published app, in a new tab"); v.link("live", "quiet live", m.at.live, "Open live app") }
+            v.tip("Share the app or its code")
             v.button("share", "pill", "Share", .ShowShare(true))
+            v.tip("Put the app online, on your own Google Cloud")
             v.button("publish", "pill blood", "Publish", .ShowPublish(true))
         }
     }
@@ -439,6 +442,7 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
         }
         if m.at.running {
             let last = if m.at.events.len() > 0 { m.at.events[m.at.events.len() - 1].clone() } else { Event { kind: "user", text: "" } }
+            v.tip("See every step")
             v.button("working", "working", doing(last, m.at.quiet), .ShowDetails(last_turn(m)))
         }
         note(m.note, mut v)
@@ -592,8 +596,8 @@ priv fn picked(m: Model, mut v: vein.View<Msg>) {
     v.el("section", "picked", if m.opened.len() > 0 { "picked open" } else { "picked" }) { mut v =>
         v.el("div", "head", "row") { mut v =>
             v.text("span", "what", "what i i-pick", name)
-            if m.is_single() { v.toggle("edit", "pill small", "Edit", m.opened == "edit", .ShowPicked("edit")) }
-            if m.place.len() > 0 { v.toggle("code", "pill small", "Where it is", m.opened == "code", .ShowPicked("code")) }
+            if m.is_single() { v.tip("Change it here, without AI"); v.toggle("edit", "pill small", "Edit", m.opened == "edit", .ShowPicked("edit")) }
+            if m.place.len() > 0 { v.tip("The place in the code that goes along"); v.toggle("code", "pill small", "Where it is", m.opened == "code", .ShowPicked("code")) }
             v.press("unpick", "detach", "Remove $name", .ClearPick) { mut v => icon("close", mut v) }
         }
         if m.place_note.len() > 0 { v.text("p", "lost", "", "It isn't in the code, so the request goes without it.") }
