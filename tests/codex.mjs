@@ -1,16 +1,18 @@
 // Runs a real, installed Codex through `codex exec`, connected to `lovablood mcp` as docs/agents.md says,
 // against a scripted API on this computer. No real model takes part: the script decides what "the model"
 // does, so this proves that the two programs understand each other, not that a model does.
+// The whole way: an app, an edit that one of its own tests refuses, the fix, and an export that is then
+// built and started without Lovablood.
 // Its home folder is a new one, it has no sign-in, and its way to the internet is closed.
 //   node tests/codex.mjs
 // In the Lab: never, because it needs Codex itself
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
-import { cleanUp, freePort, toolchain } from './suite.mjs'
+import { blood, cleanUp, freePort, toolchain } from './suite.mjs'
 
 const root = new URL('..', import.meta.url).pathname
 const home = mkdtempSync(join(tmpdir(), 'lovablood-codex-'))
@@ -44,7 +46,7 @@ LOVABLOOD_PORT = "${port}"
 LOVABLOOD_TOOLCHAIN = "${toolchain}"
 `)
 
-let running
+let running, server
 /// The studio that opened with Codex closes with it, a moment later.
 async function closed() {
   for (let i = 0; i < 100; i++) { try { await fetch(at + '/api/home') } catch { return true } await new Promise(r => setTimeout(r, 100)) }
@@ -100,6 +102,15 @@ try {
     use('change_app', { app, summary: 'A counter', files: [{ path, content: counter.replace('m.started = true', 'm.missing = true') + 'fn wrong() -> u64 { "no" }\n' }, picture] }),
     use('change_app', { app, summary: 'A counter', files: [{ path, content: counter }] }),
     use('read_app', { app }),
+    // An edit that compiles and does the wrong thing: only the app's own test can tell.
+    use('change_app', { app, summary: 'Count the taps', files: [
+      { path, old: 'started: bool = false', new: 'started: bool = false, taps: u64 = 0' },
+      { path, old: 'm.started = true', new: '{ m.started = true; m.taps += 2 }' },
+      { path, old: `if m.started { "It's alive." }`, new: 'if m.started { "Tapped ${m.taps} times." }' },
+      { path: 'app/app_tests.blood', old: 'assert m.started', new: 'assert m.started\n    assert m.taps == 1' },
+    ] }),
+    use('change_app', { app, summary: 'Count the taps', files: [{ path, old: 'm.taps += 2', new: 'm.taps += 1' }] }),
+    use('export_app', { app }),
     use('publish_app', { app, region: 'europe-west1' }),
     use('app_status', { app }),
     use('app_data', { app, op: 'delete-user', id: 'x' }),
@@ -119,14 +130,39 @@ try {
   assert.match(execFileSync('git', ['-C', join(home, 'Lovablood/counter'), 'log', '-1', '--format=%B'], { encoding: 'utf8' }), /Model: Codex/)
   console.log('ok  it made an app with a picture, read a failure and sent only the fix')
   r = answered(sent, 7)
+  assert.ok(!r.ok && /doesn't pass yet[\s\S]*Tests failed[\s\S]*app_tests\.blood:8[\s\S]*2 != 1/.test(r.text), r.text)
+  r = answered(sent, 8)
+  assert.ok(r.ok && /Passed types, tests and build/.test(r.text), r.text)
+  console.log('ok  it edited the app, and a wrong number was caught by the app\'s own test and fixed')
+  r = answered(sent, 9)
+  const file = r.text.match(/the file (\S+\.tar\.gz)\./)?.[1]
+  assert.ok(r.ok && file && r.text.includes(`${at}/api/p/counter/export`), r.text)
+  const out = join(home, 'elsewhere'), own = join(out, 'counter')
+  mkdirSync(out)
+  // Codex has ended, and Lovablood with it. What is left is the file, the compiler and the system.
+  assert.ok(await closed(), 'the studio outlived Codex')
+  execFileSync('tar', ['xzf', file, '-C', out])
+  assert.ok(!existsSync(join(own, '.lovablood')))
+  const alone = { PATH: process.env.PATH, HOME: process.env.HOME, BLOOD: blood, BLOOD_TOOLCHAIN: 'local' }
+  const said = execFileSync('./build.sh', { cwd: own, env: alone, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+  assert.match(said, /Start it with/)
+  const own_port = await freePort(), own_at = `http://localhost:${own_port}`
+  server = spawn('./server', [String(own_port)], { cwd: join(own, 'dist'), env: { PATH: process.env.PATH }, stdio: 'ignore' })
+  let page = ''
+  for (let i = 0; i < 50 && !page; i++) { try { page = await (await fetch(own_at)).text() } catch { await new Promise(r => setTimeout(r, 100)) } }
+  assert.match(page, /Counter/)
+  const wasm = Buffer.from(await (await fetch(own_at + '/app.wasm')).arrayBuffer())
+  assert.ok(WebAssembly.validate(wasm) && wasm.includes('Tapped '), 'the exported app is not the edited one')
+  assert.equal((await fetch(own_at + '/pictures/logo.png')).status, 200)
+  console.log('ok  the export, unpacked elsewhere, passes its tests, builds and starts without Lovablood')
+  r = answered(sent, 10)
   assert.ok(r.ok && /waits for the person/.test(r.text), r.text)
-  const s = JSON.parse(answered(sent, 8).text)
+  const s = JSON.parse(answered(sent, 11).text)
   assert.match(s.waiting_for_the_person.join(), /^Codex wants to publish this app/)
-  assert.deepEqual([s.live, s.working, s.versions.length], ['', false, 2])
+  assert.deepEqual([s.live, s.working, s.versions.length], ['', false, 3])
   assert.throws(() => readFileSync(join(home, 'deployed')), /ENOENT/)
   console.log('ok  Publish came back as waiting for the person, not as an error, and nothing was published')
-  r = answered(sent, 9)
+  r = answered(sent, 12)
   assert.ok(!r.ok && /approval/.test(r.text), r.text)
   console.log('ok  Codex keeps app_data for a person to allow, and says so')
-  assert.ok(await closed(), 'the studio outlived Codex')
-} finally { running?.kill('SIGKILL'); await closed(); await cleanUp(home, [running], model) }
+} finally { running?.kill('SIGKILL'); await closed(); await cleanUp(home, [running, server], model) }

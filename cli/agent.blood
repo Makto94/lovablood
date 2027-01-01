@@ -292,8 +292,7 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
     let (repairs, polished, cuts) = (0u64, 0u64, 0u64)
     // What the last request took by the model's own count, and by `needed`.
     let (counted, size_then) = (0u64, 0u64)
-    let spent_in: u64 = 0
-    let spent_out: u64 = 0
+    let spent = studio.Spent {}
     let last: Proof = Proof { ok: true, report: "" }
     let error = "This took more steps than one turn allows. Say \"continue\" to go on."
     for _step in 0..kind.steps() {
@@ -304,13 +303,13 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
             if left == 0 { error = outgrown(model, room, most); break }
             body = limited(body, left)
         }
-        let a = ask(p, key, body, own(dir, "request.json")) catch {
-            ProviderError { message } => { error = message; break }
+        let a = ask(p, key, body, own(dir, "request.json"), mut spent.retries) catch {
+            ProviderError { message } => { error = message; note_spent(dir, spent); break }
         }
         counted = a.tokens_in
         size_then = size_now
-        spent_in += a.tokens_in
-        spent_out += a.tokens_out
+        add_answer(mut spent, a)
+        note_spent(dir, spent)
         let written = if p.id == LOCAL && a.calls.len() == 0 { written_calls(a.text, offered) } else { Written {} }
         if written.calls.len() > 0 { take_written_calls(mut a, written, "written_${messages.len()}") }
         if a.refused { error = "The model declined this request."; break }
@@ -371,7 +370,7 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
         if writes { settle(dir, title, last, model) }
         if idle { say_idle(dir, model) }
     }
-    if spent_in + spent_out > 0 { log(dir, "usage", "${grouped(spent_in)} tokens in, ${grouped(spent_out)} out, $model", true) }
+    if spent.tokens_in + spent.tokens_out > 0 { log(dir, "usage", "${grouped(spent.tokens_in)} tokens in, ${grouped(spent.tokens_out)} out, $model", true) }
 }
 
 pub fn files_changed(dir: str) -> bool needs { std.sys.Process } { git(dir, ["status", "--porcelain"]).out.trim().len() > 0 }

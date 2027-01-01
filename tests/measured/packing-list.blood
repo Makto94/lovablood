@@ -1,0 +1,64 @@
+/// A right answer to the request "packing-list" in scripts/measure.mjs. tests/acceptance.mjs also breaks it on purpose.
+namespace app
+
+pub const TITLE: str = "Packing list"
+
+pub fn data() -> vein.Data { vein.Data {} }
+
+const GROUPS: Vec<str> = ["Clothes", "Papers", "Other"]
+
+@derive(std.Json, Eq)
+pub struct Thing { pub name: str = "", pub group: str = "", pub packed: bool = false }
+
+@derive(Eq)
+pub enum Msg { Draft(str), Group(str), Add, Tick(u64), Loaded }
+
+pub struct Model { pub draft: str = "", pub group: str = "Clothes", pub things: Vec<Thing> = [] }
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) { cmds.load("things", .Loaded) }
+
+pub fn left(all: Vec<Thing>) -> u64 {
+    let n: u64 = 0
+    for t in all { if !t.packed { n += 1 } }
+    n
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "Packing list")
+        v.form("add", "row", .Add) { mut v =>
+            v.field("draft", "", "text", "What to pack", m.draft, { move s => .Draft(s) })
+            v.select("group", "", "Group", m.group, [("Clothes", "Clothes"), ("Papers", "Papers"), ("Other", "Other")], { move s => .Group(s) })
+            v.button("go", "primary", "Add", .Add)
+        }
+        v.status("left", "", "${left(m.things)} left to pack")
+        for g in GROUPS {
+            v.el("section", "group-$g", "") { mut v =>
+                v.text("h2", "name", "", g)
+                v.el("ul", "list", "") { mut v =>
+                    for i in 0..m.things.len() {
+                        let t = m.things[i].clone()
+                        if t.group == g { v.el("li", "thing-$i", "") { mut v => v.toggle("tick", "", t.name, t.packed, .Tick(i)) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Draft(s) => m.draft = s
+        .Group(s) => m.group = s
+        .Add => if m.draft.trim().len() > 0 {
+            m.things.push(Thing { name: m.draft.trim(), group: m.group.clone() })
+            m.draft = ""
+            cmds.save("things", std.json.encode(m.things))
+        }
+        .Tick(i) => if i < m.things.len() {
+            m.things[i].packed = !m.things[i].packed
+            cmds.save("things", std.json.encode(m.things))
+        }
+        .Loaded => m.things = std.json.decode<Vec<Thing>>(cmds.reply.body) ?? m.things.clone()
+    }
+}

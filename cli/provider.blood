@@ -72,8 +72,9 @@ pub struct Tool { name: str, about: str, schema: str }
 
 pub struct Call { id: str, name: str, input: std.json.Value }
 
-/// A model's answer. `raw` is its message exactly as it came, to be sent back unchanged.
-pub struct Answer { raw: str, text: str, calls: Vec<Call>, cut_off: bool, refused: bool, tokens_in: u64, tokens_out: u64 }
+/// A model's answer. `raw` is its message exactly as it came, to be sent back unchanged. Of `tokens_in`, `cached` came
+/// from the provider's cache and `written` went into it. `model` is the one that says it answered.
+pub struct Answer { raw: str, text: str, calls: Vec<Call>, cut_off: bool, refused: bool, tokens_in: u64, cached: u64 = 0, written: u64 = 0, tokens_out: u64, model: str = "" }
 
 @derive(Eq, Show)
 pub struct ProviderError { message: str }
@@ -91,6 +92,9 @@ pub fn at_str(v: std.json.Value, key: str) -> str {
 pub fn at_u64(v: std.json.Value, key: str) -> u64 {
     std.num.parse_u64((v.get(key) ?? std.json.Value.Null).encode()) ?? 0
 }
+
+/// Everything that a model read, by Anthropic's count, which names the parts of it apart.
+pub fn all_in(usage: std.json.Value) -> u64 { at_u64(usage, "input_tokens") + at_u64(usage, "cache_read_input_tokens") + at_u64(usage, "cache_creation_input_tokens") }
 
 pub fn items_at(v: std.json.Value, key: str) -> Vec<std.json.Value> {
     let out: Vec<std.json.Value> = []
@@ -154,7 +158,7 @@ pub fn result_messages(p: Provider, calls: Vec<Call>, results: Vec<(str, bool)>)
 
 pub fn parse_answer(p: Provider, body: str) -> Answer fails { ProviderError } {
     let v = std.json.decode<std.json.Value>(body) catch { _ => fail ProviderError { message: "The provider sent something that isn't JSON." } }
-    let a = Answer { raw: "", text: "", calls: [], cut_off: false, refused: false, tokens_in: 0, tokens_out: 0 }
+    let a = Answer { raw: "", text: "", calls: [], cut_off: false, refused: false, tokens_in: 0, tokens_out: 0, model: at_str(v, "model") }
     let usage = v.get("usage") ?? std.json.Value.Null
     match p.format {
         .Anthropic => {
@@ -169,7 +173,9 @@ pub fn parse_answer(p: Provider, body: str) -> Answer fails { ProviderError } {
             a.cut_off = stop == "max_tokens"
             a.refused = stop == "refusal"
             if stop != "tool_use" { a.calls.clear() }
-            a.tokens_in = at_u64(usage, "input_tokens") + at_u64(usage, "cache_read_input_tokens") + at_u64(usage, "cache_creation_input_tokens")
+            a.tokens_in = all_in(usage)
+            a.cached = at_u64(usage, "cache_read_input_tokens")
+            a.written = at_u64(usage, "cache_creation_input_tokens")
             a.tokens_out = at_u64(usage, "output_tokens")
         }
         .Chat => {
@@ -186,7 +192,12 @@ pub fn parse_answer(p: Provider, body: str) -> Answer fails { ProviderError } {
             }
             a.cut_off = at_str(choices[0], "finish_reason") == "length"
             a.tokens_in = at_u64(usage, "prompt_tokens")
-            a.tokens_out = at_u64(usage, "completion_tokens")
+            let parts = usage.get("prompt_tokens_details") ?? std.json.Value.Null
+            a.cached = at_u64(parts, "cached_tokens")
+            a.written = at_u64(parts, "cache_write_tokens")
+            // Some leave the thinking out of this number and have it only in the sum.
+            let all = at_u64(usage, "total_tokens")
+            a.tokens_out = std.num.max(at_u64(usage, "completion_tokens"), if all > a.tokens_in { all - a.tokens_in } else { 0 })
         }
     }
     a
@@ -220,8 +231,8 @@ pub fn Provider.patience(p: Provider) -> u64 { if p.id == LOCAL { 3600 } else { 
 /// Where requests go, below the provider's address.
 pub fn Provider.path(p: Provider) -> str { match p.format { .Anthropic => "/messages", .Chat => "/chat/completions" } }
 
-/// Sends one request, retrying what is worth retrying.
-pub fn ask(p: Provider, key: str, body: str, scratch: str) -> Answer
+/// Sends one request, retrying what is worth retrying, and adds each retry to `retries`.
+pub fn ask(p: Provider, key: str, body: str, scratch: str, mut retries: u64) -> Answer
     needs { std.sys.Process, std.sys.Fs, std.sys.Clock }
     fails { ProviderError }
 {
@@ -234,6 +245,7 @@ pub fn ask(p: Provider, key: str, body: str, scratch: str) -> Answer
         if !again || attempt == 3 { fail ProviderError { message: explain(p, status, text) } }
         std.sys.Clock.sleep(std.time.seconds(wait.to_i64()))
         wait = wait * 3
+        retries += 1
     }
     fail ProviderError { message: "${p.label} did not answer." }
 }

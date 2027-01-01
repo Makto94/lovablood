@@ -1,0 +1,59 @@
+/// A right answer to the request "tip-calculator" in scripts/measure.mjs. tests/acceptance.mjs also breaks it on purpose.
+namespace app
+
+pub const TITLE: str = "Tip calculator"
+
+pub fn data() -> vein.Data { vein.Data {} }
+
+@derive(Eq)
+pub enum Msg { Bill(str), Tip(u64), People(str) }
+
+pub struct Model { pub bill: str = "", pub tip: u64 = 15, pub people: str = "2" }
+
+pub fn start(mut _m: Model, mut _cmds: vein.Cmds<Msg>) {}
+
+/// Whole cents from what someone typed, or nothing.
+pub fn cents(text: str) -> Option<u64> {
+    let parts = text.trim().replace(",", ".").splitn(".", 2)
+    let whole = std.num.parse_u64(parts[0]) ?? return .None
+    if whole > 1_000_000 { return .None }
+    if parts.len() == 1 { return .Some(whole * 100) }
+    let rest = parts[1].clone()
+    if rest.len() > 2 { return .None }
+    while rest.len() < 2 { rest.push("0") }
+    .Some(whole * 100 + (std.num.parse_u64(rest) ?? return .None))
+}
+
+pub fn shown(c: u64) -> str { "$$${c / 100}.${if c % 100 < 10 { "0" } else { "" }}${c % 100}" }
+
+pub fn tip_of(bill: u64, tip: u64) -> u64 { (bill * tip + 50) / 100 }
+
+/// Rounded up, so that the bill is always covered.
+pub fn each_of(total: u64, people: u64) -> u64 { (total + people - 1) / people }
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "Tip calculator")
+        v.field("bill", "", "text", "Bill", m.bill, { move s => .Bill(s) })
+        v.el("fieldset", "tips", "") { mut v =>
+            v.text("legend", "name", "", "Tip")
+            for t in [10u64, 15, 20] { v.toggle("tip-$t", "", "$t%", m.tip == t, .Tip(t)) }
+        }
+        v.field("people", "", "number", "People", m.people, { move s => .People(s) })
+        let people = std.num.parse_u64(m.people) ?? 0
+        if cents(m.bill) is .Some(bill) && people > 0 {
+            let tip = tip_of(bill, m.tip)
+            v.text("p", "tip", "", "Tip ${shown(tip)}")
+            v.text("p", "total", "", "Total ${shown(bill + tip)}")
+            v.text("p", "each", "", "Each pays ${shown(each_of(bill + tip, people))}")
+        } else { v.text("p", "hint", "", "Type the bill and how many share it.") }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut _cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Bill(s) => m.bill = s
+        .Tip(t) => m.tip = t
+        .People(s) => m.people = s
+    }
+}

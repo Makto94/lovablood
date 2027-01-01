@@ -28,6 +28,12 @@ test "a chat answer with broken arguments is survived" {
     assert at_str(a.calls[0].input, "path") == ""
 }
 
+test "what a chat answer used is counted with its cache, and with thinking that only the sum has" {
+    let body = r#"{"model":"m-1","choices":[{"message":{"content":"Hi"}}],"usage":{"prompt_tokens":100,"completion_tokens":5,"total_tokens":125,"prompt_tokens_details":{"cached_tokens":80,"cache_write_tokens":10}}}"#
+    let a = parse_answer(pick("gemini"), body)?
+    assert a.tokens_in == 100 && a.cached == 80 && a.written == 10 && a.tokens_out == 25 && a.model == "m-1"
+}
+
 test "requests are valid JSON in both formats" {
     let t: Vec<Tool> = [Tool { name: "x", about: "a \"b\"", schema: "{\"type\":\"object\"}" }]
     for id in ["anthropic", "openai"] {

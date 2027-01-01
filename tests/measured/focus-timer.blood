@@ -1,0 +1,45 @@
+/// A right answer to the request "focus-timer" in scripts/measure.mjs. tests/acceptance.mjs also breaks it on purpose.
+namespace app
+
+pub const TITLE: str = "Focus timer"
+
+pub fn data() -> vein.Data { vein.Data {} }
+
+const WORK: u64 = 1500
+const BREAK: u64 = 300
+
+@derive(Eq)
+pub enum Msg { Start, Pause, Reset, Tick(u64) }
+
+pub struct Model { pub left: u64 = 1500, pub resting: bool = false, pub running: bool = false, pub run: u64 = 0, pub rounds: u64 = 0 }
+
+pub fn start(mut _m: Model, mut _cmds: vein.Cmds<Msg>) {}
+
+pub fn clock(s: u64) -> str { "${s / 60}:${if s % 60 < 10 { "0" } else { "" }}${s % 60}" }
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", if m.resting { "Break" } else { "Work" })
+        v.text("p", "left", "", clock(m.left))
+        if m.running { v.button("pause", "primary", "Pause", .Pause) } else { v.button("start", "primary", "Start", .Start) }
+        v.button("reset", "", "Reset", .Reset)
+        v.text("p", "rounds", "", "Work rounds finished: ${m.rounds}")
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Start => if !m.running { m.running = true; m.run += 1; cmds.after(1000, .Tick(m.run)) }
+        .Pause => m.running = false
+        .Reset => { m.running = false; m.resting = false; m.left = WORK }
+        .Tick(run) => if m.running && run == m.run {
+            m.left -= 1
+            if m.left == 0 {
+                if !m.resting { m.rounds += 1 }
+                m.resting = !m.resting
+                m.left = if m.resting { BREAK } else { WORK }
+            }
+            cmds.after(1000, .Tick(m.run))
+        }
+    }
+}

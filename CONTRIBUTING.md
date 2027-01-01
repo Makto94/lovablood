@@ -23,7 +23,7 @@ The browser and harness tests need Node 22 and Playwright. On Ubuntu 24.04, `scr
 
 GitHub runs the same `scripts/check.sh` for each pull request, in parts beside each other, and "All checks" is green only when every part is. To run one of those parts yourself: `scripts/check.sh code`, or `scripts/check.sh suites 2 5` for the second of five parts of the suites. A new file in `tests/` joins one of them by itself. `tests/claude_code.mjs` and `tests/codex.mjs` are skipped on GitHub, because Claude Code and Codex aren't installed there, so run them yourself after a change to how Lovablood works with either.
 
-`scripts/measure.mjs` is different: it builds ten apps with a real model and [measures how often that works](docs/measure.md). It uses your tokens, so no check runs it.
+`scripts/measure.mjs` is different: it builds ten apps with a real model, uses each like a person would, and [measures how often that works](docs/measure.md). It uses your tokens, so no check runs it.
 
 ## A new release of Blood
 

@@ -1,0 +1,80 @@
+/// A right answer to the request "reading-diary" in scripts/measure.mjs. tests/acceptance.mjs also breaks it on purpose.
+namespace app
+
+pub const TITLE: str = "Reading diary"
+
+pub fn data() -> vein.Data { vein.Data { accounts: .Open, tables: [vein.Table { name: "books", rule: .Private }] } }
+
+@derive(std.Json, Eq)
+pub struct Book { pub id: str = "", pub title: str = "", pub rating: u64 = 3, pub note: str = "" }
+
+@derive(Eq)
+pub enum Msg { Email(str), Password(str), Switch, Enter, Signed, SignOut, Out, Title(str), Rating(str), Note(str), Save, Saved, Edit(str), Delete(str), Listed }
+
+pub struct Model {
+    pub me: vein.User = vein.User {}, pub joining: bool = false, pub email: str = "", pub password: str = "", pub said: str = ""
+    pub books: Vec<Book> = [], pub form: Book = Book {}
+}
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) { cmds.me(.Signed) }
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.text("h1", "title", "", "Reading diary")
+        v.status("said", "", m.said)
+        if m.me.id.len() == 0 {
+            v.form("enter", "", .Enter) { mut v =>
+                v.field("email", "", "email", "Email", m.email, { move s => .Email(s) })
+                v.field("password", "", "password", "Password", m.password, { move s => .Password(s) })
+                v.button("go", "primary", if m.joining { "Create account" } else { "Sign in" }, .Enter)
+            }
+            v.button("switch", "", if m.joining { "I have an account" } else { "I'm new here, sign up" }, .Switch)
+            return
+        }
+        v.button("out", "", "Sign out", .SignOut)
+        v.form("book", "", .Save) { mut v =>
+            v.field("book-title", "", "text", "Title", m.form.title, { move s => .Title(s) })
+            v.select("rating", "", "Rating", "${m.form.rating}", [("1", "1 star"), ("2", "2 stars"), ("3", "3 stars"), ("4", "4 stars"), ("5", "5 stars")], { move s => .Rating(s) })
+            v.area("note", "", "Note", m.form.note, { move s => .Note(s) })
+            v.button("save", "primary", if m.form.id.len() > 0 { "Save" } else { "Add book" }, .Save)
+        }
+        v.el("ul", "books", "") { mut v =>
+            for b in m.books {
+                v.el("li", b.id, "") { mut v =>
+                    v.text("h2", "name", "", b.title)
+                    v.text("p", "stars", "", "${b.rating} of 5")
+                    v.text("p", "note", "", b.note)
+                    v.button("edit", "", "Edit", .Edit(b.id.clone()))
+                    v.hold("delete", "", "Hold to delete", .Delete(b.id.clone()))
+                }
+            }
+        }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Email(s) => m.email = s
+        .Password(s) => m.password = s
+        .Switch => m.joining = !m.joining
+        .Enter => if m.joining { cmds.sign_up(m.email, m.password, .Signed) } else { cmds.sign_in(m.email, m.password, .Signed) }
+        .Signed => if cmds.reply.ok() {
+            m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}
+            m.password = ""
+            m.said = ""
+            cmds.list("books", .Listed)
+        } else if m.email.len() > 0 { m.said = cmds.reply.body.clone() }
+        .SignOut => cmds.sign_out(.Out)
+        .Out => m = Model {}
+        .Title(s) => m.form.title = s
+        .Rating(s) => m.form.rating = std.num.parse_u64(s) ?? 3
+        .Note(s) => m.form.note = s
+        .Save => if m.form.title.trim().len() == 0 { m.said = "Write the title." }
+            else if m.form.id.len() > 0 { cmds.update("books", m.form.id, std.json.encode(m.form), .Saved) }
+            else { cmds.insert("books", std.json.encode(m.form), .Saved) }
+        .Saved => if cmds.reply.ok() { m.form = Book {}; m.said = ""; cmds.list("books", .Listed) } else { m.said = cmds.reply.body.clone() }
+        .Edit(id) => for b in m.books { if b.id == id { m.form = b.clone() } }
+        .Delete(id) => cmds.delete("books", id, .Saved)
+        .Listed => if cmds.reply.ok() { m.books = std.json.decode<Vec<Book>>(cmds.reply.body) ?? m.books.clone() }
+    }
+}

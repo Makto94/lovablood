@@ -1,0 +1,37 @@
+namespace lovablood
+
+const START: str = r#"{"type":"stream_event","event":{"type":"message_start","message":{"model":"claude-x-1","usage":{"input_tokens":3,"cache_read_input_tokens":40,"cache_creation_input_tokens":7,"output_tokens":1}}}}"#
+const END: str = r#"{"type":"stream_event","event":{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":25}}}"#
+
+test "what Claude Code uses is counted while it works, and its own sum wins at the end" {
+    let s = studio.Spent { tokens_in: 100, tokens_out: 10 }
+    let before = s.clone()
+    assert add_line(mut s, START) && add_line(mut s, END) && add_line(mut s, START)
+    assert s.tokens_in == 200 && s.cached == 80 && s.written == 14 && s.tokens_out == 35 && s.answers == 2
+    assert s.models == ["claude-x-1"]
+    settle_run(mut s, before, Said { ok: false, text: "", session: "", tokens_in: 0, tokens_out: 0 })
+    assert s.tokens_in == 200
+    settle_run(mut s, before, Said { ok: true, text: "", session: "", tokens_in: 90, cached: 60, written: 20, tokens_out: 30 })
+    assert s.tokens_in == 190 && s.cached == 60 && s.written == 20 && s.tokens_out == 40
+}
+
+test "a retry is counted, and words that only look like one are not" {
+    let s = studio.Spent {}
+    assert add_line(mut s, r#"{"type":"system","subtype":"api_retry","attempt":1}"#) && s.retries == 1
+    assert !add_line(mut s, r#"{"type":"assistant","message":{"content":[{"type":"text","text":"\"api_retry\" \"message_start\""}]}}"#)
+    assert !add_line(mut s, "\"message_delta\"") && s.retries == 1 && s.answers == 0
+}
+
+test "an answer without numbers is known as one" {
+    let s = studio.Spent {}
+    add_answer(mut s, Answer { raw: "", text: "", calls: [], cut_off: false, refused: false, tokens_in: 0, tokens_out: 0 })
+    add_answer(mut s, Answer { raw: "", text: "", calls: [], cut_off: false, refused: false, tokens_in: 5, cached: 4, tokens_out: 1, model: "m" })
+    assert s.answers == 2 && s.uncounted == 1 && s.tokens_in == 5 && s.cached == 4 && s.models == ["m"]
+}
+
+test "an address is shown without what could be a secret" {
+    assert origin_of("https://me:secret@host.example:8443/v1?key=abc") == "https://host.example:8443"
+    assert origin_of("http://localhost:11434/v1") == "http://localhost:11434"
+    assert origin_of("https://host.example?key=a@b") == "https://host.example"
+    assert origin_of("nothing") == ""
+}

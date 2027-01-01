@@ -1,0 +1,34 @@
+/// A right answer to the request "bakery-site" in scripts/measure.mjs. tests/acceptance.mjs also breaks it on purpose.
+namespace app
+
+pub const TITLE: str = "Morning Crumb"
+
+pub fn data() -> vein.Data { vein.Data {} }
+
+@derive(Eq)
+pub enum Msg { Moved }
+
+pub struct Model { pub page: str = "/", pub lost: bool = false }
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) { cmds.pages([("/", "Home"), ("/breads", "Our breads"), ("/find-us", "Find us")], .Moved) }
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.aria("label", "Main")
+    v.el("nav", "nav", "") { mut v => for p in [("/", "Home"), ("/breads", "Our breads"), ("/find-us", "Find us")] { v.link("to-${p.1}", "", p.0, p.1) } }
+    v.el("main", "page", "page") { mut v =>
+        if m.lost { v.text("h1", "title", "", "There is no such page"); return }
+        if m.page == "/breads" {
+            v.text("h1", "title", "", "Our breads")
+            for b in [("Country loaf", "$$7.50"), ("Rye", "$$8.00"), ("Seeded roll", "$$1.80")] { v.text("p", b.0, "", "${b.0} ${b.1}") }
+        } else if m.page == "/find-us" {
+            v.text("h1", "title", "", "Where to find us")
+            v.text("p", "street", "", "12 Mill Lane")
+            v.text("p", "hours", "", "Tuesday to Saturday, 7:00 to 14:00")
+        } else {
+            v.text("h1", "title", "", "Morning Crumb")
+            v.text("p", "intro", "", "A small bakery with slow bread.")
+        }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) { match msg { .Moved => { m.page = cmds.reply.body.clone(); m.lost = cmds.reply.status == 404 } } }

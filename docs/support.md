@@ -9,10 +9,13 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64, and the tests again on
 | Build, repair, plan, stop, restore, edit a file, edit a text | `tests/harness.mjs`, with a scripted model |
 | Anthropic and OpenAI-compatible request formats | The same, against a stand-in server |
 | Claude Code through `claude -p` | `tests/claude_code.mjs`: the real program 2.1.358, against a stand-in API |
-| Codex connected to `lovablood mcp` with the setup from [agents.md](agents.md#codex) | `tests/codex.mjs`: the real program 0.180.0 on Linux, on 2026-12-30, against a stand-in for OpenAI's API. No real model took part: a script decided every call. All tools came through with their descriptions and inputs. It read the guide, made an app with a picture, got a failure, sent the fix, and got Publish back as waiting for the person. By hand, with a compiler slowed down by a minute: Codex waited, and `app_status` had the result. Its window, where it asks before some tools, has not been tried |
-| Cursor's command line program connected to `lovablood mcp` | By hand: version 2026.12.29 on Linux, on 2026-12-30, without an account. With the JSON from [agents.md](agents.md) in `~/.cursor/mcp.json` it listed all 18 tools with the names of their inputs. Anything more needs a sign-in, so no tool was called. The Cursor app has not been tried |
+| Codex connected to `lovablood mcp` with the setup from [agents.md](agents.md#codex) | `tests/codex.mjs`: the real program 0.180.0 on Linux, on 2027-01-01 with Blood 0.0.30, against a stand-in for OpenAI's API. No real model took part: a script decided every call. All tools came through with their descriptions and inputs. It read the guide, made an app with a picture, got a failure and sent the fix, edited the app, was stopped by the app's own test and fixed that, exported it, and got Publish back as waiting for the person. The test then unpacked the export in another folder, after Codex and Lovablood had ended: `./build.sh` passed, and the server it made served the edited app. By hand on 2026-12-30, with a compiler slowed down by a minute: Codex waited, and `app_status` had the result. Its window, where it asks before some tools, has not been tried |
+| Cursor's command line program connected to `lovablood mcp` | By hand: version 2026.12.29 on Linux, which was the newest, on 2027-01-01, without an account. With the JSON from [agents.md](agents.md) in `~/.cursor/mcp.json` it listed all 18 tools with the names of their inputs. Anything more needs a sign-in, also the list of models, so no tool was called. The Cursor app has not been tried |
+| What Claude Desktop needs from `lovablood mcp`, without Claude Desktop | `tests/mcp.mjs` starts the server with nearly no environment, in the folder `/`, and with the older handshake, as such an app does. It makes an app, changes it and exports it. By hand on 2027-01-01 on Linux, with the official MCP Inspector 2.21.0 and the official SDK 1.32.3: an app, a check that failed, the fix, an export, and an address that waits for the person. The SDK did it through `scripts/docker.sh mcp`, with the container not running yet, in an image without Claude Code and `gcloud`. The Inspector did it without Docker, all but the address |
+| Claude Desktop itself, up to its sign-in | By hand on 2027-01-01: version 20.12914.0 for Linux, a beta, without an account. It read the file from [agents.md](agents.md#claude-desktop) and kept our entry. It starts a server only after the sign-in, so it never started ours. What it passes on to a server was read in its code |
 | Signing in to Claude Code from the window, and sending the request again | `tests/signin.mjs`, with a stand-in for `claude`. The real program, in the container, gave its link and refused a wrong code. Whether someone has finished a real sign-in this way isn't recorded |
-| Measuring how often a request ends in a working app: the table, repairs, tokens, the question before it starts, and stopping | `tests/measure.mjs`, with a scripted model, and through the real Claude Code against a stand-in API. No real model has been [measured](measure.md) yet |
+| Measuring how often a request ends in an app that does what was asked: the report, repairs, retries, tokens also while the work runs, cost, a budget that stops it, a first try in three steps with a picture, and who answered, told by the address | `tests/measure.mjs`, with a scripted model, and through the real Claude Code 2.1.358 against a stand-in API. No real model has been [measured](measure.md) yet, and no provider's own numbers have been compared with its bill |
+| The independent checks of eight of the ten measured requests: each one says "works" about an app that is right, and not about the same app broken on purpose, in 18 ways in all, which still compiles and passes its tests | `tests/acceptance.mjs`, in Chromium, with apps that we wrote and two pages without Blood. They have not met an app that a real model made from these requests |
 | The interface, the preview, selecting, phone width | `tests/browser.mjs`, in Chromium |
 | Buttons, fields, forms and field sets of an app that are switched off: nothing is sent with the mouse, Enter or Space, the keyboard's place comes back, they can still be selected in the preview, and a new app's style stays readable in light and dark | `tests/disabled.mjs`, in Chromium only |
 | A press on a button that the server drew, before the page has loaded what answers it: it waits, and counts once. That is so in the studio and on an app's own site. Until then, typing, links and sending a form are the browser's own | `tests/examples.mjs`, on the studio's first page, in Chromium |
@@ -55,6 +58,7 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64, and the tests again on
 | Emails, password codes, codes that confirm a new person's address, Stripe checkout for one payment or a subscription, refunds in full and in part, Stripe's events, a table that opens only to people who paid, connecting a domain, and the Security screen | `tests/shop.mjs`, in Chromium, with stand-ins for Resend, Stripe, `gcloud` and the bucket |
 | Jobs of an app: a daily summary, a reminder and a cleanup, tried in the preview, on an exported server without any visitor, and in a published app that slept through them. A run that was missed, came twice or stopped halfway, an email that failed, and a browser that tries to start or change a job | `tests/jobs.mjs`, in Chromium, with stand-ins for Resend, `gcloud` and the bucket. `starter/heart/jobs_tests.blood` has the times, the limits of an hour and a change to daylight saving time, on a clock that the test sets |
 | An exported project builds and runs without Lovablood | `tests/harness.mjs`. Started with `blood run server` in the project's own folder, in Chromium: `tests/pictures.mjs` |
+| [Editing an exported project in Fleam](project.md#edit-it-in-fleam) | By hand on 2027-01-01, with Fleam 1.1.5 and its own Blood 0.0.30, on Ubuntu 24.04 x86-64 in a virtual display: the Notes example built in its terminal, passed its tests with F8 and ran with F5, in Chromium with its style and WebAssembly. A breakpoint in `page()` stopped. Not tried on a Mac |
 | Sending a project to a private GitHub repository, newer versions later, and refusing when the repository has commits of its own, isn't private any more or belongs to another account | `tests/github.mjs`, in Chromium, with a stand-in for `gh` and a git server on this computer that asks for a sign-in |
 | Signing in to GitHub from the window, also as in Docker: the code, a refusal, Cancel, and a build that looks for the sign-in and finds none | `tests/github.mjs`, in Chromium, with a stand-in for `gh`. By hand in the image from the `Dockerfile`, on Linux x86-64 and without a network: a stand-in signed in, the real `gh` 2.108.0 found that sign-in in a new container with the same volume, and a build didn't |
 | Publish, a refusal, and taking offline | `tests/publish.mjs`, with a stand-in for `gcloud` |
@@ -97,17 +101,17 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - **Someone who uses a screen reader.** An agent walked through the studio with Orca and read its speech as text, see above. Nobody has used the studio by ear, and nobody has tried NVDA, JAWS, VoiceOver or TalkBack. Reports from people who use one are welcome in [issue 58](https://github.com/adirbenyossef/lovablood/issues/58).
 - **`install.sh` from start to end on a real Mac.** On an Intel Mac with Docker Desktop it built Lovablood, then failed to start it because an old container still had the name. That is fixed, and tested on Linux only.
 - **macOS without Docker, beyond one report.** One person built and started it, and built the Duel example: see [below](#a-mac-with-apple-silicon). `scripts/check.sh` doesn't pass there yet, and what the `sandbox-exec` sandbox keeps out has not been tested on a Mac.
-- **A real model in Codex, and any model in Cursor.** Whether they build a good app with these tools, and understand a step that waits, is not known. Claude Desktop has not been connected at all. It has no Linux version.
+- **A real model in Codex, and any model in Cursor or Claude Desktop.** Whether they build a good app with these tools, and understand a step that waits, is not known. That needs someone who is signed in to one of them: [a script of ten minutes](try-it.md#an-ai-client) says what to do.
 - OpenAI, Gemini and OpenRouter have not been called for real. Ollama has: see below.
 
 ## A Mac with Apple silicon
 
-One report so far, from the author of [HemVM](https://github.com/PylotLight/HemVM), on 2026-12-31: [the whole of it, with every command](https://github.com/adirbenyossef/lovablood/issues/19#issuecomment-8249782715). It is about an Apple M5 Pro with macOS 27.3.1, and Lovablood at `ab59a0e` with Blood 0.0.25. We have no such Mac and haven't repeated it, and nobody has reported on Blood 0.0.28 there.
+One report so far, from the author of [HemVM](https://github.com/PylotLight/HemVM), on 2026-12-31: [the whole of it, with every command](https://github.com/adirbenyossef/lovablood/issues/19#issuecomment-8249782715). It is about an Apple M5 Pro with macOS 27.3.1, and Lovablood at `ab59a0e` with Blood 0.0.25. We have no such Mac and haven't repeated it, and nobody has reported on Blood 0.0.30 there, which Lovablood uses now. An Intel Mac, or a container for x86-64, proves nothing about Apple silicon.
 
 | | What worked |
 |---|---|
-| In HemVM 0.8.0, without Docker Desktop | `scripts/docker.sh`, unchanged, built the image and started the studio. The two security options that it passes were accepted, the container ran without extra privileges, and port 4600 answered on the Mac. The Duel example was built, and its page, style, script and WebAssembly were served |
-| Without Docker, with LLVM and lld from Homebrew | `scripts/build.sh`, then `dist/lovablood` with the `sandbox-exec` sandbox. The Duel example was built and its page served |
+| In HemVM 0.8.0, without Docker Desktop | `scripts/docker.sh`, unchanged, built the image and started the studio. The two security options that it passes were accepted, the container ran without extra privileges, and port 4600 answered on the Mac. The Duel example was built, and its page, style, script and WebAssembly were served. Studio was asked over its API, not in a browser |
+| Without Docker, with LLVM and lld from Homebrew | `scripts/build.sh`, then `dist/lovablood` with the `sandbox-exec` sandbox. The Duel example was built, also over the API, and its page served. Its WebAssembly ran in Bun, outside a browser. Blood's own check and the 279 tests of that day passed |
 
 **With HemVM**, in a virtual machine of its own that leaves the Mac's Docker settings alone:
 
@@ -119,7 +123,19 @@ The report used the name `lob19`. To stop: `DOCKER_CONTEXT=lovablood scripts/doc
 
 **If the first build can't fetch `ubuntu:24.04`:** that happened on the Mac in the report. The virtual machine found Docker Hub's address but couldn't connect to it, while the Mac could. What helped was to load the arm64 image of `ubuntu:24.04` with `docker load`, and to give the build a temporary proxy on the virtual machine's bridge, through `DOCKER_HOST` and a `DOCKER_CONFIG` folder of its own. Whether other Macs need this isn't known.
 
-**Not tried there:** `install.sh`, Docker Desktop, the preview in a browser, a real model, the Lab, Publish, and the tests that need a browser. `scripts/check.sh` stopped in `tests/lob.sh`, at two places where the test itself expects Linux's shell and `wc`. With both changed in a copy, that test passed.
+**Not tried there:**
+
+- `install.sh`, and Docker Desktop
+- the preview in a browser
+- an app made in the studio's box, and a real model. Duel is a finished example that no model wrote
+- the tests in `tests/*.mjs`, nearly all of which need a browser
+- what the `sandbox-exec` sandbox keeps out. That a build works in it doesn't show that
+- the Lab, and Publish
+- all of it with Blood 0.0.30
+
+`scripts/check.sh` stopped in `tests/lob.sh`, at two places where the test itself expects Linux's shell and `wc`. With both changed in a copy, that test passed. The test is still like that. Behind it, `tests/harness.mjs`, `tests/lab.mjs` and `tests/lab_suites.mjs` read `/proc`, which a Mac doesn't have, so they can't pass there either.
+
+With such a Mac you can close most of these in one go: [the list to copy](try-it.md#a-mac-with-apple-silicon).
 
 ## Models on this computer
 
