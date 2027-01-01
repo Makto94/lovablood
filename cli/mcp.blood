@@ -119,6 +119,12 @@ priv fn status(id: str) -> str needs { std.sys.Fs, std.sys.Env, std.sys.Process,
     std.json.encode(s)
 }
 
+/// Where an export is. Inside Docker's container its path leads nowhere for the agent, so only the address is said.
+pub fn handed_over(address: str, file: str, in_container: bool) -> str {
+    let place = if in_container { "Lovablood runs in Docker, so there is no file to copy: if you can run commands, save it with curl -fo app.tar.gz $address" } else { "On this computer it is also the file $file" }
+    "The person can download it from $address while Lovablood runs. $place. Unpack it and run ./build.sh, which needs Blood $BLOOD_VERSION, Clang 16 or newer and wasm-ld, but not Lovablood."
+}
+
 priv fn listed_files(list: Vec<SourceFile>) -> str {
     let out = ""
     for f in list { out.push("<file path=\"${f.path}\">\n${f.text}\n</file>\n") }
@@ -174,7 +180,7 @@ pub fn use_offer(name: str, x: std.json.Value, by: str) -> (str, bool)
         }
         "export_app" => {
             if export(dir, id).status != 200 { return ("The export failed.", false) }
-            ("The person can download it from ${studio_address()}/api/p/$id/export. On the computer that runs Lovablood it is ${own(dir, "export.tar.gz")}. Unpack it and run ./build.sh.", true)
+            (handed_over("${studio_address()}/api/p/$id/export", own(dir, "export.tar.gz"), env_or("LOVABLOOD_CONTAINER", "") == "1"), true)
         }
         "copy_app" => {
             let why = problem()

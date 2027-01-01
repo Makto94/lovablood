@@ -4,8 +4,9 @@ namespace studio
 @derive(std.Json)
 pub struct Card { pub id: str, pub name: str, pub preview: str = "" }
 
+/// `address` is where its requests go: only the scheme, the name and the port.
 @derive(std.Json)
-pub struct Source { pub id: str, pub label: str, pub model: str, pub ready: bool, pub needs_key: bool, pub key_env: str }
+pub struct Source { pub id: str, pub label: str, pub model: str, pub ready: bool, pub needs_key: bool, pub key_env: str, pub address: str = "" }
 
 @derive(std.Json)
 pub struct Home {
@@ -14,6 +15,18 @@ pub struct Home {
     pub lab: str = ""
     /// Where a connector's sign-in comes back to, for someone who registers an app by hand.
     pub back: str = ""
+    /// Which Lovablood this is: its version, the commit it was built from when that is known, and its Blood.
+    pub version: str = "", pub commit: str = "", pub blood: str = ""
+}
+
+/// What the last request to a model has used so far. `tokens_in` has all that it read, with what came from the
+/// provider's cache (`cached`) and what was put there (`written`). `uncounted` are the answers that came without numbers, `retries` the
+/// requests that had to be sent again, and `models` who answered, in the provider's own words.
+@derive(std.Json)
+pub struct Spent {
+    pub answers: u64 = 0, pub uncounted: u64 = 0, pub retries: u64 = 0
+    pub tokens_in: u64 = 0, pub cached: u64 = 0, pub written: u64 = 0, pub tokens_out: u64 = 0
+    pub models: Vec<str> = []
 }
 
 /// One line of a project's record. `kind`: `user`, `say`, `plan`, `step`, `check`, `fail`,
@@ -55,6 +68,7 @@ pub struct Project {
     pub stays: str = ""
     /// Whether the last thing asked for was a request to a model, which `again` can repeat.
     pub again: bool = false
+    pub spent: Spent = Spent {}
     /// Only in the project that holds Lovablood's own source.
     pub lab: Lab = Lab {}
 }

@@ -319,6 +319,7 @@ pub fn start(dir: str, turn: studio.Ask) -> bool needs { std.sys.Fs, std.sys.Pro
     if running(dir) is .Some(_) { return false }
     try {
         std.sys.write_text(own(dir, "turn.json"), std.json.encode(turn))?
+        forget_spent(dir)
         let me = std.sys.Process.self_path()?
         // The worker gets a session of its own, so closing the terminal doesn't end the work.
         // macOS has no `setsid` program, but both systems have Perl.

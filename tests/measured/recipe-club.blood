@@ -1,0 +1,110 @@
+/// A right answer to the request "recipe-club" in scripts/measure.mjs. tests/acceptance.mjs also breaks it on purpose.
+namespace app
+
+pub const TITLE: str = "Recipe club"
+
+pub fn data() -> vein.Data {
+    vein.Data { accounts: .Open, tables: [vein.Table { name: "recipes", rule: .Posts }, vein.Table { name: "comments", rule: .Posts }] }
+}
+
+@derive(std.Json, Eq)
+pub struct Recipe { pub id: str = "", pub owner: str = "", pub title: str = "", pub ingredients: str = "", pub steps: str = "" }
+
+@derive(std.Json, Eq)
+pub struct Comment { pub id: str = "", pub recipe: str = "", pub text: str = "" }
+
+@derive(Eq)
+pub enum Msg {
+    Moved, Email(str), Password(str), Join, Enter, Signed, Title(str), Ingredients(str), Steps(str), Save, Saved
+    Edit(str), Delete(str), Gone, Said(str), Send(str), Sent, Listed, Comments
+}
+
+pub struct Model {
+    pub page: str = "/", pub me: vein.User = vein.User {}, pub email: str = "", pub password: str = "", pub said: str = ""
+    pub all: Vec<Recipe> = [], pub comments: Vec<Comment> = [], pub form: Recipe = Recipe {}, pub draft: str = ""
+}
+
+pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) {
+    cmds.pages([("/", "Recipes"), ("/recipes/*", "Recipe")], .Moved)
+    cmds.me(.Signed)
+    cmds.list("recipes", .Listed)
+    cmds.list("comments", .Comments)
+}
+
+pub fn draw(m: Model, mut v: vein.View<Msg>) {
+    v.el("main", "page", "page") { mut v =>
+        v.status("said", "", m.said)
+        if m.page.starts_with("/recipes/") {
+            v.link("back", "", "/", "All recipes")
+            for r in m.all { if m.page == "/recipes/${r.id}" { recipe(m, r, mut v) } }
+            return
+        }
+        v.text("h1", "title", "", "Recipe club")
+        if m.me.id.len() == 0 {
+            v.form("enter", "", .Enter) { mut v =>
+                v.field("email", "", "email", "Email", m.email, { move s => .Email(s) })
+                v.field("password", "", "password", "Password", m.password, { move s => .Password(s) })
+                v.button("in", "primary", "Sign in", .Enter)
+                v.button("up", "", "Create account", .Join)
+            }
+        } else {
+            v.form("recipe", "", .Save) { mut v =>
+                v.field("name", "", "text", "Title", m.form.title, { move s => .Title(s) })
+                v.area("ingredients", "", "Ingredients", m.form.ingredients, { move s => .Ingredients(s) })
+                v.area("steps", "", "Steps", m.form.steps, { move s => .Steps(s) })
+                v.button("save", "primary", "Save recipe", .Save)
+            }
+        }
+        v.el("ul", "recipes", "") { mut v =>
+            for r in m.all { v.el("li", r.id, "") { mut v => v.link("open", "", "/recipes/${r.id}", r.title) } }
+        }
+    }
+}
+
+priv fn recipe(m: Model, r: Recipe, mut v: vein.View<Msg>) {
+    v.text("h1", "title", "", r.title)
+    v.text("p", "ingredients", "", r.ingredients)
+    v.text("p", "steps", "", r.steps)
+    if r.owner == m.me.id && m.me.id.len() > 0 {
+        v.button("edit", "", "Edit", .Edit(r.id.clone()))
+        v.button("delete", "", "Delete", .Delete(r.id.clone()))
+    }
+    v.text("h2", "about", "", "Comments")
+    for c in m.comments { if c.recipe == r.id { v.text("p", c.id, "", c.text) } }
+    if m.me.id.len() > 0 {
+        v.form("comment", "", .Send(r.id.clone())) { mut v =>
+            v.field("text", "", "text", "Your comment", m.draft, { move s => .Said(s) })
+            v.button("send", "primary", "Send", .Send(r.id.clone()))
+        }
+    }
+}
+
+pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
+    match msg {
+        .Moved => m.page = cmds.reply.body.clone()
+        .Email(s) => m.email = s
+        .Password(s) => m.password = s
+        .Join => cmds.sign_up(m.email, m.password, .Signed)
+        .Enter => cmds.sign_in(m.email, m.password, .Signed)
+        .Signed => if cmds.reply.ok() {
+            m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}
+            m.password = ""
+            m.said = ""
+        } else if m.email.len() > 0 { m.said = cmds.reply.body.clone() }
+        .Title(s) => m.form.title = s
+        .Ingredients(s) => m.form.ingredients = s
+        .Steps(s) => m.form.steps = s
+        .Save => if m.form.title.trim().len() == 0 { m.said = "Write a title." }
+            else if m.form.id.len() > 0 { cmds.update("recipes", m.form.id, std.json.encode(m.form), .Saved) }
+            else { cmds.insert("recipes", std.json.encode(m.form), .Saved) }
+        .Saved => if cmds.reply.ok() { m.form = Recipe {}; m.said = ""; cmds.list("recipes", .Listed) } else { m.said = cmds.reply.body.clone() }
+        .Edit(id) => { for r in m.all { if r.id == id { m.form = r.clone() } }; cmds.go("/") }
+        .Delete(id) => cmds.delete("recipes", id, .Gone)
+        .Gone => if cmds.reply.ok() { cmds.go("/"); cmds.list("recipes", .Listed) } else { m.said = cmds.reply.body.clone() }
+        .Said(s) => m.draft = s
+        .Send(id) => if m.draft.trim().len() > 0 { cmds.insert("comments", std.json.encode(Comment { recipe: id, text: m.draft.trim() }), .Sent) }
+        .Sent => if cmds.reply.ok() { m.draft = ""; cmds.list("comments", .Comments) } else { m.said = cmds.reply.body.clone() }
+        .Listed => m.all = std.json.decode<Vec<Recipe>>(cmds.reply.body) ?? m.all.clone()
+        .Comments => m.comments = std.json.decode<Vec<Comment>>(cmds.reply.body) ?? m.comments.clone()
+    }
+}

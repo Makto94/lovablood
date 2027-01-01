@@ -26,6 +26,15 @@ test "an agent's name stays a short plain name" {
     assert agent_name("a very long name that never seems to come to an end").len() <= 30
 }
 
+test "an export says where it is, and names no path inside a container" {
+    let here = handed_over("http://localhost:4600/api/p/x/export", "/home/me/x/export.tar.gz", false)
+    assert here.contains("http://localhost:4600/api/p/x/export")
+    assert here.contains("/home/me/x/export.tar.gz")
+    let inside = handed_over("http://localhost:4600/api/p/x/export", "/home/lovablood/x/export.tar.gz", true)
+    assert inside.contains("curl -fo app.tar.gz http://localhost:4600/api/p/x/export")
+    assert !inside.contains("/home/lovablood")
+}
+
 test "every tool describes its input as an object" {
     for o in offers() {
         let v = std.json.decode<std.json.Value>(listing(o))?

@@ -83,16 +83,16 @@ priv fn preview_of(dir: str, id: str, token: str) -> str needs { std.sys.Fs } {
 }
 
 priv fn home(token: str) -> studio.Home needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
-    let h = studio.Home { problem: problem(), lab: lab_problem() }
+    let h = studio.Home { problem: problem(), lab: lab_problem(), version: VERSION, commit: running_commit(), blood: BLOOD_VERSION }
     // The most recently changed projects come first.
     for id in run(["ls", "-1t", projects_dir()], "", 10).out.lines() {
         if !valid_id(id) || !(std.sys.Fs.exists(own(dir_of(id), "info.json")) ?? false) { continue }
         h.projects.push(studio.Card { id: id.clone(), name: name_of(dir_of(id), id), preview: preview_of(dir_of(id), id, token) })
     }
-    h.sources.push(studio.Source { id: CLAUDE_CODE, label: "Claude Code", model: "opus", ready: has_claude_code(), needs_key: false, key_env: "" })
+    h.sources.push(studio.Source { id: CLAUDE_CODE, label: "Claude Code", model: "opus", ready: has_claude_code(), needs_key: false, key_env: "", address: claude_address() })
     for p in providers() {
         let real = provider(p.id) ?? continue
-        h.sources.push(studio.Source { id: p.id.clone(), label: p.label.clone(), model: p.model.clone(), ready: ready(real), needs_key: p.needs_key, key_env: p.key_env.clone() })
+        h.sources.push(studio.Source { id: p.id.clone(), label: p.label.clone(), model: p.model.clone(), ready: ready(real), needs_key: p.needs_key, key_env: p.key_env.clone(), address: origin_of(real.base) })
     }
     h
 }
@@ -124,6 +124,7 @@ priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.s
     for f in files(dir) { if f.starts_with("app/") { p.files.push(f.clone()) } }
     for f in files(dir) { if !f.starts_with("app/") { p.files.push(f.clone()) } }
     p.attached = attachments(dir)
+    p.spent = spent_of(dir)
     p.again = again(dir, studio.Ask {}) is .Some(_)
     p.lab = lab_view(dir)
     p
