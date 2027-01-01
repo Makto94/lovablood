@@ -149,6 +149,42 @@ const KINDS: Vec<(str, str)> = [("text", "Text"), ("whole", "Whole number"), ("n
 
 pub fn is_kind(kind: str) -> bool { KINDS.any({ k => k.0 == kind }) }
 
+priv fn number_in(s: str) -> Option<std.json.Value> {
+    let v = std.json.decode<std.json.Value>(s) catch { _ => return .None }
+    if v.is_number() { .Some(v) } else { .None }
+}
+
+priv fn is_whole(v: std.json.Value) -> bool { v.as_i64() is .Some(_) || v.as_u64() is .Some(_) }
+
+/// A cell as JSON, `.Some("")` for one that leaves its field out, or `.None` when it isn't of this kind.
+pub fn cell_json(cell: str, kind: str) -> Option<str> {
+    if kind == "text" { return .Some(std.json.encode(cell)) }
+    let s = cell.trim()
+    if s.len() == 0 { return .Some("") }
+    if kind == "yes" {
+        let low = s.lower()
+        return if low == "true" || low == "yes" || low == "1" { .Some("true") } else if low == "false" || low == "no" || low == "0" { .Some("false") } else { .None }
+    }
+    if kind == "json" { return .Some((std.json.decode<std.json.Value>(s) catch { _ => return .None }).encode()) }
+    let v = number_in(s) ?? return .None
+    if kind == "whole" && !is_whole(v) { .None } else { .Some(v.encode()) }
+}
+
+/// The kind that all of these values have. An app that finds another kind in one row can't read any row of the table.
+pub fn kind_of_values(values: Vec<std.json.Value>) -> str {
+    let some: Vec<std.json.Value> = []
+    for v in values { if !v.is_null() { some.push(v.clone()) } }
+    if some.len() == 0 { return "" }
+    if some.any({ v => v.is_str() }) { return "text" }
+    if some.all({ v => v.is_bool() }) { return "yes" }
+    if some.all({ v => v.is_number() }) { return if some.all({ v => is_whole(v) }) { "whole" } else { "number" } }
+    "json"
+}
+
+pub fn kind_words(kind: str) -> str {
+    match kind { "whole" => "a whole number", "number" => "a number such as 12.5", "yes" => "yes or no", _ => "a list or other JSON" }
+}
+
 pub fn many_rows(n: u64) -> str { if n == 1 { "1 row" } else { "$n rows" } }
 
 priv fn csv_import(m: Model, l: CsvLook, mut v: vein.View<Msg>) {

@@ -39,8 +39,9 @@ struct Made { password: str = "" }
 @derive(std.Json)
 struct DataAsk { op: str, table: str = "", id: str = "", row: str = "", email: str = "", admin: bool = false, skip: u64 = 0, name: str = "", value: str = "" }
 
-/// One value of a row. `words` is a text; anything else is kept as JSON.
-pub struct Cell { pub key: str, pub text: str, pub words: bool }
+/// One value of a row. `words` is a text; anything else is kept as JSON. In the form, `kind` is what its
+/// column holds, as in [[CsvColumn]] or `mixed`, and `typed` says that someone typed in it.
+pub struct Cell { pub key: str, pub text: str, pub words: bool, pub kind: str = "", pub typed: bool = false }
 
 pub struct Row { pub id: str, pub cells: Vec<Cell> }
 
@@ -196,17 +197,58 @@ pub fn read_rows(body: str) -> Vec<Row> {
     out
 }
 
-priv fn reads_as_json(s: str) -> bool {
-    let _ = std.json.decode<std.json.Value>(s) catch { _ => return false }
-    true
+priv fn value_of(c: Cell) -> std.json.Value { std.json.decode<std.json.Value>(if c.words { std.json.encode(c.text) } else { c.text.clone() }) ?? .Null }
+
+priv fn is_object(v: std.json.Value) -> bool { match v { .Object { .. } => true, _ => false } }
+
+/// What a column holds. The other rows say so, because the value itself may be the one that went wrong. Where
+/// they have none, or as many texts as other values, it is the kind that the value had. A column
+/// with texts and objects is `mixed`: that can be an enum where some choices hold more, so nothing is refused there.
+priv fn kind_in(rows: Vec<Row>, id: str, own: Cell) -> str {
+    let (texts, rest): (u64, Vec<std.json.Value>) = (0, [])
+    for r in rows {
+        if r.id == id { continue }
+        for c in r.cells { if c.key == own.key { if c.words { texts += 1 } else if c.text != "null" { rest.push(value_of(c)) } } }
+    }
+    let had = kind_of_values([value_of(own)])
+    let objects = is_object(value_of(own)) || rest.any({ v => is_object(v) })
+    if objects && (texts > 0 || had == "text") { return "mixed" }
+    if texts > rest.len() { return "text" }
+    if texts == rest.len() { return had }
+    let kind = kind_of_values(rest)
+    // Prices can all be round but this one.
+    if kind == "whole" && had == "number" { had } else { kind }
 }
 
-/// The row as JSON. What was a number, a list or a yes or no stays one, unless it no longer reads as JSON.
-pub fn row_json(r: Row) -> str {
+/// The row with this id for the form, or a new one for an empty id. It has every field of the rows on the screen.
+pub fn row_to_edit(rows: Vec<Row>, id: str) -> Row {
+    let out = Row { id: id.clone(), cells: [] }
+    for r in rows { if r.id == id { out = r.clone() } }
+    for key in columns(rows) { if !out.cells.any({ c => c.key == key }) { out.cells.push(Cell { key: key.clone(), text: "", words: false }) } }
+    for i in 0..out.cells.len() {
+        let c = out.cells[i].clone()
+        c.kind = kind_in(rows, id, c)
+        // A new row has its texts, empty. Any other field that a row doesn't have stays away until something is typed.
+        if id.len() == 0 { c.words = c.kind == "text" || (c.kind == "mixed" && rows[0].cells.any({ x => x.key == c.key && x.words })) }
+        out.cells[i] = c
+    }
+    out
+}
+
+pub struct WrongKind { pub said: str }
+
+/// The row as JSON. What nobody typed stays exactly as it was. What someone typed must be of the kind that its
+/// column holds: one value of another kind keeps the app from reading any row of the table.
+pub fn row_json(r: Row) -> str fails { WrongKind } {
     let parts: Vec<str> = []
     for c in r.cells {
-        let plain = !c.words && reads_as_json(c.text)
-        parts.push("${std.json.encode(c.key)}:${if plain { c.text.clone() } else { std.json.encode(c.text) }}")
+        let json = if !c.typed { if c.words { std.json.encode(c.text) } else { c.text.clone() } } else {
+            // Without a kind, no row has a value to compare with.
+            let free = c.kind.len() == 0 || (c.kind == "mixed" && !c.words)
+            let kind = if free { if cell_json(c.text, "json") is .Some(_) { "json" } else { "text" } } else if c.kind == "mixed" { "text" } else { c.kind.clone() }
+            cell_json(c.text, kind) ?? fail WrongKind { said: "${c.key}: \"${short_cell(c.text)}\" isn't ${kind_words(kind)}." }
+        }
+        if json.len() > 0 { parts.push("${std.json.encode(c.key)}:$json") }
     }
     "{${std.text.join(parts, ",")}}"
 }
@@ -279,24 +321,21 @@ pub fn on_data(mut m: Model, move msg: DataMsg, mut cmds: vein.Cmds<Msg>) {
         }
         .Turn(skip) => { m.vault.skip = skip; m.vault.sure = ""; look_rows(m, mut cmds) }
         .Edit(id) => {
-            let r = Row { id: id.clone(), cells: [] }
-            for x in m.vault.rows { if x.id == id { r = x.clone() } }
-            // A new row has the fields of the newest one, empty.
-            if id.len() == 0 && m.vault.rows.len() > 0 {
-                for c in m.vault.rows[0].cells { r.cells.push(Cell { key: c.key.clone(), text: "", words: c.words }) }
-            }
+            m.vault.note = ""
+            let r = row_to_edit(m.vault.rows, id)
             cmds.focus_if_lost(if r.cells.len() > 0 { "f-${r.cells[0].key}" } else { "save-row" })
             m.vault.form = .Some(r)
         }
         .Cell(i, text) => {
             let .Some(r) = m.vault.form.clone() else { return }
-            if i < r.cells.len() { r.cells[i].text = text }
+            if i < r.cells.len() { r.cells[i].text = text; r.cells[i].typed = true }
             m.vault.form = .Some(r)
         }
-        .Close => { m.vault.form = .None; m.vault.secret = ""; m.vault.secret_text = ""; m.vault.second = ""; m.vault.password = ""; m.vault.sure = ""; cmds.focus_if_lost("h") }
+        .Close => { m.vault.note = ""; m.vault.form = .None; m.vault.secret = ""; m.vault.secret_text = ""; m.vault.second = ""; m.vault.password = ""; m.vault.sure = ""; cmds.focus_if_lost("h") }
         .SaveRow => {
             let .Some(r) = m.vault.form.clone() else { return }
-            change(mut m, DataAsk { op: if r.id.len() == 0 { "insert" } else { "update" }, table: m.vault.table.clone(), id: r.id.clone(), row: row_json(r) }, mut cmds)
+            let row = row_json(r) catch { WrongKind { said } => { m.vault.note = said; return } }
+            change(mut m, DataAsk { op: if r.id.len() == 0 { "insert" } else { "update" }, table: m.vault.table.clone(), id: r.id.clone(), row }, mut cmds)
         }
         .Sure(what) => { m.vault.sure = what; cmds.focus_if_lost("delete-now") }
         .DeleteRow(id) => change(mut m, DataAsk { op: "delete", table: m.vault.table.clone(), id }, mut cmds)
