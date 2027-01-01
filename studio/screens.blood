@@ -31,10 +31,17 @@ priv fn side_item(key: str, sign: str, label: str, on_now: bool, move msg: Msg, 
     v.toggle(key, "side-item i i-$sign", label, on_now, move msg)
 }
 
-/// The column on the left: at home always, in a project when someone opens it.
+/// Opens and closes the column on the left. Its three lines become an arrow while it is open.
+priv fn shelf_button(m: Model, key: str, mut v: vein.View<Msg>) {
+    v.aria("expanded", if m.shelf { "true" } else { "false" })
+    v.press(key, "bare", "Show or hide the sidebar", .ShowShelf) { mut v => v.trusted("<i class=\"lines\" aria-hidden=\"true\"><b></b></i>") }
+}
+
+/// The column on the left: whole at home, and in a project a rail of its icons that someone can open.
 priv fn shelf(m: Model, mut v: vein.View<Msg>) {
     v.aria("label", "Lovablood")
     v.el("aside", "shelf", "shelf") { mut v =>
+        if m.at.id.len() > 0 { shelf_button(m, "rail-menu", mut v) }
         v.press("brand", "brand", "Lovablood home", .GoHome) { mut v =>
             v.trusted(DROP)
             v.text("span", "word", "word", "Lovablood")
@@ -215,10 +222,10 @@ priv fn workspace(m: Model, mut v: vein.View<Msg>) {
     if m.shelf { class.push(" with-shelf") }
     if m.talk_hidden && !alone { class.push(" no-talk") }
     v.el("div", "space", class) { mut v =>
-        if m.shelf { shelf(m, mut v) }
+        shelf(m, mut v)
+        if m.shelf { v.press("shelf-veil", "shelf-veil", "Close the sidebar", .ShowShelf) { mut _v => } }
         v.el("header", "who", "who") { mut v =>
-            v.aria("expanded", if m.shelf { "true" } else { "false" })
-            v.press("menu", "bare", "Show or hide the sidebar", .ShowShelf) { mut v => icon("menu", mut v) }
+            shelf_button(m, "menu", mut v)
             v.el("span", "name-spot", "spot") { mut v =>
                 if m.renaming {
                     v.form("rename", "rename row", .SaveName) { mut v =>

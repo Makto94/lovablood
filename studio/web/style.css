@@ -52,7 +52,6 @@ svg { display: block; }
 .i-grid { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='6.500' height='6.500' rx='2'/%3E%3Crect x='13.500' y='4' width='6.500' height='6.500' rx='2'/%3E%3Crect x='4' y='13.500' width='6.500' height='6.500' rx='2'/%3E%3Crect x='13.500' y='13.500' width='6.500' height='6.500' rx='2'/%3E%3C/svg%3E"); }
 .i-spark { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3.500l2 6.500 6.500 2-6.500 2-2 6.500-2-6.500-6.500-2 6.500-2z'/%3E%3C/svg%3E"); }
 .i-plus { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5v14M5 12h14'/%3E%3C/svg%3E"); }
-.i-menu { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 7h16M4 12h16M4 17h16'/%3E%3C/svg%3E"); }
 .i-panel { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='3.500' y='5' width='17' height='14' rx='2.500'/%3E%3Cpath d='M9.500 5v14'/%3E%3C/svg%3E"); }
 .i-layers { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m12 4 8.500 4.500L12 13 3.500 8.500zM4 13l8 4.200L20 13M4 16.800 12 21l8-4.200'/%3E%3C/svg%3E"); }
 .i-reload { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M19.500 12a7.500 7.500 0 1 1-2.300-5.400L19.500 9M19.500 4.500V9H15'/%3E%3C/svg%3E"); }
@@ -70,7 +69,7 @@ svg { display: block; }
 .i-app { --i: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='4' y='4' width='16' height='16' rx='4'/%3E%3Cpath d='M4 9.500h16'/%3E%3C/svg%3E"); }
 
 .brand { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 10px; font-weight: 700; font-size: 17px; letter-spacing: -.02em; }
-.brand svg { width: 21px; fill: var(--blood); }
+.brand svg { flex: none; width: 21px; fill: var(--blood); }
 .pill { display: inline-flex; align-items: center; gap: 7px; min-height: 33px; padding: 0 14px; border-radius: 99px; background: var(--card); border: 1px solid var(--line); font-weight: 500; white-space: nowrap; }
 .pill.i::before { width: 17px; height: 17px; }
 .pill:hover, .round:hover { background: var(--press); }
@@ -107,6 +106,7 @@ svg { display: block; }
 @keyframes open { from { opacity: 0; transform: scale(.95); } }
 @keyframes appear { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.985); } }
+@keyframes slide { from { transform: translateX(-100%); } }
 @keyframes lift { from { transform: translateY(100%); } }
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 9px; text-align: left; font-weight: 500; }
 .menu-item::before { width: 17px; height: 17px; color: var(--soft); }
@@ -142,7 +142,7 @@ svg { display: block; }
 .side-item.on, .project.on { background: #0000001a; font-weight: 600; }
 .shelf h2 { margin: 22px 8px 6px; font-size: 14px; font-weight: 500; color: var(--soft); }
 .shelf ul { flex: 1; overflow-y: auto; list-style: none; padding: 0; }
-.letter { flex: none; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 5px; background: var(--card); font-size: 12px; font-weight: 600; }
+.project b { flex: none; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 5px; background: var(--card); font-size: 12px; font-weight: 600; }
 .project span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .busy-dot { flex: none; margin-left: auto; width: 7px; height: 7px; border-radius: 50%; background: var(--blood); animation: beat 1.1s infinite; }
 @keyframes beat { 0%, 45%, 100% { transform: scale(1); } 12% { transform: scale(1.6); } 24% { transform: scale(1.05); } 34% { transform: scale(1.35); } }
@@ -181,13 +181,25 @@ svg { display: block; }
 .cards-title { grid-column: 1 / -1; } .cards-title:not(:first-child) { margin-top: 16px; } .cards-title h2 { font-size: 17px; font-weight: 600; }
 
 /* Workspace */
-.space { --talk: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 376px)); flex: 1; min-height: 0; display: grid; grid-template: "who bar" 48px "side stage" minmax(0, 1fr) / var(--talk) minmax(0, 1fr); }
-.with-shelf { grid-template: "shelf who bar" 48px "shelf side stage" minmax(0, 1fr) / 236px var(--talk) minmax(0, 1fr); }
-.space > .shelf { grid-area: shelf; border-right: 1px solid var(--line); }
+.space { --talk: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 432px)); flex: 1; min-height: 0; display: grid; grid-template: "shelf who bar" 48px "shelf side stage" minmax(0, 1fr) / auto var(--talk) minmax(0, 1fr); }
 .with-shelf { --talk: clamp(300px, var(--divide-talk, clamp(330px, 27vw, 520px)), max(300px, 100% - 612px)); }
-.alone { grid-template: "who" 48px "side" minmax(0, 1fr) / minmax(0, 1fr); }
-.alone.with-shelf { grid-template: "shelf who" 48px "shelf side" minmax(0, 1fr) / 236px minmax(0, 1fr); }
-.no-talk { --talk: 250px; grid-template-areas: "who bar" "stage stage"; } .no-talk.with-shelf { grid-template-areas: "shelf who bar" "shelf stage stage"; }
+/* A rail of icons. Someone who points at it or comes with Tab sees the names, over the conversation, so that
+   nothing moves. The button opens it beside everything else. */
+.space > .shelf { --open: 0; grid-area: shelf; z-index: 6; width: 56px; padding: 8px 9px; border-right: 1px solid var(--line); overflow: hidden; white-space: nowrap; transition: width .32s cubic-bezier(.2, .9, .3, 1), margin .32s cubic-bezier(.2, .9, .3, 1), box-shadow .2s; transition-delay: .12s; }
+.space > .shelf:has(.places:hover, ul:hover, .brand:hover, :focus-visible:not([data-key=rail-menu])) { --open: 1; width: 236px; margin-right: -180px; box-shadow: 14px 0 44px #00000026; }
+.space.with-shelf > .shelf { --open: 1; width: 236px; margin-right: 0; box-shadow: none; transition-delay: 0s; }
+.space .shelf > * { flex: none; } .space .shelf > ul { flex: 1; overflow: hidden auto; scrollbar-width: none; }
+.space .shelf > .bare { margin: 0 0 6px 2px; } .space .brand { gap: 12px; padding: 5px 8px; } .space .places { margin-top: 8px; gap: 2px; }
+.space .shelf .side-item, .space .shelf .project { gap: 14px; min-height: 36px; padding: 0 10px; overflow: hidden; } .space .shelf .project { padding: 0 9px; }
+.space .shelf h2 { margin: 12px 8px 6px; opacity: var(--open); transition: opacity .2s .1s; } .space .shelf .word, .space .shelf .project span, .space .gift { opacity: var(--open); transition: opacity .2s .1s; }
+.space .shelf .project { position: relative; } .space .shelf .busy-dot { position: absolute; top: 8px; left: 25px; margin: 0; box-shadow: 0 0 0 2px var(--side); }
+.space .shelf .project.on b { background: var(--blood); color: #fff; }
+.shelf-veil { display: none; } .who > .bare[data-key=menu] { display: none; }
+.lines { position: relative; display: block; width: 16px; height: 12px; } .lines::before, .lines::after, .lines b { content: ""; position: absolute; left: 0; width: 16px; height: 1.8px; border-radius: 2px; background: currentColor; transition: transform .32s cubic-bezier(.2, .9, .3, 1), width .32s cubic-bezier(.2, .9, .3, 1); }
+.lines::before { top: 0; } .lines b { top: 5px; } .lines::after { top: 10px; width: 10px; }
+[aria-expanded=true] > .lines::before { width: 9px; transform: translateY(2.2px) rotate(-40deg); } [aria-expanded=true] > .lines::after { width: 9px; transform: translateY(-2.2px) rotate(40deg); }
+.alone { grid-template: "shelf who" 48px "shelf side" minmax(0, 1fr) / auto minmax(0, 1fr); }
+.no-talk { --talk: 250px; grid-template-areas: "shelf who bar" "shelf stage stage"; }
 .no-talk .side { display: none; } .no-talk .stage { margin-left: 8px; }
 .who { grid-area: who; display: flex; align-items: center; gap: 4px; padding: 0 10px; min-width: 0; }
 .title { min-width: 0; font: inherit; } .name { max-width: 100%; min-height: 32px; padding: 0 9px; border-radius: 99px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -398,9 +410,12 @@ button.option:hover { background: var(--chrome); }
   .center { padding-inline: 14px; min-height: calc(100vh - 210px); }
   .panel { width: 100%; padding: 16px 14px; }
   [data-key=panel-bar] { flex-wrap: wrap; } .find { width: 84px; }
-  .space, .space.with-shelf, .space.no-talk { grid-template: "who" 44px "bar" 44px "stage" minmax(0, 1fr) "side" minmax(0, 46%) / minmax(0, 1fr); }
+  .space, .space.no-talk { grid-template: "who" 44px "bar" 44px "stage" minmax(0, 1fr) "side" minmax(0, 46%) / minmax(0, 1fr); }
   .space.alone { grid-template: "who" 44px "side" minmax(0, 1fr) / minmax(0, 1fr); }
-  .space > .shelf { position: fixed; z-index: 7; inset: 44px auto 0 0; width: 250px; box-shadow: 20px 0 60px #0003; }
+  /* No room for a rail: the button in the bar brings the whole column, over everything. */
+  .space:not(.with-shelf) > .shelf, .space .shelf > [data-key=rail-menu] { display: none; } .who > .bare[data-key=menu] { display: grid; }
+  .space.with-shelf > .shelf { position: fixed; z-index: 7; inset: 44px auto 0 0; width: 264px; box-shadow: 20px 0 60px #0003; animation: slide .28s cubic-bezier(.2, .9, .3, 1); }
+  .shelf-veil { display: block; position: fixed; z-index: 6; inset: 44px 0 0; background: #0006; animation: appear .2s; }
   .who { padding: 0 6px; } .bar { padding: 0 8px; }
   .tabs .on, .tabs .on:hover { font-size: 0; padding: 0 11px; }
   .bar .ship [data-key=export], .bar-title, .open-file .hint { display: none; }

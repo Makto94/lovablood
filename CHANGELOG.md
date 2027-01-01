@@ -19,6 +19,7 @@ Until this is released, the installer and `lob update` take the newest code.
 - Ask a question while it works, stop it, or send a failed request again.
 - Start from a finished example. They need no AI.
 - Drag the line between the conversation and the app to give either one more room. It says when the app is as wide as a tablet or a phone, and a double click brings the usual width back.
+- Your projects are always one click away, in a rail on the left. Point at it to read their names, or open it with the button.
 - Point at something in the preview with Veintap, drag over several things, or comment on one after the other. The AI gets the file, line and function that drew them, and what goes along stays in sight until you send or remove it. Change a text, or the colors, size and spacing of one element, in place without AI. Or work in the Code view, which can search inside files.
 
 **What an app can have**

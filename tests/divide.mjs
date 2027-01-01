@@ -1,5 +1,5 @@
-// The line between the conversation and the app, and how the app's side follows its own width. Also how menus
-// and windows open. The built-in example, without a model.
+// The line between the conversation and the app, and how the app's side follows its own width. Also the rail on
+// the left, and how menus and windows open. The built-in example, without a model.
 //   node tests/divide.mjs [FOLDER FOR SCREENSHOTS]
 // In the Lab: after a change to studio/screens, studio/studio, vein/host.js, vein/view
 import assert from 'node:assert/strict'
@@ -49,7 +49,7 @@ try {
 
   // To the right, over the app's own frame, which must not take the mouse.
   await drag(700, async () => { assert.equal(await says(), 'Tablet'); await shot('tablet') })
-  near(await wide('.side'), 705, 'the conversation')
+  near(await wide('.side'), 649, 'the conversation')
   assert.match(await sign(), /i-tablet/)
   await still()
   assert.equal(await says(), '', 'the label stayed')
@@ -98,6 +98,44 @@ try {
   near(await wide('.stage'), 384, 'one step back from the end')
   assert.ok(await line.evaluate(n => n === document.activeElement), 'the focus went away')
   console.log('ok  the arrow keys, Home and End do the same')
+
+  // The rail: names over the conversation while someone points at it, and beside it once it is opened.
+  await line.dblclick()
+  await page.mouse.move(900, 500)
+  await still()
+  const rail = page.locator('.shelf'), left = () => page.locator('.side').evaluate(n => n.getBoundingClientRect().left)
+  near(await wide('.shelf'), 56, 'the rail'); near(await wide('.shelf .brand svg'), 21, 'its drop'); near(await wide('.shelf .project b'), 19, 'the letter of a project'); near(await left(), 56, 'the conversation beside it')
+  await shot('rail')
+  await rail.getByRole('button', { name: 'Connectors' }).hover()
+  await page.waitForFunction(() => document.querySelector('.shelf').offsetWidth === 236)
+  near(await left(), 56, 'the conversation moved')
+  await still()
+  await shot('rail-names')
+  await page.mouse.move(900, 500)
+  await page.waitForFunction(() => document.querySelector('.shelf').offsetWidth === 56)
+  const opener = rail.getByRole('button', { name: 'Show or hide the sidebar' })
+  await opener.focus()
+  await page.keyboard.press('Tab')
+  await page.waitForFunction(() => document.querySelector('.shelf').offsetWidth === 236)
+  near(await left(), 56, 'the conversation moved for the keyboard')
+  await opener.click()
+  await still()
+  assert.equal(await opener.getAttribute('aria-expanded'), 'true')
+  near(await left(), 236, 'the conversation beside the open column')
+  await shot('rail-open')
+  await opener.click()
+  await still()
+  near(await left(), 56, 'after closing it')
+  await page.setViewportSize({ width: 390, height: 800 })
+  assert.equal(await rail.isVisible(), false)
+  await page.getByRole('button', { name: 'Show or hide the sidebar' }).click()
+  await rail.getByRole('button', { name: 'Connectors' }).waitFor()
+  await still()
+  await shot('rail-phone')
+  await page.getByRole('button', { name: 'Close the sidebar' }).click({ position: { x: 360, y: 300 } })
+  await rail.waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 1360, height: 850 })
+  console.log('ok  the rail shows its names without moving anything, opens beside the rest, and is a drawer on a phone')
 
   // The other screens follow the width they have.
   for (const pane of ['Code', 'More']) {
