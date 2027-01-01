@@ -988,8 +988,12 @@ root.addEventListener('submit', e => { e.preventDefault(); if (e.target.dataset.
 const touch = matchMedia('(hover: none) and (pointer: coarse)')
 root.addEventListener('keydown', e => {
   if (touch.matches && !e.metaKey && !e.ctrlKey && e.target.matches('textarea')) return
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches('textarea:enabled, input:enabled:not([type=file], [type=color])') && e.target.form) {
+  if (e.key === 'Enter' && !e.isComposing && e.target.matches('textarea:enabled, input:enabled:not([type=file], [type=color])') && e.target.form) {
+    // Shift+Enter is the browser's, such as for a new line. Held down in an input, it would send a form of one field again and again.
+    if (e.shiftKey && !(e.repeat && e.target.matches('input'))) return
     e.preventDefault()
+    // A key that is held down sends nothing more, also from a field that only now got the focus.
+    if (e.repeat) return
     // With Cmd or Ctrl it presses the button that names these keys, if the form has one.
     const other = (e.metaKey || e.ctrlKey) && e.target.form.querySelector('[aria-keyshortcuts~="Control+Enter"]:enabled')
     if (other) other.click()
