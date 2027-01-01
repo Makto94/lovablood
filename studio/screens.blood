@@ -337,10 +337,7 @@ priv fn stage_bar(m: Model, mut v: vein.View<Msg>) {
         }
         if m.pane != .Preview {
             v.text("strong", "bar-title", "bar-title", if m.pane == .Code { "Code" } else { "More" })
-            v.el("span", "ship", "ship") { mut v =>
-                if m.pane == .Code && !m.at.lab.on { v.tip("All the code, in one file"); v.button("export", "quiet i i-down", "Download", .Export) }
-                v.press("close-pane", "round", if m.at.lab.on { "Back to the change" } else { "Back to the preview" }, .ShowPane(.Preview)) { mut v => icon("close", mut v) }
-            }
+            if m.pane == .Code && !m.at.lab.on { v.el("span", "ship", "ship") { mut v => v.tip("All the code, in one file"); v.button("export", "quiet i i-down", "Download", .Export) } }
             return
         }
         if m.at.lab.on { lab_bar(m, mut v); return }

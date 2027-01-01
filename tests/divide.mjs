@@ -46,8 +46,10 @@ try {
   const second = await browser.newPage({ viewport: { width: 1360, height: 850 } })
   await second.addInitScript(() => {
     window.open_tabs = new Set()
+    // It waits for the projects for 0.6 seconds, and a busy computer can take longer.
     window.bare = false
-    const look = () => { const f = document.querySelector('.front'); window.bare ||= !!f && getComputedStyle(f).opacity > 0 && !f.querySelector('.project'); for (const b of document.querySelectorAll('[data-key=panel-tabs] [aria-pressed=true]')) window.open_tabs.add(b.textContent); requestAnimationFrame(look) }
+    let came = 0
+    const look = () => { const f = document.querySelector('.front'); if (f) came ||= performance.now(); window.bare ||= !!f && performance.now() - came < 550 && getComputedStyle(f).opacity > 0 && !f.querySelector('.project'); for (const b of document.querySelectorAll('[data-key=panel-tabs] [aria-pressed=true]')) window.open_tabs.add(b.textContent); requestAnimationFrame(look) }
     look()
   })
   // The server's answer comes late, as on a slow computer.
@@ -262,9 +264,11 @@ try {
     // It comes in from the side.
     await page.waitForFunction(() => !document.querySelector('.stage').getAnimations({ subtree: true }).some(a => a.playState === 'running' && a.effect.getTiming().iterations === 1))
     assert.ok(await page.locator('.stage').evaluate(n => n.scrollWidth <= n.clientWidth), `${pane} is wider than its place`)
+    // The tabs lead back, so nothing else does.
+    assert.equal(await page.locator('.bar [data-key=close-pane]').count(), 0, `${pane} has a cross again`)
     await shot(pane.toLowerCase())
   }
-  await page.getByRole('button', { name: 'Back to the preview' }).click()
+  await page.locator('.tabs [data-key=preview]').click()
   await line.dblclick()
   await still()
   // A frame that loads is white, so nobody sees it before the app has drawn itself.

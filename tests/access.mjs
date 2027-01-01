@@ -337,7 +337,7 @@ try {
   await screen('code')
   await onto('app/app.blood')
   await visible()
-  await press('Back to the preview')
+  await press('Preview')
   assert.equal(await focused(), 'Preview')
   console.log('ok  a version was restored, and every screen was opened and looked at')
 

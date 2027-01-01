@@ -54,7 +54,7 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.file-list li').length === 1)
   console.log('ok  files are added, used in a request and deleted')
 
-  await press('Back to the preview'); await press('Share')
+  await press('Preview'); await press('Share')
   await page.getByRole('dialog').waitFor()
   await shot('share')
   assert.match(await page.getByRole('link', { name: 'See how' }).getAttribute('href'), /docs\/project\.md#edit-it-in-fleam$/)
