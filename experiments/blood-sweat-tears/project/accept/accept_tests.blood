@@ -1,0 +1,14 @@
+namespace accept
+
+test "the tip is rounded to the nearest cent" {
+    // Tips of 66.6, 10.5, 164.85 and 20.2 cents.
+    assert app.share(333, 20, 3) == 134
+    assert app.share(105, 10, 1) == 116
+    assert app.share(1099, 15, 1) == 1264
+    assert app.share(101, 20, 1) == 121
+}
+
+test "a share is rounded up, so the bill is covered" {
+    assert app.share(1000, 0, 3) == 334
+    assert app.share(10000, 20, 2) == 6000
+}
