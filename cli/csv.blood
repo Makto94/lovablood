@@ -217,7 +217,7 @@ pub fn looked(h: OpenCsv, chosen: Vec<studio.CsvColumn>) -> (studio.CsvLook, Vec
         if name.len() > 200 { fail ProviderError { message: "The first line must be the names of the columns. The one in column ${i + 1} is too long for a name." } }
         let c = studio.CsvColumn { name: if name.len() > 0 { name.clone() } else { "Column ${i + 1}" } }
         let own = studio.CSV_OWN.contains(name)
-        if chosen.len() == cells[0].len() { c.to = if own { "" } else { chosen[i].to.trim() }; c.kind = chosen[i].kind.clone() }
+        if chosen.len() == cells[0].len() { c.to = if own { "" } else { chosen[i].to.trim() }; c.kind = chosen[i].kind.clone(); c.guess = chosen[i].guess }
         else if name.len() > 0 && !own {
             c.to = name.clone()
             if !l.fields.contains(name) { for f in l.fields { if same_name(f, name) { c.to = f.clone(); break } } }
@@ -227,11 +227,13 @@ pub fn looked(h: OpenCsv, chosen: Vec<studio.CsvColumn>) -> (studio.CsvLook, Vec
             if l.columns.any({ x => x.to == c.to }) { wrong.push("Two columns go to the field ${c.to}. Leave one of them out.") }
             if !studio.is_kind(c.kind) {
                 c.kind = ""
+                c.guess = false
                 for f in h.fields { if f.to == c.to { c.kind = f.kind.clone() } }
                 if c.kind.len() == 0 {
                     let all: Vec<str> = []
                     for n in used { if i < cells[n].len() { all.push(as_it_was(cells[n][i])) } }
                     c.kind = guessed(all)
+                    c.guess = true
                 }
             }
         }
