@@ -1,5 +1,21 @@
 namespace app
 
+test "signing out leaves nothing of one person for the next, and a failure is not taken for it" {
+    let m = Model { me: vein.User { id: "u", email: "ana@example.com", admin: true }, email: "ana@example.com", page: "/inbox", inbox: [Message { id: "a" }] }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .SignOut, mut c)
+    assert c.wire.len() == 1
+    c.reply = vein.Reply { status: 0, body: "There was no answer." }
+    on(mut m, .SignedOut, mut c)
+    assert m.me.id == "u" && m.said == "There was no answer."
+    c.reply = vein.Reply { status: 200 }
+    on(mut m, .SignedOut, mut c)
+    assert m.me.id == "" && m.email == "" && m.said == "" && m.inbox.len() == 0 && m.page == "/inbox"
+    let v = vein.View.new<Msg>()
+    draw(Model { me: vein.User { id: "u" }, page: "/inbox" }, mut v)
+    assert v.out.contains("Sign out")
+}
+
 test "a message needs a name, a way to answer and some words" {
     let x = Message { name: "Ana", contact: "ana@example.com", text: "Help" }
     assert missing(x) == ""

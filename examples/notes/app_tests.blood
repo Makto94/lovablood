@@ -6,6 +6,22 @@ priv fn answer(mut m: Model, mut c: vein.Cmds<Msg>, status: u64, body: str, move
     on(mut m, move then, mut c)
 }
 
+test "signing out leaves nothing of one person for the next, and a failure is not taken for it" {
+    let m = Model { me: vein.User { id: "u", email: "ana@example.com" }, email: "ana@example.com", ready: true, draft: "Bread", notes: [Note { id: "a", text: "Milk" }] }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .SignOut, mut c)
+    assert c.wire.len() == 1
+    c.reply = vein.Reply { status: 0, body: "There was no answer." }
+    on(mut m, .SignedOut, mut c)
+    assert m.me.id == "u" && m.said == "There was no answer."
+    c.reply = vein.Reply { status: 200 }
+    on(mut m, .SignedOut, mut c)
+    assert m.me.id == "" && m.email == "" && m.said == "" && m.notes.len() == 0 && m.draft == "" && m.ready
+    let v = vein.View.new<Msg>()
+    draw(Model { me: vein.User { id: "u" }, ready: true }, mut v)
+    assert v.out.contains("Sign out")
+}
+
 test "nobody signed in is not an error, a wrong password is" {
     let m = Model {}
     let c = vein.Cmds.new<Msg>()
