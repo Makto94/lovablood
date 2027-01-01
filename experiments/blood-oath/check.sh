@@ -75,6 +75,9 @@ fi
 [ -f ./dist/public/app.wasm ] || fail "dist/public/app.wasm is missing, run ./build.sh first"
 
 say "==> Starting the server with an empty database on $BASE"
+if curl -sS -o /dev/null --max-time 1 "$BASE/api/auth/session" 2>/dev/null; then
+    fail "something is already answering on $BASE; set PORT to a free port, for example PORT=8788 ./check.sh"
+fi
 HEART_DIR="$DATA" ./dist/server "$PORT" >"$LOG" 2>&1 &
 PID=$!
 

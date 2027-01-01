@@ -13,11 +13,13 @@ This is the demo for [lovablood#67](https://github.com/adirbenyossef/lovablood/i
       curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/v0.0.30/tools/install/install.sh | sh -s -- --version 0.0.30
 
   The `blood` command then has to be on `PATH`. If it is not, set `BLOOD=/path/to/blood` when you run the commands below.
-- **Clang 16 or newer** and **`wasm-ld`** (from LLD). On macOS Apple Silicon, Blood 0.0.30 asks for Apple Clang 17 or newer, or upstream Clang 18 or newer. For example, on macOS: `brew install llvm lld`, and on Ubuntu or Debian: `sudo apt install clang lld`.
+- **Clang 16 or newer** and **`wasm-ld`** (from LLD). On Ubuntu or Debian: `sudo apt install clang lld`. On macOS Apple Silicon, Blood 0.0.30 asks for Apple Clang 17 or newer, or upstream Clang 18 or newer: run `brew install llvm lld`, then tell Blood which Clang to use if the system one is older:
+
+      export BLOOD_CC="$(brew --prefix llvm)/bin/clang"
+
+  Set `BLOOD_CC` to the Clang binary you want Blood to use, and keep it set for `./build.sh` and `./check.sh`. This project was built and run with Blood 0.0.30 and Homebrew LLVM 21.1.8 (`BLOOD_CC=/opt/homebrew/opt/llvm@21/bin/clang`) on macOS 15.3 (arm64), with Blood Oath `v0.3.0`.
 - **`curl`**, for the one-command check.
 - A network connection the first time: `./build.sh` fetches Blood Oath `v0.3.0` from GitHub into Blood's package cache. No Lovablood installation is needed to build or run the exported project.
-
-The project was built and run on macOS 15.3 (arm64) with Blood 0.0.30, Clang 21 and Blood Oath `v0.3.0`.
 
 ## Build and run
 
