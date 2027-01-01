@@ -9,8 +9,10 @@ Checked on 2026-12-28 with Blood 0.0.25 on Ubuntu x86-64, and the tests again on
 | Build, repair, plan, stop, restore, edit a file, edit a text | `tests/harness.mjs`, with a scripted model |
 | Anthropic and OpenAI-compatible request formats | The same, against a stand-in server |
 | Claude Code through `claude -p` | `tests/claude_code.mjs`: the real program 2.1.358, against a stand-in API |
-| Codex connected to `lovablood mcp` with the setup from [agents.md](agents.md#codex) | `tests/codex.mjs`: the real program 0.180.0 on Linux, on 2026-12-30, against a stand-in for OpenAI's API. No real model took part: a script decided every call. All tools came through with their descriptions and inputs. It read the guide, made an app with a picture, got a failure, sent the fix, and got Publish back as waiting for the person. By hand, with a compiler slowed down by a minute: Codex waited, and `app_status` had the result. Its window, where it asks before some tools, has not been tried |
-| Cursor's command line program connected to `lovablood mcp` | By hand: version 2026.12.29 on Linux, on 2026-12-30, without an account. With the JSON from [agents.md](agents.md) in `~/.cursor/mcp.json` it listed all 18 tools with the names of their inputs. Anything more needs a sign-in, so no tool was called. The Cursor app has not been tried |
+| Codex connected to `lovablood mcp` with the setup from [agents.md](agents.md#codex) | `tests/codex.mjs`: the real program 0.180.0 on Linux, on 2027-01-01 with Blood 0.0.30, against a stand-in for OpenAI's API. No real model took part: a script decided every call. All tools came through with their descriptions and inputs. It read the guide, made an app with a picture, got a failure and sent the fix, edited the app, was stopped by the app's own test and fixed that, exported it, and got Publish back as waiting for the person. The test then unpacked the export in another folder, after Codex and Lovablood had ended: `./build.sh` passed, and the server it made served the edited app. By hand on 2026-12-30, with a compiler slowed down by a minute: Codex waited, and `app_status` had the result. Its window, where it asks before some tools, has not been tried |
+| Cursor's command line program connected to `lovablood mcp` | By hand: version 2026.12.29 on Linux, which was the newest, on 2027-01-01, without an account. With the JSON from [agents.md](agents.md) in `~/.cursor/mcp.json` it listed all 18 tools with the names of their inputs. Anything more needs a sign-in, also the list of models, so no tool was called. The Cursor app has not been tried |
+| What Claude Desktop needs from `lovablood mcp`, without Claude Desktop | `tests/mcp.mjs` starts the server with nearly no environment, in the folder `/`, and with the older handshake, as such an app does. It makes an app, changes it and exports it. By hand on 2027-01-01 on Linux, with the official MCP Inspector 2.21.0 and the official SDK 1.32.3: an app, a check that failed, the fix, an export, and an address that waits for the person. The SDK did it through `scripts/docker.sh mcp`, with the container not running yet, in an image without Claude Code and `gcloud`. The Inspector did it without Docker, all but the address |
+| Claude Desktop itself, up to its sign-in | By hand on 2027-01-01: version 20.12914.0 for Linux, a beta, without an account. It read the file from [agents.md](agents.md#claude-desktop) and kept our entry. It starts a server only after the sign-in, so it never started ours. What it passes on to a server was read in its code |
 | Signing in to Claude Code from the window, and sending the request again | `tests/signin.mjs`, with a stand-in for `claude`. The real program, in the container, gave its link and refused a wrong code. Whether someone has finished a real sign-in this way isn't recorded |
 | Measuring how often a request ends in a working app: the table, repairs, tokens, the question before it starts, and stopping | `tests/measure.mjs`, with a scripted model, and through the real Claude Code against a stand-in API. No real model has been [measured](measure.md) yet |
 | The interface, the preview, selecting, phone width | `tests/browser.mjs`, in Chromium |
@@ -98,17 +100,17 @@ The Duel example takes 6 to 8 seconds from the click to a running app. The progr
 - **Someone who uses a screen reader.** An agent walked through the studio with Orca and read its speech as text, see above. Nobody has used the studio by ear, and nobody has tried NVDA, JAWS, VoiceOver or TalkBack. Reports from people who use one are welcome in [issue 58](https://github.com/adirbenyossef/lovablood/issues/58).
 - **`install.sh` from start to end on a real Mac.** On an Intel Mac with Docker Desktop it built Lovablood, then failed to start it because an old container still had the name. That is fixed, and tested on Linux only.
 - **macOS without Docker, beyond one report.** One person built and started it, and built the Duel example: see [below](#a-mac-with-apple-silicon). `scripts/check.sh` doesn't pass there yet, and what the `sandbox-exec` sandbox keeps out has not been tested on a Mac.
-- **A real model in Codex, and any model in Cursor.** Whether they build a good app with these tools, and understand a step that waits, is not known. Claude Desktop has not been connected at all. It has no Linux version.
+- **A real model in Codex, and any model in Cursor or Claude Desktop.** Whether they build a good app with these tools, and understand a step that waits, is not known. That needs someone who is signed in to one of them: [a script of ten minutes](try-it.md#an-ai-client) says what to do.
 - OpenAI, Gemini and OpenRouter have not been called for real. Ollama has: see below.
 
 ## A Mac with Apple silicon
 
-One report so far, from the author of [HemVM](https://github.com/PylotLight/HemVM), on 2026-12-31: [the whole of it, with every command](https://github.com/adirbenyossef/lovablood/issues/19#issuecomment-8249782715). It is about an Apple M5 Pro with macOS 27.3.1, and Lovablood at `ab59a0e` with Blood 0.0.25. We have no such Mac and haven't repeated it, and nobody has reported on Blood 0.0.28 there.
+One report so far, from the author of [HemVM](https://github.com/PylotLight/HemVM), on 2026-12-31: [the whole of it, with every command](https://github.com/adirbenyossef/lovablood/issues/19#issuecomment-8249782715). It is about an Apple M5 Pro with macOS 27.3.1, and Lovablood at `ab59a0e` with Blood 0.0.25. We have no such Mac and haven't repeated it, and nobody has reported on Blood 0.0.30 there, which Lovablood uses now. An Intel Mac, or a container for x86-64, proves nothing about Apple silicon.
 
 | | What worked |
 |---|---|
-| In HemVM 0.8.0, without Docker Desktop | `scripts/docker.sh`, unchanged, built the image and started the studio. The two security options that it passes were accepted, the container ran without extra privileges, and port 4600 answered on the Mac. The Duel example was built, and its page, style, script and WebAssembly were served |
-| Without Docker, with LLVM and lld from Homebrew | `scripts/build.sh`, then `dist/lovablood` with the `sandbox-exec` sandbox. The Duel example was built and its page served |
+| In HemVM 0.8.0, without Docker Desktop | `scripts/docker.sh`, unchanged, built the image and started the studio. The two security options that it passes were accepted, the container ran without extra privileges, and port 4600 answered on the Mac. The Duel example was built, and its page, style, script and WebAssembly were served. Studio was asked over its API, not in a browser |
+| Without Docker, with LLVM and lld from Homebrew | `scripts/build.sh`, then `dist/lovablood` with the `sandbox-exec` sandbox. The Duel example was built, also over the API, and its page served. Its WebAssembly ran in Bun, outside a browser. Blood's own check and the 279 tests of that day passed |
 
 **With HemVM**, in a virtual machine of its own that leaves the Mac's Docker settings alone:
 
@@ -120,7 +122,19 @@ The report used the name `lob19`. To stop: `DOCKER_CONTEXT=lovablood scripts/doc
 
 **If the first build can't fetch `ubuntu:24.04`:** that happened on the Mac in the report. The virtual machine found Docker Hub's address but couldn't connect to it, while the Mac could. What helped was to load the arm64 image of `ubuntu:24.04` with `docker load`, and to give the build a temporary proxy on the virtual machine's bridge, through `DOCKER_HOST` and a `DOCKER_CONFIG` folder of its own. Whether other Macs need this isn't known.
 
-**Not tried there:** `install.sh`, Docker Desktop, the preview in a browser, a real model, the Lab, Publish, and the tests that need a browser. `scripts/check.sh` stopped in `tests/lob.sh`, at two places where the test itself expects Linux's shell and `wc`. With both changed in a copy, that test passed.
+**Not tried there:**
+
+- `install.sh`, and Docker Desktop
+- the preview in a browser
+- an app made in the studio's box, and a real model. Duel is a finished example that no model wrote
+- the tests in `tests/*.mjs`, nearly all of which need a browser
+- what the `sandbox-exec` sandbox keeps out. That a build works in it doesn't show that
+- the Lab, and Publish
+- all of it with Blood 0.0.30
+
+`scripts/check.sh` stopped in `tests/lob.sh`, at two places where the test itself expects Linux's shell and `wc`. With both changed in a copy, that test passed. The test is still like that. Behind it, `tests/harness.mjs`, `tests/lab.mjs` and `tests/lab_suites.mjs` read `/proc`, which a Mac doesn't have, so they can't pass there either.
+
+With such a Mac you can close most of these in one go: [the list to copy](try-it.md#a-mac-with-apple-silicon).
 
 ## Models on this computer
 

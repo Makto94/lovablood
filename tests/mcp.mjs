@@ -102,8 +102,8 @@ function png(size, noise) {
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 
-function connect(name) {
-  const p = spawn(join(root, 'dist/lovablood'), ['mcp'], { env, stdio: ['pipe', 'pipe', 'inherit'] })
+function connect(name, given = env) {
+  const p = spawn(join(root, 'dist/lovablood'), ['mcp'], { env: given, cwd: given.PWD, stdio: ['pipe', 'pipe', 'inherit'] })
   const waiting = new Map()
   let rest = '', n = 0
   p.stdout.on('data', d => {
@@ -129,7 +129,7 @@ const answer = async (app, id, text) => fetch(`${at}/api/p/${app}/answer`, { met
 const questions = async app => (await (await fetch(`${at}/api/p/${app}`)).json()).events.filter(e => e.kind === 'ask').map(e => JSON.parse(e.text))
 const club = readFileSync(join(root, 'tests/club.blood'), 'utf8')
 const gcloud = () => readFileSync(calls, 'utf8').split('\n').filter(c => c && !c.startsWith('config list'))
-let browser
+let browser, desktop
 
 try {
   let r = await agent.ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-code', version: '1' } }, '')
@@ -553,4 +553,20 @@ try {
   for (let i = 0; i < 40 && !gone; i++) { await sleep(200); gone = await fetch(at).then(() => false, () => true) }
   assert.ok(gone, 'the studio that the agent opened outlived it')
   console.log('ok  the studio closes with the agent that opened it')
-} finally { await cleanUp(home, [agent.p], browser, model, gitServer) }
+
+  // As an app that wasn't started from a shell does it, such as Claude Desktop: nearly nothing in the environment, the
+  // root of the disk as the folder, the older handshake, and only what its settings file gives under "env".
+  desktop = connect('claude-ai', { HOME: home, PATH: '/usr/bin:/bin', PWD: '/', LOVABLOOD_PORT: String(port), LOVABLOOD_TOOLCHAIN: env.LOVABLOOD_TOOLCHAIN })
+  const plainly = async (tool, args) => { const a = await desktop.ask('tools/call', { name: tool, arguments: args }, ''); return { ok: !a.result.isError, text: a.result.content[0].text } }
+  r = await desktop.ask('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'claude-ai', version: '1' } }, '')
+  assert.deepEqual([r.result.protocolVersion, r.result.serverInfo.name], ['2025-11-25', 'lovablood'])
+  desktop.p.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
+  assert.equal((await desktop.ask('tools/list', {}, '')).result.tools.length, tools.length)
+  assert.ok((await plainly('create_app', { name: 'Plain' })).ok)
+  r = await plainly('change_app', { app: 'plain', summary: 'A name', files: [{ path: 'app/app.blood', old: 'A blank page', new: 'Plain' }] })
+  assert.ok(r.ok && r.text.includes(`${at}/app/plain`), r.text)
+  r = await plainly('export_app', { app: 'plain' })
+  assert.ok(existsSync(r.text.match(/the file (\S+\.tar\.gz)\./)?.[1] ?? ''), r.text)
+  desktop.p.stdin.end()
+  console.log('ok  it all works with the little that a desktop app passes on')
+} finally { await cleanUp(home, [agent.p, desktop?.p], browser, model, gitServer) }
