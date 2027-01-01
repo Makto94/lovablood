@@ -3,9 +3,10 @@
 namespace studio
 
 /// A column of the file. `to` is the field that it goes to, or empty when it is left out. `kind` is `text`,
-/// `number`, `whole`, `yes` or `json`. Empty lets the server choose.
+/// `number`, `whole`, `yes` or `json`. Empty lets the server choose. `guess` says that it chose from the file
+/// alone, because no row has a value in this field yet.
 @derive(std.Json, Eq)
-pub struct CsvColumn { pub name: str = "", pub to: str = "", pub kind: str = "" }
+pub struct CsvColumn { pub name: str = "", pub to: str = "", pub kind: str = "", pub guess: bool = false }
 
 /// What would happen if the file went in now. `first` has the first rows, with a cell for each column that
 /// goes somewhere. `wrong` counts all problems, and `problems` says the first ones.
@@ -101,6 +102,7 @@ pub fn on_csv(mut m: Model, move msg: CsvMsg, mut cmds: vein.Cmds<Msg>) {
             let .Some(l) = m.vault.csv.clone() else { return }
             if i >= l.columns.len() || m.vault.csv_busy.len() > 0 { return }
             l.columns[i].kind = kind
+            l.columns[i].guess = false
             check_csv(mut m, l, mut cmds)
         }
         .Checked(visit) => {
@@ -149,6 +151,42 @@ const KINDS: Vec<(str, str)> = [("text", "Text"), ("whole", "Whole number"), ("n
 
 pub fn is_kind(kind: str) -> bool { KINDS.any({ k => k.0 == kind }) }
 
+priv fn number_in(s: str) -> Option<std.json.Value> {
+    let v = std.json.decode<std.json.Value>(s) catch { _ => return .None }
+    if v.is_number() { .Some(v) } else { .None }
+}
+
+priv fn is_whole(v: std.json.Value) -> bool { v.as_i64() is .Some(_) || v.as_u64() is .Some(_) }
+
+/// A cell as JSON, `.Some("")` for one that leaves its field out, or `.None` when it isn't of this kind.
+pub fn cell_json(cell: str, kind: str) -> Option<str> {
+    if kind == "text" { return .Some(std.json.encode(cell)) }
+    let s = cell.trim()
+    if s.len() == 0 { return .Some("") }
+    if kind == "yes" {
+        let low = s.lower()
+        return if low == "true" || low == "yes" || low == "1" { .Some("true") } else if low == "false" || low == "no" || low == "0" { .Some("false") } else { .None }
+    }
+    if kind == "json" { return .Some((std.json.decode<std.json.Value>(s) catch { _ => return .None }).encode()) }
+    let v = number_in(s) ?? return .None
+    if kind == "whole" && !is_whole(v) { .None } else { .Some(v.encode()) }
+}
+
+/// The kind that all of these values have. An app that finds another kind in one row can't read any row of the table.
+pub fn kind_of_values(values: Vec<std.json.Value>) -> str {
+    let some: Vec<std.json.Value> = []
+    for v in values { if !v.is_null() { some.push(v.clone()) } }
+    if some.len() == 0 { return "" }
+    if some.any({ v => v.is_str() }) { return "text" }
+    if some.all({ v => v.is_bool() }) { return "yes" }
+    if some.all({ v => v.is_number() }) { return if some.all({ v => is_whole(v) }) { "whole" } else { "number" } }
+    "json"
+}
+
+pub fn kind_words(kind: str) -> str {
+    match kind { "whole" => "a whole number", "number" => "a number such as 12.5", "yes" => "yes or no", _ => "a list or other JSON" }
+}
+
 pub fn many_rows(n: u64) -> str { if n == 1 { "1 row" } else { "$n rows" } }
 
 priv fn csv_import(m: Model, l: CsvLook, mut v: vein.View<Msg>) {
@@ -167,6 +205,7 @@ priv fn csv_import(m: Model, l: CsvLook, mut v: vein.View<Msg>) {
                     if !l.fields.contains(c.name) { options.push((c.name.clone(), "New field ${c.name}")) }
                     v.select("to", "", "Where ${c.name} goes", c.to, options, { move s => .Data(.Csv(.Goes(i, s))) })
                     if c.to.len() > 0 { v.select("kind", "", "What ${c.name} is", c.kind, KINDS, { move s => .Data(.Csv(.Kind(i, s))) }) }
+                    if c.to.len() > 0 && c.guess && (c.kind == "whole" || c.kind == "number") { v.text("span", "guess", "hint", "This is a guess, because no row has a value here yet to compare with. Phone numbers and postal codes are usually Text. If the app expects another kind, it can't read the table.") }
                 }
             }
         }

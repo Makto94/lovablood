@@ -120,38 +120,6 @@ pub fn read_csv(file: str) -> Vec<Vec<str>> fails { ProviderError } {
 
 // What a cell means
 
-priv fn number_in(s: str) -> Option<std.json.Value> {
-    let v = std.json.decode<std.json.Value>(s) catch { _ => return .None }
-    if v.is_number() { .Some(v) } else { .None }
-}
-
-priv fn is_whole(v: std.json.Value) -> bool { v.as_i64() is .Some(_) || v.as_u64() is .Some(_) }
-
-/// A cell as JSON, `.Some("")` for one that leaves its field out, or `.None` when it isn't of this kind.
-pub fn cell_json(cell: str, kind: str) -> Option<str> {
-    if kind == "text" { return .Some(std.json.encode(cell)) }
-    let s = cell.trim()
-    if s.len() == 0 { return .Some("") }
-    if kind == "yes" {
-        let low = s.lower()
-        return if low == "true" || low == "yes" || low == "1" { .Some("true") } else if low == "false" || low == "no" || low == "0" { .Some("false") } else { .None }
-    }
-    if kind == "json" { return .Some((std.json.decode<std.json.Value>(s) catch { _ => return .None }).encode()) }
-    let v = number_in(s) ?? return .None
-    if kind == "whole" && !is_whole(v) { .None } else { .Some(v.encode()) }
-}
-
-/// The kind that all of these values have. An app that finds another kind in one row can't read any row of the table.
-priv fn kind_of_values(values: Vec<std.json.Value>) -> str {
-    let some: Vec<std.json.Value> = []
-    for v in values { if !v.is_null() { some.push(v.clone()) } }
-    if some.len() == 0 { return "" }
-    if some.any({ v => v.is_str() }) { return "text" }
-    if some.all({ v => v.is_bool() }) { return "yes" }
-    if some.all({ v => v.is_number() }) { return if some.all({ v => is_whole(v) }) { "whole" } else { "number" } }
-    "json"
-}
-
 /// The kind for a field that no row has yet: what every cell of the column can be. A number with a zero in
 /// front, such as 0047, stays a text.
 priv fn guessed(cells: Vec<str>) -> str {
@@ -163,12 +131,8 @@ priv fn guessed(cells: Vec<str>) -> str {
         if v.is_null() { return "text" }
         values.push(v)
     }
-    let kind = kind_of_values(values)
+    let kind = studio.kind_of_values(values)
     if kind.len() == 0 { "text" } else { kind }
-}
-
-priv fn kind_words(kind: str) -> str {
-    match kind { "whole" => "a whole number", "number" => "a number such as 12.5", "yes" => "yes or no", _ => "a list or other JSON" }
 }
 
 /// What is known about the table and the file when the file arrives.
@@ -192,7 +156,7 @@ pub fn fields_of(rows: Vec<std.json.Value>) -> Vec<studio.CsvColumn> {
             if out.len() >= CSV_WIDE || studio.CSV_OWN.contains(k) || out.any({ c => c.to == k }) { continue }
             let values: Vec<std.json.Value> = []
             for x in rows { values.push(x.get(k) ?? continue) }
-            out.push(studio.CsvColumn { to: k.clone(), kind: kind_of_values(values) })
+            out.push(studio.CsvColumn { to: k.clone(), kind: studio.kind_of_values(values) })
         }
     }
     out
@@ -217,7 +181,7 @@ pub fn looked(h: OpenCsv, chosen: Vec<studio.CsvColumn>) -> (studio.CsvLook, Vec
         if name.len() > 200 { fail ProviderError { message: "The first line must be the names of the columns. The one in column ${i + 1} is too long for a name." } }
         let c = studio.CsvColumn { name: if name.len() > 0 { name.clone() } else { "Column ${i + 1}" } }
         let own = studio.CSV_OWN.contains(name)
-        if chosen.len() == cells[0].len() { c.to = if own { "" } else { chosen[i].to.trim() }; c.kind = chosen[i].kind.clone() }
+        if chosen.len() == cells[0].len() { c.to = if own { "" } else { chosen[i].to.trim() }; c.kind = chosen[i].kind.clone(); c.guess = chosen[i].guess }
         else if name.len() > 0 && !own {
             c.to = name.clone()
             if !l.fields.contains(name) { for f in l.fields { if same_name(f, name) { c.to = f.clone(); break } } }
@@ -227,11 +191,13 @@ pub fn looked(h: OpenCsv, chosen: Vec<studio.CsvColumn>) -> (studio.CsvLook, Vec
             if l.columns.any({ x => x.to == c.to }) { wrong.push("Two columns go to the field ${c.to}. Leave one of them out.") }
             if !studio.is_kind(c.kind) {
                 c.kind = ""
+                c.guess = false
                 for f in h.fields { if f.to == c.to { c.kind = f.kind.clone() } }
                 if c.kind.len() == 0 {
                     let all: Vec<str> = []
                     for n in used { if i < cells[n].len() { all.push(as_it_was(cells[n][i])) } }
                     c.kind = guessed(all)
+                    c.guess = true
                 }
             }
         }
@@ -250,7 +216,7 @@ pub fn looked(h: OpenCsv, chosen: Vec<studio.CsvColumn>) -> (studio.CsvLook, Vec
             if c.to.len() == 0 { continue }
             let cell = as_it_was(cells[n][i])
             if l.first.len() < CSV_SHOWN { sample.push(short(cell, 200)) }
-            let .Some(json) = cell_json(cell, c.kind) else { wrong.push("Row ${n + 1}, ${c.name}: \"${short(cell, 60)}\" isn't ${kind_words(c.kind)}."); continue }
+            let .Some(json) = studio.cell_json(cell, c.kind) else { wrong.push("Row ${n + 1}, ${c.name}: \"${short(cell, 60)}\" isn't ${studio.kind_words(c.kind)}."); continue }
             if json.len() > 0 { parts.push("${std.json.encode(c.to)}:$json") }
         }
         let row = "{${std.text.join(parts, ",")}}"

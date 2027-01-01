@@ -4,11 +4,103 @@ test "a row keeps its kinds of values through an edit" {
     let rows = read_rows("[{\"id\":\"a\",\"owner\":\"\",\"at\":5,\"name\":\"Sam\",\"score\":12,\"done\":true}]")
     assert rows.len() == 1 && rows[0].id == "a"
     assert columns(rows) == ["name", "score", "done"]
-    assert row_json(rows[0]) == "{\"name\":\"Sam\",\"score\":12,\"done\":true}"
-    let r = rows[0].clone()
-    r.cells[0].text = "13"
-    r.cells[1].text = "a lot"
-    assert row_json(r) == "{\"name\":\"13\",\"score\":\"a lot\",\"done\":true}"
+    assert row_json(row_to_edit(rows, "a"))? == "{\"name\":\"Sam\",\"score\":12,\"done\":true}"
+    let one = "[{\"id\":\"a\",\"name\":\"Sam\",\"score\":12,\"done\":true}]"
+    assert row_json(edited(one, "a", "name", "13"))? == "{\"name\":\"13\",\"score\":12,\"done\":true}"
+    // Without another row the value keeps the kind it had.
+    assert row_json(edited(one, "a", "score", "14"))? == "{\"name\":\"Sam\",\"score\":14,\"done\":true}"
+    assert refused(edited(one, "a", "score", "a lot")) == "score: \"a lot\" isn't a whole number."
+}
+
+/// What Save says when it doesn't take the row.
+priv fn refused(r: Row) -> str {
+    let _ = row_json(r) catch { WrongKind { said } => return said }
+    ""
+}
+
+priv fn edited(rows: str, id: str, key: str, text: str) -> Row {
+    let r = row_to_edit(read_rows(rows), id)
+    for i in 0..r.cells.len() { if r.cells[i].key == key { r.cells[i].text = text.clone(); r.cells[i].typed = true } }
+    r
+}
+
+test "a value of another kind is refused, and one that went wrong before can be put right" {
+    let good = "[{\"id\":\"a\",\"name\":\"Rice\",\"qty\":2},{\"id\":\"b\",\"name\":\"Pasta\",\"qty\":5},{\"id\":\"c\",\"name\":\"Oil\",\"qty\":1}]"
+    assert refused(edited(good, "a", "qty", "2,5")) == "qty: \"2,5\" isn't a whole number."
+    assert refused(edited(good, "a", "qty", "2.5")) == "qty: \"2.5\" isn't a whole number."
+    assert refused(edited(good, "", "qty", "many")) == "qty: \"many\" isn't a whole number."
+    assert row_json(edited(good, "a", "qty", " 4 "))? == "{\"name\":\"Rice\",\"qty\":4}"
+    assert row_json(edited(good, "", "name", "Salt"))? == "{\"name\":\"Salt\"}"
+    // Rice was saved as a text. Its neighbours say what the column holds.
+    let bad = good.replace("\"qty\":2}", "\"qty\":\"4\"}")
+    assert row_json(edited(bad, "a", "qty", "6"))? == "{\"name\":\"Rice\",\"qty\":6}"
+    assert row_json(edited(bad, "a", "qty", "4"))? == "{\"name\":\"Rice\",\"qty\":4}"
+    // It doesn't spread to a row that is right.
+    assert row_json(edited(bad, "b", "qty", "7"))? == "{\"name\":\"Pasta\",\"qty\":7}"
+}
+
+test "a column of texts takes any text, also where one row has a number" {
+    let rows = "[{\"id\":\"a\",\"contact\":91234567},{\"id\":\"b\",\"contact\":\"n@example.com\"},{\"id\":\"c\",\"contact\":\"\"}]"
+    assert row_json(edited(rows, "b", "contact", "12"))? == "{\"contact\":\"12\"}"
+    assert row_json(edited(rows, "b", "contact", "true"))? == "{\"contact\":\"true\"}"
+    assert row_json(edited(rows, "", "contact", "0047"))? == "{\"contact\":\"0047\"}"
+    assert row_json(edited(rows, "a", "contact", "91234567"))? == "{\"contact\":\"91234567\"}"
+}
+
+test "what nobody typed in a row stays as it is" {
+    let rows = "[{\"id\":\"a\",\"n\":1,\"due\":null,\"state\":{\"Late\":{\"days\":2}},\"price\":12.5},{\"id\":\"b\",\"n\":2,\"due\":5,\"state\":\"Open\",\"price\":10},{\"id\":\"c\",\"n\":3,\"due\":6,\"state\":\"Open\",\"price\":11,\"note\":\"x\"}]"
+    assert row_json(edited(rows, "a", "n", "9"))? == "{\"n\":9,\"due\":null,\"state\":{\"Late\":{\"days\":2}},\"price\":12.5}"
+    assert row_json(edited(rows, "a", "due", "7"))? == "{\"n\":1,\"due\":7,\"state\":{\"Late\":{\"days\":2}},\"price\":12.5}"
+    // A field that only other rows have can be filled in, and an emptied number goes away rather than becoming a text.
+    assert row_json(edited(rows, "a", "note", "y"))?.ends_with(",\"note\":\"y\"}")
+    assert !row_json(edited(rows, "b", "due", ""))?.contains("due")
+    // Not even a value of another kind than its neighbours' changes by itself, or keeps the rest from being saved.
+    let odd = "[{\"id\":\"a\",\"n\":\"x\",\"c\":2},{\"id\":\"b\",\"n\":\"y\",\"c\":\"5\"},{\"id\":\"c\",\"n\":\"z\",\"c\":\"6\"}]"
+    assert row_json(edited(odd, "a", "n", "w"))? == "{\"n\":\"w\",\"c\":2}"
+    let mail = "[{\"id\":\"a\",\"n\":\"x\",\"c\":\"n@example.com\"},{\"id\":\"b\",\"n\":\"y\",\"c\":91},{\"id\":\"c\",\"n\":\"z\",\"c\":92}]"
+    assert row_json(edited(mail, "a", "n", "w"))? == "{\"n\":\"w\",\"c\":\"n@example.com\"}"
+}
+
+test "in a column of texts and objects nothing is refused, and a text stays one" {
+    let rows = "[{\"id\":\"a\",\"s\":{\"Late\":{\"days\":2}}},{\"id\":\"b\",\"s\":\"Open\"},{\"id\":\"c\",\"s\":\"Open\"}]"
+    assert row_json(edited(rows, "a", "s", "{\"Late\":{\"days\":3}}"))? == "{\"s\":{\"Late\":{\"days\":3}}}"
+    assert row_json(edited(rows, "a", "s", "Done"))? == "{\"s\":\"Done\"}"
+    assert row_json(edited(rows, "a", "s", "null"))? == "{\"s\":null}"
+    assert row_json(edited(rows, "b", "s", "[1]"))? == "{\"s\":\"[1]\"}"
+    // A new row is like the newest one.
+    let newest = "[{\"id\":\"a\",\"k\":1,\"s\":\"x\"},{\"id\":\"b\",\"k\":2,\"s\":{\"z\":1}}]"
+    assert row_json(edited(newest, "", "k", "4"))? == "{\"k\":4,\"s\":\"\"}"
+    let more = "[{\"id\":\"a\",\"s\":\"Open\"},{\"id\":\"b\",\"s\":{\"Late\":1}},{\"id\":\"c\",\"s\":{\"Late\":2}}]"
+    assert row_json(edited(more, "a", "s", "Done"))? == "{\"s\":\"Done\"}"
+}
+
+test "a column of lists takes only lists, also where one of them went wrong" {
+    let rows = "[{\"id\":\"a\",\"tags\":[\"x\"]},{\"id\":\"b\",\"tags\":[\"y\"]},{\"id\":\"c\",\"tags\":[]},{\"id\":\"d\",\"tags\":\"bad\"}]"
+    for id in ["a", "d", ""] {
+        assert refused(edited(rows, id, "tags", "hello")) == "tags: \"hello\" isn't a list or other JSON."
+        assert row_json(edited(rows, id, "tags", "[\"z\"]"))? == "{\"tags\":[\"z\"]}"
+    }
+}
+
+test "the form refuses what is typed in it, keeps it there, and sends it once it is right" {
+    let m = Model { section: "database", pane: .More }
+    m.at.id = "x"
+    m.vault.table = "items"
+    // The price that isn't round shows that the column holds such numbers. The row's own text doesn't count.
+    m.vault.rows = read_rows("[{\"id\":\"a\",\"qty\":\"4\",\"price\":12.5},{\"id\":\"b\",\"qty\":5,\"price\":10}]")
+    m.vault.rows.push(read_rows("[{\"id\":\"c\",\"qty\":6,\"price\":11}]")[0].clone())
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Data(.Edit("a")), mut c)
+    on(mut m, .Data(.Cell(0, "2,5")), mut c)
+    on(mut m, .Data(.Cell(1, "13.5")), mut c)
+    c = vein.Cmds.new<Msg>()
+    on(mut m, .Data(.SaveRow), mut c)
+    assert c.wire.len() == 0 && m.vault.note == "qty: \"2,5\" isn't a whole number." && (m.vault.form is .Some(_))
+    on(mut m, .Data(.Cell(0, "3")), mut c)
+    c = vein.Cmds.new<Msg>()
+    on(mut m, .Data(.SaveRow), mut c)
+    assert c.wire.len() > 0 && m.vault.note.len() == 0
+    assert row_json(m.vault.form.clone() ?? Row { id: "", cells: [] })? == "{\"qty\":3,\"price\":13.5}"
 }
 
 test "the Jobs screen tries a job in the preview only, and says when it runs in the published app" {
@@ -225,4 +317,21 @@ test "a backup says what the file holds, and nothing is replaced without a secon
     on(mut m, .Data(.Backup(.In)), mut c)
     on(mut m, .Data(.Live(false)), mut c)
     assert c.wire.len() == before + 1 && m.vault.live
+}
+
+test "a guessed number in a CSV says so beside the column, until someone chooses" {
+    let m = Model { section: "database", pane: .More }
+    m.at.id = "x"
+    m.vault.loaded = true
+    m.vault.table = "messages"
+    m.vault.overview = Overview { csv: true, tables: [TableInfo { name: "messages", rule: "Wall", rows: 0 }] }
+    m.vault.csv = .Some(CsvLook { id: "f", table: "messages", rows: 1, columns: [CsvColumn { name: "name", to: "name", kind: "text", guess: true }, CsvColumn { name: "contact", to: "contact", kind: "whole", guess: true }] })
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.split("This is a guess").len() == 2 && v.out.contains("Phone numbers and postal codes are usually Text.")
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Data(.Csv(.Kind(1, "whole"))), mut c)
+    let chosen = vein.View.new<Msg>()
+    draw(m, mut chosen)
+    assert !chosen.out.contains("This is a guess")
 }
