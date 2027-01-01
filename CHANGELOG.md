@@ -17,7 +17,8 @@ Until this is released, the installer and `lob update` take the newest code.
 - Ten small moves to try and to ask for, such as holding a button to delete, as a finished app on the first page.
 - Use Claude Code with your own sign-in, an API key, or a model on your own computer.
 - A model in Ollama is checked before it starts. If it is missing, can't use tools or can read too little at once, Lovablood says what to change.
-- Attach pictures, PDFs and text files. A picture can become part of the app.
+- Attach pictures, PDFs and text files, up to 100 at a time. A picture can become part of the app.
+- Write on while it works. Enter lets a request wait for its turn, and "Send now", or Cmd+Enter, gives it to the model at once without stopping the work. What waits can be edited, removed or sent earlier, and after a stop or a failure it stays until you send it.
 - Ask a question while it works, stop it, or send a failed request again.
 - Start from a finished example, which needs no AI, or from a file, a git address or Lovablood itself. All of them are in a tray under the box.
 - Drag the line between the conversation and the app to give either one more room. It says when the app is as wide as a tablet or a phone, and a double click brings the usual width back.

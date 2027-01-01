@@ -70,6 +70,8 @@ pub struct Project {
     pub stays: str = ""
     /// Whether the last thing asked for was a request to a model, which `again` can repeat.
     pub again: bool = false
+    /// What was sent while something ran, in the order in which it goes out.
+    pub queue: Vec<Waiting> = []
     pub spent: Spent = Spent {}
     /// Only in the project that holds Lovablood's own source.
     pub lab: Lab = Lab {}
@@ -82,7 +84,14 @@ pub struct Left { pub kind: str, pub name: str, pub project: str = "", pub ours:
 
 /// The cloud that this computer is signed in to.
 @derive(std.Json)
-pub struct Cloud { pub problem: str = "", pub account: str = "", pub project: str = "", pub zone: str = "" }
+pub struct Cloud {
+    pub problem: str = "", pub account: str = "", pub project: str = "", pub zone: str = ""
+    /// `gcloud` is there and only needs a sign-in, which the window offers.
+    pub signed_out: bool = false
+    pub container: bool = false
+    /// The person's projects, when none is chosen yet.
+    pub projects: Vec<str> = []
+}
 
 /// Where a private app opens on the person's computer, while their command runs.
 pub const PROXY_PORT: u64 = 8095
@@ -128,7 +137,23 @@ pub struct Ask {
     /// Attachments, by the names that the upload answered with.
     pub files: Vec<str> = []
     pub look: Look = Look {}
+    /// For a request that comes while something runs: `next` waits for its turn, and `now` goes to the model that is
+    /// working. Without it such a request is refused.
+    pub when: str = ""
 }
+
+/// How many files go along with one request. It only stops an accident, such as a whole folder dropped on the box.
+pub const MOST_FILES: u64 = 100
+pub const TOO_MANY_FILES: str = "Attach up to $MOST_FILES files at a time."
+
+/// A request that waits for the running work. `now` is one that the model gets with its next step, and `held` one
+/// that stays until the person sends it, because the work before it failed or was stopped.
+@derive(std.Json)
+pub struct Waiting { pub id: str, pub now: bool = false, pub held: bool = false, pub ask: Ask = Ask {} }
+
+/// What to do with a waiting request: `now` or `remove`.
+@derive(std.Json)
+pub struct QueueStep { pub id: str, pub op: str }
 
 /// An attachment's name without the number that keeps it unique.
 pub fn shown_name(f: str) -> str {

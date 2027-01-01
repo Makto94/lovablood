@@ -68,4 +68,22 @@ try {
   assert.match(JSON.stringify(model.seen.at(-1).body.messages), /can't change files/)
   assert.match(JSON.stringify(model.seen.at(-1).body.messages), /Your counter is ready/)
   console.log('ok  a plan went on with the same conversation and changed nothing')
+
+  // Sent while it works: a picture with the result of the next tool, and a text file once it has finished.
+  let open
+  const hold = new Promise(r => { open = r })
+  const from = model.seen.length, build = (text, files = []) => ({ mode: 'chat', text, files, provider: 'claude-code', model: 'opus', when: 'now' })
+  model.script.push({ hold, tool: t('read_file'), input: { path: 'app/app.blood' } }, { text: 'I see.' }, { text: 'Noted.' })
+  await post(`/api/p/${id}/ask`, build('What is this?'))
+  while (!model.seen.slice(from).some(s => s.body.tools?.length)) await sleep(100)
+  assert.equal((await post(`/api/p/${id}/ask`, build('And this photo?', [await upload('photo.png', png)]))).status, 200)
+  assert.equal((await post(`/api/p/${id}/ask`, build('And this note?', [await upload('note.txt', 'remember the milk')]))).status, 200)
+  open()
+  p = await finished(id)
+  assert.deepEqual(p.events.filter(e => e.kind === 'user').slice(-3).map(e => e.text), ['What is this?', 'And this photo?', 'And this note?'])
+  const later = model.seen.slice(from).filter(s => s.body.tools?.length).map(s => JSON.stringify(s.body.messages.slice(-2)))
+  assert.equal(later.length, 3, JSON.stringify(p.events.slice(-6)))
+  assert.ok(/And this photo\?/.test(later[1]) && later[1].includes('"type":"image"') && !later[1].includes('And this note'), later[1].slice(0, 3000))
+  assert.match(later[2], /And this note\?.*remember the milk/)
+  console.log('ok  what the person sends meanwhile reaches the same run, with its picture')
 } finally { await cleanUp(home, [server], model) }

@@ -33,9 +33,14 @@ pub fn cloud() -> studio.Cloud needs { std.sys.Env, std.sys.Process } {
     let v = std.json.decode<std.json.Value>(r.out) ?? std.json.Value.Null
     let core = v.get("core") ?? std.json.Value.Null
     let account = at_str(core, "account")
-    if account.len() == 0 { return studio.Cloud { problem: if env_or("LOVABLOOD_CONTAINER", "").len() > 0 { "Google Cloud isn't signed in here yet. Lovablood runs in Docker and can't see a sign-in outside it. Run lob gcloud in a terminal and open this again." } else { "gcloud isn't signed in. Run gcloud auth login in a terminal and open this again." } } }
+    if account.len() == 0 { return studio.Cloud { problem: "Google Cloud isn't signed in here yet. Press Publish in Lovablood's window and sign in there.", signed_out: true, container: in_container() } }
     let zone = at_str(v.get("run") ?? std.json.Value.Null, "region")
-    studio.Cloud { account, project: at_str(core, "project"), zone: if zone.len() > 0 { zone } else { "us-central1" } }
+    let c = studio.Cloud { account, project: at_str(core, "project"), zone: if zone.len() > 0 { zone } else { "us-central1" } }
+    if c.project.len() == 0 {
+        for p in run(["gcloud", "projects", "list", "--format=value(projectId)", "--limit=20", "--quiet"], "", 30).out.lines() { if valid_cloud_name(p.trim()) { c.projects.push(p.trim()) } }
+        if c.projects.len() == 1 { c.project = c.projects[0].clone() }
+    }
+    c
 }
 
 /// gcloud's reason for a failure, without its progress output.

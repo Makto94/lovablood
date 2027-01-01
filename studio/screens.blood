@@ -107,6 +107,7 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
             }
             improve_words(m, hint, mut v)
             improve_line(m, mut v)
+            when_line(m, mut v)
             v.el("div", "row", "row") { mut v =>
                 if m.at.id.len() == 0 {
                     // Only these two can be done here, so they need no menu.
@@ -136,7 +137,7 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
                 }
                 v.voice("voice", if m.listening { "round voice i i-mic on" } else { "round voice i i-mic" }, if m.listening { "Stop listening" } else { "Speak. Your browser turns it into text, and may use an online service to do it." }, { move s => .Heard(s) })
                 if m.at.running { v.press("stop", "round stop", "Stop", .Stop) { mut v => v.trusted("<i aria-hidden=\"true\"></i>") } }
-                else { v.press("send", if m.draft.trim().len() > 0 || m.files.len() > 0 { "send ready" } else { "send" }, if m.at.id.len() == 0 { "Build it" } else { "Send" }, .Send) { mut v => v.trusted(ARROW) } }
+                if !m.at.running || m.has_words() { v.press("send", if m.has_words() { "send ready" } else { "send" }, if m.at.id.len() == 0 { "Build it" } else if m.at.running { "Send when this is done" } else { "Send" }, .Send) { mut v => v.trusted(ARROW) } }
             }
         }
         // Not in the form: it has fields of its own, where Enter must not send the request.
@@ -489,11 +490,12 @@ priv fn talk(m: Model, mut v: vein.View<Msg>) {
         note(m.note, mut v)
         if !m.stopped_at_signin() { signin_note(m, mut v) }
         if m.open_question() is .Some(q) { question(m, q, mut v) }
+        queue(m, mut v)
         if m.picking { picking_now(mut v) }
         if m.offer.notes.len() > 0 { offered(m, mut v) }
         if m.pick.len() > 0 { picked(m, mut v) }
         renew_offer(m, mut v)
-        composer(m, "composer", if m.at.running { "Send a follow-up when this is done" } else if m.pick.len() > 0 { m.pick_hint() } else if m.mode == "chat" { if m.at.lab.on { "Ask about Lovablood..." } else { "Ask about this app..." } } else if m.mode == "plan" { "What should we plan?" } else if m.at.lab.on { "What should be different in Lovablood?" } else { "Ask for a change..." }, mut v)
+        composer(m, "composer", if m.at.running { "Write the next request..." } else if m.pick.len() > 0 { m.pick_hint() } else if m.mode == "chat" { if m.at.lab.on { "Ask about Lovablood..." } else { "Ask about this app..." } } else if m.mode == "plan" { "What should we plan?" } else if m.at.lab.on { "What should be different in Lovablood?" } else { "Ask for a change..." }, mut v)
     }
 }
 
@@ -1000,14 +1002,17 @@ const REGIONS: Vec<(str, str)> = [
 priv fn publish(m: Model, mut v: vein.View<Msg>) {
     corner("publish", "models", "Put it on your Google Cloud", m.closing == "publish", .ShowPublish(false), mut v) { mut v =>
         v.text("h2", "publish-title", "", "Put it on your Google Cloud")
+        let signed_out = m.cloud_loaded && m.cloud.signed_out
         let known_problem = m.cloud_loaded && m.cloud.problem.len() > 0
 // The window is read when it opens, with this line in it. What comes after it is said by itself.
         if !m.cloud_loaded { v.text("p", "looking", "hint", "Looking for your Google Cloud sign-in...") }
-        v.status("cloud-state", if !m.cloud_loaded { "no-note" } else if known_problem { "note" } else { "hint" }, if !m.cloud_loaded { "" } else if known_problem { m.cloud.problem.clone() } else { "Signed in as ${m.cloud.account}" })
+        v.status("cloud-state", if !m.cloud_loaded || signed_out { "no-note" } else if known_problem { "note" } else { "hint" }, if !m.cloud_loaded || signed_out { "" } else if known_problem { m.cloud.problem.clone() } else { "Signed in as ${m.cloud.account}" })
+        if signed_out { cloud_signin(m, mut v) }
         if m.cloud_loaded && !known_problem {
             v.text("label", "project-label", "", "Google Cloud project")
             v.aria("label", "Google Cloud project, the project's id")
             v.field("cloud-project", "", "text", "The project's id", m.cloud.project, { move s => .CloudProject(s) })
+            if m.cloud.projects.len() > 1 { v.text("p", "projects", "hint", "Yours: ${std.text.join(m.cloud.projects, ", ")}") }
             v.text("label", "region-label", "", "Where it runs")
             let known = false
             for r in REGIONS { if r.0 == m.cloud.zone { known = true } }

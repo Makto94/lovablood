@@ -33,6 +33,8 @@ The picker for the model (`studio/models.blood`) asks each connected provider wh
 4. An app that passed becomes a version. Then plain rules look for marks of careless work in what this change added (`cli/polish.blood`, with the compiler's own lints), and the model gets the findings, twice at most, for a version that only tidies up. They never undo a working version, and they skip what was there before, what the person chose in the preview, and habits that carry an `asked:` comment. An outside agent gets the findings with the answer to `change_app`.
 5. A proven change becomes a git commit that names the model. Anything else is saved as a patch, and the project returns to its last version.
 
+A request that comes meanwhile waits in `.lovablood/queue.json` (`cli/queue.blood`), and the worker takes it when its turn ends, so nothing runs in between. One that is sent "now" goes to the model with the result of its next tool, or as another message when it has finished. After a failure or a stop, what waits is held until the person sends it.
+
 Plan and Chat use the same conversation, and writing is refused by the tool, not by the prompt.
 
 ## Agents from outside

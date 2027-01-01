@@ -23,6 +23,7 @@ export function fakeModel(script, ollama) {
     const next = aside ? { text: 'ok' } : script.shift()
     if (!next) { res.writeHead(400).end(JSON.stringify({ error: { message: 'the script is over' } })); return }
     if (next.hang) return
+    if (next.hold) await next.hold
     if (next.wait) await new Promise(r => setTimeout(r, next.wait))
     if (next.status) { res.writeHead(next.status).end(JSON.stringify({ error: { message: next.message ?? '' } })); return }
     const card = ollama?.models[body.model]

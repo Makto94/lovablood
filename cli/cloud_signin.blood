@@ -1,0 +1,36 @@
+/// Signing in to Google Cloud from Lovablood's own window. `gcloud` does it itself: it prints a link, takes the code
+/// that Google's page shows, and keeps the result where it always does. So the sign-in is in the Lovablood that the
+/// person looks at, also when it runs in a container, or when there are two of them on one computer.
+namespace lovablood
+
+/// Quiet, because on a computer in Google's cloud it would first ask whether to go on.
+const GOOGLE_LOGIN: str = "gcloud auth login --no-launch-browser --brief --quiet"
+
+pub fn cloud_signin_dir() -> str needs { std.sys.Env } { std.path.join(std.path.parent(secrets_home()) ?? ".", "cloud-signin") }
+
+/// What `gcloud auth login` has printed so far, while it runs and after its end.
+pub fn read_cloud_signin(out: str, working: bool) -> studio.SignIn {
+    let s = studio.SignIn { known: true, installed: true, working }
+    if working {
+        for line in out.lines() { if line.trim().starts_with("https://accounts.google.com/") { s.link = line.trim() } }
+        return s
+    }
+    let at = out.find("ERROR:") ?? { s.signed_in = out.len() > 0; return s }
+    s.note = if out.contains("invalid_grant") { "Google didn't accept that code. Get a new link, and copy the whole code." }
+        else if out.contains("onnection") || out.contains("resolve") { "Google didn't answer. Check your connection and try again." }
+        else { reason(out[at..out.len()]) }
+    s
+}
+
+pub fn cloud_signin() -> studio.SignIn needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    let dir = cloud_signin_dir()
+    // First whether it runs: what it printed is complete once it has ended.
+    let working = signin_pid(dir) is .Some(_)
+    read_cloud_signin(read_or(std.path.join(dir, "out"), ""), working)
+}
+
+/// `start` begins a sign-in, `code` passes on what Google's page showed, `stop` gives up.
+pub fn cloud_signin_step(a: studio.SignInStep) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if a.op == "start" && !run(["which", "gcloud"], "", 5).ok { return "Google's gcloud isn't installed here." }
+    signin_step_in(cloud_signin_dir(), a, "Google's")
+}

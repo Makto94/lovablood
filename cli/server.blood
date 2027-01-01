@@ -126,6 +126,7 @@ priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.s
     for f in files(dir) { if !f.starts_with("app/") { p.files.push(f.clone()) } }
     p.attached = attachments(dir)
     p.spent = spent_of(dir)
+    p.queue = queue_of(dir)
     p.again = again(dir, studio.Ask {}) is .Some(_)
     p.lab = lab_view(dir)
     p
@@ -133,7 +134,7 @@ priv fn view_of(id: str, token: str) -> studio.Project needs { std.sys.Fs, std.s
 
 /// Why a request can't have these attachments, or nothing.
 priv fn files_problem(dir: str, names: Vec<str>) -> str needs { std.sys.Fs, std.sys.Env } {
-    if names.len() > MAX_FILES { return "Attach up to $MAX_FILES files at a time." }
+    if names.len() > studio.MOST_FILES { return studio.TOO_MANY_FILES.clone() }
     for f in names { if !valid_file(f) || !((std.sys.Fs.exists(waiting(f)) ?? false) || (dir.len() > 0 && (std.sys.Fs.exists(attached(dir, f)) ?? false))) { return "An attached file is gone. Attach it again." } }
     ""
 }
@@ -157,7 +158,8 @@ priv fn again(dir: str, a: studio.Ask) -> Option<studio.Ask> needs { std.sys.Fs 
 /// Records what was asked and starts a worker.
 priv fn accept(dir: str, asked: studio.Ask) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
     let a = if asked.mode == "again" { again(dir, asked) ?? return refuse("There is no request to send again.") } else { asked.clone() }
-    if running(dir) is .Some(_) { return refuse("Lovablood is still working on the last request.") }
+    let waits = (a.when == "next" || a.when == "now") && a.provider != "demo" && (a.mode == "build" || a.mode == "plan" || a.mode == "chat")
+    if !waits && running(dir) is .Some(_) { return refuse("Lovablood is still working on the last request.") }
     if !kind_at(dir).modes().contains(a.mode) || (a.provider == "demo" && kind_at(dir) == .Lab) { return http.Response.text(400, "Unknown mode.") }
     let closed = if a.mode == "file" { kind_at(dir).refuses(dir, a.pick) } else { "" }
     if closed.len() > 0 { return refuse(closed) }
@@ -165,9 +167,17 @@ priv fn accept(dir: str, asked: studio.Ask) -> http.Response needs { std.sys.Fs,
     if a.mode == "publish" && !(valid_cloud_name(a.new) && valid_cloud_name(a.pick)) { return refuse("That Google Cloud project or region isn't valid.") }
     if (a.mode == "domain" || a.mode == "undomain") && !valid_domain(a.new) { return refuse("Write the domain alone, such as example.com or www.example.com.") }
     if a.mode == "look" && a.look.problem().len() > 0 { return refuse(a.look.problem()) }
-    let wrong = files_problem(dir, a.files)
+    // A request that is sent again can have more, from what was added to it while it ran.
+    let wrong = if asked.mode == "again" { "" } else { files_problem(dir, a.files) }
     if wrong.len() > 0 { return refuse(wrong) }
     if !take(dir, a.files) { return refuse("The attached files could not be kept.") }
+    if waits {
+        match enqueue(dir, a) {
+            .Kept => return http.Response.text(200, "")
+            .Refused(why) => return refuse(why)
+            .NothingRuns => ()
+        }
+    }
     let said = if a.mode == "publish" { "Publish to ${a.new} (${a.pick})${if a.who == "everyone" { ", for anyone with the address" } else if a.who == "me" { ", only for me" } else { "" }}" } else if a.mode == "unpublish" { if place_of(dir).url.len() > 0 { "Take the app offline" } else { "Delete the timer" } } else if a.mode == "domain" { "Connect ${a.new}" } else if a.mode == "undomain" { "Disconnect ${a.new}" } else if a.mode == "text" { "Change \"${short(a.old, 60)}\" to \"${short(a.new, 60)}\"" } else if a.mode == "look" { "Change the look of ${short(a.look.name(), 60)}" } else if a.mode == "file" { "Edited ${a.pick}" } else { a.text.clone() }
     if a.provider != "demo" { log_with(dir, "user", said, true, a.files) }
     if start(dir, a) { http.Response.text(200, "") } else { refuse("The worker could not start.") }
@@ -220,6 +230,9 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
         b.add(.Post, "/api/p/{id}/search", 45)?
         b.add(.Post, "/api/p/{id}/place", 62)?
         b.add(.Post, "/api/p/{id}/marks", 63)?
+        b.add(.Post, "/api/p/{id}/queue", 64)?
+        b.add(.Get, "/api/cloud/signin", 65)?
+        b.add(.Post, "/api/cloud/signin", 66)?
         b.add(.Post, "/api/p/{id}/left/delete", 43)?
         b.add(.Post, "/api/p/{id}/left/data/delete", 44)?
         b.add(.Get, "/api/p/{id}/csv/{where}/{table}", 41)?
@@ -261,6 +274,12 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
             return if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
         }
         if route == 52 { return http.Response.json(200, opening_questions()) }
+        if route == 65 { return http.Response.json(200, cloud_signin()) }
+        if route == 66 {
+            let a = std.json.decode<studio.SignInStep>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+            let wrong = cloud_signin_step(a)
+            return if wrong.len() > 0 { refuse(wrong) } else { http.Response.text(200, "") }
+        }
         if route == 46 { return http.Response.json(200, github_signin()) }
         if route == 47 {
             let a = std.json.decode<studio.SignInStep>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
@@ -346,6 +365,10 @@ layer Api: http.App needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Cl
                     if !start(dir, t) { return refuse("The worker could not start.") }
                 }
                 http.Response.text(200, "")
+            }
+            64 => {
+                let s = std.json.decode<studio.QueueStep>(std.text.from_utf8_lossy(req.body_bytes())) catch { _ => return http.Response.text(400, "That request isn't valid.") }
+                match queue_step(dir, s) { .Ok(text) => http.Response.text(200, text), .Err(why) => refuse(why) }
             }
             17 => {
                 let name = req.param(1) ?? ""
