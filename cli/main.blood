@@ -16,7 +16,7 @@ pub fn problem() -> str needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
     for tool in ["git", "curl", "cp", "perl", "pgrep"] {
         if !run(["which", tool.clone()], "", 5).ok { return "Lovablood needs $tool on this computer." }
     }
-if sandbox() == .Missing { return "Lovablood needs bubblewrap (bwrap) to run app code safely. Install it with your package manager." }
+    if sandbox() == .Missing { return no_sandbox() }
     ""
 }
 

@@ -4,7 +4,7 @@
 // In the Lab: after every change
 import assert from 'node:assert/strict'
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -53,6 +53,24 @@ try {
     assert.equal((await post('/api/projects', { text: 'x' }, {})).status, 403)
     assert.equal((await fetch(at + '/preview/guess/seed/index.html')).status, 404)
     assert.ok(!(await (await fetch(at + '/api/home')).text()).includes(KEY))
+  })
+
+  await step('doctor tries the walls of a build, and says what is wrong with them', async () => {
+    const bin = join(home, 'few-tools')
+    mkdirSync(bin)
+    for (const tool of ['git', 'curl', 'cp', 'perl', 'pgrep', 'which']) symlinkSync(execFileSync('which', [tool], { encoding: 'utf8' }).trim(), join(bin, tool))
+    const doctor = PATH => { try { return [0, execFileSync(join(root, 'dist/lovablood'), ['doctor'], { env: { ...process.env, PATH }, encoding: 'utf8' })] } catch (e) { return [e.status, e.stdout] } }
+    assert.deepEqual(doctor(process.env.PATH), [0, 'Everything is ready.\n'])
+    assert.deepEqual(doctor(bin), [1, 'Lovablood needs bubblewrap (bwrap) to run app code safely. Install it with your package manager.\n'])
+    // As in a container that covers parts of /proc: a sandbox starts there, but not with a /proc of its own.
+    writeFileSync(join(bin, 'bwrap'), `#!/bin/sh
+case " $* " in *" --proc "*) echo "bwrap: something before" >&2; echo "bwrap: Can't mount proc on /newroot/proc: Operation not permitted" >&2; exit 1 ;; esac
+`)
+    chmodSync(join(bin, 'bwrap'), 0o755)
+    const [status, says] = doctor(bin)
+    assert.equal(status, 1, says)
+    assert.match(says, /is installed, but .*seccomp=unconfined.*systempaths=unconfined.* The error was: bwrap: Can't mount proc on \/newroot\/proc: Operation not permitted\n$/)
+    assert.ok(!says.includes('something before'))
   })
 
   await step('a broken build is repaired before it becomes a version', async () => {

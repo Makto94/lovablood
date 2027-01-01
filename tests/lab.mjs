@@ -189,11 +189,19 @@ try {
     assert.notEqual(running.find(r => r[0].startsWith('/tmp/dist'))[2], readlinkSync('/proc/self/ns/net'), 'it shares the network')
     // It makes projects in its own folder. Whether apps can be built there depends on the system, and it says so.
     const made = await fetch(copy + '/api/projects', { method: 'POST', headers: { 'x-lovablood': '1' }, body: JSON.stringify({ text: 'Duel', provider: 'demo' }) })
-    assert.equal(await made.text(), 'duel')
-    assert.ok(existsSync(own('trial/projects/duel')) && !existsSync(join(projects, 'duel')))
-    let duel
-    await until('the example', async () => { duel = await (await fetch(copy + '/api/p/duel')).json(); return !duel.running })
-    assert.equal(duel.versions.length === 2, (await project()).lab.trial_builds, JSON.stringify(duel.events))
+    const answer = await made.text()
+    assert.ok(!existsSync(join(projects, 'duel')))
+    if ((await project()).lab.trial_builds) {
+      assert.equal(answer, 'duel')
+      assert.ok(existsSync(own('trial/projects/duel')))
+      let duel
+      await until('the example', async () => { duel = await (await fetch(copy + '/api/p/duel')).json(); return !duel.running })
+      assert.equal(duel.versions.length, 2, JSON.stringify(duel.events))
+    } else {
+      assert.equal(made.status, 409, answer)
+      assert.match(answer, /can't start the sandbox/)
+      assert.ok(!existsSync(own('trial/projects/duel')), 'it began an app that it can\'t build')
+    }
   })
 
   await step('a change that never passes leaves no trace', async () => {

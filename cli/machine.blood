@@ -59,9 +59,26 @@ const PREVIEW_WORKSPACE: str = "Workspace { members: [\"vein\", \"app\", \"web\"
 pub enum Sandbox { Bubblewrap, Seatbelt, Missing }
 
 pub fn sandbox() -> Sandbox needs { std.sys.Process } {
-    if run(["bwrap", "--ro-bind", "/", "/", "true"], "", 10).ok { .Bubblewrap }
+    if try_walls().ok { .Bubblewrap }
     else if run(["sandbox-exec", "-p", "(version 1)(allow default)", "true"], "", 10).ok { .Seatbelt }
     else { .Missing }
+}
+
+/// Starts a program that does nothing behind the walls of a build. A container can allow a simpler sandbox and
+/// refuse these, for example the fresh /proc, and then every build would fail.
+priv fn try_walls() -> Ran needs { std.sys.Process } {
+    let a = walls()
+    a.push("true")
+    run(a, "", 10)
+}
+
+/// Why `sandbox()` is `.Missing`, and what a person can do about it.
+pub fn no_sandbox() -> str needs { std.sys.Process } {
+    if !run(["which", "bwrap"], "", 5).ok { return "Lovablood needs bubblewrap (bwrap) to run app code safely. Install it with your package manager." }
+    let why = "Bubblewrap (bwrap) is installed, but it can't start the sandbox that app code runs in. In Docker, start the container with --security-opt seccomp=unconfined --security-opt systempaths=unconfined, as scripts/docker.sh does."
+    let said = try_walls().err.trim().lines()
+    if said.len() > 0 { why.push(" The error was: ${short(said[said.len() - 1], 200)}") }
+    why
 }
 
 /// What every sandbox begins with: the system read-only, no network, no home folder, and nothing of the environment.
