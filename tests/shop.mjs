@@ -124,7 +124,7 @@ const data = async (where, body, status = 200) => {
   return r.headers.get('content-type').startsWith('application/json') ? JSON.parse(text) : text
 }
 const build = async text => { assert.equal((await post(`/api/p/${id}/ask`, { mode: 'build', text, provider: 'local', model: 'scripted' })).status, 200); return finished(id) }
-const back = () => page.getByRole('button', { name: 'Back to the preview' }).click()
+const back = () => page.locator('.tabs [data-key=preview]').click()
 const open = name => page.locator(`[data-key=s-${name}]`).click()
 
 try {

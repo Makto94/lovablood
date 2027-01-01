@@ -7,7 +7,9 @@ cd "$(dirname "$0")/.."
 
 mkdir -p dist/share/demo
 cp demo/* dist/share/demo/
-cp prompts/guide.md prompts/lab.md dist/share/
+rm -rf dist/share/veintap && mkdir dist/share/veintap
+cp veintap/*.js veintap/*.wasm dist/share/veintap/
+cp prompts/guide.md prompts/lab.md prompts/improve.md dist/share/
 # What blood_guide answers with, by topic: see own_page in cli/mcp.blood.
 rm -rf dist/share/docs && mkdir -p dist/share/docs
 cp docs/mistakes.md docs/studio.md dist/share/docs/

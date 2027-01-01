@@ -6,14 +6,14 @@ test "an example is known by its name in the list, and by nothing else" {
 }
 
 test "the first page offers every example with its picture and what it needs, and one press opens it" {
-    let m = Model {}
+    let m = Model { loaded: true }
     let v = vein.View.new<Msg>()
     draw(m, mut v)
     for e in EXAMPLES { assert v.out.contains("/${e.id}.png") && v.out.contains(e.about) && v.out.contains(e.needs) }
     let c = vein.Cmds.new<Msg>()
     on(mut m, .TryExample("notes"), mut c)
     on(mut m, .TryExample("photos"), mut c)
-    assert c.wire.len() == 1 && c.wire[0].b == "/api/projects" && !m.models_open
+    assert c.wire.len() == 1 && c.wire[0].b == "/api/projects" && m.menu.len() == 0
     let a = std.json.decode<Ask>(c.wire[0].c)?
     assert a.provider == "demo" && a.pick == "notes"
     let w = vein.View.new<Msg>()
@@ -25,7 +25,7 @@ test "the first page offers every example with its picture and what it needs, an
 }
 
 test "a search finds an example by what it does" {
-    let m = Model { find: "stripe", browse: true, note: "No." }
+    let m = Model { loaded: true, find: "stripe", browse: true, note: "No." }
     let v = vein.View.new<Msg>()
     draw(m, mut v)
     assert v.out.contains("/classes.png") && !v.out.contains("/notes.png") && !v.out.contains("Ideas</h2>")

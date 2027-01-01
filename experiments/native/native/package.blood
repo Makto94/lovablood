@@ -1,0 +1,12 @@
+/// Experimental native GPU desktop host for a Lovablood app (`examples/tip-splitter`).
+Package {
+    name: "native_app"
+    version: "0.1.0"
+    entry: "native_app.main"
+    caps: [.Fs, .Env, .Stdio]
+    deps: [
+        Dep { name: "vein" }
+        Dep { name: "app" }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+    ]
+}

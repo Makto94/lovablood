@@ -33,7 +33,8 @@ test "fields show what the browser says, or nothing" {
 priv fn picked_button() -> Model {
     let m = Model { at: Project { id: "a", preview: "/p" }, picking: true }
     let c = vein.Cmds.new<Msg>()
-    on(mut m, .FromPreview("{\"vein\":\"pick\",\"keys\":[\"page\",\"go\"],\"class\":\"primary\",\"same\":3,\"look\":[\"rgb(255, 255, 255)\",\"rgba(0, 0, 0, 0)\",\"17px\",\"12px\",\"20px\",\"10px\"]}"), mut c)
+    on(mut m, .FromPreview("{\"vein\":\"pick\",\"notes\":[{\"spots\":[{\"keys\":[\"page\",\"go\"]}]}],\"one\":{\"class\":\"primary\",\"same\":3,\"look\":[\"rgb(255, 255, 255)\",\"rgba(0, 0, 0, 0)\",\"17px\",\"12px\",\"20px\",\"10px\"]}}"), mut c)
+    on(mut m, .ShowPicked("edit"), mut c)
     m
 }
 
@@ -49,9 +50,9 @@ test "a look is tried in the preview, says what it reaches, and is gone when nob
     assert c.wire[1].b.contains("[data-key=\"go\"] { font-size: 30px; }")
     // The frame started again, so it is told again.
     on(mut m, .FromPreview("{\"vein\":\"ready\"}"), mut c)
-    assert c.wire[2].b == c.wire[1].b
+    assert c.wire.len() == 4 && c.wire[3].b == c.wire[1].b
     on(mut m, .ClearPick, mut c)
-    assert c.wire[3].b == "look:" && m.pick.keys.len() == 0
+    assert c.wire[4].b == "look:" && m.pick.len() == 0
 }
 
 test "saving sends the choice, and any other request drops it" {

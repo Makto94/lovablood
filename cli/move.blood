@@ -181,7 +181,7 @@ pub fn move_start(dir: str, text: str) -> str needs { std.sys.Fs, std.sys.Proces
     if !lab_old(dir) { return "This copy has the newest source already." }
     if a.pick != git(dir, ["rev-parse", "HEAD"]).out.trim() { return "Something changed since you opened this. Look at it again." }
     log(dir, "user", if a.provider.len() > 0 { "Move to the newest version, and fit my change to it" } else { "Move to the newest version" }, true)
-    if start(dir, studio.Ask { mode: "move", pick: a.pick.clone(), provider: a.provider.clone(), model: a.model.clone() }) { "" } else { "The worker could not start." }
+    if start(dir, studio.Ask { mode: "move", pick: a.pick.clone(), provider: a.provider.clone(), model: a.model.clone(), effort: a.effort.clone() }) { "" } else { "The worker could not start." }
 }
 
 /// The worker's part. With a provider, a model may fit the two together: an ordinary build, with the same
@@ -219,7 +219,7 @@ pub fn move_change(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process,
         std.sys.write_text(own(dir, "moving.json"), std.json.encode(Moving { tree, commit: commit.clone(), open: files })) ?? ()
         // Until now git lists such a file once for each side.
         let _ = git(dir, ["add", "-A"])
-        let a = studio.Ask { text: fit_text(dir, open, report), provider: t.provider.clone(), model: t.model.clone() }
+        let a = studio.Ask { text: fit_text(dir, open, report), provider: t.provider.clone(), model: t.model.clone(), effort: t.effort.clone() }
         if a.provider == CLAUDE_CODE { converse_claude(dir, a) } else { converse(dir, a) }
         if git(dir, ["rev-parse", "HEAD"]).out.trim() != t.pick { return }
     }

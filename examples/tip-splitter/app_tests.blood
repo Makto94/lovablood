@@ -7,6 +7,11 @@ test "amounts are read as people type them" {
     for bad in ["", ".", "abc", "1.234", "-5", "99999999999999999999"] { assert cents(bad) is .None }
 }
 
+test "a comma counts only between thousands, so 84,50 is never 8450" {
+    assert cents("1,000,000") == .Some(100_000_000)
+    for bad in ["84,50", "12,5", "1012,50", "1,0000", ",500", "1,,000", "1,", "1.0,5"] { assert cents(bad) is .None }
+}
+
 test "the shares always cover the bill and the tip" {
     assert share(10000, 20, 2) == 6000
     assert share(1000, 0, 3) * 3 >= 1000

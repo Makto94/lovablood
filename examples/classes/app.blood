@@ -15,7 +15,7 @@ pub fn data() -> vein.Data {
 }
 
 @derive(Eq)
-pub enum Msg { Moved, Email(str), Password(str), SignIn, SignUp, Signed, Buy(str), Buying, Bought, Again }
+pub enum Msg { Moved, Email(str), Password(str), SignIn, SignUp, Signed, SignOut, SignedOut, Buy(str), Buying, Bought, Again }
 
 pub struct Model {
     pub page: str = "/", pub lost: bool = false
@@ -56,6 +56,12 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
                 }
             }
         }
+        else {
+            v.el("p", "who", "row quiet") { mut v =>
+                v.text("span", "me", "", m.me.email)
+                v.button("out", "plain", "Sign out", .SignOut)
+            }
+        }
         for o in m.orders { v.text("p", "order-${o.id}", "quiet", "${o.label}: ${o.state}") }
         if m.said.len() > 0 { v.text("p", "said", "problem", m.said) }
     }
@@ -74,6 +80,11 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.password = ""
             m.said = ""
             cmds.orders(.Bought)
+        }
+        .SignOut => cmds.sign_out(.SignedOut)
+        .SignedOut => {
+            if !cmds.reply.ok() { m.said = cmds.reply.body.clone(); return }
+            m = Model { page: m.page.clone(), lost: m.lost }
         }
         .Buy(name) => if !m.busy {
             m.busy = true

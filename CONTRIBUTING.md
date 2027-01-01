@@ -29,7 +29,7 @@ GitHub runs the same `scripts/check.sh` for each pull request, in parts beside e
 
 [The workflow "Blood upgrade"](https://github.com/adirbenyossef/lovablood/actions/workflows/blood-upgrade.yml) looks for one each day. It uses [blood-transfuse](https://github.com/jramirez-codes/blood-transfuse), which tries the release on a copy, applies Blood's own migrations and opens a pull request from the branch `blood-transfuse/upgrade`. It never merges. What it can't do is left to a person:
 
-1. On that branch, run `scripts/blood.sh 0.0.29` with the new number. The workflow only moves `workspace.blood` and the root lock, and this moves the rest: the starter, the site, the scripts and the Dockerfiles. Until then the checks fail.
+1. On that branch, run `scripts/blood.sh 0.0.30` with the new number. The workflow only moves `workspace.blood` and the root lock, and this moves the rest: the starter, the site, the scripts and the Dockerfiles. Until then the checks fail.
 2. Read the difference, and the advice in the pull request. A sentence about another program, such as Fleam in `docs/project.md`, may have to keep the old number.
 3. Run `scripts/check.sh`, build the Docker image, and add a line to the changelog.
 

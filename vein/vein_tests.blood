@@ -178,6 +178,23 @@ test "a window has a name and says how it closes, and a menu isn't a window" {
     assert v.out.ends_with("<div data-key=\"said\" aria-live=\"polite\" aria-atomic=\"true\"></div>")
 }
 
+test "a tip goes to the next element only, also for screen readers" {
+    let v = View.new<u64>()
+    v.tip("Put it \"online\"")
+    v.button("a", "", "Publish", 1)
+    v.button("b", "", "Share", 2)
+    assert v.out.contains("data-tip=\"Put it &quot;online&quot;\" aria-description=\"Put it &quot;online&quot;\"")
+    std.test.assert_eq("once", v.out.split("data-tip").len(), 2u64)
+}
+
+test "a divider says what it is, and sends its new size like a field" {
+    let v = View.asking<str>(0, "412")
+    v.divider("list", "line", "Width of the list", 300, { move s => s })
+    assert v.out.contains("role=\"separator\" aria-orientation=\"vertical\" tabindex=\"0\" data-divide=\"300\" data-input=\"0\"")
+    assert v.out.contains("aria-label=\"Width of the list\"")
+    assert v.found is .Some(s) && s == "412"
+}
+
 test "a table is watched once, with its last message" {
     let c = Cmds.new<TMsg>()
     c.watch("rows", .Add)

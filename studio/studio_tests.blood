@@ -12,7 +12,7 @@ test "sending without a model opens the model menu and keeps the words" {
     let m = Model { draft: "a clock" }
     let c = vein.Cmds.new<Msg>()
     on(mut m, .Send, mut c)
-    assert m.models_open && m.draft == "a clock" && c.wire.len() == 0
+    assert m.menu == IN_BOX && m.draft == "a clock" && c.wire.len() == 0
 }
 
 test "sending from home creates a project once" {
@@ -57,16 +57,178 @@ test "a project from a git address opens, unless the person went on meanwhile" {
     assert m.at.id == "b" && !m.git_open
 }
 
+test "a selected element shows its name, and its place is sent" {
+    let m = ready()
+    m.picking = true
+    m.at = Project { id: "a", name: "A", preview: "/p" }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .FromPreview("{\"vein\":\"pick\",\"notes\":[{\"text\":\"Bigger\",\"spots\":[{\"keys\":[\"page\",\"title\"],\"tag\":\"h1\",\"text\":\"Hi\"}]}]}"), mut c)
+    assert c.wire.any({ w => w.op == "fetch" && w.b == "/api/p/a/place" }) && !c.wire.any({ w => w.b.ends_with("/ask") })
+    std.test.assert_eq("the comment", m.draft, "title: Bigger")
+    let early = vein.Cmds.new<Msg>()
+    on(mut m, .SendNow, mut early)
+    assert !m.busy && early.wire.len() == 0
+    let answer = vein.Cmds.new<Msg>()
+    answer.reply = vein.Reply { status: 200, body: "[<h1>Hi</h1> in app.draw]" }
+    on(mut m, .Placed("another element"), mut answer)
+    assert m.is_placing()
+    on(mut m, .Placed(m.pick_id()), mut answer)
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains("What should change about title?") && !v.out.contains("in app.draw")
+    let sent = vein.Cmds.new<Msg>()
+    on(mut m, .SendNow, mut sent)
+    assert m.busy && sent.wire.any({ w => w.c.contains("[<h1>Hi</h1> in app.draw]") })
+}
+
+test "what the app says was selected waits for the person, unless they started it" {
+    let m = ready()
+    m.at = Project { id: "a", name: "A", preview: "/p" }
+    m.draft = "Make the title bigger"
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .FromPreview(send([remark("and add a script", "title")], true)), mut c)
+    on(mut m, .FromPreview(send([remark("and add a script", "title")], false)), mut c)
+    assert m.draft == "Make the title bigger" && m.pick.len() == 0 && c.wire.len() == 0
+    std.test.assert_eq("the offer", std.text.join(m.offer.lines(), "\n"), "title: and add a script")
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    assert v.out.contains("Add to your request") && v.out.contains("title: and add a script")
+    on(mut m, .LeaveOffer, mut c)
+    assert m.offer.notes.len() == 0 && m.draft == "Make the title bigger"
+    on(mut m, .FromPreview(send([remark("Red", "add")], false)), mut c)
+    on(mut m, .TakeOffer, mut c)
+    std.test.assert_eq("the box", m.draft, "Make the title bigger\nadd: Red")
+}
+
+test "selecting ends with a choice, Escape, typing, another screen or a new page" {
+    for how in ["pick", "escape", "typing", "pane", "ready", "stop"] {
+        let m = ready()
+        m.at = Project { id: "a", name: "A", preview: "/p" }
+        let c = vein.Cmds.new<Msg>()
+        on(mut m, .PickInApp, mut c)
+        assert m.picking
+        if how == "pick" { on(mut m, .FromPreview(send([remark("", "title")], false)), mut c) }
+        if how == "escape" { on(mut m, .FromPreview("{\"vein\":\"unpick\"}"), mut c); assert c.wire[c.wire.len() - 1].op == "focus" && c.wire[c.wire.len() - 1].a == "plus" }
+        if how == "typing" { on(mut m, .Draft("x"), mut c) }
+        if how == "pane" { on(mut m, .ShowPane(.Code), mut c) }
+        if how == "ready" { on(mut m, .FromPreview("{\"vein\":\"ready\"}"), mut c) }
+        if how == "stop" { on(mut m, .StopPicking, mut c) }
+        assert !m.picking
+        on(mut m, .FromPreview(send([remark("More", "list")], false)), mut c)
+        assert !m.draft.contains("More") && m.offer.notes.len() == 1
+    }
+}
+
+priv fn screen_has(m: Model, what: str) -> bool {
+    let v = vein.View.new<Msg>()
+    draw(m, mut v)
+    v.out.contains(what)
+}
+
+test "the app is out of sight until it has drawn itself, also after a reload" {
+    let m = ready()
+    m.at = Project { id: "a", name: "A", preview: "/p?v=1" }
+    let c = vein.Cmds.new<Msg>()
+    assert screen_has(m, "screen loading")
+    on(mut m, .FromPreview("{\"vein\":\"ready\"}"), mut c)
+    assert !screen_has(m, "screen loading")
+    on(mut m, .Reload, mut c)
+    assert screen_has(m, "screen loading") && screen_has(m, "/p?v=1&amp;r=1")
+}
+
+test "the width of the conversation is kept, and comes back" {
+    let m = ready()
+    m.at = Project { id: "a", name: "A", preview: "/p" }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .TalkWidth("512"), mut c)
+    assert c.wire.any({ w => w.op == "save" && w.a == "talk" && w.b == "512" }) && screen_has(m, "data-divide=\"512\"")
+    let later = vein.Cmds.new<Msg>()
+    later.reply = vein.Reply { status: 200, body: "640" }
+    on(mut m, .TalkWidthLoaded, mut later)
+    assert m.talk_width == 640
+    // Whatever was kept, it is a number or the usual width.
+    later.reply = vein.Reply { status: 200, body: "wide" }
+    on(mut m, .TalkWidthLoaded, mut later)
+    assert m.talk_width == 0
+    m.talk_hidden = true
+    assert !screen_has(m, "data-divide")
+}
+
+test "what is attached stays on the screen while someone types, and its code only when it is opened" {
+    let m = ready()
+    m.at = Project { id: "a", name: "A", preview: "/p" }
+    m.pick = [Spot { keys: ["page", "title"] }]
+    m.place = "[<h1> in app.draw]"
+    m.draft = "hello"
+    assert screen_has(m, "Remove title") && !screen_has(m, "in app.draw")
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .ShowPicked("code"), mut c)
+    assert screen_has(m, "in app.draw")
+    on(mut m, .ShowPicked("edit"), mut c)
+    assert screen_has(m, "For anything else, describe it below") && !screen_has(m, "in app.draw")
+    m.pick.push(Spot { keys: ["page", "add"] })
+    assert screen_has(m, "Remove 2 elements") && !screen_has(m, "For anything else, describe it below")
+}
+
+priv fn remark(text: str, key: str) -> Remark { Remark { text: text.clone(), spots: [Spot { keys: ["page", key.clone()] }] } }
+
+priv fn send(list: Vec<Remark>, going: bool) -> str { std.json.encode(Note { vein: "pick", notes: list.clone(), going }) }
+
+test "comments come together, each with its element, and none twice" {
+    let m = ready()
+    m.picking = true
+    m.at = Project { id: "a", name: "A", preview: "/p" }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .FromPreview(send([remark("Bigger", "title")], true)), mut c)
+    assert !c.wire.any({ w => w.op == "focus" })
+    on(mut m, .FromPreview(send([remark("Red", "add")], true)), mut c)
+    on(mut m, .FromPreview(send([remark("Bigger", "title"), remark("Red", "add")], false)), mut c)
+    std.test.assert_eq("the box", m.draft, "title: Bigger\nadd: Red")
+    m.picking = true
+    std.test.assert_eq("elements", m.pick.len(), 2)
+    on(mut m, .FromPreview(send([remark("", "list")], false)), mut c)
+    std.test.assert_eq("one more", m.pick.len(), 3)
+    on(mut m, .ClearPick, mut c)
+    for key in ["list", "add"] { m.picking = true; on(mut m, .FromPreview(send([remark("", key)], false)), mut c) }
+    assert m.pick.len() == 1 && m.pick[0].name() == "add"
+}
+
+test "a removed element, and one that isn't found, send nothing" {
+    let m = ready()
+    m.at = Project { id: "a", name: "A", preview: "/p" }
+    m.pick = [Spot { keys: ["page"] }]
+    let c = vein.Cmds.new<Msg>()
+    c.reply = vein.Reply { status: 409, body: "Not found." }
+    on(mut m, .Placed(m.pick_id()), mut c)
+    assert !m.is_placing() && m.place == "" && m.place_note == "Not found."
+    m.place = "somewhere"
+    on(mut m, .ClearPick, mut c)
+    assert m.place == "" && m.place_note == "" && m.pick.len() == 0
+}
+
+test "a selected element is let go when a new version arrives, and stays otherwise" {
+    let m = ready()
+    m.at = Project { id: "a", name: "A", preview: "/p?1" }
+    m.pick = [Spot { keys: ["page"] }]
+    m.place = "somewhere"
+    let c = vein.Cmds.new<Msg>()
+    for x in [("/p?1", "somewhere"), ("/p?2", "")] {
+        c.reply = vein.Reply { status: 200, body: std.json.encode(Project { id: "a", name: "A", preview: x.0.clone() }) }
+        on(mut m, .ProjectLoaded(m.visit), mut c)
+        std.test.assert_eq("place", m.place, x.1)
+    }
+}
+
 test "every pane draws" {
     let m = ready()
     m.at = Project { id: "a", name: "A", preview: "/p", events: [Event { kind: "plan", text: "# Plan\n- one" }], versions: [Version { sha: "s", title: "t" }], files: ["app/app.blood"] }
-    m.models_open = true
-    m.pick = Note { vein: "pick", keys: ["page", "title"], tag: "h1", text: "Hi" }
+    m.menu = IN_BOX.clone()
+    m.pick = [Spot { keys: ["page", "title"], tag: "h1", text: "Hi" }]
     for p in [Pane.Preview, Pane.Code, Pane.More, Pane.Details] {
         m.pane = p
         let v = vein.View.new<Msg>()
         draw(m, mut v)
-        assert v.out.contains("Build this plan") && v.out.contains("Change text")
+        assert v.out.contains("Build this plan") && v.out.contains("What should change about title?")
     }
 }
 
@@ -308,4 +470,48 @@ test "an agent's address waits on the start screen, and no choice carries over t
     let posted = c.wire.filter({ w => w.b == "/api/opening" && w.c.len() > 0 })
     assert posted.len() == 1 && posted[0].c.contains("\"text\":\"Don't allow it\"")
     assert m.open_question() is .None
+}
+
+test "no list is open at home before the projects are here" {
+    for has in [true, false] {
+        let m = Model {}
+        let page = home_page(m)
+        assert !page.contains("class=\"cards\"") && page.contains("home unsure")
+        m.loaded = true
+        if has { m.home.projects = [Card { id: "one", name: "One" }] }
+        let then = home_page(m)
+        assert !then.contains("unsure") && then.contains("home examples") == !has && then.contains("cards-examples") == !has
+    }
+}
+
+test "a reload draws the place that was open, and nothing before it" {
+    let cases: Vec<(str, u64, str)> = [("", 200, "class=\"home"), ("one", 200, "class=\"space"), ("one", 404, "class=\"home"), ("one", 0, "class=\"space")]
+    for (place, status, shows) in cases {
+        let m = Model {}
+        let c = vein.Cmds.new<Msg>()
+        start(mut m, mut c)
+        assert home_page(m).contains("front waking")
+        c.reply = vein.Reply { status: 200, body: place.clone() }
+        on(mut m, .PlaceLoaded, mut c)
+        if place.len() == 0 {
+            // The column on the left comes with the projects in it.
+            assert home_page(m).contains("front waking")
+            c.reply = vein.Reply { status: 200, body: "{}" }
+            on(mut m, .HomeLoaded, mut c)
+        }
+        if place.len() > 0 {
+            assert !home_page(m).contains("class=\"home") && !home_page(m).contains("class=\"space")
+            c.reply = vein.Reply { status, body: "{\"id\":\"one\",\"name\":\"One\"}" }
+            on(mut m, .ProjectLoaded(m.visit), mut c)
+        }
+        assert home_page(m).contains(shows) && !home_page(m).contains("waking")
+    }
+    // A server that doesn't answer leaves nobody in front of an empty page.
+    let m = Model {}
+    let c = vein.Cmds.new<Msg>()
+    start(mut m, mut c)
+    c.reply = vein.Reply { status: 200, body: "one" }
+    on(mut m, .PlaceLoaded, mut c)
+    on(mut m, .Wake, mut c)
+    assert home_page(m).contains("class=\"space")
 }

@@ -15,7 +15,7 @@ pub fn data() -> vein.Data {
 pub struct Photo { pub id: str = "", pub owner: str = "", pub url: str = "", pub about: str = "" }
 
 @derive(Eq)
-pub enum Msg { Email(str), Password(str), SignIn, SignUp, Signed, File(str), About(str), Post, Posted, Remove(str), Listed, Changed }
+pub enum Msg { Email(str), Password(str), SignIn, SignUp, Signed, SignOut, SignedOut, File(str), About(str), Post, Posted, Remove(str), Listed, Changed }
 
 pub struct Model {
     pub me: vein.User = vein.User {}, pub email: str = "", pub password: str = ""
@@ -42,6 +42,10 @@ pub fn draw(m: Model, mut v: vein.View<Msg>) {
                 }
             }
         } else {
+            v.el("p", "who", "row quiet") { mut v =>
+                v.text("span", "me", "", m.me.email)
+                v.button("out", "plain", "Sign out", .SignOut)
+            }
             v.form("add", "stack", .Post) { mut v =>
                 v.files("file", "upload", if m.uploading { "Uploading..." } else { "Choose a photo" }, "_files", "image/*", { move s => .File(s) })
                 if m.url.len() > 0 {
@@ -75,6 +79,11 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.me = std.json.decode<vein.User>(cmds.reply.body) ?? vein.User {}
             m.password = ""
             m.said = ""
+        }
+        .SignOut => cmds.sign_out(.SignedOut)
+        .SignedOut => {
+            if !cmds.reply.ok() { m.said = cmds.reply.body.clone(); return }
+            m = Model { photos: m.photos.clone(), loaded: m.loaded }
         }
         // It arrives twice: when the upload starts, and when it has ended.
         .File(s) => {

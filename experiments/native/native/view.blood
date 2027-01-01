@@ -1,0 +1,186 @@
+/// Native GPU view for `examples/tip-splitter`, drawn with Blood's `ui` package (no browser, no CSS).
+namespace native_app
+
+fn c_bg() -> ui.Color { ui.Color.from_rgb(0x111113, 1.0) }
+fn c_surface() -> ui.Color { ui.Color.from_rgb(0x18181B, 1.0) }
+fn c_input() -> ui.Color { ui.Color.from_rgb(0x141416, 1.0) }
+fn c_hover() -> ui.Color { ui.Color.from_rgb(0x232328, 1.0) }
+fn c_active_bg() -> ui.Color { ui.Color.from_rgb(0xEDEDED, 1.0) }
+fn c_active_ink() -> ui.Color { ui.Color.from_rgb(0x111113, 1.0) }
+fn c_border() -> ui.Color { ui.Color.from_rgb(0xFFFFFF, 0.14) }
+fn c_border_hi() -> ui.Color { ui.Color.from_rgb(0xFFFFFF, 0.28) }
+fn c_ink() -> ui.Color { ui.Color.from_rgb(0xF4F4F5, 1.0) }
+fn c_ink_sub() -> ui.Color { ui.Color.from_rgb(0xA1A1AA, 1.0) }
+fn c_ink_muted() -> ui.Color { ui.Color.from_rgb(0x71717A, 1.0) }
+fn c_error() -> ui.Color { ui.Color.from_rgb(0xF87171, 1.0) }
+fn c_accent() -> ui.Color { ui.Color.from_rgb(0x4CC38A, 1.0) }
+
+fn tip_amount(bill: u64, tip: u64) -> u64 {
+    (bill * tip + 50) / 100
+}
+
+pub fn draw_native(m: app.Model, mut v: ui.View<app.Msg>) {
+    v.key(.Up, ui.Mods {}, .More)
+    v.key(.Down, ui.Mods {}, .Fewer)
+    v.key(.Escape, ui.Mods {}, .Bill(""))
+
+    let root_st = v.style(ui.Style { bg: .Some(c_bg()), pad: ui.Insets.all(28.0) })
+    let title_st = v.style(ui.Style {
+        color: .Some(c_ink()),
+        font: ui.Font.sized(28.0, ui.FACE_SEMIBOLD),
+    })
+    let sub_st = v.style(ui.Style {
+        color: .Some(c_ink_muted()),
+        font: ui.Font.sized(13.0, ui.FACE_REGULAR),
+    })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(c_ink_sub()),
+        font: ui.Font.sized(12.5, ui.FACE_MEDIUM),
+    })
+    let field_box = v.style(ui.Style {
+        bg: .Some(c_input()),
+        hover_bg: .Some(c_surface()),
+        radius: 10.0,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.xy(14.0, 0.0),
+    })
+    let field_st = v.style(ui.Style {
+        bg: .Some(ui.Color.clear()),
+        color: .Some(if m.bill.is_empty() { c_ink_muted() } else { c_ink() }),
+        caret_ink: .Some(c_accent()),
+        font: ui.Font.sized(18.0, ui.FACE_TABULAR_MONO),
+        pad: ui.Insets.zero(),
+    })
+    let chip_off = v.style(ui.Style {
+        bg: .Some(c_surface()),
+        hover_bg: .Some(c_hover()),
+        pressed_bg: .Some(c_border_hi()),
+        radius: 10.0,
+        border_w: 1.0,
+        border: .Some(c_border()),
+    })
+    let chip_on = v.style(ui.Style {
+        bg: .Some(c_active_bg()),
+        hover_bg: .Some(ui.Color.from_rgb(0xFFFFFF, 1.0)),
+        radius: 10.0,
+        border_w: 1.0,
+        border: .Some(c_active_bg()),
+    })
+    let chip_t_off = v.style(ui.Style {
+        color: .Some(c_ink()),
+        font: ui.Font.sized(14.0, ui.FACE_MEDIUM),
+        text_trim: .Cap,
+    })
+    let chip_t_on = v.style(ui.Style {
+        color: .Some(c_active_ink()),
+        font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD),
+        text_trim: .Cap,
+    })
+    let step_btn = v.style(ui.Style {
+        bg: .Some(c_surface()),
+        hover_bg: .Some(c_hover()),
+        pressed_bg: .Some(c_border_hi()),
+        radius: 10.0,
+        border_w: 1.0,
+        border: .Some(c_border()),
+    })
+    let step_t = v.style(ui.Style {
+        color: .Some(c_ink()),
+        font: ui.Font.sized(18.0, ui.FACE_MEDIUM),
+        text_trim: .Cap,
+    })
+    let count_st = v.style(ui.Style {
+        color: .Some(c_ink()),
+        font: ui.Font.sized(15.0, ui.FACE_MEDIUM),
+    })
+    let card_st = v.style(ui.Style {
+        bg: .Some(c_surface()),
+        radius: 14.0,
+        border_w: 1.0,
+        border: .Some(c_border()),
+        pad: ui.Insets.all(22.0),
+    })
+    let big_st = v.style(ui.Style {
+        color: .Some(c_accent()),
+        font: ui.Font.sized(44.0, ui.FACE_TABULAR_MONO),
+    })
+    let note_st = v.style(ui.Style {
+        color: .Some(c_ink_sub()),
+        font: ui.Font.sized(13.5, ui.FACE_REGULAR),
+    })
+    let detail_st = v.style(ui.Style {
+        color: .Some(c_ink_muted()),
+        font: ui.Font.sized(12.0, ui.FACE_TABULAR_MONO),
+    })
+    let err_st = v.style(ui.Style {
+        color: .Some(c_error()),
+        font: ui.Font.sized(14.0, ui.FACE_MEDIUM),
+    })
+    let foot_st = v.style(ui.Style {
+        color: .Some(c_ink_muted()),
+        font: ui.Font.sized(11.5, ui.FACE_REGULAR),
+    })
+
+    v.col("page", ui.Box { w: .Fill, h: .Fill, gap: 20.0, style: root_st }) { mut v =>
+        v.col("hdr", ui.Box { w: .Fill, gap: 4.0 }) { mut v =>
+            v.text("title", "Split the bill", title_st)
+            v.text("subtitle", "Native GPU window driving the untouched app.blood rules", sub_st)
+        }
+
+        v.col("bill_grp", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            v.text("bill_lbl", "Bill amount", lbl_st)
+            v.row("bill_box", ui.Box { w: .Fill, h: .Fixed(48.0), align: .Center, style: field_box }) { mut v =>
+                v.field("bill", "Bill, like 84.50", m.bill, ui.FieldSpec { w: .Fill, h: .Fixed(36.0), style: field_st }, { move s => app.Msg.Bill(s) })
+            }
+        }
+
+        v.col("tip_grp", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            v.text("tip_lbl", "Tip", lbl_st)
+            v.row("tips", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+                for t in [15u64, 18, 20, 25] {
+                    let on = m.tip == t
+                    v.row("tip_$t", ui.Box { w: .Fill, h: .Fixed(42.0), align: .Center, justify: .Center, style: if on { chip_on } else { chip_off } }) { mut v =>
+                        v.on_click(.Tip(t))
+                        v.text("tip_t_$t", "$t%", if on { chip_t_on } else { chip_t_off })
+                    }
+                }
+            }
+        }
+
+        v.col("people_grp", ui.Box { w: .Fill, gap: 8.0 }) { mut v =>
+            v.text("people_lbl", "People", lbl_st)
+            v.row("people", ui.Box { w: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                v.row("fewer", ui.Box { w: .Fixed(46.0), h: .Fixed(42.0), align: .Center, justify: .Center, style: step_btn }) { mut v =>
+                    v.on_click(.Fewer)
+                    v.text("fewer_t", "-", step_t)
+                }
+                v.row("count_wrap", ui.Box { w: .Fill, h: .Fixed(42.0), align: .Center, justify: .Center }) { mut v =>
+                    v.text("count", "${m.people} people", count_st)
+                }
+                v.row("more", ui.Box { w: .Fixed(46.0), h: .Fixed(42.0), align: .Center, justify: .Center, style: step_btn }) { mut v =>
+                    v.on_click(.More)
+                    v.text("more_t", "+", step_t)
+                }
+            }
+        }
+
+        v.col("result", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 6.0, style: card_st }) { mut v =>
+            if app.cents(m.bill) is .Some(bill) {
+                let each = app.share(bill, m.tip, m.people)
+                let tip_c = tip_amount(bill, m.tip)
+                v.text("each", app.dollars(each), big_st)
+                v.text("note", "each, with the tip", note_st)
+                v.text("detail", "${app.dollars(bill)} + ${app.dollars(tip_c)} (${m.tip}%) / ${m.people}", detail_st)
+            } else if m.bill.trim().len() > 0 {
+                v.text("wrong", "Type an amount, like 84.50", err_st)
+            } else {
+                v.text("empty", "Type the bill to see what each person pays.", note_st)
+            }
+        }
+
+        v.row("foot", ui.Box { w: .Fill, justify: .Center }) { mut v =>
+            v.text("foot_t", "Up/Down: people  ·  Esc: clear bill", foot_st)
+        }
+    }
+}

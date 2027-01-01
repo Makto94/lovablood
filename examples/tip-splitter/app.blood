@@ -13,11 +13,14 @@ pub struct Model { pub bill: str = "", pub tip: u64 = 20, pub people: u64 = 2 }
 
 pub fn start(mut _m: Model, mut cmds: vein.Cmds<Msg>) { cmds.load("tip", .Loaded) }
 
-/// Whole cents from what someone typed, such as `12`, `12.5` or `$1,012.50`.
+/// Whole cents from what someone typed, such as `12`, `12.5` or `$1,012.50`. Many people write 84,50 for 84.50, so
+/// a comma that isn't between thousands is a mistake to point out, and not one to skip.
 pub fn cents(text: str) -> Option<u64> {
-    let parts = text.trim().replace("$$", "").replace(",", "").splitn(".", 2)
+    let parts = text.trim().replace("$$", "").splitn(".", 2)
+    let groups = parts[0].split(",")
+    for i in 1..groups.len() { if groups[i].len() != 3 || groups[0].len() == 0 || groups[0].len() > 3 { return .None } }
     if parts[0].len() == 0 && (parts.len() == 1 || parts[1].len() == 0) { return .None }
-    let whole = if parts[0].len() == 0 { 0 } else { std.num.parse_u64(parts[0]) ?? return .None }
+    let whole = if parts[0].len() == 0 { 0 } else { std.num.parse_u64(parts[0].replace(",", "")) ?? return .None }
     if whole > 1_000_000 { return .None }
     if parts.len() == 1 { return .Some(whole * 100) }
     let rest = parts[1].clone()

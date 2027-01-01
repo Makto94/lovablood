@@ -48,7 +48,9 @@ async function shows(where, what, want) {
   }
   assert.equal(now, want, what)
 }
-async function select(where) { await press('Select'); await where.click({ position: { x: 4, y: 4 } }); await page.locator('.restyle').waitFor() }
+async function begin() { await press('More options'); await press('Point at something in the app'); await app.getByRole('button', { name: 'Stop picking' }).waitFor() }
+// Veintap lies over the app while it is on.
+async function select(where) { await app.locator('h1[data-veintap]').waitFor(); await begin(); await where.click({ position: { x: 4, y: 4 }, force: true }); await press('Edit'); await page.locator('.restyle').waitFor() }
 try {
   for (let i = 0; i < 50; i++) { try { await fetch(at + '/api/home'); break } catch { await new Promise(r => setTimeout(r, 100)) } }
   const id = await (await post('/api/projects', { text: 'Duel', provider: 'demo', pick: 'duel' })).text()
@@ -92,25 +94,32 @@ try {
   await shows(plain, 'color', 'rgb(16, 19, 26)')
   await page.getByLabel('Text size').fill('30')
   await shows(plain, 'fontSize', '30px')
-  await press('Clear')
+  await page.getByRole('button', { name: 'Remove add-button', exact: true }).click()
   await shows(plain, 'fontSize', '17px')
   assert.equal(style(), before)
   assert.equal((await project(id)).versions.length, first.versions.length)
   console.log('ok  leaving without saving changes nothing')
 
   // The whole way by keyboard: to the title, its size, and Save.
-  await page.getByRole('button', { name: 'Select', exact: true }).focus()
+  await page.getByRole('button', { name: 'More options', exact: true }).focus()
   await page.keyboard.press('Enter')
-  await page.getByRole('button', { name: 'Click, or use the arrow keys' }).waitFor()
-  for (let i = 0; i < 30 && !await page.getByText('Selected: title').count(); i++) {
-    await page.keyboard.press('ArrowDown')
-    // The outline glides to the next element.
-    await page.waitForTimeout(150)
-    if (await app.locator('body').evaluate(() => { const o = document.body.lastElementChild.getBoundingClientRect(), t = document.querySelector('h1').getBoundingClientRect(); return Math.abs(o.top + 2 - t.top) < 1 && Math.abs(o.height - 4 - t.height) < 1 })) await page.keyboard.press('Enter')
-    await page.waitForTimeout(150)
+  await page.getByRole('button', { name: 'Point at something in the app' }).focus()
+  await page.keyboard.press('Enter')
+  await app.getByRole('button', { name: 'Stop picking' }).waitFor()
+  await page.waitForTimeout(300)
+  // It begins where the mouse was, so first out to the page, then in, and back to the first one there.
+  const spoken = async () => (await app.locator('[role=status]').allTextContents()).join(' '), heard = []
+  for (const k of [...Array(8).fill('ArrowUp'), ...Array(4).fill(['ArrowDown', ...Array(6).fill('ArrowLeft')]).flat()]) {
+    await page.keyboard.press(k)
+    await page.waitForTimeout(120)
+    heard.push(await spoken())
+    if (heard.at(-1).includes('h1')) break
   }
-  await page.getByText('Selected: title').waitFor()
+  assert.match(heard.at(-1), /h1/, heard.join(' | '))
+  await page.keyboard.press('Control+c')
+  await page.locator('.picked .what', { hasText: 'title' }).waitFor()
   const onto = async name => { for (let i = 0; i < 60; i++) { await page.keyboard.press('Tab'); if (await page.evaluate(() => document.activeElement.ariaLabel ?? document.activeElement.textContent) === name) return } throw new Error('Tab never reached ' + name) }
+  await page.getByRole('button', { name: 'Edit', exact: true }).focus(); await page.keyboard.press('Enter')
   await onto('Text size')
   await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.type('70')
   await shows(title, 'fontSize', '70px')

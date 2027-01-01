@@ -142,7 +142,7 @@ pub fn shown_value(said: str) -> str {
 
 /// What is chosen in the window now. An empty field, or one that shows what it showed at first, is no choice.
 pub fn Model.new_look(m: Model) -> Look {
-    let l = Look { keys: m.pick.keys.clone(), class: m.pick.class.clone(), only: m.look.only }
+    let l = Look { keys: if m.pick.len() > 0 { m.pick[0].keys.clone() } else { [] }, class: m.one.class.clone(), only: m.look.only }
     for i in 0..m.look.now.len() {
         if m.look.now[i].len() > 0 && m.look.now[i] != m.look.first[i] { l.set.push(Setting { what: LOOKS[i].0.clone(), to: m.look.now[i].clone() }) }
     }
@@ -159,8 +159,8 @@ pub fn try_look(m: Model, mut cmds: vein.Cmds<Msg>) {
 
 /// Begins with the element that was just picked.
 pub fn begin_look(mut m: Model) {
-    m.look = Looking { only: classes(m.pick.class).len() == 0 }
-    for i in 0..LOOKS.len() { m.look.first.push(if i < m.pick.look.len() { shown_value(m.pick.look[i]) } else { "" }) }
+    m.look = Looking { only: classes(m.one.class).len() == 0 }
+    for i in 0..LOOKS.len() { m.look.first.push(if i < m.one.look.len() { shown_value(m.one.look[i]) } else { "" }) }
     m.look.now = m.look.first.clone()
 }
 
@@ -201,8 +201,8 @@ pub fn look_fields(m: Model, mut v: vein.View<Msg>) {
                 }
             }
         }
-        if classes(m.pick.class).len() > 0 {
-            v.text("p", "reach", "", if m.look.only { "Only this element changes." } else if m.pick.same > 1 { "Every element with the class \"${m.pick.class}\" changes: ${m.pick.same} on this page, and any on others." } else { "Every element with the class \"${m.pick.class}\" changes. This page has only this one, others may have more." })
+        if classes(m.one.class).len() > 0 {
+            v.text("p", "reach", "", if m.look.only { "Only this element changes." } else if m.one.same > 1 { "Every element with the class \"${m.one.class}\" changes: ${m.one.same} on this page, and any on others." } else { "Every element with the class \"${m.one.class}\" changes. This page has only this one, others may have more." })
             v.el("div", "scope", "row look-scope") { mut v =>
                 v.toggle("all", "pill small", "All with this class", !m.look.only, .Look(.Only(false)))
                 v.toggle("one", "pill small", "Only this one", m.look.only, .Look(.Only(true)))

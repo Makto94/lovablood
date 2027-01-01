@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fakeModel } from './fake_model.mjs'
-import { cleanUp, freePort } from './suite.mjs'
+import { chooseModel, cleanUp, freePort } from './suite.mjs'
 const { chromium } = createRequire(import.meta.url)('playwright')
 
 const root = new URL('..', import.meta.url).pathname
@@ -36,7 +36,7 @@ const press = name => page.getByRole('button', { name, exact: true }).click()
 try {
   await new Promise(r => setTimeout(r, 400))
   await page.goto(`http://localhost:${port}`)
-  await press('Models'); await press('Anthropic'); await press('Done')
+  await chooseModel(page, 'Anthropic', 'claude-opus-5-6')
   await page.locator('[data-key=draft]').fill('An app that settles arguments with friends: we list the options and it finds the winner')
   await press('Build it')
   await page.getByText('Thinking...').waitFor()

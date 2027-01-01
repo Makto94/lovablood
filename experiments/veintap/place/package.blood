@@ -1,0 +1,6 @@
+/// Says where an element of a Lovablood app is written, from the keys that the preview sends.
+Package {
+    name: "place"
+    entry: "place.main"
+    deps: [Dep { name: "veintap.embed" }, Dep { name: "veintap.index" }]
+}

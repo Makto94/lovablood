@@ -1,0 +1,75 @@
+/// Minimal local bridge between `app.blood` (`Model`, `Msg`, `on`, `vein.Cmds`) and a native window.
+namespace native_app
+
+pub struct NativeHost {
+    pub model: app.Model = app.Model {}
+    pub store: Map<str, str> = Map.new()
+    pub store_path: str = ""
+    pub unhandled_ops: Vec<str> = []
+}
+
+fn load_store_file(path: str) -> Map<str, str> needs { std.sys.Fs } {
+    if path.is_empty() { return Map.new() }
+    let text = try { std.sys.Fs.read_text(path)? } catch { _ => return Map.new() }
+    try { std.json.decode<Map<str, str>>(text)? } catch { _ => Map.new() }
+}
+
+fn save_store_file(path: str, store: Map<str, str>) needs { std.sys.Fs, std.sys.Stdio } {
+    if path.is_empty() { return }
+    let parent = try { std.path.parent(path)? } catch { _ => "" }
+    if !parent.is_empty() {
+        try {
+            std.sys.Fs.make_dir_all(parent)?
+        } catch {
+            _ => std.sys.Stdio.eprintln("native_app: failed to create store directory for ${path}")
+        }
+    }
+    let encoded = std.json.encode<Map<str, str>>(store)
+    try {
+        std.sys.write_text(path, encoded)?
+    } catch {
+        _ => std.sys.Stdio.eprintln("native_app: failed to save ${path}")
+    }
+}
+
+/// Opens a host using an optional JSON file to emulate `cmds.save` / `cmds.load` locally.
+pub fn init(store_path: str) -> NativeHost needs { std.sys.Fs, std.sys.Stdio } {
+    let h = NativeHost {
+        model: app.Model {},
+        store: load_store_file(store_path),
+        store_path: store_path.clone(),
+        unhandled_ops: [],
+    }
+    let cmds = vein.Cmds.new<app.Msg>()
+    app.start(mut h.model, mut cmds)
+    drain(mut h, mut cmds, 0)
+    h
+}
+
+/// Sends one message through the untouched `app.on` rules and handles supported `vein.Cmds`.
+pub fn dispatch(mut h: NativeHost, move msg: app.Msg) needs { std.sys.Fs, std.sys.Stdio } {
+    let cmds = vein.Cmds.new<app.Msg>()
+    app.on(mut h.model, move msg, mut cmds)
+    drain(mut h, mut cmds, 0)
+}
+
+fn drain(mut h: NativeHost, mut cmds: vein.Cmds<app.Msg>, depth: u64) needs { std.sys.Fs, std.sys.Stdio } {
+    if depth >= 4 { return }
+    let wire = std.mem.replace(mut cmds.wire, [])
+    for w in wire {
+        if w.op == "save" {
+            h.store.insert(w.a.clone(), w.b.clone())
+            save_store_file(h.store_path, h.store)
+        } else if w.op == "load" {
+            let val = h.store.lookup(w.a) ?? ""
+            if cmds.answer(w.id, 200, val) is .Some(reply_msg) {
+                let follow = vein.Cmds.new<app.Msg>()
+                follow.reply = cmds.reply.clone()
+                app.on(mut h.model, move reply_msg, mut follow)
+                drain(mut h, mut follow, depth + 1)
+            }
+        } else {
+            h.unhandled_ops.push(w.op.clone())
+        }
+    }
+}

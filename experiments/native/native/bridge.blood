@@ -1,0 +1,460 @@
+/// Generic bridge that renders a `vein.View<Msg>` into Blood's native GPU `ui.View`.
+/// Covers the elements used by `examples/tip-splitter` (`el`, `text`, `field`, `toggle`, `press`)
+/// and draws a visible placeholder for anything it does not recognize yet.
+namespace native_app
+
+@derive(Eq)
+pub enum BridgeMsg<Msg> {
+    App(Msg),
+    Noop,
+}
+
+pub struct HtmlNode {
+    pub tag: str = "",
+    pub text: str = "",
+    pub attrs: Vec<(str, str)> = [],
+    pub children: Vec<u64> = [],
+}
+
+pub struct HtmlTree {
+    pub nodes: Vec<HtmlNode> = [],
+    pub roots: Vec<u64> = [],
+}
+
+/// Decodes the five HTML entities emitted by `vein.escape_into`.
+pub fn unescape_html(s: str) -> str {
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+fn is_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
+fn is_void_tag(tag: str) -> bool {
+    tag == "input" || tag == "img" || tag == "br" || tag == "hr" || tag == "meta" || tag == "link"
+}
+
+fn push_node(mut tree: HtmlTree, mut stack: Vec<u64>, move node: HtmlNode) -> u64 {
+    let idx = tree.nodes.len()
+    tree.nodes.push(move node)
+    if stack.len() > 0 {
+        let parent = stack[stack.len() - 1]
+        tree.nodes[parent].children.push(idx)
+    } else {
+        tree.roots.push(idx)
+    }
+    let _ = stack
+    idx
+}
+
+/// Parses the subset of HTML produced by `vein.View` into a flat index-based tree.
+pub fn parse_html(html: str) -> HtmlTree {
+    let tree = HtmlTree {}
+    let stack: Vec<u64> = []
+    let bytes = std.bytes.of_str(html)
+    let n = bytes.len()
+    let i: u64 = 0
+
+    while i < n {
+        if bytes[i] != '<' {
+            let start = i
+            while i < n && bytes[i] != '<' { i += 1 }
+            let raw = html[start..i].clone()
+            if !raw.is_empty() {
+                let text = unescape_html(raw)
+                // Skip pure formatting whitespace between tags (e.g. textarea leading newline).
+                if !text.trim().is_empty() {
+                    let _ = push_node(mut tree, mut stack, HtmlNode { text: move text })
+                }
+            }
+            continue
+        }
+
+        i += 1
+        if i >= n { break }
+
+        // Closing tag: </tag>
+        if bytes[i] == '/' {
+            i += 1
+            let name_start = i
+            while i < n && bytes[i] != '>' && !is_ws(bytes[i]) { i += 1 }
+            let close_tag = html[name_start..i].clone()
+            while i < n && bytes[i] != '>' { i += 1 }
+            if i < n { i += 1 }
+            while stack.len() > 0 {
+                let top = stack.pop() ?? 0
+                if tree.nodes[top].tag == close_tag { break }
+            }
+            continue
+        }
+
+        // Opening tag: <tag attr="val" bool ...>
+        let tag_start = i
+        while i < n && bytes[i] != '>' && bytes[i] != '/' && !is_ws(bytes[i]) { i += 1 }
+        let tag = html[tag_start..i].clone()
+        let attrs: Vec<(str, str)> = []
+        let self_close = false
+
+        while i < n {
+            while i < n && is_ws(bytes[i]) { i += 1 }
+            if i >= n { break }
+            if bytes[i] == '>' { i += 1; break }
+            if bytes[i] == '/' {
+                self_close = true
+                i += 1
+                if i < n && bytes[i] == '>' { i += 1 }
+                break
+            }
+            let k_start = i
+            while i < n && bytes[i] != '=' && bytes[i] != '>' && bytes[i] != '/' && !is_ws(bytes[i]) { i += 1 }
+            let name = html[k_start..i].clone()
+            while i < n && is_ws(bytes[i]) { i += 1 }
+            let val = ""
+            if i < n && bytes[i] == '=' {
+                i += 1
+                while i < n && is_ws(bytes[i]) { i += 1 }
+                if i < n && bytes[i] == '"' {
+                    i += 1
+                    let v_start = i
+                    while i < n && bytes[i] != '"' { i += 1 }
+                    val = unescape_html(html[v_start..i].clone())
+                    if i < n { i += 1 }
+                } else {
+                    let v_start = i
+                    while i < n && bytes[i] != '>' && !is_ws(bytes[i]) { i += 1 }
+                    val = unescape_html(html[v_start..i].clone())
+                }
+            }
+            if !name.is_empty() { attrs.push((name, val)) }
+        }
+
+        if tag.is_empty() { continue }
+        let idx = push_node(mut tree, mut stack, HtmlNode { tag: tag.clone(), attrs: move attrs })
+        if !self_close && !is_void_tag(tag) {
+            stack.push(idx)
+        }
+    }
+    tree
+}
+
+pub fn attr_of(node: HtmlNode, name: str) -> Option<str> {
+    for a in node.attrs {
+        if a.0 == name { return .Some(a.1.clone()) }
+    }
+    .None
+}
+
+pub fn has_attr(node: HtmlNode, name: str) -> bool {
+    for a in node.attrs {
+        if a.0 == name { return true }
+    }
+    false
+}
+
+pub fn has_class(node: HtmlNode, token: str) -> bool {
+    let .Some(cls) = attr_of(node, "class") else { return false }
+    for part in cls.split(" ") {
+        if part == token { return true }
+    }
+    false
+}
+
+pub fn collect_text(tree: HtmlTree, idx: u64) -> str {
+    let node = tree.nodes[idx]
+    if node.tag.is_empty() { return node.text.clone() }
+    let out = ""
+    for ci in node.children {
+        out.push(collect_text(tree, ci))
+    }
+    out
+}
+
+fn b_bg() -> ui.Color { ui.Color.from_rgb(0x111113, 1.0) }
+fn b_surface() -> ui.Color { ui.Color.from_rgb(0x18181B, 1.0) }
+fn b_input() -> ui.Color { ui.Color.from_rgb(0x141416, 1.0) }
+fn b_hover() -> ui.Color { ui.Color.from_rgb(0x232328, 1.0) }
+fn b_active_bg() -> ui.Color { ui.Color.from_rgb(0xEDEDED, 1.0) }
+fn b_active_ink() -> ui.Color { ui.Color.from_rgb(0x111113, 1.0) }
+fn b_border() -> ui.Color { ui.Color.from_rgb(0xFFFFFF, 0.14) }
+fn b_border_hi() -> ui.Color { ui.Color.from_rgb(0xFFFFFF, 0.28) }
+fn b_ink() -> ui.Color { ui.Color.from_rgb(0xF4F4F5, 1.0) }
+fn b_ink_sub() -> ui.Color { ui.Color.from_rgb(0xA1A1AA, 1.0) }
+fn b_ink_muted() -> ui.Color { ui.Color.from_rgb(0x71717A, 1.0) }
+fn b_error() -> ui.Color { ui.Color.from_rgb(0xF87171, 1.0) }
+fn b_accent() -> ui.Color { ui.Color.from_rgb(0x4CC38A, 1.0) }
+
+fn node_key(node: HtmlNode, idx: u64) -> str {
+    let k = attr_of(node, "data-key") ?? ""
+    if k.is_empty() { "n_${idx}" } else { k }
+}
+
+fn unsupported_kind(node: HtmlNode) -> Option<str> {
+    let t = node.tag
+    if t == "form" || t == "textarea" || t == "select" || t == "img" || t == "a" || t == "iframe" {
+        return .Some(t.clone())
+    }
+    if t == "button" {
+        if has_attr(node, "data-hold") { return .Some("hold") }
+        if has_attr(node, "data-voice") { return .Some("voice") }
+        return .None
+    }
+    if t == "label" && has_attr(node, "data-files") { return .Some("files") }
+    if t == "div" {
+        let role = attr_of(node, "role") ?? ""
+        if role == "dialog" { return .Some("dialog") }
+        if role == "group" { return .Some("popup") }
+        if attr_of(node, "aria-live") == .Some("polite") { return .Some("status") }
+    }
+    if t == "main" || t == "div" || t == "section" || t == "header" || t == "footer" || t == "article" || t == "nav" || t == "ul" || t == "ol" || t == "li" {
+        return .None
+    }
+    if t == "h1" || t == "h2" || t == "h3" || t == "p" || t == "span" || t == "label" || t == "input" {
+        return .None
+    }
+    .Some(t.clone())
+}
+
+fn draw_placeholder<Msg>(mut v: ui.View<BridgeMsg<Msg>>, key: str, raw_key: str, kind: str) {
+    let st = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x1F1A1C, 1.0)),
+        radius: 8.0,
+        border_w: 1.0,
+        border: .Some(ui.Color.from_rgb(0xF87171, 0.35)),
+        pad: ui.Insets.xy(12.0, 8.0),
+    })
+    let txt_st = v.style(ui.Style {
+        color: .Some(b_error()),
+        font: ui.Font.sized(12.5, ui.FACE_TABULAR_MONO),
+    })
+    let label = if raw_key.is_empty() {
+        "[unsupported: ${kind}]"
+    } else {
+        "[unsupported: ${kind} (${raw_key})]"
+    }
+    v.row(key, ui.Box { w: .Fill, h: .Hug, align: .Center, style: st }) { mut v =>
+        v.text("${key}_t", label, txt_st)
+    }
+}
+
+fn draw_node<M: std.Clone, Msg: std.Clone + std.Storable>(
+    tree: HtmlTree,
+    idx: u64,
+    in_row: bool,
+    clicks: Vec<Msg>,
+    m: M,
+    draw_app: fn(M, mut vein.View<Msg>) -> (),
+    mut v: ui.View<BridgeMsg<Msg>>,
+) {
+    let node = tree.nodes[idx]
+    if node.tag.is_empty() {
+        if !node.text.trim().is_empty() {
+            let t_st = v.style(ui.Style {
+                color: .Some(b_ink()),
+                font: ui.Font.sized(14.0, ui.FACE_REGULAR),
+            })
+            v.text("txt_${idx}", node.text.clone(), t_st)
+        }
+        return
+    }
+
+    let raw_key = attr_of(node, "data-key") ?? ""
+    let key = node_key(node, idx)
+    if unsupported_kind(node) is .Some(kind) {
+        draw_placeholder(mut v, key, raw_key, kind)
+        return
+    }
+
+    let t = node.tag
+    if t == "input" {
+        let placeholder = attr_of(node, "placeholder") ?? ""
+        let value = attr_of(node, "value") ?? ""
+        let ix = std.num.parse_u64(attr_of(node, "data-input") ?? "") ?? std.u64.MAX
+        let field_box = v.style(ui.Style {
+            bg: .Some(b_input()),
+            hover_bg: .Some(b_surface()),
+            radius: 10.0,
+            border_w: 1.0,
+            border: .Some(b_border()),
+            pad: ui.Insets.xy(14.0, 0.0),
+        })
+        let field_st = v.style(ui.Style {
+            bg: .Some(ui.Color.clear()),
+            color: .Some(if value.is_empty() { b_ink_muted() } else { b_ink() }),
+            caret_ink: .Some(b_accent()),
+            font: ui.Font.sized(18.0, ui.FACE_TABULAR_MONO),
+            pad: ui.Insets.zero(),
+        })
+        v.row("${key}_box", ui.Box { w: .Fill, h: .Fixed(48.0), align: .Center, style: field_box }) { mut v =>
+            v.field(key, placeholder, value, ui.FieldSpec { w: .Fill, h: .Fixed(36.0), style: field_st }, { move s =>
+                if ix == std.u64.MAX { return BridgeMsg.Noop }
+                let ask = vein.View.asking<Msg>(ix, s)
+                draw_app(m.clone(), mut ask)
+                match std.mem.replace(mut ask.found, .None) {
+                    .Some(msg) => BridgeMsg.App(move msg),
+                    .None => BridgeMsg.Noop,
+                }
+            })
+        }
+        return
+    }
+
+    if t == "button" {
+        let disabled = has_attr(node, "disabled")
+        let click_raw = attr_of(node, "data-click") ?? ""
+        let click_ix: Option<u64> = if click_raw.is_empty() {
+            .None
+        } else {
+            try { .Some(std.num.parse_u64(click_raw)?) } catch { _ => .None }
+        }
+        let is_toggle = has_attr(node, "aria-pressed")
+        let is_on = attr_of(node, "aria-pressed") == .Some("true")
+        let text = collect_text(tree, idx).trim()
+
+        if is_toggle {
+            let st = v.style(ui.Style {
+                bg: .Some(if is_on { b_active_bg() } else { b_surface() }),
+                hover_bg: .Some(if is_on { ui.Color.from_rgb(0xFFFFFF, 1.0) } else { b_hover() }),
+                pressed_bg: .Some(b_border_hi()),
+                radius: 10.0,
+                border_w: 1.0,
+                border: .Some(if is_on { b_active_bg() } else { b_border() }),
+                opacity: if disabled { 0.5 } else { 1.0 },
+            })
+            let lbl_st = v.style(ui.Style {
+                color: .Some(if is_on { b_active_ink() } else { b_ink() }),
+                font: ui.Font.sized(14.0, if is_on { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }),
+                text_trim: .Cap,
+            })
+            v.row(key, ui.Box { w: .Fill, h: .Fixed(42.0), align: .Center, justify: .Center, style: st }) { mut v =>
+                if !disabled {
+                    if click_ix is .Some(ix) {
+                        if clicks.get_cloned(ix) is .Some(msg) {
+                            v.on_click(BridgeMsg.App(move msg))
+                        }
+                    }
+                }
+                v.text("${key}_t", text, lbl_st)
+            }
+            return
+        }
+
+        let wide = has_class(node, "wide")
+        let short_sym = text.len() <= 2 && node.children.len() <= 1
+        let btn_w = if wide { ui.Sizing.Fill } else if short_sym { ui.Sizing.Fixed { pt: 46.0 } } else { ui.Sizing.Hug }
+        let st = v.style(ui.Style {
+            bg: .Some(b_surface()),
+            hover_bg: .Some(b_hover()),
+            pressed_bg: .Some(b_border_hi()),
+            radius: 10.0,
+            border_w: 1.0,
+            border: .Some(b_border()),
+            pad: if short_sym { ui.Insets.zero() } else { ui.Insets.xy(14.0, 0.0) },
+            opacity: if disabled { 0.5 } else { 1.0 },
+        })
+        let lbl_st = v.style(ui.Style {
+            color: .Some(b_ink()),
+            font: ui.Font.sized(if short_sym { 18.0 } else { 14.0 }, ui.FACE_MEDIUM),
+            text_trim: .Cap,
+        })
+        v.row(key, ui.Box { w: btn_w, h: .Fixed(42.0), align: .Center, justify: .Center, style: st }) { mut v =>
+            if !disabled {
+                if click_ix is .Some(ix) {
+                    if clicks.get_cloned(ix) is .Some(msg) {
+                        v.on_click(BridgeMsg.App(move msg))
+                    }
+                }
+            }
+            v.text("${key}_t", text, lbl_st)
+        }
+        return
+    }
+
+    if t == "h1" || t == "h2" || t == "h3" || t == "p" || t == "span" || t == "label" {
+        let text = collect_text(tree, idx)
+        if t == "h1" {
+            let st = v.style(ui.Style { color: .Some(b_ink()), font: ui.Font.sized(28.0, ui.FACE_SEMIBOLD) })
+            v.text(key, text, st)
+        } else if t == "h2" || t == "h3" {
+            let st = v.style(ui.Style { color: .Some(b_ink()), font: ui.Font.sized(20.0, ui.FACE_SEMIBOLD) })
+            v.text(key, text, st)
+        } else if has_class(node, "big") {
+            let card_st = v.style(ui.Style {
+                bg: .Some(b_surface()),
+                radius: 14.0,
+                border_w: 1.0,
+                border: .Some(b_border()),
+                pad: ui.Insets.xy(22.0, 26.0),
+            })
+            let big_st = v.style(ui.Style { color: .Some(b_accent()), font: ui.Font.sized(42.0, ui.FACE_TABULAR_MONO) })
+            v.row(key, ui.Box { w: .Fill, h: .Hug, align: .Center, justify: .Center, style: card_st }) { mut v =>
+                v.text("${key}_t", text, big_st)
+            }
+        } else if has_class(node, "problem") {
+            let st = v.style(ui.Style { color: .Some(b_error()), font: ui.Font.sized(14.0, ui.FACE_MEDIUM) })
+            v.text(key, text, st)
+        } else if has_class(node, "quiet") {
+            let st = v.style(ui.Style { color: .Some(b_ink_sub()), font: ui.Font.sized(13.5, ui.FACE_REGULAR) })
+            v.text(key, text, st)
+        } else if t == "span" && in_row {
+            let st = v.style(ui.Style { color: .Some(b_ink()), font: ui.Font.sized(15.0, ui.FACE_MEDIUM) })
+            v.row(key, ui.Box { w: .Fill, h: .Fixed(42.0), align: .Center, justify: .Center }) { mut v =>
+                v.text("${key}_t", text, st)
+            }
+        } else {
+            let st = v.style(ui.Style { color: .Some(b_ink()), font: ui.Font.sized(14.0, ui.FACE_REGULAR) })
+            v.text(key, text, st)
+        }
+        return
+    }
+
+    // Supported container elements (`el`).
+    if t == "main" || has_class(node, "page") {
+        let page_st = v.style(ui.Style { bg: .Some(b_bg()), pad: ui.Insets.all(28.0) })
+        v.col(key, ui.Box { w: .Fill, h: .Fill, gap: 18.0, style: page_st }) { mut v =>
+            for ci in node.children {
+                draw_node(tree, ci, false, clicks, m, draw_app, mut v)
+            }
+        }
+    } else if has_class(node, "row") {
+        v.row(key, ui.Box { w: .Fill, gap: 10.0, align: .Center }) { mut v =>
+            for ci in node.children {
+                draw_node(tree, ci, true, clicks, m, draw_app, mut v)
+            }
+        }
+    } else {
+        v.col(key, ui.Box { w: .Fill, gap: 10.0 }) { mut v =>
+            for ci in node.children {
+                draw_node(tree, ci, false, clicks, m, draw_app, mut v)
+            }
+        }
+    }
+}
+
+/// Renders an already-built `HtmlTree` into `ui.View` (exposed for placeholder unit tests).
+pub fn render_html_tree<M: std.Clone, Msg: std.Clone + std.Storable>(
+    tree: HtmlTree,
+    clicks: Vec<Msg>,
+    m: M,
+    draw_app: fn(M, mut vein.View<Msg>) -> (),
+    mut v: ui.View<BridgeMsg<Msg>>,
+) {
+    for root in tree.roots {
+        draw_node(tree, root, false, clicks, m, draw_app, mut v)
+    }
+}
+
+/// Draws any Vein app natively by calling its own `draw(m, vein.View<Msg>)`.
+pub fn draw_vein_tree<M: std.Clone, Msg: std.Clone + std.Storable>(
+    m: M,
+    draw_app: fn(M, mut vein.View<Msg>) -> (),
+    mut v: ui.View<BridgeMsg<Msg>>,
+) {
+    let vv = vein.View.new<Msg>()
+    draw_app(m.clone(), mut vv)
+    let tree = parse_html(vv.out)
+    render_html_tree(tree, vv.clicks, m, draw_app, mut v)
+}

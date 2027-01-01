@@ -5,6 +5,9 @@ Package {
     deps: [
         Dep { name: "studio" }
         Dep { name: "vein" }
+        // Finds a selected element in the code: cli/place.blood. Both come from the same release as the files in veintap/
+        Dep { name: "veintap.embed", source: .Git { url: "https://github.com/Traves-Theberge/veintap.git", rev: "v0.5.0", path: "packages/embed" }, caps: [] }
+        Dep { name: "veintap.index", source: .Git { url: "https://github.com/Traves-Theberge/veintap.git", rev: "v0.5.0", path: "packages/index" }, caps: [] }
         Dep { name: "heart", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "html", source: .Blood }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }

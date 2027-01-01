@@ -1,7 +1,7 @@
 // What the suites share in tests/suite.mjs: a cleanup that leaves nothing running and touches nobody
 // else's work, a failure that keeps its own words, and the toolchain. It needs no build and no browser.
 //   node tests/cleanup.mjs
-// In the Lab: after a change to tests/
+// In the Lab: after a change to tests/, scripts/install-blood
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -57,7 +57,8 @@ try {
   const named = run(says, { BLOOD: join(box, 'blood') }).stdout.trim().split(' ')
   assert.ok(named[0].endsWith(join(box, 'blood')) && named[1].endsWith(box), named.join(' '))
   assert.deepEqual(named.slice(2), named.slice(0, 2))
-  assert.match(run(says, { BLOOD: '', PATH: '/usr/bin:/bin' }).stdout, /toolchains\/v0\.0\.28\/blood /)
+  const pinned = readFileSync(join(here, '../scripts/install-blood.sh'), 'utf8').match(/^VERSION=(.+)$/m)[1]
+  assert.ok(run(says, { BLOOD: '', PATH: '/usr/bin:/bin' }).stdout.includes(`/toolchains/v${pinned}/blood `), 'not the pinned ' + pinned)
 } finally { rmSync(box, { recursive: true, force: true }) }
 for (const f of readdirSync(here).filter(f => f.endsWith('.mjs') && !['suite.mjs', 'cleanup.mjs'].includes(f))) {
   const text = readFileSync(join(here, f), 'utf8')
