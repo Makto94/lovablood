@@ -33,8 +33,8 @@ pub fn read_signin(out: str) -> (str, str) {
     (link, note)
 }
 
-priv fn signin_pid() -> Option<u64> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    worker_in(std.path.join(signin_dir(), "run"), signin_dir())
+pub fn signin_pid(dir: str) -> Option<u64> needs { std.sys.Fs, std.sys.Process } {
+    worker_in(std.path.join(dir, "run"), dir)
 }
 
 /// Where the sign-in stands.
@@ -42,7 +42,7 @@ pub fn signin() -> studio.SignIn needs { std.sys.Env, std.sys.Fs, std.sys.Proces
     let s = studio.SignIn { known: true, installed: has_claude_code(), container: in_container() }
     if !s.installed { return s }
     let said = read_signin(read_or(std.path.join(signin_dir(), "out"), ""))
-    if signin_pid() is .Some(_) {
+    if signin_pid(signin_dir()) is .Some(_) {
         s.working = true
         s.link = said.0.clone()
         return s
@@ -56,20 +56,25 @@ pub fn signin() -> studio.SignIn needs { std.sys.Env, std.sys.Fs, std.sys.Proces
 }
 
 /// Ends a sign-in that is under way, and forgets what it said.
-priv fn drop_signin() needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    if signin_pid() is .Some(pid) { kill_all(pid) }
-    for f in ["run", "out", "code"] { std.sys.Fs.remove(std.path.join(signin_dir(), f)) ?? () }
+priv fn drop_signin(dir: str) needs { std.sys.Fs, std.sys.Process } {
+    if signin_pid(dir) is .Some(pid) { kill_all(pid) }
+    for f in ["run", "out", "code"] { std.sys.Fs.remove(std.path.join(dir, f)) ?? () }
 }
 
 /// `start` begins a sign-in, `code` passes on what Claude's page showed, `stop` gives up.
 pub fn signin_step(a: studio.SignInStep) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let dir = signin_dir()
-    if a.op == "stop" { drop_signin(); return "" }
+    if a.op == "start" && !has_claude_code() { return "Claude Code isn't installed on this computer." }
+    signin_step_in(signin_dir(), a, "Claude's")
+}
+
+/// The same for the sign-in of any program in the folder `dir`. `whose` page shows the code.
+pub fn signin_step_in(dir: str, a: studio.SignInStep, whose: str) -> str needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if a.op == "stop" { drop_signin(dir); return "" }
     if a.op == "code" {
         let code = a.code.trim()
-        if signin_pid() is .None { return "That sign-in has ended. Start again to get a new link." }
+        if signin_pid(dir) is .None { return "That sign-in has ended. Start again to get a new link." }
         if code.len() == 0 || code.len() > 4096 { return "Paste the whole code." }
-        for b in std.bytes.of_str(code) { if b <= ' ' || b > '~' { return "That doesn't look like the code. Copy it again from Claude's page." } }
+        for b in std.bytes.of_str(code) { if b <= ' ' || b > '~' { return "That doesn't look like the code. Copy it again from $whose page." } }
         // Moved into place whole, so the other side never reads half of it.
         try {
             write_private(std.path.join(dir, "code.new"), code)?
@@ -78,8 +83,7 @@ pub fn signin_step(a: studio.SignInStep) -> str needs { std.sys.Env, std.sys.Fs,
         return ""
     }
     if a.op != "start" { return "That request isn't valid." }
-    if !has_claude_code() { return "Claude Code isn't installed on this computer." }
-    drop_signin()
+    drop_signin(dir)
     try {
         std.sys.Fs.make_dir_all(std.path.parent(dir) ?? ".")?
         if !std.sys.Fs.exists(dir)? { std.sys.Fs.create_dir_mode(dir, 0o700)? }
@@ -92,10 +96,12 @@ pub fn signin_step(a: studio.SignInStep) -> str needs { std.sys.Env, std.sys.Fs,
     } catch { std.sys.IoError { .. } => "The sign-in could not start." }
 }
 
-/// The life of one sign-in: it holds Claude Code's input open until the code is there, for 15 minutes.
+/// The life of one sign-in: it holds the program's input open until the code is there, for 15 minutes.
 pub fn sign_in(dir: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let argv = PLAIN_CLAUDE.clone()
-    for x in ["sh", "-c", "exec claude auth login --claudeai >>\"$$0\" 2>&1", std.path.join(dir, "out")] { argv.push(x.clone()) }
+    let google = dir == cloud_signin_dir()
+    let argv: Vec<str> = ["env"]
+    if !google { argv = PLAIN_CLAUDE.clone() }
+    for x in ["sh", "-c", "exec ${if google { GOOGLE_LOGIN } else { "claude auth login --claudeai" }} >>\"$$0\" 2>&1", std.path.join(dir, "out")] { argv.push(x.clone()) }
     let cmd = std.sys.argv_command(argv)
     std.sys.timeout(mut cmd, 900_000_000_000)
     let code_at = std.path.join(dir, "code")

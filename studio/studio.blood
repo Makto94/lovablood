@@ -143,6 +143,8 @@ pub enum Msg {
     Renew(RenewMsg)
     Search(SearchMsg)
     Improve(ImproveMsg)
+    Queue(QueueMsg)
+    Cloud(CloudMsg)
     Models(ModelsMsg)
     Turn
     Reload
@@ -239,6 +241,7 @@ pub struct Model {
     pub listening: bool = false
     pub cloud_loaded: bool = false
     pub cloud: Cloud = Cloud {}
+    pub cloud_signin: CloudSignIn = CloudSignIn {}
     /// Who will be able to open the app that is published next, `me` or `everyone`.
     pub cloud_who: str = "me"
     pub changes: str = ""
@@ -462,7 +465,28 @@ pub fn ask(mut m: Model, move a: Ask, mut cmds: vein.Cmds<Msg>) {
     cmds.fetch("POST", "/api/p/${m.at.id}/ask", std.json.encode(a), .Asked)
 }
 
-priv fn send_draft(mut m: Model, mut cmds: vein.Cmds<Msg>) {
+/// The box is empty again, because its request was taken.
+priv fn clear_box(mut m: Model) {
+    m.draft = ""
+    end_improving(mut m)
+    m.files.clear()
+}
+
+/// Starts a new visit, so that only one refresh loop runs.
+priv fn reload_now(mut m: Model, mut cmds: vein.Cmds<Msg>) { m.visit += 1; refresh(m, mut cmds) }
+
+/// Attaches a file that the project has already.
+priv fn attach_known(mut m: Model, name: str) {
+    for f in m.files { if f.body == name { return } }
+    if m.files.len() >= MOST_FILES { m.note = TOO_MANY_FILES.clone(); return }
+    // Uploads count up from 1, so numbers from the top never meet them.
+    let id: u64 = 1_000_000
+    for f in m.files { if f.id >= id { id = f.id + 1 } }
+    m.files.push(vein.Upload { id, name: shown_name(name), status: 200, body: name.clone(), done: true })
+}
+
+/// Sends what is in the box. While something runs, `when` says whether it waits (`next`) or not (`now`).
+priv fn send_draft(mut m: Model, when: str, mut cmds: vein.Cmds<Msg>) {
     let text = m.draft.trim()
     let files: Vec<str> = []
     for f in m.files {
@@ -471,7 +495,7 @@ priv fn send_draft(mut m: Model, mut cmds: vein.Cmds<Msg>) {
     }
     if text.len() == 0 && files.len() > 0 { text = if m.at.id.len() == 0 { "Build what the attached file shows" } else { "See the attached file" } }
     // The request goes with its element, or not at all.
-    if text.len() == 0 || m.busy || m.at.running || m.is_placing() { return }
+    if text.len() == 0 || m.busy || m.is_placing() { return }
     if !m.can_build() { ask_for_model(mut m, mut cmds); return }
     if m.source == "claude-code" && text == "/login" { m.draft = ""; open_signin(mut m, mut cmds); return }
     if m.needs_signin() { open_signin(mut m, mut cmds); return }
@@ -480,7 +504,8 @@ priv fn send_draft(mut m: Model, mut cmds: vein.Cmds<Msg>) {
     if m.at.id.len() == 0 {
         m.busy = true
         cmds.fetch("POST", "/api/projects", std.json.encode(a), .Created)
-    } else { ask(mut m, move a, mut cmds) }
+    } else if m.at.running { a.when = when.clone(); ask_later(mut m, move a, mut cmds) }
+    else { ask(mut m, move a, mut cmds) }
 }
 
 /// Shows the sign-in and starts one, unless there is nothing to do.
@@ -728,7 +753,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             let u = std.json.decode<vein.Upload>(line) catch { _ => return }
             if !u.done {
                 if m.menu == PLUS { m.menu = "" }
-                if m.files.len() >= 5 { m.note = "Attach up to 5 files at a time." } else { m.note = ""; m.files.push(move u) }
+                if m.files.len() >= MOST_FILES { m.note = TOO_MANY_FILES.clone() } else { m.note = ""; m.files.push(move u) }
                 return
             }
             let left: Vec<vein.Upload> = []
@@ -757,10 +782,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if u.status == 200 { m.visit += 1; refresh(m, mut cmds) } else { m.note = why(vein.Reply { status: u.status, body: u.body.clone() }) }
         }
         .AskAbout(name) => {
-            for f in m.files { if f.body == name { return } }
-            if m.files.len() >= 5 { m.note = "Attach up to 5 files at a time."; return }
-            // Uploads count up from 1, so numbers from the top never meet them.
-            m.files.push(vein.Upload { id: 1_000_000 + m.files.len(), name: shown_name(name), status: 200, body: name.clone(), done: true })
+            attach_known(mut m, name)
             m.talk_hidden = false
         }
         .RemoveFile(name) => {
@@ -797,9 +819,11 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             m.getting = false
             on(mut m, .Created, mut cmds)
         }
-        .Send => send_draft(mut m, mut cmds)
-        .SendNow => { m.signin_open = false; send_draft(mut m, mut cmds) }
-        .Idea(text) => { m.draft = text; send_draft(mut m, mut cmds) }
+        .Send => send_draft(mut m, "next", mut cmds)
+        .Queue(what) => on_queue(mut m, move what, mut cmds)
+        .Cloud(what) => on_cloud(mut m, move what, mut cmds)
+        .SendNow => { m.signin_open = false; send_draft(mut m, "next", mut cmds) }
+        .Idea(text) => { m.draft = text; send_draft(mut m, "next", mut cmds) }
         .TryExample(id) => {
             if m.busy { return }
             let e = example(id) ?? return
@@ -812,7 +836,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .BuildPlan => {
             m.mode = "build"
             m.draft = "Build the plan you just proposed."
-            send_draft(mut m, mut cmds)
+            send_draft(mut m, "next", mut cmds)
         }
         .Stop => cmds.fetch("POST", "/api/p/${m.at.id}/stop", "", .StopDone)
         .StopDone => { m.visit += 1; refresh(m, mut cmds) }
@@ -984,12 +1008,12 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
             if !open && m.publish_open { shut(mut m, "publish", mut cmds) }
             m.publish_open = open
             m.share_open = false
+            leave_cloud_signin(mut m, mut cmds)
             if open {
                 m.closing = ""
                 m.leaving = Leaving {}
-                m.cloud_loaded = false
                 m.cloud_who = if m.at.live.len() > 0 && !m.is_private() { "everyone" } else { "me" }
-                cmds.fetch("GET", "/api/cloud", "", .CloudLoaded)
+                look_at_cloud(mut m, mut cmds)
                 cmds.fetch("POST", "/api/p/${m.at.id}/data/security", "{}", .Data(.Loaded("security", m.asking())))
                 // The window says what the app does by itself.
                 cmds.fetch("POST", "/api/p/${m.at.id}/data/setup", "{}", .Data(.Loaded("setup", m.asking())))
@@ -1086,7 +1110,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: vein.Cmds<Msg>) {
         .FixCrash => {
             m.mode = "build"
             m.draft = "The app crashed in the preview: ${m.crash}. Find out why, add a test that catches it, and fix it."
-            send_draft(mut m, mut cmds)
+            send_draft(mut m, "next", mut cmds)
         }
     }
 }

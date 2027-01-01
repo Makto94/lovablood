@@ -653,7 +653,10 @@ root.addEventListener('submit', e => { e.preventDefault(); if (e.target.dataset.
 root.addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.target.matches('textarea:enabled, input:enabled:not([type=file], [type=color])') && e.target.form) {
     e.preventDefault()
-    e.target.form.requestSubmit()
+    // With Cmd or Ctrl it presses the button that names these keys, if the form has one.
+    const other = (e.metaKey || e.ctrlKey) && e.target.form.querySelector('[aria-keyshortcuts~="Control+Enter"]:enabled')
+    if (other) other.click()
+    else e.target.form.requestSubmit()
   }
 })
 

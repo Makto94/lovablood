@@ -201,8 +201,15 @@ pub fn request_text(dir: str, t: studio.Ask) -> str needs { std.sys.Fs, std.sys.
     s
 }
 
-/// Runs one turn to its end. This is the whole life of a worker process.
+/// Runs a turn to its end, and then whatever was sent meanwhile. This is the whole life of a worker process.
 pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
+    loop {
+        one_turn(dir)
+        if !next_turn(dir) { return }
+    }
+}
+
+priv fn one_turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Clock, std.sys.Random } {
     let t = std.json.decode<studio.Ask>(read_or(own(dir, "turn.json"), "")) catch { _ => return }
     recover(dir)
     if t.mode == "recover" {}
@@ -227,7 +234,6 @@ pub fn turn(dir: str) needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.
     else if t.provider == "demo" { demo(dir, t) }
     else if t.provider == CLAUDE_CODE { converse_claude(dir, t) }
     else { converse(dir, t) }
-    std.sys.Fs.remove(own(dir, "run")) ?? ()
 }
 
 /// Records a proven change, or goes back to the last version and says why.
@@ -282,7 +288,7 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
     let asked = message_with(dir, p.format, request_text(dir, t), t.files) catch { ProviderError { message } => { log(dir, "fail", message, false); return } }
     messages.push(asked.clone())
     // A model on this computer reads far less at once, so its conversation begins again much sooner. A quarter stays free for the work.
-    if size > 20_000_000 || (saved > 0 && room > 0 && needed(request_body(p, model, system, offered, messages, t.effort)) > room - room / 4) {
+    if size > 20_000_000 || (saved > 0 && size + asked.len() > 28_000_000) || (saved > 0 && room > 0 && needed(request_body(p, model, system, offered, messages, t.effort)) > room - room / 4) {
         let _ = run(["mv", record.clone(), "$record.old"], "", 10)
         messages = [asked]
         saved = 0
@@ -325,6 +331,7 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
             let results: Vec<(str, bool)> = []
             for c in a.calls { results.push(use_tool(dir, c, writes)) }
             for m in result_messages(p, a.calls, results) { messages.push(m.clone()) }
+            let _ = take_now(dir, p.format, mut messages, mut title)
             continue
         }
         if written.broken.len() > 0 {
@@ -339,6 +346,7 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
             messages.push(user_message("$news\n\nIf that differs from your pick, change the work to match. Then finish."))
             continue
         }
+        if take_now(dir, p.format, mut messages, mut title) { continue }
         if !writes {
             log(dir, if t.mode == "plan" { "plan" } else { "say" }, a.text.trim(), true)
             error = ""
@@ -371,6 +379,17 @@ priv fn converse(dir: str, t: studio.Ask) needs { std.sys.Fs, std.sys.Process, s
         if idle { say_idle(dir, model) }
     }
     if spent.tokens_in + spent.tokens_out > 0 { log(dir, "usage", "${grouped(spent.tokens_in)} tokens in, ${grouped(spent.tokens_out)} out, $model", true) }
+}
+
+/// Adds what the person sent "now" to the conversation. `false` when there was nothing.
+priv fn take_now(dir: str, format: Format, mut messages: Vec<str>, mut title: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let list = sent_now(dir, format, false)
+    for a in list {
+        // A version that was only going to tidy up has something of its own again.
+        if title == TIDIED { title = a.text.clone() }
+        messages.push(message_with(dir, format, now_words(a), a.files) catch { ProviderError { message } => user_message("${now_words(a)}\n\nTheir files could not be read: $message") })
+    }
+    list.len() > 0
 }
 
 pub fn files_changed(dir: str) -> bool needs { std.sys.Process } { git(dir, ["status", "--porcelain"]).out.trim().len() > 0 }

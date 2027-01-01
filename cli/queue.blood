@@ -1,0 +1,202 @@
+/// Requests that a person sends while the last one is still being worked on. They wait in
+/// `.lovablood/queue.json`, in the order in which they go out.
+///
+/// The worker takes the next one itself when its turn ends, so nothing runs in between. A request that was sent
+/// "now" goes to the model that is working, together with the result of its next tool. After a failure or a stop
+/// whatever waits is held: it goes out when the person says so.
+namespace lovablood
+
+/// More than this nobody has in mind, and each one costs tokens.
+const MOST_IN_QUEUE: u64 = 20
+/// How many pictures go along with the result of a tool. Claude Code cuts a result that is too long.
+const MOST_AT_ONCE: u64 = 6
+
+priv fn is_for_model(t: studio.Ask) -> bool { t.provider != "demo" && (t.mode == "build" || t.mode == "plan" || t.mode == "chat") }
+
+priv fn asked_last(dir: str) -> studio.Ask needs { std.sys.Fs } {
+    std.json.decode<studio.Ask>(read_or(own(dir, "turn.json"), "")) catch { _ => studio.Ask { mode: "" } }
+}
+
+pub fn queue_of(dir: str) -> Vec<studio.Waiting> needs { std.sys.Fs } {
+    std.json.decode<Vec<studio.Waiting>>(read_or(own(dir, "queue.json"), "[]")) catch { _ => [] }
+}
+
+priv fn keep_queue(dir: str, q: Vec<studio.Waiting>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.write_atomic(own(dir, "queue.json"), std.bytes.of_str(std.json.encode(q)).view_of())?
+}
+
+/// What became of a request that came while something may be running.
+pub enum Queued { Kept, NothingRuns, Refused(str) }
+
+/// Lets `a` wait for the running work. The worker looks under the same lock whether something waits before it
+/// ends, so a request is either seen there or finds that nothing runs.
+pub fn enqueue(dir: str, a: studio.Ask) -> Queued needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    try {
+        std.sys.Fs.with_lock(own(dir, "queue.lock"), .Exclusive, { =>
+            if running(dir) is .None { Queued.NothingRuns }
+            else {
+                let q = queue_of(dir)
+                if q.len() >= MOST_IN_QUEUE { Queued.Refused("$MOST_IN_QUEUE requests are waiting already.") }
+                else {
+                    let t = asked_last(dir)
+                    let now = a.when == "now"
+                    // A plan can't take in a change, and publishing has no model that could listen.
+                    let heard = now && is_for_model(t) && t.mode == a.mode
+                    let id = now_ms()
+                    while q.any({ w => w.id == "$id" }) { id += 1 }
+                    let w = studio.Waiting { id: "$id", now: heard, ask: a.clone() }
+                    w.ask.when = ""
+                    // What is urgent goes before the rest, behind what was urgent earlier.
+                    let next: Vec<studio.Waiting> = []
+                    let placed = !now
+                    for x in q {
+                        if !placed && !x.now { next.push(w.clone()); placed = true }
+                        next.push(x.clone())
+                    }
+                    if !next.any({ x => x.id == w.id }) { next.push(w.clone()) }
+                    keep_queue(dir, next)?
+                    Queued.Kept
+                }
+            }
+        })?
+    } catch { std.sys.IoError { .. } => Queued.Refused("The request could not be kept.") }
+}
+
+/// What a person does with a waiting request: `now` sends it at once, and `remove` takes it out and answers with it.
+pub fn queue_step(dir: str, s: studio.QueueStep) -> Result<str, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if s.op != "now" && s.op != "remove" { return .Err("That request isn't valid.") }
+    let found: Option<studio.Waiting> = .None
+    let idle = false
+    try {
+        std.sys.Fs.with_lock(own(dir, "queue.lock"), .Exclusive, { =>
+            let left: Vec<studio.Waiting> = []
+            for w in queue_of(dir) { if w.id == s.id { found = .Some(w.clone()) } else { left.push(w.clone()) } }
+            idle = running(dir) is .None
+            if found is .Some(one) {
+                let w = one.clone()
+                if s.op == "now" && !idle {
+                    let t = asked_last(dir)
+                    w.now = is_for_model(t) && t.mode == w.ask.mode
+                    w.held = false
+                    let rest = left.clone()
+                    left = [w.clone()]
+                    for x in rest { left.push(x.clone()) }
+                }
+                keep_queue(dir, left)?
+            }
+        })?
+    } catch { std.sys.IoError { .. } => return .Err("The waiting requests could not be changed.") }
+    let w = found ?? return .Err("That request has gone out already.")
+    if s.op == "remove" { return .Ok(std.json.encode(w)) }
+    if idle {
+        let a = w.ask.clone()
+        take_up(dir, mut a)
+        if !start(dir, a) { return .Err("The worker could not start.") }
+    }
+    .Ok("")
+}
+
+/// Puts a request that waited into the record.
+priv fn take_up(dir: str, mut a: studio.Ask) needs { std.sys.Fs, std.sys.Clock } {
+    log_with(dir, "user", a.text, true, a.files)
+    if a.pick.len() > 0 { a.pick.push("\n\nThe app changed after the person selected this, so the lines may be others now.") }
+}
+
+/// Holds back whatever waits, until the person sends it.
+pub fn hold_queue(dir: str) needs { std.sys.Fs } {
+    if queue_of(dir).len() == 0 { return }
+    try { std.sys.Fs.with_lock(own(dir, "queue.lock"), .Exclusive, { => hold_all(dir)? })? } catch { std.sys.IoError { .. } => () }
+}
+
+priv fn hold_all(dir: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let q: Vec<studio.Waiting> = []
+    for w in queue_of(dir) { let x = w.clone(); x.held = true; x.now = false; q.push(x) }
+    keep_queue(dir, q)?
+}
+
+/// Whether the turn that just ended came to nothing. What was written down beside it doesn't count.
+pub fn ended_badly(all: Vec<studio.Event>) -> bool {
+    let i = all.len()
+    while i > 0 {
+        i -= 1
+        if !studio.is_work(all[i]) && all[i].kind != "answer" { return all[i].kind == "fail" }
+    }
+    false
+}
+
+/// The end of a turn: makes the next waiting request the worker's own, or ends its run. `false` when it ended.
+pub fn next_turn(dir: str) -> bool needs { std.sys.Fs, std.sys.Clock } {
+    let more = false
+    try {
+        std.sys.Fs.with_lock(own(dir, "queue.lock"), .Exclusive, { =>
+            if queue_of(dir).len() > 0 && ended_badly(events(dir)) { hold_all(dir)? }
+            let left: Vec<studio.Waiting> = []
+            let next: Option<studio.Ask> = .None
+            for w in queue_of(dir) { if next is .None && !w.held { next = .Some(w.ask.clone()) } else { left.push(w.clone()) } }
+            if next is .Some(a) {
+                keep_queue(dir, left)?
+                take_up(dir, mut a)
+                std.sys.write_text(own(dir, "turn.json"), std.json.encode(a))?
+                forget_spent(dir)
+                more = true
+            } else { std.sys.Fs.remove(own(dir, "run")) ?? () }
+        })?
+    } catch { std.sys.IoError { .. } => { more = false; std.sys.Fs.remove(own(dir, "run")) ?? () } }
+    more
+}
+
+/// What the person sent "now" since the last look, each returned once and then in the record. `midway` is for the
+/// result of a tool, which only words and pictures fit into; the rest waits until the model has finished.
+pub fn sent_now(dir: str, format: Format, midway: bool) -> Vec<studio.Ask> needs { std.sys.Fs, std.sys.Clock } {
+    // Nearly always there is nothing, and every tool call asks.
+    if !queue_of(dir).any({ w => w.now }) { return [] }
+    let out: Vec<studio.Ask> = []
+    try {
+        std.sys.Fs.with_lock(own(dir, "queue.lock"), .Exclusive, { =>
+            let left: Vec<studio.Waiting> = []
+            for w in queue_of(dir) {
+                let fits = if midway { w.ask.files.all({ f => studio.is_picture(f) }) } else { format == .Anthropic || !w.ask.files.any({ f => f.lower().ends_with(".pdf") }) }
+                // In their order: a later one doesn't overtake one that has to wait.
+                if w.now && fits && !left.any({ x => x.now }) { out.push(w.ask.clone()) } else { left.push(w.clone()) }
+            }
+            if out.len() > 0 {
+                keep_queue(dir, left)?
+                // So that "Send it again" sends all of it.
+                let t = asked_last(dir)
+                for a in out {
+                    t.text.push("\n\n${a.text}")
+                    for f in a.files { t.files.push(f.clone()) }
+                }
+                std.sys.write_text(own(dir, "turn.json"), std.json.encode(t))?
+                for i in 0..out.len() { take_up(dir, mut out[i]) }
+            }
+        })?
+    } catch { std.sys.IoError { .. } => () }
+    out
+}
+
+/// What the model reads before such a request.
+pub fn now_words(a: studio.Ask) -> str {
+    let s = "The person sent this while you were working. Take it into account from here on, together with what you were already doing:\n\n${a.text}"
+    if a.pick.len() > 0 { s.push("\n\nThey selected this element in the preview:\n\n${a.pick}") }
+    s
+}
+
+/// Such requests as further parts of an MCP tool's result, each part with a comma before it.
+pub fn now_parts(dir: str, list: Vec<studio.Ask>) -> str needs { std.sys.Fs } {
+    let out = ""
+    for a in list {
+        let words = now_words(a)
+        let seen = 0u64
+        for f in a.files {
+            if seen >= MOST_AT_ONCE { break }
+            let b = std.sys.Fs.read(attached(dir, f)) catch { _ => continue }
+            let .Some(.Picture(kind)) = kind_of(b.view_of()) else { continue }
+            out.push(",{\"type\":\"image\",\"data\":\"${std.enc.base64_str(b.view_of(), .Standard)}\",\"mimeType\":\"$kind\"}")
+            seen += 1
+        }
+        if a.files.len() > 0 { words.push(files_words(a.files, a.files.len() - seen)) }
+        out.push(",{\"type\":\"text\",\"text\":${std.json.encode(words)}}")
+    }
+    out
+}

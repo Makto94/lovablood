@@ -276,7 +276,7 @@ try {
   for (const [files, want] of [
     [[{ name: 'a.zip', base64: b64('PK\x03\x04\0\0') }], /a\.zip: Lovablood can read pictures .* PDFs and text files/],
     [[{ name: 'a.txt', text: 'x'.repeat(3_700_001) }], /limit is 3\.7 MB/],
-    [Array.from({ length: 6 }, (_, i) => ({ name: i + '.txt', text: 'x' })), /up to 5 files/],
+    [Array.from({ length: 101 }, (_, i) => ({ name: i + '.txt', text: 'x' })), /up to 100 files/],
     [[{ name: 'rules.pdf', base64: join(home, 'config/x.pdf') }], /isn't valid base64/],
     [[{ name: 'logo.png', base64: wrong }], /damaged/],
     [[{ name: 'both.txt', text: 'x', base64: b64('x') }], /its text, or its bytes/],
