@@ -332,7 +332,7 @@ try {
   for (const name of ['Share', 'Publish']) {
     await page.getByRole('button', { name, exact: true }).click(); await box.waitFor(); await page.waitForTimeout(300)
     const faded = page.evaluate(() => new Promise(done => {
-      const all = [], look = () => { const n = document.querySelector('.back > .models'); if (!n) return done(all); all.push(+getComputedStyle(n).opacity); requestAnimationFrame(look) }
+      const all = [], look = () => { const n = document.querySelector('.back > .models'); if (!n) return done(all); all.push(+getComputedStyle(n).opacity); if (n.parentNode.matches('.shut') && !n.inert) window.reachable = true; requestAnimationFrame(look) }
       look()
     }))
     await box.click({ position: { x: 20, y: 8 } }); assert.equal(await box.count(), 1, `a press in ${name} closes it`)
@@ -341,6 +341,7 @@ try {
     // What still fades is no window any more.
     assert.equal(await page.evaluate(() => document.activeElement.textContent), name, 'the keyboard waits for the window to fade')
     assert.ok((await faded).some(o => o > 0 && o < 1), `${name} goes at once`)
+    assert.equal(await page.evaluate(() => window.reachable), undefined, `Tab stops in ${name} while it fades`)
   }
   console.log('ok  a press beside Share or Publish closes it, with a short movement')
   // Each view comes in while the one before is still there, and the app goes on behind them.

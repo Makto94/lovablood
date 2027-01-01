@@ -828,7 +828,13 @@ priv fn shared_files(m: Model, mut v: vein.View<Msg>) {
 priv fn corner(key: str, class: str, title: str, going: bool, close: Msg, mut v: vein.View<Msg>, body: (mut vein.View<Msg>) -> ()) {
     if going { v.aria("hidden", "true") }
     v.el("div", "$key-back", if going { "back corner shut" } else { "back corner" }) { mut v =>
-        if going { v.el("div", "$key-going", class, body); return }
+        if going {
+            // Without `inert`, Tab would still stop at its buttons.
+            v.trusted("<div class=\"$class\" inert>")
+            body(mut v)
+            v.trusted("</div>")
+            return
+        }
         v.press("$key-out", "outside", "Close the window", close.clone()) { mut _v => }
         v.dialog("$key-box", class, title, close.clone(), body)
     }
