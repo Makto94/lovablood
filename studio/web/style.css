@@ -116,7 +116,6 @@ svg { display: block; }
 @keyframes appear { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translateY(14px) scale(.985); } }
 @keyframes slide { from { transform: translateX(-100%); } }
-@keyframes lift { from { transform: translateY(100%); } }
 .menu-item { display: flex; align-items: center; gap: 10px; width: 100%; padding: 7px 10px; border-radius: 9px; text-align: left; font-weight: 500; }
 .menu-item::before { width: 17px; height: 17px; color: var(--soft); }
 .menu-item:hover, .choice:hover { background: var(--press); }
@@ -140,15 +139,28 @@ svg { display: block; }
 .improve:disabled { background: none; color: var(--off); cursor: default; }
 .improve.on { background: var(--wash); } .halt { width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
 .improve.on::before { content: ""; position: absolute; inset: -1px; border: 2px solid transparent; border-top-color: currentColor; border-right-color: currentColor; border-radius: 50%; animation: turn .9s linear infinite; }
-.improve-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.improving, .improved { margin: 8px 0 10px; padding: 9px 6px 0; border-top: 1px solid var(--line); min-height: 43px; }
-.improve-line .said { font-size: 14px; } .improved .said { color: var(--soft); } .improve-line .seg { border-color: var(--off); font-size: 14px; }
-.composer:has(.improving) { animation: glow 2.2s ease-in-out infinite; }
-.composer:has(.improving) textarea { color: var(--soft); transition: color .2s; }
-.composer:has(.improved) textarea { animation: settle .45s ease-out; }
+/* The words fade into grey lines, the box makes room, and the new text comes in from the top while the choice between
+   both unfolds under it. */
+.words { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); } .words > :is(textarea, .twin) { grid-area: 1 / 1; }
+.twin { visibility: hidden; padding: 5px 6px; overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word; } .big .twin { font-size: 17px; }
+.words textarea { transition: color .25s, min-height .45s cubic-bezier(.2, .9, .3, 1); }
+.composer:has(.improving) textarea { min-height: 120px; color: transparent; }
+.bones { position: absolute; inset: 12px 6px 8px; display: grid; align-content: start; gap: 14px; overflow: hidden; pointer-events: none; opacity: 0; transition: opacity .3s; }
+.bones b { height: 12px; border-radius: 6px; background: linear-gradient(100deg, var(--press) 35%, var(--wash) 50%, var(--press) 65%) 0 0 / 250% 100%; }
+.bones b:nth-child(4n + 1) { width: 93%; } .bones b:nth-child(4n + 3) { width: 86%; } .bones b:nth-child(4n) { width: 58%; }
+.composer:has(.improving) .bones { opacity: 1; transition-delay: .1s; } .composer:has(.improving) .bones b { animation: sweep 1.7s linear infinite; }
+.composer:has(.came) textarea { animation: grow .6s cubic-bezier(.3, .7, .2, 1), write .9s .08s ease-out backwards; }
+.composer:has(.better) textarea { animation: widen .5s cubic-bezier(.3, .7, .2, 1), swap-to .35s ease-out; } .composer:has(.mine) textarea { animation: swap-back .35s ease-out; }
+.twin { max-height: 0; } .composer:has(.mine) .twin { animation: narrow .5s cubic-bezier(.3, .7, .2, 1); }
+.improved { display: flex; justify-content: flex-end; max-height: 64px; margin: 8px 0 10px; padding-top: 9px; border-top: 1px solid var(--line); overflow: clip; overflow-clip-margin: 8px; }
+.improved.came { animation: unfold .6s cubic-bezier(.3, .7, .2, 1); }
+.improve-line .unseen { overflow: hidden; } .improved .seg { border-color: var(--off); font-size: 14px; } .improved button:disabled { cursor: default; }
+@keyframes grow { from { max-height: 120px; overflow: hidden; } }
+@keyframes write { from { mask: linear-gradient(#000 38%, transparent 60%) 0 100% / 100% 260% no-repeat; } to { mask: linear-gradient(#000 38%, transparent 60%) 0 0 / 100% 260% no-repeat; } }
+@keyframes unfold { from { max-height: 0; margin-block: 0; padding-top: 0; border-color: transparent; opacity: 0; } }
+@keyframes widen { from { max-height: 54px; overflow: hidden; } } @keyframes narrow { from { max-height: 40vh; } }
+@keyframes swap-to { from { opacity: 0; } } @keyframes swap-back { from { opacity: 0; } }
 @keyframes turn { to { rotate: 360deg; } }
-@keyframes glow { 50% { border-color: var(--red); box-shadow: 0 0 0 4px var(--wash), 0 18px 50px #5a08172e; } }
-@keyframes settle { from { opacity: 0; translate: 0 4px; } }
 .send { width: 33px; height: 33px; border-radius: 50%; background: var(--off); display: grid; place-items: center; flex: none; transition: background .15s; }
 .send.ready { display: grid; padding: 0; border: 0; background: var(--ink); }
 .send svg { width: 18px; fill: none; stroke: var(--card); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
@@ -161,7 +173,7 @@ svg { display: block; }
 .box { position: relative; }
 .connect { padding: 5px 8px; color: var(--red); font-weight: 600; }
 /* On a line of its own where it would push the send button off the other one. */
-.composer:not(.big) .connect { order: -1; flex-basis: 100%; text-align: left; } @media (max-width: 480px) { .composer .connect { order: -1; flex-basis: 100%; text-align: left; } }
+.composer:not(.big) .connect { order: -1; flex-basis: 100%; text-align: left; }
 .picker { position: absolute; z-index: 9; left: 0; bottom: 54px; display: flex; flex-direction: column; width: min(430px, 100%); height: min(390px, 48vh); min-height: 250px; overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--card); box-shadow: 0 1px 3px #0000001a, 0 18px 54px #00000038; animation: pick-rise .14s ease-out; }
 /* The start page has its room below the box, and a project above it. */
 .big + .picker { top: calc(100% + 8px); bottom: auto; height: min(390px, 58vh); }
@@ -454,7 +466,6 @@ button.option:hover { background: var(--chrome); }
 .models { width: min(460px, 100%); max-height: 100%; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 22px; padding: 22px; box-shadow: 0 20px 60px #0000002e; }
 .corner .models { width: min(400px, 100%); }
 .back { animation: appear .16s ease-out; } .back > .models { overscroll-behavior: contain; animation: rise .24s cubic-bezier(.2, .9, .3, 1); } .back.corner > .models { transform-origin: top right; animation-name: open; }
-@media (max-width: 480px) { .back, .back.corner { background: #0006; place-items: end stretch; padding: 24px 0 0; } .back > .models, .corner .models { width: 100%; padding-bottom: max(22px, env(safe-area-inset-bottom)); border-width: 1px 0 0; border-radius: 22px 22px 0 0; } .back > .models, .back.corner > .models { animation-name: lift; } }
 .models h2 { font-size: 20px; letter-spacing: -.02em; font-weight: 650; margin-bottom: 12px; }
 .models label { display: block; margin: 14px 0 6px; font-weight: 500; }
 .note.row { justify-content: space-between; } .event.signin { display: flex; align-items: center; gap: 14px; justify-content: space-between; }

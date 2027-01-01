@@ -105,7 +105,7 @@ priv fn composer(m: Model, class: str, hint: str, mut v: vein.View<Msg>) {
             }
             // The hint changes when work starts and ends, which the live region says already.
             if m.at.id.len() > 0 { v.aria("label", "Your request") }
-            v.area("draft", "draft", hint, m.draft, { move s => .Draft(s) })
+            improve_words(m, hint, mut v)
             improve_line(m, mut v)
             v.el("div", "row", "row") { mut v =>
                 v.aria("expanded", if m.menu == IN_BOX { "true" } else { "false" })

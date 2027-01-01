@@ -187,7 +187,7 @@ try {
   await page.getByRole('button', { name: 'Close the sidebar' }).click({ position: { x: 360, y: 300 } })
   await rail.waitFor({ state: 'hidden' })
   await page.setViewportSize({ width: 1360, height: 850 })
-  console.log('ok  the rail opens with everything moving aside, and is a drawer on a phone')
+  console.log('ok  the rail opens with everything moving aside, and over the page in a small window')
 
   // The other screens follow the width they have.
   for (const pane of ['Code', 'More']) {
@@ -244,18 +244,13 @@ try {
     await still()
     await shot('at-' + width)
   }
-  console.log('ok  every screen fits from a phone to a desk, and the line is only there beside the app')
+  console.log('ok  every screen fits at each width, and the line is only there beside the app')
 
-  // A window comes from below on a phone, and ends where it should.
-  await page.setViewportSize({ width: 390, height: 800 })
+  // A window rises a little as it opens.
   await page.getByRole('button', { name: 'Share', exact: true }).click()
   const box = page.getByRole('dialog')
   const moves = () => box.evaluate(n => n.getAnimations().map(a => a.animationName).join())
-  assert.equal(await moves(), 'lift')
-  await box.evaluate(n => Promise.all(n.getAnimations().map(a => a.finished)))
-  const b = await box.boundingBox()
-  near(b.y + b.height, 800, 'the end of the window'); near(b.width, 390, 'its width')
-  await shot('share-phone')
+  assert.equal(await moves(), 'rise')
   await page.keyboard.press('Escape')
   await box.waitFor({ state: 'detached' })
   await page.emulateMedia({ reducedMotion: 'reduce' })

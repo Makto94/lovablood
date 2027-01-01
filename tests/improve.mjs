@@ -56,11 +56,12 @@ page.setDefaultTimeout(20000)
 const errors = []
 page.on('pageerror', e => errors.push(String(e)))
 // The text comes in with a short movement, which a picture shouldn't catch halfway.
-const shot = async name => { if (shots) { await page.waitForTimeout(600); await page.screenshot({ path: join(shots, name + '.png') }) } }
+const shot = async name => { if (shots) { await page.waitForTimeout(1100); await page.screenshot({ path: join(shots, name + '.png') }) } }
 const press = name => page.getByRole('button', { name, exact: true }).click()
 const draft = page.locator('[data-key=draft]')
 const improve = page.getByRole('button', { name: 'Improve my request' })
 const line = page.locator('[data-key=improve-said]')
+const said = text => page.waitForFunction(t => document.querySelector('[data-key=improve-said]').textContent === t, text)
 const holds = text => page.waitForFunction(t => document.querySelector('[data-key=draft]').value === t, text)
 const asks = async n => { for (let i = 0; i < 100 && model.seen.length < n; i++) await new Promise(r => setTimeout(r, 50)); assert.equal(model.seen.length, n) }
 const post = (body, headers = { 'x-lovablood': '1' }) => fetch(at + '/api/improve', { method: 'POST', headers, body: JSON.stringify(body) })
@@ -80,12 +81,33 @@ try {
   await shot('1-empty')
   await draft.fill(ROUGH)
   await shot('2-words')
+  // How the box looks in each frame, from the press to the new text.
+  const frames = page.evaluate(() => new Promise(done => {
+    const all = [], area = document.querySelector('[data-key=draft]'), from = performance.now()
+    let came = 0
+    const look = () => {
+      const line = document.querySelector('.improve-line'), now = performance.now()
+      if (line.matches('.came')) came ||= now
+      all.push({ came: !!came, box: area.closest('form').offsetHeight, bones: +getComputedStyle(document.querySelector('.bones')).opacity, words: getComputedStyle(area).color })
+      if (came && now - came > 1300 || now - from > 15000) done(all); else requestAnimationFrame(look)
+    }
+    look()
+  }))
   await improve.focus(); await page.keyboard.press('Enter')
-  await page.getByText('Anthropic is filling in the details...').waitFor()
+  await said('Anthropic is filling in the details...')
   assert.equal(await page.evaluate(() => document.activeElement.dataset.key), 'improve', 'the keyboard lost its place')
   await shot('3-working')
   await holds(BETTER)
-  await page.getByText('Improved by Anthropic. Change what you like.').waitFor()
+  await said('Improved by Anthropic. Change what you like.')
+  const way = await frames, heights = way.map(f => f.box), jumps = heights.slice(1).map((h, i) => h - heights[i])
+  assert.ok(way.some(f => !f.came && f.bones === 1 && f.words === 'rgba(0, 0, 0, 0)'), 'no grey lines in the place of the words')
+  assert.equal(way.at(-1).bones, 0, 'the grey lines stay')
+  assert.ok(way.some(f => f.came && f.bones > 0 && f.bones < 1), 'the grey lines go at once')
+  assert.ok(jumps.every(j => j >= -1), 'the box gets smaller on the way')
+  const low = heights[0], high = heights.at(-1)
+  assert.ok(new Set(heights.filter(h => h > low + 5 && h < high - 5)).size > 8 && Math.max(...jumps) < (high - low) / 2, `the box jumps: ${[...new Set(heights)]}`)
+  const box = await line.boundingBox()
+  assert.ok(box.width <= 1 && box.height <= 1, 'who improved it is written in the box')
   await shot('4-improved')
   const first = model.seen[0].body
   assert.ok(!('tools' in first) && first.system === readFileSync(join(root, 'prompts/improve.md'), 'utf8'))
@@ -94,9 +116,18 @@ try {
   assert.deepEqual(await projects(), [], 'improving made a project')
   console.log('ok  the chosen model gets the instructions and no tools, and its text waits in the box')
 
-  await press('My words'); await holds(ROUGH)
+  // The box glides to the height of the other text, both ways.
+  const glides = name => page.getByRole('button', { name, exact: true }).evaluate(b => new Promise(done => {
+    const all = [], from = performance.now(), look = () => { all.push(document.querySelector('.composer').offsetHeight); performance.now() - from < 900 ? requestAnimationFrame(look) : done(all) }
+    look(); b.click()
+  })).then(all => {
+    const low = Math.min(all[0], all.at(-1)), high = Math.max(all[0], all.at(-1)), way = Math.sign(all.at(-1) - all[0])
+    assert.ok(high - low > 100 && all.every((h, i) => !i || (h - all[i - 1]) * way >= -1), `${name}: the box goes back on the way`)
+    assert.ok(new Set(all.filter(h => h > low + 5 && h < high - 5)).size > 5, `${name}: the box jumps`)
+  })
+  await glides('My words'); await holds(ROUGH)
   await shot('5-my-words')
-  await press('Improved'); await holds(BETTER)
+  await glides('Improved'); await holds(BETTER)
   await draft.press('Control+End'); await draft.pressSequentially(' Yes.')
   await press('My words'); await holds(ROUGH)
   await press('Improved'); await holds(BETTER + ' Yes.')
