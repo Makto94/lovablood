@@ -14,3 +14,16 @@ test "nothing is sent until the form is complete" {
     on(mut m, .Send, mut c)
     assert c.wire.len() == 0 && m.said.len() > 0
 }
+
+test "a second press while it is being sent sends nothing more, and after a failure it can be sent again" {
+    let m = Model { form: Message { name: "Ana", contact: "ana@example.com", text: "Help" } }
+    let c = vein.Cmds.new<Msg>()
+    on(mut m, .Send, mut c)
+    on(mut m, .Send, mut c)
+    assert c.wire.len() == 1
+    c.reply = vein.Reply { status: 0, body: "There was no answer." }
+    on(mut m, .Sent, mut c)
+    assert m.form.name == "Ana" && m.said == "There was no answer."
+    on(mut m, .Send, mut c)
+    assert c.wire.len() == 2
+}
