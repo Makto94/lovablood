@@ -78,7 +78,7 @@ Both are gaps in the stock host rather than in Blood Oath, and are worth raising
 
 ## Limits
 
-- Local HTTP only, on `localhost`. There is no TLS, no proxy and no per-client rate limit (`client_header` is not set, so Blood Oath warns about that at startup).
+- Local HTTP only, on `localhost`. There is no TLS, no proxy, no `--public` mode and no Dockerfile, and no per-client rate limit (`client_header` is not set, so Blood Oath warns about that at startup).
 - Not for real users, and not to be exposed to a network. See the warning at the top.
 - Letters are printed to stderr and discarded. There is no mail queue, no password reset and no email change flow.
 - Only sign-up, confirmation, sign-in, session check and sign-out are wired. GitHub sign-in, passkeys, two-factor, organizations, API keys and device login are not included.
